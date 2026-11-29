@@ -20,44 +20,34 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-[#262626] bg-black/95 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Brand / Logo */}
-        <div className="flex items-center space-x-3">
-          <div className="h-9 w-9 rounded-lg bg-black border border-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
-            {!logoError ? (
-              <img
-                src="/craftly-logo.png"
-                alt="Craftly"
-                onError={() => setLogoError(true)}
-                className="w-full h-full object-contain p-0.5"
-              />
-            ) : (
-              <span className="font-pacifico text-white text-lg">C</span>
-            )}
-          </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="font-pacifico text-xl text-white tracking-wide">
-                Craftly
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#18181b] text-zinc-300 border border-zinc-700 uppercase">
-                Corpus Gen
-              </span>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        {/* Brand / Logo: ONLY Logo and "Craftly" in Pacifico */}
+        <div className="flex items-center space-x-2.5 shrink-0">
+          {!logoError ? (
+            <img
+              src="/craftly-logo.png"
+              alt="Craftly"
+              onError={() => setLogoError(true)}
+              className="h-8 w-8 rounded-lg object-contain bg-black shrink-0"
+            />
+          ) : (
+            <div className="h-8 w-8 rounded-lg bg-black border border-zinc-800 flex items-center justify-center text-white font-pacifico text-base shrink-0">
+              C
             </div>
-            <p className="text-[10px] text-zinc-400 font-mono tracking-tight hidden sm:block">
-              High-throughput dataset archive ingest
-            </p>
-          </div>
+          )}
+          <span className="font-pacifico text-2xl text-white tracking-wide select-none">
+            Craftly
+          </span>
         </div>
 
         {/* Right side controls */}
-        <div className="flex items-center space-x-3 sm:space-x-4">
+        <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
           {/* Admin toggle between All vs My Uploads */}
           {isAdmin && onAdminViewModeChange && (
-            <div className="hidden sm:flex items-center p-0.5 bg-[#121212] rounded-lg border border-[#262626] text-xs">
+            <div className="hidden sm:flex items-center p-0.5 bg-[#121212] rounded-lg border border-[#262626] text-xs shrink-0">
               <button
                 onClick={() => onAdminViewModeChange('all')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                className={`px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-all ${
                   adminViewMode === 'all'
                     ? 'bg-white text-black shadow-sm'
                     : 'text-zinc-400 hover:text-white'
@@ -67,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
               <button
                 onClick={() => onAdminViewModeChange('mine')}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                className={`px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-all ${
                   adminViewMode === 'mine'
                     ? 'bg-white text-black shadow-sm'
                     : 'text-zinc-400 hover:text-white'
@@ -80,41 +70,41 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Connection status badge (Monochrome) */}
           <div 
-            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border border-zinc-800 bg-[#0a0a0a]"
+            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border border-zinc-800 bg-[#0a0a0a] shrink-0 whitespace-nowrap"
             title={isConfigured ? "Supabase Connected" : "Supabase Not Configured"}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-white' : 'bg-zinc-600'}`} />
             <span className="text-zinc-300 hidden md:inline">{isConfigured ? 'Live' : 'No Config'}</span>
           </div>
 
-          {/* User profile & Role Badge */}
+          {/* User profile & Role Badge with generous spacing */}
           {user && (
-            <div className="flex items-center space-x-3 pl-2 border-l border-[#262626]">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-7 h-7 rounded-full bg-[#18181b] border border-zinc-700 flex items-center justify-center text-xs font-bold text-white">
+            <div className="flex items-center space-x-3 pl-3 border-l border-[#262626] min-w-0">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#18181b] border border-zinc-700 flex items-center justify-center text-xs font-bold text-white shrink-0">
                   {displayName.charAt(0).toUpperCase()}
                 </div>
 
-                <div className="hidden sm:block text-left">
-                  <div className="flex items-center space-x-2">
-                    <span className="text-xs font-medium text-white max-w-[120px] truncate">
+                <div className="hidden sm:flex flex-col min-w-0 text-left">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-white truncate max-w-[130px] md:max-w-[160px]">
                       {displayName}
                     </span>
 
-                    {/* Role badge (Monochrome) */}
+                    {/* Role badge */}
                     {isAdmin ? (
-                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-white text-black">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-white text-black shrink-0 whitespace-nowrap">
                         <Shield className="w-2.5 h-2.5" />
                         <span>Admin</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-[#18181b] text-zinc-300 border border-zinc-700">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-[#18181b] text-zinc-300 border border-zinc-700 shrink-0 whitespace-nowrap">
                         <User className="w-2.5 h-2.5 text-zinc-400" />
                         <span>Contributor</span>
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-zinc-400 font-mono truncate max-w-[140px]">
+                  <p className="text-[10px] text-zinc-400 font-mono truncate max-w-[150px] md:max-w-[190px]">
                     {displayEmail}
                   </p>
                 </div>
@@ -123,7 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Logout button */}
               <button
                 onClick={signOut}
-                className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-900 rounded-md border border-transparent hover:border-zinc-800 transition-colors"
+                className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-900 rounded-md border border-transparent hover:border-zinc-800 transition-colors shrink-0"
                 title="Sign Out"
               >
                 <LogOut className="w-4 h-4" />

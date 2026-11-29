@@ -11,6 +11,7 @@ interface AuthContextType {
   role: UserRole;
   isConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null; user?: User | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -24,81 +25,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(true);
   const isMounted = useRef(true);
 
-  // Non-blocking profile loader with instant fallback
-  const fetchProfile = async (currentUser: User) => {
-    // 1. Immediately create a safe fallback so the user is never blocked
-    const fallbackProfile: UserProfile = {
-      id: currentUser.id,
-      email: currentUser.email || null,
-      full_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Team Contributor',
-      role: (currentUser.user_metadata?.role as UserRole) || 'contributor',
-      created_at: currentUser.created_at,
-    };
+  // Generate a resilient fallback profile from user metadata or email
+  const createFallbackProfile = (u: User): UserProfile => ({
+    id: u.id,
+    email: u.email || null,
+    full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Member',
+    role: (u.user_metadata?.role as UserRole) || 'contributor',
+    created_at: u.created_at,
+  });
 
-    if (!isMounted.current) return;
-    setProfile(fallbackProfile);
-
-    // 2. Asynchronously query the profiles table with a short timeout
+  // Safely attempt to fetch public.profiles without ever blocking or signing out
+  const fetchProfileSafely = async (currentUser: User) => {
     try {
-      const queryPromise = supabase
+      const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', currentUser.id)
         .maybeSingle();
 
-      const timeoutPromise = new Promise<{ data: null; error: null }>((resolve) =>
-        setTimeout(() => resolve({ data: null, error: null }), 1800)
-      );
-
-      const { data } = await Promise.race([queryPromise, timeoutPromise]);
+      if (error) {
+        console.warn('Profile fetch warning (fallback remains active):', error.message);
+        return;
+      }
 
       if (data && isMounted.current) {
         setProfile(data as UserProfile);
       }
     } catch (err) {
-      console.warn('Background profile fetch warning (using fallback):', err);
+      console.warn('Profile fetch caught error (fallback remains active):', err);
     }
   };
 
   useEffect(() => {
     isMounted.current = true;
 
-    // Hard fallback timeout: loading MUST resolve to false within 2 seconds MAX
+    // Hard fallback timeout: loading ALWAYS resolves to false within 1.5 seconds max
     const safetyTimer = setTimeout(() => {
       if (isMounted.current) {
         setLoading(false);
       }
-    }, 1800);
+    }, 1500);
 
     const initAuth = async () => {
       try {
         if (!isSupabaseConfigured) {
-          setLoading(false);
+          if (isMounted.current) setLoading(false);
           return;
         }
 
-        // Get initial session with a 1.5s timeout race
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Session timeout')), 1500)
-        );
-
-        const { data } = await Promise.race([sessionPromise, timeoutPromise]).catch(() => ({
+        const { data } = await supabase.auth.getSession().catch(() => ({
           data: { session: null },
         }));
 
         const initialSession = data?.session ?? null;
 
         if (isMounted.current) {
-          setSession(initialSession);
-          setUser(initialSession?.user ?? null);
           if (initialSession?.user) {
-            // Immediate fallback + background enrich
-            fetchProfile(initialSession.user);
+            setSession(initialSession);
+            setUser(initialSession.user);
+            setProfile(createFallbackProfile(initialSession.user));
+            // Enrich profile in background
+            fetchProfileSafely(initialSession.user);
           }
         }
       } catch (err) {
-        console.warn('Initial session resolution completed with fallback:', err);
+        console.warn('Initial session resolution fallback:', err);
       } finally {
         if (isMounted.current) {
           setLoading(false);
@@ -109,24 +100,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     initAuth();
 
-    // Listen to live auth changes
+    // Listen to live auth state changes
     let subscription: { unsubscribe: () => void } | null = null;
     try {
-      const { data } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+      const { data } = supabase.auth.onAuthStateChange(async (event, newSession) => {
         if (!isMounted.current) return;
-        setSession(newSession);
-        setUser(newSession?.user ?? null);
-        if (newSession?.user) {
-          fetchProfile(newSession.user);
-        } else {
+
+        // ONLY wipe state on explicit user signout event
+        if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setSession(null);
           setProfile(null);
+          setLoading(false);
+          return;
+        }
+
+        if (newSession?.user) {
+          setSession(newSession);
+          setUser(newSession.user);
+          setProfile((prev) =>
+            prev && prev.id === newSession.user.id
+              ? prev
+              : createFallbackProfile(newSession.user)
+          );
+          fetchProfileSafely(newSession.user);
         }
         setLoading(false);
       });
       subscription = data.subscription;
     } catch (err) {
       console.warn('Auth listener setup error:', err);
-      setLoading(false);
+      if (isMounted.current) setLoading(false);
     }
 
     return () => {
@@ -149,10 +153,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (data.user) {
         setUser(data.user);
-        await fetchProfile(data.user);
+        setSession(data.session);
+        setProfile(createFallbackProfile(data.user));
+        // Enrich profile in background without awaiting or blocking
+        fetchProfileSafely(data.user);
       }
 
       return { error: null };
+    } catch (err) {
+      return { error: err as Error };
+    }
+  };
+
+  const signUp = async (email: string, password: string, fullName: string) => {
+    try {
+      const trimmedName = fullName.trim() || email.split('@')[0] || 'Member';
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: trimmedName,
+            role: 'contributor',
+          },
+        },
+      });
+
+      if (error) {
+        return { error };
+      }
+
+      if (data.user && data.session) {
+        setUser(data.user);
+        setSession(data.session);
+        setProfile(createFallbackProfile(data.user));
+        fetchProfileSafely(data.user);
+      }
+
+      return { error: null, user: data.user };
     } catch (err) {
       return { error: err as Error };
     }
@@ -172,7 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshProfile = async () => {
     if (user) {
-      await fetchProfile(user);
+      await fetchProfileSafely(user);
     }
   };
 
@@ -188,6 +226,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role,
         isConfigured: isSupabaseConfigured,
         signIn,
+        signUp,
         signOut,
         refreshProfile,
       }}

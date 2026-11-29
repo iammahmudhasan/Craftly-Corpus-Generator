@@ -206,7 +206,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <div>
           <h2 className="text-lg font-bold text-white flex items-center space-x-2">
             <span>Frictionless Corpus Ingestion</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-[#18181b] text-zinc-300 border border-zinc-700 uppercase">
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-[#18181b] text-zinc-300 border border-zinc-700 uppercase shrink-0 whitespace-nowrap">
               .ZIP ONLY
             </span>
           </h2>
@@ -219,7 +219,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <button
           type="button"
           onClick={handleCreateMockZip}
-          className="inline-flex items-center space-x-1.5 text-xs text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg border border-[#262626] hover:border-zinc-500 bg-[#121212] transition-colors self-start sm:self-auto font-medium"
+          className="inline-flex items-center space-x-1.5 text-xs text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg border border-[#262626] hover:border-zinc-500 bg-[#121212] transition-colors self-start sm:self-auto font-medium shrink-0 whitespace-nowrap"
           title="Create a sample corpus.zip in memory to test"
         >
           <FileArchive className="w-3.5 h-3.5 text-zinc-300" />
@@ -369,7 +369,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 type="button"
                 onClick={clearSelectedFile}
                 disabled={isUploading}
-                className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white bg-[#18181b] hover:bg-zinc-800 border border-zinc-700 transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white bg-[#18181b] hover:bg-zinc-800 border border-zinc-700 transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 Change File
               </button>
@@ -378,7 +378,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 type="button"
                 onClick={handleUpload}
                 disabled={isUploading}
-                className="px-6 py-2 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-200 shadow-md flex items-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-6 py-2 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-200 shadow-md flex items-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
               >
                 {isUploading ? (
                   <>

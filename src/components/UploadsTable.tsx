@@ -191,28 +191,28 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     switch (status) {
       case 'queued':
         return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-[#18181b] text-zinc-300 border border-zinc-700">
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-[#18181b] text-zinc-300 border border-zinc-700 whitespace-nowrap shrink-0">
             <Clock className="w-3 h-3 text-zinc-400" />
             <span>Queued</span>
           </span>
         );
       case 'processing':
         return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-white border border-zinc-600 animate-pulse">
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-white border border-zinc-600 animate-pulse whitespace-nowrap shrink-0">
             <Loader2 className="w-3 h-3 text-white animate-spin" />
             <span>Processing</span>
           </span>
         );
       case 'completed':
         return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-white text-black">
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-white text-black whitespace-nowrap shrink-0">
             <CheckCircle2 className="w-3 h-3 text-black" />
             <span>Completed</span>
           </span>
         );
       case 'failed':
         return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-[#121212] text-zinc-500 border border-zinc-800 line-through">
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-[#121212] text-zinc-500 border border-zinc-800 line-through whitespace-nowrap shrink-0">
             <AlertCircle className="w-3 h-3 text-zinc-500" />
             <span>Failed</span>
           </span>
@@ -467,7 +467,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       <button
                         onClick={() => handleDownload(upload)}
                         disabled={downloadingId === upload.id}
-                        className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-200 shadow-sm transition-all disabled:opacity-50"
+                        className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-200 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
                         title="Generate 60-second signed URL and download"
                       >
                         {downloadingId === upload.id ? (

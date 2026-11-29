@@ -52,17 +52,17 @@ export const App: React.FC = () => {
           <div className="space-y-7 animate-in fade-in duration-200">
             {/* Contributor / Admin Status Hero */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#0a0a0a] border border-[#262626] shadow-xl">
-              <div>
-                <div className="flex items-center space-x-2.5">
-                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate max-w-xl">
                     Welcome back, {profile?.full_name || user.email?.split('@')[0]}
                   </span>
                   {role === 'admin' ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black shrink-0 whitespace-nowrap">
                       Admin Mode
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-[#18181b] text-zinc-300 border border-zinc-700">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-[#18181b] text-zinc-300 border border-zinc-700 shrink-0 whitespace-nowrap">
                       Contributor
                     </span>
                   )}
@@ -75,54 +75,54 @@ export const App: React.FC = () => {
               </div>
 
               {/* RLS Security Pill */}
-              <div className="flex items-center space-x-3 p-3 rounded-lg bg-[#121212] border border-[#262626] shrink-0">
-                <div className="p-2 rounded-md bg-[#18181b] text-white border border-zinc-800">
+              <div className="flex items-center space-x-3 p-3 rounded-lg bg-[#121212] border border-[#262626] shrink-0 whitespace-nowrap">
+                <div className="p-2 rounded-md bg-[#18181b] text-white border border-zinc-800 shrink-0">
                   <Lock className="w-4 h-4" />
                 </div>
-                <div className="text-left font-mono text-[11px]">
-                  <div className="text-white font-semibold">Bucket: corpus-archives</div>
-                  <div className="text-zinc-500">Storage RLS: auth.uid() Isolated</div>
+                <div className="text-left font-mono text-[11px] min-w-0">
+                  <div className="text-white font-semibold truncate">Bucket: corpus-archives</div>
+                  <div className="text-zinc-500 truncate">Storage RLS: auth.uid() Isolated</div>
                 </div>
               </div>
             </div>
 
             {/* Quick Metrics Bar */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <HardDrive className="w-3.5 h-3.5 text-zinc-300" />
-                  <span>Bucket Policy</span>
+                  <HardDrive className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                  <span className="truncate">Bucket Policy</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono">
+                <div className="text-sm font-bold text-white font-mono truncate">
                   Private (corpus-archives)
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
                   60s Cryptographic Signed URLs
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Cpu className="w-3.5 h-3.5 text-zinc-300" />
-                  <span>Ingest Target</span>
+                  <Cpu className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                  <span className="truncate">Ingest Target</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono">
+                <div className="text-sm font-bold text-white font-mono truncate">
                   public.corpus_uploads
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
                   Auto batch_id UUID Generation
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Shield className="w-3.5 h-3.5 text-zinc-300" />
-                  <span>Your Role</span>
+                  <Shield className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                  <span className="truncate">Your Role</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono capitalize">
+                <div className="text-sm font-bold text-white font-mono capitalize truncate">
                   {role} Access
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
+                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
                   {role === 'admin' ? 'Cross-contributor download' : 'Self-upload & isolated download'}
                 </div>
               </div>
@@ -147,7 +147,7 @@ export const App: React.FC = () => {
       {/* Footer */}
       <footer className="border-t border-[#262626] py-6 text-center text-xs text-zinc-500">
         <p className="flex items-center justify-center space-x-1.5">
-          <span className="font-pacifico text-zinc-300 text-sm">Craftly</span>
+          <span className="font-pacifico text-zinc-300 text-sm select-none">Craftly</span>
           <span>• Ingest Pipeline & Storage RLS</span>
         </p>
       </footer>
