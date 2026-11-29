@@ -1,0 +1,105 @@
+export type UserRole = 'contributor' | 'admin';
+
+export type UploadStatus = 'queued' | 'processing' | 'completed' | 'failed';
+
+export interface UserProfile {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  role: UserRole;
+  avatar_url?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CorpusUpload {
+  id: string;
+  batch_id: string;
+  uploaded_by: string;
+  original_filename: string;
+  storage_path: string;
+  file_size_bytes: number;
+  mime_type: string;
+  dataset_name: string;
+  model_version: string;
+  status: UploadStatus;
+  error_message?: string | null;
+  created_at: string;
+  updated_at?: string;
+  uploader_profile?: UserProfile | null;
+}
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: UserProfile;
+        Insert: {
+          id: string;
+          email?: string | null;
+          full_name?: string | null;
+          role?: UserRole;
+          avatar_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          email?: string | null;
+          full_name?: string | null;
+          role?: UserRole;
+          avatar_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      corpus_uploads: {
+        Row: CorpusUpload;
+        Insert: {
+          id?: string;
+          batch_id: string;
+          uploaded_by: string;
+          original_filename: string;
+          storage_path: string;
+          file_size_bytes: number;
+          mime_type?: string;
+          dataset_name?: string;
+          model_version?: string;
+          status?: UploadStatus;
+          error_message?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          batch_id?: string;
+          uploaded_by?: string;
+          original_filename?: string;
+          storage_path?: string;
+          file_size_bytes?: number;
+          mime_type?: string;
+          dataset_name?: string;
+          model_version?: string;
+          status?: UploadStatus;
+          error_message?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      [_ in never]: never;
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+}

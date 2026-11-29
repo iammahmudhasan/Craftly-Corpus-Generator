@@ -1,0 +1,216 @@
+# Craftly Corpus Generator ⚡
+
+A high-performance, dark-mode, high-contrast web application designed for frictionless dataset archive ingestion and administrative oversight, built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, and **Supabase** (`@supabase/supabase-js`).
+
+---
+
+## 🌟 Key Features
+
+### 1. Frictionless Contributor Upload Flow (`corpus.zip`)
+- **Zero Configuration for Contributors:** Team members never have to rename files, look up IDs, or pick subfolders manually.
+- **Drag-and-Drop + File Picker:** Restricted strictly to `.zip` archives (`application/zip`, `application/x-zip-compressed`).
+- **Subtle Metadata Accordion:** Pre-fills `dataset_name: "default-corpus"` and `model_version: "v1.0"` by default in a collapsed section, allowing one-click uploads directly upon file selection.
+- **Automated RLS-Compliant Storage Path:** Every upload automatically constructs the storage path strictly as:
+  ```
+  ${user.id}/${Date.now()}_${file.name}
+  ```
+  This guarantees compliance with Supabase Storage RLS:
+  ```sql
+  (storage.foldername(name))[1] = auth.uid()::text
+  ```
+- **Automatic Ingestion Record:** Automatically inserts an audit record into `public.corpus_uploads` with `batch_id: crypto.randomUUID()`, `uploaded_by: user.id`, `original_filename`, `storage_path`, `file_size_bytes`, `mime_type`, `dataset_name`, `model_version`, and `status: 'queued'`.
+
+### 2. Multi-Tenant Role-Based Access Control & Top Bar
+- **Role Detection:** Dynamically resolves the user's role (`contributor` vs `admin`) from `public.profiles`.
+- **Top Navigation Bar:**
+  - Authenticated user's name and email.
+  - High-contrast role badge (`Admin` with emerald glow or `Contributor` with indigo glow).
+  - Admin view switcher (`All Uploads` vs `My Uploads`).
+  - Session sign-out button.
+- **Session Persistence:** Full auth lifecycle and automatic session restoration via Supabase Auth.
+
+### 3. Upload History & Admin Oversight
+- **Real-Time Data Table:** Uploads sorted by `created_at` descending, with Supabase real-time channel subscriptions (`postgres_changes`).
+- **Contributor View:** Contributors automatically see only their own uploads via Postgres RLS.
+- **Admin View:** Admins have cross-contributor visibility with contributor profile details, dataset tags, model versions, exact file sizes, and pipeline status badges.
+- **Temporary Signed URL Downloads:** Authorized users and admins can download ZIP archives via `supabase.storage.from('corpus-archives').createSignedUrl(storage_path, 60)`, generating a temporary 60-second cryptographic signed link and triggering instant browser download.
+- **Search & Filter:** Instant search by archive filename, batch ID, or contributor, with status and dataset filters.
+
+### 4. High-Contrast Dark-Mode Design
+- Deep dark backgrounds (`#090d16`, `#0f172a`), emerald/cyan neon accents, crisp borders (`border-zinc-800`), and Lucide icons.
+- Built-in Supabase SQL Schema Viewer modal for easy one-click database setup.
+
+---
+
+## 🚀 Quick Start
+
+### 1. Prerequisites
+- Node.js 18+ (tested with Node 20 LTS)
+- A Supabase project (Free or Pro tier)
+
+### 2. Environment Variables
+Create a `.env` file in the project root (copied from `.env.example`):
+
+```bash
+VITE_SUPABASE_URL=https://your-project-id.supabase.co
+VITE_SUPABASE_ANON_KEY=eyJhbGciOi...your-anon-key-here
+```
+
+### 3. Supabase Database & Storage Setup
+Navigate to your **Supabase Dashboard > SQL Editor > New Query**, paste the contents of `supabase/schema.sql`, and click **Run**:
+
+```sql
+-- 1. Profiles Table & Auto-Creation Trigger
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email TEXT,
+  full_name TEXT,
+  role TEXT NOT NULL DEFAULT 'contributor' CHECK (role IN ('contributor', 'admin')),
+  avatar_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated users can read profiles"
+  ON public.profiles FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Users can update own profile or admins can update any"
+  ON public.profiles FOR UPDATE TO authenticated
+  USING (
+    auth.uid() = id 
+    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+  );
+
+-- Trigger to create profile upon auth signup
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name, role)
+  VALUES (
+    NEW.id,
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    COALESCE(NEW.raw_user_meta_data->>'role', 'contributor')
+  )
+  ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE OR REPLACE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- 2. Corpus Uploads Table & RLS
+CREATE TABLE IF NOT EXISTS public.corpus_uploads (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id UUID NOT NULL,
+  uploaded_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  original_filename TEXT NOT NULL,
+  storage_path TEXT NOT NULL,
+  file_size_bytes BIGINT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'application/zip',
+  dataset_name TEXT NOT NULL DEFAULT 'default-corpus',
+  model_version TEXT NOT NULL DEFAULT 'v1.0',
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'completed', 'failed')),
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_uploaded_by ON public.corpus_uploads(uploaded_by);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_created_at ON public.corpus_uploads(created_at DESC);
+
+ALTER TABLE public.corpus_uploads ENABLE ROW LEVEL SECURITY;
+
+-- Contributors see own uploads; Admins see all
+CREATE POLICY "Contributors see own uploads and Admins see all"
+  ON public.corpus_uploads FOR SELECT TO authenticated
+  USING (
+    uploaded_by = auth.uid()
+    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+  );
+
+CREATE POLICY "Contributors can insert their own uploads"
+  ON public.corpus_uploads FOR INSERT TO authenticated
+  WITH CHECK (uploaded_by = auth.uid());
+
+-- 3. Storage Bucket Configuration (Private: 'corpus-archives')
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'corpus-archives',
+  'corpus-archives',
+  false,
+  1073741824, -- 1 GB
+  ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
+)
+ON CONFLICT (id) DO UPDATE SET public = false;
+
+-- Storage RLS: Strict Folder Isolation to auth.uid()
+CREATE POLICY "Allow authenticated uploads to user folder"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'corpus-archives'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "Allow user to read own archives or admin to read all"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'corpus-archives'
+    AND (
+      (storage.foldername(name))[1] = auth.uid()::text
+      OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    )
+  );
+
+ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_uploads;
+```
+
+### 4. Running Locally
+
+```bash
+# Start development server
+npm run dev
+
+# Build for production
+npm run build
+
+# Preview production build
+npm run preview
+```
+
+---
+
+## 🔒 Security & Architecture Overview
+
+```
+                      +-----------------------------+
+                      |   Craftly Corpus Generator  |
+                      |   (React / TypeScript)      |
+                      +--------------+--------------+
+                                     |
+               +---------------------+---------------------+
+               |                                           |
+               v                                           v
+    +----------------------+                   +----------------------+
+    |    Supabase Auth     |                   |  Supabase Storage    |
+    |  - Session cookies   |                   |  - Private bucket    |
+    |  - JWT with uid      |                   |    'corpus-archives' |
+    +----------+-----------+                   |  - Storage RLS:      |
+               |                               |    folder == uid     |
+               v                               +-----------+----------+
+    +----------------------+                               |
+    |   Postgres Tables    |                               |
+    |  - public.profiles   |                               |
+    |  - public.corpus_    | <-----------------------------+
+    |    uploads           |        Storage Path:
+    |  - Row Level Security|        ${user.id}/${Date.now()}_corpus.zip
+    +----------------------+
+```
+
+1. **Storage RLS:** Contributor uploads can *only* write to `corpus-archives/<their-user-id>/...`. Attempting to write into another user's folder triggers immediate RLS rejection by Supabase Storage.
+2. **Database RLS:** Non-admin contributors can only read and insert records corresponding to their own `auth.uid()`. Admins have explicit query permissions over all records.
+3. **Download Links:** Signed URLs have a strict 60-second TTL to avoid persistent or leaked public URLs.
