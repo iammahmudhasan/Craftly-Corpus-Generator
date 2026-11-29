@@ -4,72 +4,65 @@ import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
-import { ConfigBanner } from './components/ConfigBanner';
-import { SchemaModal } from './components/SchemaModal';
 import { 
-  Sparkles, 
   Shield, 
   HardDrive,
   Cpu,
-  Lock
+  Lock,
+  Loader2
 } from 'lucide-react';
 
 export const App: React.FC = () => {
   const { user, profile, role, loading } = useAuth();
   
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
-  const [isSchemaModalOpen, setIsSchemaModalOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleUploadSuccess = () => {
-    // Trigger table refresh
     setRefreshKey((prev) => prev + 1);
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#090d16] flex flex-col items-center justify-center space-y-4">
-        <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-500 flex items-center justify-center animate-pulse">
-          <Sparkles className="w-6 h-6 text-zinc-950 font-black" />
+      <div className="min-h-screen bg-black flex flex-col items-center justify-center space-y-4">
+        <div className="h-12 w-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center shadow-2xl p-1">
+          <img src="/craftly-logo.png" alt="Craftly" className="w-full h-full object-contain" />
         </div>
-        <p className="text-xs font-mono text-zinc-400 tracking-wider">
-          INITIALIZING SESSION & RLS BOUNDARIES...
-        </p>
+        <div className="flex items-center space-x-2 text-xs font-mono text-zinc-400">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+          <span>INITIALIZING SESSION...</span>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-zinc-100 flex flex-col font-sans">
-      {/* Configuration notice if env is missing */}
-      <ConfigBanner onOpenSchemaModal={() => setIsSchemaModalOpen(true)} />
-
+    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans">
       {/* Top Navigation Bar */}
       <Navbar
         adminViewMode={adminViewMode}
         onAdminViewModeChange={setAdminViewMode}
-        onOpenSchemaModal={() => setIsSchemaModalOpen(true)}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {!user ? (
-          <AuthScreen onOpenSchemaModal={() => setIsSchemaModalOpen(true)} />
+          <AuthScreen />
         ) : (
-          <div className="space-y-8 animate-in fade-in duration-300">
+          <div className="space-y-7 animate-in fade-in duration-200">
             {/* Contributor / Admin Status Hero */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-zinc-950 border border-zinc-800 shadow-xl">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#0a0a0a] border border-[#262626] shadow-xl">
               <div>
                 <div className="flex items-center space-x-2.5">
-                  <span className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-white">
                     Welcome back, {profile?.full_name || user.email?.split('@')[0]}
                   </span>
                   {role === 'admin' ? (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black">
                       Admin Mode
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-[#18181b] text-zinc-300 border border-zinc-700">
                       Contributor
                     </span>
                   )}
@@ -82,12 +75,12 @@ export const App: React.FC = () => {
               </div>
 
               {/* RLS Security Pill */}
-              <div className="flex items-center space-x-3 p-3 rounded-xl bg-zinc-950/80 border border-zinc-800 shrink-0">
-                <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <div className="flex items-center space-x-3 p-3 rounded-lg bg-[#121212] border border-[#262626] shrink-0">
+                <div className="p-2 rounded-md bg-[#18181b] text-white border border-zinc-800">
                   <Lock className="w-4 h-4" />
                 </div>
                 <div className="text-left font-mono text-[11px]">
-                  <div className="text-zinc-200 font-semibold">Bucket: corpus-archives</div>
+                  <div className="text-white font-semibold">Bucket: corpus-archives</div>
                   <div className="text-zinc-500">Storage RLS: auth.uid() Isolated</div>
                 </div>
               </div>
@@ -95,12 +88,12 @@ export const App: React.FC = () => {
 
             {/* Quick Metrics Bar */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <HardDrive className="w-4 h-4 text-emerald-400" />
+                  <HardDrive className="w-3.5 h-3.5 text-zinc-300" />
                   <span>Bucket Policy</span>
                 </div>
-                <div className="text-base font-bold text-white font-mono">
+                <div className="text-sm font-bold text-white font-mono">
                   Private (corpus-archives)
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5">
@@ -108,12 +101,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Cpu className="w-4 h-4 text-teal-400" />
+                  <Cpu className="w-3.5 h-3.5 text-zinc-300" />
                   <span>Ingest Target</span>
                 </div>
-                <div className="text-base font-bold text-white font-mono">
+                <div className="text-sm font-bold text-white font-mono">
                   public.corpus_uploads
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5">
@@ -121,12 +114,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800/80">
+              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626]">
                 <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Shield className="w-4 h-4 text-indigo-400" />
+                  <Shield className="w-3.5 h-3.5 text-zinc-300" />
                   <span>Your Role</span>
                 </div>
-                <div className="text-base font-bold text-white font-mono capitalize">
+                <div className="text-sm font-bold text-white font-mono capitalize">
                   {role} Access
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5">
@@ -152,16 +145,14 @@ export const App: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-600">
-        <p>Craftly Corpus Generator • Supabase Auth, Storage & RLS Ingestion</p>
+      <footer className="border-t border-[#262626] py-6 text-center text-xs text-zinc-500">
+        <p className="flex items-center justify-center space-x-1.5">
+          <span className="font-pacifico text-zinc-300 text-sm">Craftly</span>
+          <span>• Ingest Pipeline & Storage RLS</span>
+        </p>
       </footer>
-
-      {/* Supabase SQL Schema Modal */}
-      <SchemaModal
-        isOpen={isSchemaModalOpen}
-        onClose={() => setIsSchemaModalOpen(false)}
-      />
     </div>
   );
 };
+
 export default App;

@@ -8,20 +8,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#090d16',
-        surface: {
-          DEFAULT: '#0f172a',
-          lighter: '#1e293b',
-          darker: '#0a0f1d'
+        black: '#000000',
+        charcoal: {
+          900: '#0a0a0a',
+          800: '#121212',
+          700: '#1a1a1a',
         },
-        border: {
-          subtle: '#1e293b',
-          strong: '#334155',
-          accent: '#38bdf8'
-        }
       },
       fontFamily: {
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace']
+        pacifico: ['Pacifico', 'cursive'],
+        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        sans: ['Inter', 'system-ui', 'sans-serif'],
       }
     },
   },

@@ -4,35 +4,26 @@
 
 @layer base {
   body {
-    @apply bg-[#090d16] text-zinc-100 font-sans antialiased;
+    @apply bg-black text-zinc-100 font-sans antialiased;
     color-scheme: dark;
   }
 }
 
-/* Custom dark scrollbar */
+/* Custom dark scrollbar - monochrome */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 4px;
+  background: #262626;
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
-}
-
-/* Glow effects */
-.glow-emerald {
-  box-shadow: 0 0 25px -5px rgba(16, 185, 129, 0.25);
-}
-
-.glow-indigo {
-  box-shadow: 0 0 25px -5px rgba(99, 102, 241, 0.25);
+  background: #3f3f46;
 }
