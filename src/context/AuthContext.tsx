@@ -11,7 +11,7 @@ interface AuthContextType {
   role: UserRole;
   isConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null; user?: User | null }>;
+  signUp: (email: string, password: string, fullName: string, role?: UserRole) => Promise<{ error: Error | null; user?: User | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -209,7 +209,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+    fullName: string,
+    selectedRole: UserRole = 'contributor'
+  ) => {
     isSigningInRef.current = true;
     isExplicitSignOutRef.current = false;
     try {
@@ -220,7 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         options: {
           data: {
             full_name: trimmedName,
-            role: 'contributor',
+            role: selectedRole,
           },
         },
       });
@@ -232,8 +237,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (data.user && data.session) {
         setUser(data.user);
         setSession(data.session);
-        setProfile(createFallbackProfile(data.user));
-        fetchProfileSafely(data.user);
+        setProfile({
+          id: data.user.id,
+          email: data.user.email || email,
+          full_name: trimmedName,
+          role: selectedRole,
+          created_at: data.user.created_at,
+        });
+
+        // Safely upsert profile into public.profiles without blocking or signing out
+        try {
+          await supabase.from('profiles').upsert({
+            id: data.user.id,
+            full_name: trimmedName,
+            role: selectedRole,
+          });
+        } catch (profileErr) {
+          console.warn('Profile upsert warning during signup (session preserved):', profileErr);
+        }
       }
 
       return { error: null, user: data.user };

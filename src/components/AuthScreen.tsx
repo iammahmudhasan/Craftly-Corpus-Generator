@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Lock, Mail, User, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
+import type { UserRole } from '../types/database';
+import { Lock, Mail, User, Shield, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
 
 export const AuthScreen: React.FC = () => {
   const { signIn, signUp, isConfigured } = useAuth();
@@ -9,6 +10,7 @@ export const AuthScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [selectedRole, setSelectedRole] = useState<UserRole>('contributor');
   const [showPassword, setShowPassword] = useState(false);
   
   const [loading, setLoading] = useState(false);
@@ -34,7 +36,7 @@ export const AuthScreen: React.FC = () => {
 
     try {
       if (isSignUp) {
-        const { error, user } = await signUp(email.trim(), password, fullName.trim());
+        const { error, user } = await signUp(email.trim(), password, fullName.trim(), selectedRole);
         if (error) {
           setErrorMessage(error.message || 'Failed to create account.');
         } else {
@@ -121,7 +123,11 @@ export const AuthScreen: React.FC = () => {
 
           <div className="mb-5 pb-3 border-b border-zinc-200">
             <h2 className="text-sm font-bold text-black tracking-tight">
-              {isSignUp ? 'Create Contributor Account' : 'Sign In to Workspace'}
+              {isSignUp
+                ? selectedRole === 'admin'
+                  ? 'Create Admin Account'
+                  : 'Create Contributor Account'
+                : 'Sign In to Workspace'}
             </h2>
             <p className="text-xs text-zinc-600 mt-1">
               {isSignUp
@@ -212,6 +218,52 @@ export const AuthScreen: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Account Role Selector (Create Account tab only) */}
+            {isSignUp && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+                  Account Role
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRole('contributor')}
+                    className={`p-3 rounded-lg text-left flex flex-col space-y-1 transition-all ${
+                      selectedRole === 'contributor'
+                        ? 'border-2 border-black bg-zinc-50'
+                        : 'border border-zinc-200 bg-white hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-1.5 font-bold text-xs text-black">
+                      <User className="w-3.5 h-3.5 text-black shrink-0" />
+                      <span>Contributor</span>
+                    </div>
+                    <span className="text-[10px] text-zinc-600 leading-tight">
+                      Uploads corpus.zip &amp; views own datasets
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRole('admin')}
+                    className={`p-3 rounded-lg text-left flex flex-col space-y-1 transition-all ${
+                      selectedRole === 'admin'
+                        ? 'border-2 border-black bg-zinc-50'
+                        : 'border border-zinc-200 bg-white hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-1.5 font-bold text-xs text-black">
+                      <Shield className="w-3.5 h-3.5 text-black shrink-0" />
+                      <span>Admin</span>
+                    </div>
+                    <span className="text-[10px] text-zinc-600 leading-tight">
+                      Full access across all contributor uploads
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"

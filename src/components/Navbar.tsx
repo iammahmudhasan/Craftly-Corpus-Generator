@@ -11,7 +11,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   adminViewMode = 'all',
   onAdminViewModeChange,
 }) => {
-  const { user, profile, role, signOut, isConfigured } = useAuth();
+  const { user, profile, role, signOut } = useAuth();
   const [logoError, setLogoError] = useState(false);
 
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Contributor';
@@ -68,18 +68,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
-          {/* Connection status badge (Monochrome) */}
-          <div 
-            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border border-zinc-200 bg-[#FAFAFA] shrink-0 whitespace-nowrap"
-            title={isConfigured ? "Supabase Connected" : "Supabase Not Configured"}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${isConfigured ? 'bg-black' : 'bg-zinc-400'}`} />
-            <span className="text-zinc-800 hidden md:inline">{isConfigured ? 'Live' : 'No Config'}</span>
-          </div>
-
           {/* User profile & Role Badge with generous spacing */}
           {user && (
-            <div className="flex items-center space-x-3 pl-3 border-l border-zinc-200 min-w-0">
+            <div className={`flex items-center space-x-3 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3 sm:border-l sm:border-zinc-200' : ''}`}>
               <div className="flex items-center space-x-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-300 flex items-center justify-center text-xs font-bold text-black shrink-0">
                   {displayName.charAt(0).toUpperCase()}
