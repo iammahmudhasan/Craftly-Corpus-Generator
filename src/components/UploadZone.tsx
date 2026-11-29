@@ -200,18 +200,18 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   };
 
   return (
-    <div className="w-full bg-[#0a0a0a] border border-[#262626] rounded-xl p-6 sm:p-7 shadow-xl">
+    <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-[#262626]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
         <div>
-          <h2 className="text-lg font-bold text-white flex items-center space-x-2">
+          <h2 className="text-lg font-bold text-black flex items-center space-x-2">
             <span>Frictionless Corpus Ingestion</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-[#18181b] text-zinc-300 border border-zinc-700 uppercase shrink-0 whitespace-nowrap">
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-900 border border-zinc-300 uppercase shrink-0 whitespace-nowrap">
               .ZIP ONLY
             </span>
           </h2>
-          <p className="text-xs text-zinc-400 mt-1 font-sans">
-            Drop your raw or aggregated <code className="text-white font-mono bg-zinc-900 px-1 py-0.5 rounded">corpus.zip</code> archive. Storage path & RLS folder isolation are automated.
+          <p className="text-xs text-zinc-600 mt-1 font-sans">
+            Drop your raw or aggregated <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1 py-0.5 rounded">corpus.zip</code> archive. Storage path & RLS folder isolation are automated.
           </p>
         </div>
 
@@ -219,27 +219,27 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <button
           type="button"
           onClick={handleCreateMockZip}
-          className="inline-flex items-center space-x-1.5 text-xs text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg border border-[#262626] hover:border-zinc-500 bg-[#121212] transition-colors self-start sm:self-auto font-medium shrink-0 whitespace-nowrap"
+          className="inline-flex items-center space-x-1.5 text-xs text-zinc-800 hover:text-black px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 transition-colors self-start sm:self-auto font-medium shrink-0 whitespace-nowrap"
           title="Create a sample corpus.zip in memory to test"
         >
-          <FileArchive className="w-3.5 h-3.5 text-zinc-300" />
+          <FileArchive className="w-3.5 h-3.5 text-black" />
           <span>Use Sample corpus.zip</span>
         </button>
       </div>
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="mb-6 p-4 rounded-lg bg-[#18181b] border border-zinc-700 text-zinc-200 text-xs flex items-start space-x-3">
-          <ShieldAlert className="w-4 h-4 shrink-0 text-white mt-0.5" />
+        <div className="mb-6 p-4 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-start space-x-3">
+          <ShieldAlert className="w-4 h-4 shrink-0 text-black mt-0.5" />
           <div className="flex-1">
-            <strong className="block font-semibold text-white mb-0.5">
+            <strong className="block font-semibold text-black mb-0.5">
               Upload Failed / RLS Check
             </strong>
-            <p className="leading-relaxed text-zinc-300">{errorMessage}</p>
+            <p className="leading-relaxed text-zinc-700">{errorMessage}</p>
           </div>
           <button 
             onClick={() => setErrorMessage(null)}
-            className="text-zinc-400 hover:text-white"
+            className="text-zinc-500 hover:text-black"
           >
             <X className="w-4 h-4" />
           </button>
@@ -248,32 +248,32 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
       {/* Success Banner */}
       {successInfo && (
-        <div className="mb-6 p-4 rounded-lg bg-[#121212] border border-zinc-600 text-zinc-200 text-xs">
+        <div className="mb-6 p-4 rounded-lg bg-[#FAFAFA] border border-zinc-300 text-black text-xs">
           <div className="flex items-start justify-between">
             <div className="flex items-start space-x-3">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-white mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-black mt-0.5" />
               <div>
-                <strong className="block font-semibold text-white text-sm mb-1">
+                <strong className="block font-semibold text-black text-sm mb-1">
                   Corpus Archive Queued Successfully
                 </strong>
-                <p className="text-zinc-300 mb-2">
-                  <span className="font-mono text-white font-semibold">{successInfo.filename}</span> ({successInfo.size}) has been verified and stored in <span className="font-mono text-zinc-300">{BUCKET_NAME}</span>.
+                <p className="text-zinc-700 mb-2">
+                  <span className="font-mono text-black font-semibold">{successInfo.filename}</span> ({successInfo.size}) has been verified and stored in <span className="font-mono text-zinc-800">{BUCKET_NAME}</span>.
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-zinc-800 font-mono text-[11px] text-zinc-400">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-zinc-200 font-mono text-[11px] text-zinc-600">
                   <div>
                     <span className="text-zinc-500">Batch ID:</span>{' '}
-                    <span className="text-white">{successInfo.batchId}</span>
+                    <span className="text-black font-semibold">{successInfo.batchId}</span>
                   </div>
                   <div className="truncate">
                     <span className="text-zinc-500">Storage Path:</span>{' '}
-                    <span className="text-white" title={successInfo.storagePath}>{successInfo.storagePath}</span>
+                    <span className="text-black font-semibold" title={successInfo.storagePath}>{successInfo.storagePath}</span>
                   </div>
                 </div>
               </div>
             </div>
             <button 
               onClick={() => setSuccessInfo(null)}
-              className="text-zinc-400 hover:text-white"
+              className="text-zinc-500 hover:text-black"
             >
               <X className="w-4 h-4" />
             </button>
@@ -289,10 +289,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         onClick={() => !selectedFile && fileInputRef.current?.click()}
         className={`relative border border-dashed rounded-xl p-8 sm:p-12 text-center transition-all ${
           isDragging
-            ? 'border-white bg-[#18181b]'
+            ? 'border-black bg-zinc-100'
             : selectedFile
-            ? 'border-zinc-500 bg-[#000000] cursor-default'
-            : 'border-[#262626] hover:border-zinc-500 bg-[#121212]/60 hover:bg-[#121212] cursor-pointer'
+            ? 'border-zinc-400 bg-white cursor-default'
+            : 'border-zinc-300 hover:border-zinc-500 bg-[#FAFAFA] hover:bg-zinc-100/70 cursor-pointer'
         }`}
       >
         <input
@@ -306,43 +306,43 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         {!selectedFile ? (
           <div className="flex flex-col items-center justify-center space-y-3">
             <div className={`p-3.5 rounded-xl transition-all ${
-              isDragging ? 'bg-white text-black' : 'bg-[#18181b] text-white border border-zinc-800'
+              isDragging ? 'bg-black text-white' : 'bg-white text-black border border-zinc-200 shadow-xs'
             }`}>
               <UploadCloud className="w-8 h-8" />
             </div>
 
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-white">
-                Drag & drop your <span className="font-mono bg-zinc-900 px-1.5 py-0.5 rounded text-white">corpus.zip</span> here
+              <p className="text-sm font-semibold text-black">
+                Drag & drop your <span className="font-mono bg-zinc-200/70 px-1.5 py-0.5 rounded text-black">corpus.zip</span> here
               </p>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-zinc-600">
                 or click to browse your local file system
               </p>
             </div>
 
-            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-[11px] font-mono text-zinc-400 bg-black border border-zinc-800">
-              <FolderLock className="w-3.5 h-3.5 text-zinc-300" />
-              <span>Strict RLS Path: <code className="text-zinc-200">{user?.id?.slice(0, 8)}.../timestamp_corpus.zip</code></span>
+            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-[11px] font-mono text-zinc-600 bg-white border border-zinc-200">
+              <FolderLock className="w-3.5 h-3.5 text-black" />
+              <span>Strict RLS Path: <code className="text-black font-semibold">{user?.id?.slice(0, 8)}.../timestamp_corpus.zip</code></span>
             </div>
           </div>
         ) : (
           /* Selected File View */
           <div className="flex flex-col items-center justify-center space-y-4 py-2">
-            <div className="p-3.5 rounded-xl bg-white text-black">
+            <div className="p-3.5 rounded-xl bg-black text-white">
               <FileArchive className="w-8 h-8" />
             </div>
 
             <div className="text-center">
               <div className="flex items-center justify-center space-x-2">
-                <span className="text-base font-bold text-white font-mono">
+                <span className="text-base font-bold text-black font-mono">
                   {selectedFile.name}
                 </span>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">
+                <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-200 font-mono">
                   {formatBytes(selectedFile.size)}
                 </span>
               </div>
-              <p className="text-xs text-zinc-300 mt-1 flex items-center justify-center space-x-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+              <p className="text-xs text-zinc-700 mt-1 flex items-center justify-center space-x-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-black" />
                 <span>Archive verified & ready for ingest</span>
               </p>
             </div>
@@ -350,13 +350,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             {/* Upload progress bar if uploading */}
             {isUploading && (
               <div className="w-full max-w-xs mt-3 space-y-1.5">
-                <div className="flex justify-between text-xs text-zinc-400 font-mono">
+                <div className="flex justify-between text-xs text-zinc-600 font-mono">
                   <span>Uploading to corpus-archives...</span>
-                  <span className="text-white">{uploadProgress}%</span>
+                  <span className="text-black font-semibold">{uploadProgress}%</span>
                 </div>
-                <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-white transition-all duration-300"
+                    className="h-full bg-black transition-all duration-300"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
@@ -369,7 +369,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 type="button"
                 onClick={clearSelectedFile}
                 disabled={isUploading}
-                className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-white bg-[#18181b] hover:bg-zinc-800 border border-zinc-700 transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-700 hover:text-black bg-white hover:bg-zinc-50 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 Change File
               </button>
@@ -378,11 +378,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 type="button"
                 onClick={handleUpload}
                 disabled={isUploading}
-                className="px-6 py-2 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-200 shadow-md flex items-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                className="px-6 py-2 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm flex items-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
               >
                 {isUploading ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                     <span>Ingesting Archive...</span>
                   </>
                 ) : (
@@ -398,13 +398,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       </div>
 
       {/* Subtle Metadata Accordion (Collapsed by default) */}
-      <div className="mt-5 pt-4 border-t border-[#262626]">
+      <div className="mt-5 pt-4 border-t border-zinc-200">
         <button
           type="button"
           onClick={() => setShowMetadata(!showMetadata)}
-          className="inline-flex items-center space-x-2 text-xs font-medium text-zinc-400 hover:text-white transition-colors"
+          className="inline-flex items-center space-x-2 text-xs font-medium text-zinc-600 hover:text-black transition-colors"
         >
-          <Sliders className="w-3.5 h-3.5 text-zinc-400" />
+          <Sliders className="w-3.5 h-3.5 text-zinc-600" />
           <span>{showMetadata ? 'Hide' : 'Show'} Optional Dataset Metadata</span>
           <span className="text-[10px] text-zinc-500 font-mono">
             ({datasetName} • {modelVersion})
@@ -412,9 +412,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         </button>
 
         {showMetadata && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-black border border-[#262626]">
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200">
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 mb-1">
                 Dataset Name
               </label>
               <input
@@ -422,7 +422,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 value={datasetName}
                 onChange={(e) => setDatasetName(e.target.value)}
                 placeholder="default-corpus"
-                className="w-full bg-[#121212] border border-[#262626] focus:border-white focus:ring-1 focus:ring-white rounded-lg px-3 py-2 text-xs text-white font-mono transition-colors"
+                className="w-full bg-white border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black font-mono transition-colors"
               />
               <p className="text-[10px] text-zinc-500 mt-1">
                 Logical partition for your training or evaluation set.
@@ -430,7 +430,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 mb-1">
                 Model Version
               </label>
               <input
@@ -438,7 +438,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 value={modelVersion}
                 onChange={(e) => setModelVersion(e.target.value)}
                 placeholder="v1.0"
-                className="w-full bg-[#121212] border border-[#262626] focus:border-white focus:ring-1 focus:ring-white rounded-lg px-3 py-2 text-xs text-white font-mono transition-colors"
+                className="w-full bg-white border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black font-mono transition-colors"
               />
               <p className="text-[10px] text-zinc-500 mt-1">
                 Target architecture or version tag for downstream processing.

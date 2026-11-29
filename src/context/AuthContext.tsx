@@ -24,35 +24,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const isMounted = useRef(true);
+  const isSigningInRef = useRef(false);
+  const isExplicitSignOutRef = useRef(false);
 
-  // Generate a resilient fallback profile from user metadata or email
+  // Resilient fallback profile from user metadata or email
   const createFallbackProfile = (u: User): UserProfile => ({
     id: u.id,
     email: u.email || null,
-    full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Member',
-    role: (u.user_metadata?.role as UserRole) || 'contributor',
+    full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Contributor',
+    role: u.user_metadata?.role === 'admin' ? 'admin' : 'contributor',
     created_at: u.created_at,
   });
 
-  // Safely attempt to fetch public.profiles without ever blocking or signing out
+  // Safely fetch public.profiles (full_name, role) without ever blocking or clearing session
   const fetchProfileSafely = async (currentUser: User) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, email, full_name, role, avatar_url, created_at, updated_at')
         .eq('id', currentUser.id)
         .maybeSingle();
 
       if (error) {
-        console.warn('Profile fetch warning (fallback remains active):', error.message);
+        console.warn('Profile fetch warning (keeping active session & fallback profile):', error.message);
         return;
       }
 
       if (data && isMounted.current) {
-        setProfile(data as UserProfile);
+        const row = data as Partial<UserProfile>;
+        setProfile({
+          id: currentUser.id,
+          email: row.email || currentUser.email || null,
+          full_name: row.full_name || currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Contributor',
+          role: row.role === 'admin' ? 'admin' : 'contributor',
+          avatar_url: row.avatar_url || null,
+          created_at: row.created_at || currentUser.created_at,
+          updated_at: row.updated_at,
+        });
       }
     } catch (err) {
-      console.warn('Profile fetch caught error (fallback remains active):', err);
+      console.warn('Profile fetch caught error (keeping active session & fallback profile):', err);
     }
   };
 
@@ -79,14 +90,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const initialSession = data?.session ?? null;
 
-        if (isMounted.current) {
-          if (initialSession?.user) {
-            setSession(initialSession);
-            setUser(initialSession.user);
-            setProfile(createFallbackProfile(initialSession.user));
-            // Enrich profile in background
-            fetchProfileSafely(initialSession.user);
-          }
+        if (isMounted.current && initialSession?.user) {
+          setSession(initialSession);
+          setUser(initialSession.user);
+          setProfile((prev) =>
+            prev && prev.id === initialSession.user.id
+              ? prev
+              : createFallbackProfile(initialSession.user)
+          );
+          fetchProfileSafely(initialSession.user);
         }
       } catch (err) {
         console.warn('Initial session resolution fallback:', err);
@@ -106,8 +118,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { data } = supabase.auth.onAuthStateChange(async (event, newSession) => {
         if (!isMounted.current) return;
 
-        // ONLY wipe state on explicit user signout event
         if (event === 'SIGNED_OUT') {
+          // Ignore spurious SIGNED_OUT events while actively signing in
+          if (isSigningInRef.current) {
+            return;
+          }
+
+          if (isExplicitSignOutRef.current) {
+            isExplicitSignOutRef.current = false;
+            setUser(null);
+            setSession(null);
+            setProfile(null);
+            setLoading(false);
+            return;
+          }
+
+          // Verify whether a valid session truly does not exist before clearing state
+          try {
+            const { data: checkData } = await supabase.auth.getSession();
+            if (checkData?.session?.user) {
+              setSession(checkData.session);
+              setUser(checkData.session.user);
+              return;
+            }
+          } catch {
+            // Fall through if check fails
+          }
+
           setUser(null);
           setSession(null);
           setProfile(null);
@@ -141,6 +178,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signIn = async (email: string, password: string) => {
+    isSigningInRef.current = true;
+    isExplicitSignOutRef.current = false;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
@@ -155,19 +194,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(data.user);
         setSession(data.session);
         setProfile(createFallbackProfile(data.user));
-        // Enrich profile in background without awaiting or blocking
+        // Enrich profile in background without ever blocking login
         fetchProfileSafely(data.user);
       }
 
       return { error: null };
     } catch (err) {
       return { error: err as Error };
+    } finally {
+      // Short grace period so any stale SIGNED_OUT race cannot wipe the fresh sign-in
+      setTimeout(() => {
+        isSigningInRef.current = false;
+      }, 500);
     }
   };
 
   const signUp = async (email: string, password: string, fullName: string) => {
+    isSigningInRef.current = true;
+    isExplicitSignOutRef.current = false;
     try {
-      const trimmedName = fullName.trim() || email.split('@')[0] || 'Member';
+      const trimmedName = fullName.trim() || email.split('@')[0] || 'Contributor';
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -193,10 +239,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error: null, user: data.user };
     } catch (err) {
       return { error: err as Error };
+    } finally {
+      setTimeout(() => {
+        isSigningInRef.current = false;
+      }, 500);
     }
   };
 
   const signOut = async () => {
+    isExplicitSignOutRef.current = true;
     try {
       await supabase.auth.signOut();
     } catch (err) {

@@ -59,34 +59,34 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-5rem)] flex items-center justify-center p-4 sm:p-6 lg:p-8">
+    <div className="min-h-[calc(100vh-5rem)] flex items-center justify-center p-4 sm:p-6 lg:p-8 bg-white">
       <div className="w-full max-w-sm">
         {/* Branding: ONLY "Craftly" in Pacifico font */}
         <div className="text-center mb-7">
-          <h1 className="text-4xl sm:text-5xl font-normal text-white font-pacifico tracking-wide select-none">
+          <h1 className="text-4xl sm:text-5xl font-normal text-black font-pacifico tracking-wide select-none">
             Craftly
           </h1>
         </div>
 
         {/* Warning if Supabase is unconfigured */}
         {!isConfigured && (
-          <div className="mb-6 p-4 rounded-lg bg-[#121212] border border-zinc-700 text-zinc-300 text-xs leading-relaxed">
+          <div className="mb-6 p-4 rounded-lg bg-[#FAFAFA] border border-zinc-300 text-zinc-800 text-xs leading-relaxed">
             <div className="flex items-start space-x-2.5">
-              <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-black shrink-0 mt-0.5" />
               <div>
-                <strong className="font-semibold block text-white mb-1">
+                <strong className="font-semibold block text-black mb-1">
                   Supabase Config Required
                 </strong>
-                Please set <code className="bg-zinc-900 px-1.5 py-0.5 rounded text-white font-mono">VITE_SUPABASE_URL</code> and <code className="bg-zinc-900 px-1.5 py-0.5 rounded text-white font-mono">VITE_SUPABASE_ANON_KEY</code> in <code className="text-zinc-200">.env</code>.
+                Please set <code className="bg-zinc-200 px-1.5 py-0.5 rounded text-black font-mono">VITE_SUPABASE_URL</code> and <code className="bg-zinc-200 px-1.5 py-0.5 rounded text-black font-mono">VITE_SUPABASE_ANON_KEY</code> in <code className="text-black font-mono">.env</code>.
               </div>
             </div>
           </div>
         )}
 
         {/* Auth Card */}
-        <div className="bg-[#0a0a0a] border border-[#262626] rounded-xl p-6 sm:p-7 shadow-2xl">
+        <div className="bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
           {/* Tab Selector: Sign In vs Create Account */}
-          <div className="grid grid-cols-2 p-1 bg-[#121212] rounded-lg border border-[#262626] mb-6">
+          <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg border border-zinc-200 mb-6">
             <button
               type="button"
               onClick={() => {
@@ -96,8 +96,8 @@ export const AuthScreen: React.FC = () => {
               }}
               className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
                 !isSignUp
-                  ? 'bg-white text-black shadow-sm font-bold'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-black text-white shadow-sm'
+                  : 'text-zinc-600 hover:text-black'
               }`}
             >
               Sign In
@@ -111,19 +111,19 @@ export const AuthScreen: React.FC = () => {
               }}
               className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
                 isSignUp
-                  ? 'bg-white text-black shadow-sm font-bold'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'bg-black text-white shadow-sm'
+                  : 'text-zinc-600 hover:text-black'
               }`}
             >
               Create Account
             </button>
           </div>
 
-          <div className="mb-5 pb-3 border-b border-[#262626]">
-            <h2 className="text-sm font-bold text-white tracking-tight">
+          <div className="mb-5 pb-3 border-b border-zinc-200">
+            <h2 className="text-sm font-bold text-black tracking-tight">
               {isSignUp ? 'Create Contributor Account' : 'Sign In to Workspace'}
             </h2>
-            <p className="text-xs text-zinc-400 mt-1">
+            <p className="text-xs text-zinc-600 mt-1">
               {isSignUp
                 ? 'Register your account to begin uploading corpus archives.'
                 : 'Enter your credentials to access the corpus upload pipeline.'}
@@ -132,15 +132,15 @@ export const AuthScreen: React.FC = () => {
 
           {/* Feedback messages */}
           {errorMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-[#18181b] border border-zinc-700 text-zinc-200 text-xs flex items-center space-x-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 text-white" />
+            <div className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 text-black" />
               <span className="leading-snug">{errorMessage}</span>
             </div>
           )}
 
           {successMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-[#121212] border border-zinc-600 text-zinc-200 text-xs flex items-center space-x-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-white" />
+            <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
               <span className="leading-snug">{successMessage}</span>
             </div>
           )}
@@ -149,7 +149,7 @@ export const AuthScreen: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
                   Full Name
                 </label>
                 <div className="relative">
@@ -159,14 +159,14 @@ export const AuthScreen: React.FC = () => {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Alex Rivera"
-                    className="w-full bg-[#121212] border border-[#262626] focus:border-white focus:ring-1 focus:ring-white rounded-lg pl-9 pr-3 py-2.5 text-xs text-white placeholder-zinc-500 transition-colors"
+                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-800 mb-1.5">
                 Email Address
               </label>
               <div className="relative">
@@ -178,13 +178,13 @@ export const AuthScreen: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@craftly.internal"
-                  className="w-full bg-[#121212] border border-[#262626] focus:border-white focus:ring-1 focus:ring-white rounded-lg pl-9 pr-3 py-2.5 text-xs text-white placeholder-zinc-500 transition-colors"
+                  className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label className="block text-xs font-medium text-zinc-800 mb-1.5">
                 Password
               </label>
               <div className="relative">
@@ -195,14 +195,14 @@ export const AuthScreen: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full bg-[#121212] border border-[#262626] focus:border-white focus:ring-1 focus:ring-white rounded-lg pl-9 pr-10 py-2.5 text-xs text-white placeholder-zinc-500 transition-colors"
+                  className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                 />
                 {/* Password Show / Hide Toggle Button */}
                 <button
                   type="button"
                   aria-label="Toggle password visibility"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-white transition-colors rounded focus:outline-none focus:ring-1 focus:ring-white"
+                  className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-black transition-colors rounded focus:outline-none focus:ring-1 focus:ring-black"
                 >
                   {showPassword ? (
                     <EyeOff className="w-4 h-4" />
@@ -216,11 +216,11 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-2.5 px-4 rounded-lg font-semibold text-xs bg-white text-black hover:bg-zinc-200 shadow-md flex items-center justify-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+              className="w-full mt-2 py-2.5 px-4 rounded-lg font-semibold text-xs bg-black text-white hover:bg-zinc-800 shadow-sm flex items-center justify-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {loading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  <Loader2 className="w-4 h-4 animate-spin text-white" />
                   <span>{isSignUp ? 'Creating Account...' : 'Verifying Credentials...'}</span>
                 </>
               ) : (

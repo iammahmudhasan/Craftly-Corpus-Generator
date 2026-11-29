@@ -24,12 +24,12 @@ export const App: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center space-y-4">
-        <div className="h-12 w-12 rounded-xl bg-black border border-zinc-800 flex items-center justify-center shadow-2xl p-1">
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center space-y-4">
+        <div className="h-12 w-12 rounded-xl bg-black border border-zinc-200 flex items-center justify-center shadow-sm p-1">
           <img src="/craftly-logo.png" alt="Craftly" className="w-full h-full object-contain" />
         </div>
-        <div className="flex items-center space-x-2 text-xs font-mono text-zinc-400">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+        <div className="flex items-center space-x-2 text-xs font-mono text-zinc-600">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
           <span>INITIALIZING SESSION...</span>
         </div>
       </div>
@@ -37,7 +37,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-white text-zinc-900 flex flex-col font-sans">
       {/* Top Navigation Bar */}
       <Navbar
         adminViewMode={adminViewMode}
@@ -51,23 +51,23 @@ export const App: React.FC = () => {
         ) : (
           <div className="space-y-7 animate-in fade-in duration-200">
             {/* Contributor / Admin Status Hero */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#0a0a0a] border border-[#262626] shadow-xl">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate max-w-xl">
-                    Welcome back, {profile?.full_name || user.email?.split('@')[0]}
+                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate max-w-xl">
+                    Welcome back, {profile?.full_name || user.email?.split('@')[0] || 'Contributor'}
                   </span>
                   {role === 'admin' ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black shrink-0 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0 whitespace-nowrap">
                       Admin Mode
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-[#18181b] text-zinc-300 border border-zinc-700 shrink-0 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black border border-zinc-300 shrink-0 whitespace-nowrap">
                       Contributor
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-zinc-400 mt-1 max-w-2xl leading-relaxed">
+                <p className="text-xs text-zinc-600 mt-1 max-w-2xl leading-relaxed">
                   {role === 'admin'
                     ? 'You have administrative oversight to monitor all contributor corpus archives, review queue health, and download ZIPs.'
                     : 'Upload your corpus.zip directly. Files are strictly organized into your isolated storage path under multi-tenant RLS.'}
@@ -75,12 +75,12 @@ export const App: React.FC = () => {
               </div>
 
               {/* RLS Security Pill */}
-              <div className="flex items-center space-x-3 p-3 rounded-lg bg-[#121212] border border-[#262626] shrink-0 whitespace-nowrap">
-                <div className="p-2 rounded-md bg-[#18181b] text-white border border-zinc-800 shrink-0">
+              <div className="flex items-center space-x-3 p-3 rounded-lg bg-white border border-zinc-200 shrink-0 whitespace-nowrap shadow-xs">
+                <div className="p-2 rounded-md bg-zinc-100 text-black border border-zinc-200 shrink-0">
                   <Lock className="w-4 h-4" />
                 </div>
                 <div className="text-left font-mono text-[11px] min-w-0">
-                  <div className="text-white font-semibold truncate">Bucket: corpus-archives</div>
+                  <div className="text-black font-semibold truncate">Bucket: corpus-archives</div>
                   <div className="text-zinc-500 truncate">Storage RLS: auth.uid() Isolated</div>
                 </div>
               </div>
@@ -88,12 +88,12 @@ export const App: React.FC = () => {
 
             {/* Quick Metrics Bar */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <HardDrive className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
+                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
+                  <HardDrive className="w-3.5 h-3.5 text-black shrink-0" />
                   <span className="truncate">Bucket Policy</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono truncate">
+                <div className="text-sm font-bold text-black font-mono truncate">
                   Private (corpus-archives)
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
@@ -101,12 +101,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Cpu className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
+                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
+                  <Cpu className="w-3.5 h-3.5 text-black shrink-0" />
                   <span className="truncate">Ingest Target</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono truncate">
+                <div className="text-sm font-bold text-black font-mono truncate">
                   public.corpus_uploads
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
@@ -114,12 +114,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#0a0a0a] border border-[#262626] min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-400 text-xs mb-1">
-                  <Shield className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
+                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
+                  <Shield className="w-3.5 h-3.5 text-black shrink-0" />
                   <span className="truncate">Your Role</span>
                 </div>
-                <div className="text-sm font-bold text-white font-mono capitalize truncate">
+                <div className="text-sm font-bold text-black font-mono capitalize truncate">
                   {role} Access
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
@@ -145,9 +145,9 @@ export const App: React.FC = () => {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-[#262626] py-6 text-center text-xs text-zinc-500">
+      <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-500">
         <p className="flex items-center justify-center space-x-1.5">
-          <span className="font-pacifico text-zinc-300 text-sm select-none">Craftly</span>
+          <span className="font-pacifico text-black text-sm select-none">Craftly</span>
           <span>• Ingest Pipeline & Storage RLS</span>
         </p>
       </footer>

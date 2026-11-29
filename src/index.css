@@ -4,26 +4,26 @@
 
 @layer base {
   body {
-    @apply bg-black text-zinc-100 font-sans antialiased;
-    color-scheme: dark;
+    @apply bg-white text-zinc-900 font-sans antialiased;
+    color-scheme: light;
   }
 }
 
-/* Custom dark scrollbar - monochrome */
+/* Custom light monochrome scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #000000;
+  background: #ffffff;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #262626;
+  background: #d4d4d8;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #a1a1aa;
 }
