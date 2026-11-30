@@ -3,6 +3,26 @@ import { useAuth } from '../context/AuthContext';
 import type { UserRole } from '../types/database';
 import { Lock, Mail, User, Shield, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
 
+function formatAuthError(err: unknown, fallback: string): string {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || '')
+      : '';
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || lower.includes('429')) {
+    return "Supabase email rate limit exceeded (built-in mailer allows ~2–4 emails/hr). Disable 'Confirm email' in Supabase Dashboard (Authentication → Providers → Email) or add the user in Authentication → Users.";
+  }
+
+  if (lower.includes('already registered') || lower.includes('user already exists')) {
+    return 'An account with this email already exists. Please switch to Sign In.';
+  }
+
+  return raw || fallback;
+}
+
 export const AuthScreen: React.FC = () => {
   const { signIn, signUp, isConfigured } = useAuth();
   
@@ -38,7 +58,7 @@ export const AuthScreen: React.FC = () => {
       if (isSignUp) {
         const { error, user } = await signUp(email.trim(), password, fullName.trim(), selectedRole);
         if (error) {
-          setErrorMessage(error.message || 'Failed to create account.');
+          setErrorMessage(formatAuthError(error, 'Failed to create account.'));
         } else {
           setSuccessMessage(
             user?.confirmed_at
@@ -50,21 +70,21 @@ export const AuthScreen: React.FC = () => {
       } else {
         const { error } = await signIn(email.trim(), password);
         if (error) {
-          setErrorMessage(error.message || 'Invalid email or password.');
+          setErrorMessage(formatAuthError(error, 'Invalid email or password.'));
         }
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Authentication failed.');
+      setErrorMessage(formatAuthError(err, 'Authentication failed.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-5rem)] flex items-center justify-center p-4 sm:p-6 lg:p-8 bg-white">
-      <div className="w-full max-w-sm">
+    <div className="min-h-[calc(100vh-5rem)] flex justify-center px-4 py-6 sm:px-6 bg-white">
+      <div className="w-full max-w-sm my-auto">
         {/* Branding: ONLY "Craftly" in Pacifico font */}
-        <div className="text-center mb-7">
+        <div className="text-center mb-5">
           <h1 className="text-4xl sm:text-5xl font-normal text-black font-pacifico tracking-wide select-none">
             Craftly
           </h1>
