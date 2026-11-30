@@ -107,6 +107,33 @@ export const CliAccessCard: React.FC = () => {
     },
   ];
 
+  const referenceSteps = [
+    {
+      id: 'ref-curl',
+      num: '1',
+      title: 'Invoke via curl (corpus-api / corpus-cli)',
+      description:
+        'Use Authorization: Bearer <YOUR_CLI_KEY> (cfk_live_...) with actions like ?action=stats, ?action=list&after_seq=100, or ?action=latest. You may include -H "apikey: <SUPABASE_ANON_KEY>" if required; verify_jwt = false lets your Craftly key authenticate inside the function.',
+      code: `curl -s \\\n  -H "Authorization: Bearer cfk_live_<YOUR_CLI_KEY>" \\\n  "${apiBaseUrl}?action=stats"\n\ncurl -s \\\n  -H "Authorization: Bearer cfk_live_<YOUR_CLI_KEY>" \\\n  -H "apikey: <SUPABASE_ANON_KEY>" \\\n  "${apiBaseUrl}?action=list&after_seq=100"`,
+    },
+    {
+      id: 'ref-sdk',
+      num: '2',
+      title: 'Invoke via fetch (JS) & urllib (Python)',
+      description:
+        'Replace publishable placeholder keys with your Craftly CLI key (cfk_live_...) when calling corpus-api or corpus-cli programmatically.',
+      code: `// JavaScript / TypeScript (fetch)\nconst res = await fetch("${apiBaseUrl}?action=latest", {\n  headers: {\n    Authorization: "Bearer cfk_live_<YOUR_CLI_KEY>",\n    // Optional if calling Supabase gateway with anon apikey:\n    // apikey: "<SUPABASE_ANON_KEY>",\n  },\n});\nconst latest = await res.json();\n\n# Python (urllib)\nimport json, urllib.request\nreq = urllib.request.Request(\n    "${apiBaseUrl}?action=list&after_seq=100",\n    headers={"Authorization": "Bearer cfk_live_<YOUR_CLI_KEY>"},\n)\ndata = json.loads(urllib.request.urlopen(req).read().decode())`,
+    },
+    {
+      id: 'ref-local-cli',
+      num: '3',
+      title: 'Develop locally — Supabase Edge Function CLI',
+      description:
+        'Download, deploy with --no-verify-jwt (matching verify_jwt = false in supabase/config.toml), or remove the corpus-api function.',
+      code: `supabase functions download corpus-api\nsupabase functions deploy corpus-api --no-verify-jwt\nsupabase functions delete corpus-api`,
+    },
+  ];
+
   const guideSteps = [
     {
       id: 'step-1',
@@ -701,6 +728,23 @@ print("Synced verified batches:", len(state["batches"]))`;
         </div>
 
         {renderGuideSteps(restApiSteps)}
+      </div>
+
+      {/* Function Invoke & Local CLI Reference (Admin Only) */}
+      <div className="mt-6 pt-6 border-t border-zinc-200 space-y-4">
+        <div>
+          <div className="flex items-center space-x-2">
+            <Terminal className="w-4 h-4 text-black shrink-0" />
+            <h3 className="text-sm font-bold text-black tracking-tight">
+              Function Invoke &amp; Local CLI Reference (Admin Only)
+            </h3>
+          </div>
+          <p className="text-xs text-zinc-600 mt-1">
+            Invoke <code className="font-mono text-black">corpus-api</code> or <code className="font-mono text-black">corpus-cli</code> using <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code> (optional <code className="font-mono text-black">apikey</code> header supported; <code className="font-mono text-black">verify_jwt = false</code> in <code className="font-mono text-black">supabase/config.toml</code>).
+          </p>
+        </div>
+
+        {renderGuideSteps(referenceSteps)}
       </div>
     </div>
   );
