@@ -94,55 +94,70 @@ export const CliAccessCard: React.FC = () => {
       num: '3',
       title: 'Step 3: Download the Latest Corpus',
       description:
-        'Fetch and download the newest corpus.zip directly without opening the browser.',
-      code: `URL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=latest" | jq -r '.download_url')\ncurl -L "$URL" -o latest_corpus.zip`,
+        'Fetch and save the highest published serial directly as corpus_000001.zip, corpus_000002.zip, etc.',
+      code: `META=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=latest")\nURL=$(echo "$META" | jq -r '.download_url')\nOUT=$(echo "$META" | jq -r '.filename // ("corpus_" + ((.corpus_seq | tostring) | if length < 6 then ("000000" + .)[-6:] else . end) + ".zip")')\ncurl -L "$URL" -o "$OUT"`,
     },
     {
       id: 'step-4',
       num: '4',
-      title: 'Step 4: Sync Only New Corpora (Cursor + Verified batch_id)',
+      title: 'Step 4: Sync New Corpora (Serial Cursor + SHA-256 Verified)',
       description:
-        'Walk all pages via next_cursor and record each batch_id in synced_batches.txt only after size and ZIP integrity verify.',
-      code: `touch synced_batches.txt\nCURSOR=""\nwhile : ; do\n  QUERY="action=list&order=asc&limit=100"\n  [ -n "$CURSOR" ] && QUERY="$QUERY&cursor=$CURSOR"\n  RESP=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?$QUERY")\n  echo "$RESP" | jq -r '.archives[] | "\\(.batch_id) \\(.file_size_bytes)"' | while read -r ID BYTES; do\n    [ -z "$ID" ] && continue\n    grep -qxF "$ID" synced_batches.txt && continue\n    DL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=download&batch_id=$ID" | jq -r '.download_url')\n    curl -sL "$DL" -o "corpus_\${ID}.zip"\n    ACTUAL=$(wc -c < "corpus_\${ID}.zip" | tr -d ' ')\n    if [ "$ACTUAL" = "$BYTES" ] && unzip -tq "corpus_\${ID}.zip" >/dev/null 2>&1; then\n      echo "$ID" >> synced_batches.txt\n    else\n      rm -f "corpus_\${ID}.zip"\n    fi\n  done\n  CURSOR=$(echo "$RESP" | jq -r '.next_cursor // empty')\n  [ -z "$CURSOR" ] && break\ndone`,
+        'Pages by serial using next_cursor, saves corpus_000001.zip..., skips batches verified by batch_id & SHA-256, and advances cursor only after the whole page saves.',
+      code: `touch synced_batches.txt cursor.state\nCURSOR=$(cat cursor.state)\nwhile : ; do\n  QUERY="action=list&limit=100"\n  [ -n "$CURSOR" ] && QUERY="$QUERY&cursor=$CURSOR"\n  RESP=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?$QUERY")\n  PAGE_OK=1\n  for row in $(echo "$RESP" | jq -r '.archives[] | [.batch_id, (.corpus_seq | tostring), (.sha256 // ""), (.file_size_bytes | tostring)] | @tsv' | tr '\\t' ','); do\n    IFS=',' read -r ID SEQ EXPECTED_SHA BYTES <<< "$row"\n    OUT=$(printf "corpus_%06d.zip" "$SEQ")\n    if grep -q "^\${ID}:" synced_batches.txt && [ -f "$OUT" ]; then\n      RECORDED_SHA=$(grep "^\${ID}:" synced_batches.txt | tail -n1 | cut -d: -f2)\n      DISK_SHA=$(sha256sum "$OUT" | awk '{print $1}')\n      if [ "$DISK_SHA" = "$RECORDED_SHA" ] && { [ -z "$EXPECTED_SHA" ] || [ "$DISK_SHA" = "$EXPECTED_SHA" ]; }; then\n        continue\n      fi\n    fi\n    META=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=download&batch_id=$ID")\n    DL=$(echo "$META" | jq -r '.download_url')\n    META_SHA=$(echo "$META" | jq -r '.sha256 // empty')\n    curl -sL "$DL" -o "\${OUT}.part" && ACTUAL=$(wc -c < "\${OUT}.part" | tr -d ' ') && DISK_SHA=$(sha256sum "\${OUT}.part" | awk '{print $1}')\n    if [ "$ACTUAL" = "$BYTES" ] && { [ -z "$META_SHA" ] || [ "$DISK_SHA" = "$META_SHA" ]; } && unzip -tq "\${OUT}.part" >/dev/null 2>&1; then\n      mv "\${OUT}.part" "$OUT"\n      echo "\${ID}:\${DISK_SHA}" >> synced_batches.txt\n    else\n      rm -f "\${OUT}.part"; PAGE_OK=0; break\n    fi\n  done\n  [ "$PAGE_OK" -ne 1 ] && break\n  NEXT=$(echo "$RESP" | jq -r '.next_cursor // empty')\n  END_C=$(echo "$RESP" | jq -r '.end_cursor // empty')\n  [ -n "$NEXT" ] && echo "$NEXT" > cursor.state || { [ -n "$END_C" ] && echo "$END_C" > cursor.state; }\n  [ -z "$NEXT" ] && break\n  CURSOR="$NEXT"\ndone`,
     },
   ];
 
-  const modalSnippet = `import os, json, pathlib, zipfile, urllib.request
+  const modalSnippet = `import os, json, hashlib, pathlib, zipfile, urllib.request
 
 CORPUS_URL = os.environ["CORPUS_URL"].rstrip("/")
 CLI_KEY = os.environ["CLI_KEY"]
-STATE_FILE = pathlib.Path("/tmp/synced_batches.txt")
+STATE_FILE = pathlib.Path("/tmp/craftly_state.json")
 OUT_DIR = pathlib.Path("/tmp/corpus_data")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-seen = set(STATE_FILE.read_text().splitlines()) if STATE_FILE.exists() else set()
+state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"cursor": None, "batches": {}}
 
-cursor = None
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+cursor = state.get("cursor")
 while True:
-    qs = "action=list&order=asc&limit=100" + (f"&cursor={cursor}" if cursor else "")
+    qs = "action=list&limit=100" + (f"&cursor={cursor}" if cursor else "")
     req = urllib.request.Request(f"{CORPUS_URL}?{qs}", headers={"Authorization": f"Bearer {CLI_KEY}"})
     page = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
     for item in page.get("archives", []):
-        bid = item["batch_id"]
-        if bid in seen:
+        bid, seq = item["batch_id"], item["corpus_seq"]
+        zip_path = OUT_DIR / f"corpus_{seq:06d}.zip"
+        rec = state["batches"].get(bid)
+        if rec and zip_path.exists() and sha256_file(zip_path) == rec["sha256"] and (not item.get("sha256") or rec["sha256"] == item["sha256"]):
             continue
         dl_req = urllib.request.Request(f"{CORPUS_URL}?action=download&batch_id={bid}", headers={"Authorization": f"Bearer {CLI_KEY}"})
         meta = json.loads(urllib.request.urlopen(dl_req, timeout=30).read().decode())
-        zip_path = f"/tmp/corpus_{bid}.zip"
-        urllib.request.urlretrieve(meta["download_url"], zip_path)
-        if os.path.getsize(zip_path) != item["file_size_bytes"]:
-            raise RuntimeError(f"Size mismatch for {bid}")
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        part_path = zip_path.with_suffix(".zip.part")
+        urllib.request.urlretrieve(meta["download_url"], part_path)
+        actual_sha = sha256_file(part_path)
+        if os.path.getsize(part_path) != item["file_size_bytes"] or (meta.get("sha256") and actual_sha != meta["sha256"]):
+            part_path.unlink(missing_ok=True)
+            raise RuntimeError(f"Integrity mismatch for {bid}")
+        with zipfile.ZipFile(part_path, "r") as zf:
             if zf.testzip() is not None:
                 raise RuntimeError(f"Corrupt ZIP for {bid}")
-            zf.extractall(OUT_DIR)
-        seen.add(bid)
-        with STATE_FILE.open("a") as f:
-            f.write(bid + "\\n")
-    cursor = page.get("next_cursor")
-    if not cursor:
+            zf.extractall(OUT_DIR / f"corpus_{seq:06d}")
+        os.replace(part_path, zip_path)
+        state["batches"][bid] = {"corpus_seq": seq, "sha256": actual_sha, "filename": zip_path.name}
+        STATE_FILE.write_text(json.dumps(state))
+    next_c = page.get("next_cursor")
+    if next_c or page.get("end_cursor"):
+        state["cursor"] = next_c or page["end_cursor"]
+        STATE_FILE.write_text(json.dumps(state))
+    if not next_c:
         break
+    cursor = next_c
 
-print("Ready to train on synced batches:", len(seen))`;
+print("Synced verified batches:", len(state["batches"]))`;
 
   const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;

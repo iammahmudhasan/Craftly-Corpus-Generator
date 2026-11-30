@@ -299,6 +299,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             return;
           }
 
+          const fileBuffer = await item.file.arrayBuffer();
+          const digest = await crypto.subtle.digest('SHA-256', fileBuffer);
+          const fileSha256 = Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+
           const batchId = crypto.randomUUID();
           const uploadRecord = {
             batch_id: batchId,
@@ -306,17 +312,30 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             original_filename: item.file.name,
             storage_path: storagePath,
             file_size_bytes: item.file.size,
+            sha256: fileSha256,
             mime_type: item.file.type || 'application/zip',
             dataset_name: targetDataset,
             model_version: targetVersion,
             status: 'queued' as const,
           };
 
-          const { data: insertedRow, error: dbError } = await supabase
+          let { data: insertedRow, error: dbError } = await supabase
             .from('corpus_uploads')
             .insert([uploadRecord])
             .select('*')
             .single();
+
+          if (
+            dbError &&
+            (dbError.code === 'PGRST204' || dbError.message.toLowerCase().includes('sha256'))
+          ) {
+            const { sha256: _ignored, ...legacyRecord } = uploadRecord;
+            ({ data: insertedRow, error: dbError } = await supabase
+              .from('corpus_uploads')
+              .insert([legacyRecord])
+              .select('*')
+              .single());
+          }
 
           if (dbError) {
             const isUniqueViolation =

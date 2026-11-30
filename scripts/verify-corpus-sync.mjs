@@ -1,0 +1,591 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import zlib from 'node:zlib';
+
+import {
+  formatSerialFilename,
+  sha256BufferHex,
+  syncCorpus,
+  verifyZipBuffer,
+} from './craftly-corpus.mjs';
+
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buffer.length; i++) {
+    crc = CRC32_TABLE[(crc ^ buffer[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Builds a compact, valid deflate-compressed ZIP archive in memory (fast enough for 1,000+ archives).
+ */
+function buildValidZipBuffer(entryName, textContent) {
+  const nameBuf = Buffer.from(entryName, 'utf8');
+  const rawBuf = Buffer.from(textContent, 'utf8');
+  const compressedBuf = zlib.deflateRawSync(rawBuf);
+  const entryCrc = crc32(rawBuf);
+
+  const lfh = Buffer.alloc(30 + nameBuf.length);
+  lfh.writeUInt32LE(0x04034b50, 0);
+  lfh.writeUInt16LE(20, 4);
+  lfh.writeUInt16LE(0, 6);
+  lfh.writeUInt16LE(8, 8); // deflate
+  lfh.writeUInt16LE(0, 10);
+  lfh.writeUInt16LE(0, 12);
+  lfh.writeUInt32LE(entryCrc, 14);
+  lfh.writeUInt32LE(compressedBuf.length, 18);
+  lfh.writeUInt32LE(rawBuf.length, 22);
+  lfh.writeUInt16LE(nameBuf.length, 26);
+  lfh.writeUInt16LE(0, 28);
+  nameBuf.copy(lfh, 30);
+
+  const cdOffset = lfh.length + compressedBuf.length;
+  const cd = Buffer.alloc(46 + nameBuf.length);
+  cd.writeUInt32LE(0x02014b50, 0);
+  cd.writeUInt16LE(20, 4);
+  cd.writeUInt16LE(20, 6);
+  cd.writeUInt16LE(0, 8);
+  cd.writeUInt16LE(8, 10);
+  cd.writeUInt16LE(0, 12);
+  cd.writeUInt16LE(0, 14);
+  cd.writeUInt32LE(entryCrc, 16);
+  cd.writeUInt32LE(compressedBuf.length, 20);
+  cd.writeUInt32LE(rawBuf.length, 24);
+  cd.writeUInt16LE(nameBuf.length, 28);
+  cd.writeUInt16LE(0, 30);
+  cd.writeUInt16LE(0, 32);
+  cd.writeUInt16LE(0, 34);
+  cd.writeUInt16LE(0, 36);
+  cd.writeUInt32LE(0, 38);
+  cd.writeUInt32LE(0, 42);
+  nameBuf.copy(cd, 46);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([lfh, compressedBuf, cd, eocd]);
+}
+
+function encodeCursor(seq, order) {
+  return Buffer.from(JSON.stringify({ s: seq, o: order }), 'utf8').toString('base64url');
+}
+
+function decodeCursor(raw) {
+  if (/^\d+$/.test(raw)) return { s: Number(raw) };
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    return typeof parsed.s === 'number' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * In-memory corpus store mirroring schema.sql serial repair + trigger + corpus-cli Edge Function.
+ */
+class MockCorpusBackend {
+  constructor() {
+    this.rows = [];
+    this.blobs = new Map();
+    this.repairedMigrations = new Set();
+    this.downloadRequestsByBatch = new Map();
+    this.failOnceForSerial = null;
+  }
+
+  insertLegacyRaw({ batch_id, corpus_seq, status, created_at, buffer, original_filename }) {
+    const id = crypto.randomUUID();
+    const sha256 = sha256BufferHex(buffer);
+    this.blobs.set(batch_id, buffer);
+    this.rows.push({
+      id,
+      corpus_seq,
+      batch_id,
+      original_filename,
+      dataset_name: 'default-corpus',
+      model_version: 'v1.0',
+      file_size_bytes: buffer.length,
+      sha256,
+      status,
+      created_at,
+    });
+  }
+
+  repairSerialsOnce() {
+    if (this.repairedMigrations.has('repair_corpus_seq_v1')) return;
+    for (const row of this.rows) {
+      if (row.status === 'failed') row.corpus_seq = null;
+    }
+    const published = this.rows
+      .filter((r) => r.status !== 'failed')
+      .sort((a, b) => {
+        if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+    published.forEach((row, idx) => {
+      row.corpus_seq = idx + 1;
+    });
+    this.repairedMigrations.add('repair_corpus_seq_v1');
+  }
+
+  publishConcurrent({ batch_id = crypto.randomUUID(), original_filename, buffer, status = 'queued' }) {
+    const id = crypto.randomUUID();
+    const sha256 = sha256BufferHex(buffer);
+    this.blobs.set(batch_id, buffer);
+
+    let nextSerial = null;
+    if (status !== 'failed') {
+      const maxSeq = this.rows.reduce(
+        (max, r) => (typeof r.corpus_seq === 'number' && r.corpus_seq > max ? r.corpus_seq : max),
+        0
+      );
+      nextSerial = maxSeq + 1;
+    }
+
+    const row = {
+      id,
+      corpus_seq: nextSerial,
+      batch_id,
+      original_filename,
+      dataset_name: 'default-corpus',
+      model_version: 'v1.0',
+      file_size_bytes: buffer.length,
+      sha256,
+      status,
+      created_at: new Date().toISOString(),
+    };
+    this.rows.push(row);
+    return row;
+  }
+
+  publishedRows(order = 'asc') {
+    const rows = this.rows.filter(
+      (r) => r.status !== 'failed' && typeof r.corpus_seq === 'number'
+    );
+    rows.sort((a, b) =>
+      order === 'asc' ? a.corpus_seq - b.corpus_seq : b.corpus_seq - a.corpus_seq
+    );
+    return rows;
+  }
+
+  createServer(baseKey = 'cfk_live_test_key_00000000000000000000000000000000') {
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, `http://${req.headers.host}`);
+
+      if (url.pathname.startsWith('/storage/')) {
+        const batchId = url.pathname.slice('/storage/'.length);
+        const row = this.rows.find((r) => r.batch_id === batchId);
+        const buf = this.blobs.get(batchId);
+        if (!row || !buf) {
+          res.writeHead(404).end('Missing blob');
+          return;
+        }
+        if (this.failOnceForSerial !== null && row.corpus_seq === this.failOnceForSerial) {
+          this.failOnceForSerial = null;
+          // Simulate abrupt mid-stream socket interruption after sending partial bytes
+          res.writeHead(200, {
+            'Content-Type': 'application/zip',
+            'Content-Length': String(buf.length),
+          });
+          res.write(buf.subarray(0, Math.floor(buf.length / 2)));
+          res.socket.destroy();
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': String(buf.length),
+        });
+        res.end(buf);
+        return;
+      }
+
+      if (url.pathname !== '/functions/v1/corpus-cli') {
+        res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
+        return;
+      }
+
+      const auth = req.headers.authorization || '';
+      if (auth !== `Bearer ${baseKey}`) {
+        res.writeHead(401).end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const action = (url.searchParams.get('action') || 'latest').toLowerCase();
+
+      if (action === 'list') {
+        const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '50') || 50, 1), 500);
+        const cursorParam = url.searchParams.get('cursor');
+        const orderParam = url.searchParams.get('order');
+        const decoded = cursorParam ? decodeCursor(cursorParam) : null;
+        const order = decoded?.o ?? (orderParam === 'desc' ? 'desc' : 'asc');
+
+        const all = this.publishedRows(order);
+        let filtered = all;
+        if (decoded) {
+          filtered = all.filter((r) =>
+            order === 'asc' ? r.corpus_seq > decoded.s : r.corpus_seq < decoded.s
+          );
+        } else {
+          const offset = Number(url.searchParams.get('offset') || '0') || 0;
+          filtered = all.slice(offset);
+        }
+
+        const hasMore = filtered.length > limit;
+        const pageRows = filtered.slice(0, limit);
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const endCursor = lastRow ? encodeCursor(lastRow.corpus_seq, order) : null;
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            count: pageRows.length,
+            total_count: all.length,
+            limit,
+            order,
+            has_more: hasMore,
+            next_cursor: hasMore ? endCursor : null,
+            end_cursor: endCursor,
+            archives: pageRows.map((r) => ({
+              corpus_seq: r.corpus_seq,
+              filename: formatSerialFilename(r.corpus_seq),
+              batch_id: r.batch_id,
+              sha256: r.sha256,
+              original_filename: r.original_filename,
+              dataset_name: r.dataset_name,
+              model_version: r.model_version,
+              file_size_bytes: r.file_size_bytes,
+              status: r.status,
+              created_at: r.created_at,
+            })),
+          })
+        );
+        return;
+      }
+
+      let archive = null;
+      if (action === 'latest') {
+        archive = this.publishedRows('desc')[0] || null;
+      } else if (action === 'download') {
+        const batchId = url.searchParams.get('batch_id');
+        archive = this.rows.find(
+          (r) => r.batch_id === batchId && r.status !== 'failed' && typeof r.corpus_seq === 'number'
+        );
+        if (archive) {
+          this.downloadRequestsByBatch.set(
+            batchId,
+            (this.downloadRequestsByBatch.get(batchId) || 0) + 1
+          );
+        }
+      }
+
+      if (!archive) {
+        res.writeHead(404).end(JSON.stringify({ error: 'No matching corpus archive found' }));
+        return;
+      }
+
+      const origin = `http://${req.headers.host}`;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          corpus_seq: archive.corpus_seq,
+          filename: formatSerialFilename(archive.corpus_seq),
+          batch_id: archive.batch_id,
+          sha256: archive.sha256,
+          original_filename: archive.original_filename,
+          dataset_name: archive.dataset_name,
+          model_version: archive.model_version,
+          file_size_bytes: archive.file_size_bytes,
+          status: archive.status,
+          created_at: archive.created_at,
+          expires_in_seconds: 120,
+          download_url: `${origin}/storage/${archive.batch_id}`,
+        })
+      );
+    });
+    return server;
+  }
+}
+
+async function runTests() {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'craftly-sync-test-'));
+  const outDir = path.join(tempRoot, 'archives');
+  const stateFile = path.join(tempRoot, '.craftly-synced.json');
+  const apiKey = 'cfk_live_test_key_00000000000000000000000000000000';
+
+  const backend = new MockCorpusBackend();
+  const baseTimeMs = Date.parse('2026-11-30T10:00:00.000Z');
+
+  // 1. Seed broken legacy serials (101, 101, 102, 22) + 1 failed upload while preserving batch_ids
+  const legacyBatchIds = [
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+  ];
+  const failedBatchId = crypto.randomUUID();
+
+  const brokenLegacy = [
+    { batch_id: legacyBatchIds[0], seq: 101, status: 'completed', offsetMs: 100 },
+    { batch_id: legacyBatchIds[1], seq: 101, status: 'queued', offsetMs: 200 },
+    { batch_id: legacyBatchIds[2], seq: 102, status: 'processing', offsetMs: 300 },
+    { batch_id: legacyBatchIds[3], seq: 22, status: 'queued', offsetMs: 400 },
+  ];
+  for (let i = 0; i < brokenLegacy.length; i++) {
+    const entry = brokenLegacy[i];
+    backend.insertLegacyRaw({
+      batch_id: entry.batch_id,
+      corpus_seq: entry.seq,
+      status: entry.status,
+      created_at: new Date(baseTimeMs + entry.offsetMs).toISOString(),
+      original_filename: `legacy_${i}.zip`,
+      buffer: buildValidZipBuffer(`legacy_${i}.txt`, `payload-${entry.batch_id}`),
+    });
+  }
+  backend.insertLegacyRaw({
+    batch_id: failedBatchId,
+    corpus_seq: 999,
+    status: 'failed',
+    created_at: new Date(baseTimeMs + 500000).toISOString(),
+    original_filename: 'failed_upload.zip',
+    buffer: buildValidZipBuffer('failed.txt', 'should-never-publish'),
+  });
+
+  // One-time repair preserves batch_ids and establishes permanent serials 1..4
+  backend.repairSerialsOnce();
+  backend.repairSerialsOnce(); // Verify idempotent no-op
+
+  const repairedPublished = backend.publishedRows('asc');
+  assert.deepEqual(
+    repairedPublished.map((r) => ({ seq: r.corpus_seq, batch_id: r.batch_id })),
+    [
+      { seq: 1, batch_id: legacyBatchIds[0] },
+      { seq: 2, batch_id: legacyBatchIds[1] },
+      { seq: 3, batch_id: legacyBatchIds[2] },
+      { seq: 4, batch_id: legacyBatchIds[3] },
+    ]
+  );
+  assert.equal(backend.rows.find((r) => r.batch_id === failedBatchId).corpus_seq, null);
+
+  // 2. Publish 1,001 more ZIPs -> 1,005 total published ZIPs
+  for (let i = 5; i <= 1005; i++) {
+    backend.publishConcurrent({
+      original_filename: `batch_${i}.zip`,
+      buffer: buildValidZipBuffer(`doc_${i}.txt`, `corpus-content-${i}`),
+    });
+  }
+  assert.equal(backend.publishedRows('asc').length, 1005);
+
+  const server = backend.createServer(apiKey);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const apiUrl = `http://127.0.0.1:${port}/functions/v1/corpus-cli`;
+
+  try {
+    // Verify `latest` returns the highest published serial (#1005, ignoring failed row)
+    const latestRes = await fetch(`${apiUrl}?action=latest`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    const latestJson = await latestRes.json();
+    assert.equal(latestRes.status, 200);
+    assert.equal(latestJson.corpus_seq, 1005);
+    assert.equal(latestJson.filename, 'corpus_001005.zip');
+
+    // 3. Start sync (page size = 50) with simulated interrupted download at serial #120 (mid-page 3!)
+    backend.failOnceForSerial = 120;
+    let interruptedErr = null;
+    try {
+      await syncCorpus({
+        apiUrl,
+        apiKey,
+        outDir,
+        stateFile,
+        limit: 50,
+      });
+    } catch (err) {
+      interruptedErr = err;
+    }
+    assert.ok(interruptedErr, 'Expected interrupted download to abort cleanly');
+
+    // Verify cursor stayed at end of Page 2 (serial 100), NOT Page 3!
+    const stateRaw = fs.existsSync(stateFile)
+      ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+      : { cursor: null, verified_batches: {} };
+    assert.deepEqual(decodeCursor(stateRaw.cursor), { s: 100, o: 'asc' });
+    const journalCount = fs.existsSync(`${stateFile}.journal`)
+      ? fs.readFileSync(`${stateFile}.journal`, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
+      : 0;
+    assert.equal(Object.keys(stateRaw.verified_batches).length + journalCount, 119);
+    assert.ok(!fs.existsSync(path.join(outDir, 'corpus_000120.zip')));
+    assert.equal(
+      fs.readdirSync(outDir).filter((f) => f.includes('.part')).length,
+      0,
+      'No orphaned .part files left on interruption'
+    );
+
+    // Tamper 1 byte of corpus_000105.zip on disk to verify SHA-256 mismatch detection on resume
+    const tamperedPath = path.join(outDir, 'corpus_000105.zip');
+    const tamperedBuf = fs.readFileSync(tamperedPath);
+    tamperedBuf[0] ^= 0xff;
+    fs.writeFileSync(tamperedPath, tamperedBuf);
+
+    const reqCountBeforeResume = new Map(backend.downloadRequestsByBatch);
+    const batch105Id = backend.publishedRows('asc').find((r) => r.corpus_seq === 105).batch_id;
+    const batch110Id = backend.publishedRows('asc').find((r) => r.corpus_seq === 110).batch_id;
+
+    // 4. Resume sync AND inject 3 concurrent uploads mid-sync while later pages download!
+    let concurrentTriggered = false;
+    const syncSummary = await syncCorpus({
+      apiUrl,
+      apiKey,
+      outDir,
+      stateFile,
+      limit: 50,
+      onItemSaved: async ({ corpus_seq }) => {
+        if (!concurrentTriggered && corpus_seq === 950) {
+          concurrentTriggered = true;
+          // Simulate concurrent uploads committing mid-sync (#1006, #1007, #1008)
+          await Promise.all([
+            Promise.resolve().then(() =>
+              backend.publishConcurrent({
+                original_filename: 'concurrent_a.zip',
+                buffer: buildValidZipBuffer('concurrent_a.txt', 'concurrent-payload-a'),
+              })
+            ),
+            Promise.resolve().then(() =>
+              backend.publishConcurrent({
+                original_filename: 'concurrent_b.zip',
+                buffer: buildValidZipBuffer('concurrent_b.txt', 'concurrent-payload-b'),
+              })
+            ),
+            Promise.resolve().then(() =>
+              backend.publishConcurrent({
+                original_filename: 'concurrent_c.zip',
+                buffer: buildValidZipBuffer('concurrent_c.txt', 'concurrent-payload-c'),
+              })
+            ),
+          ]);
+        }
+      },
+    });
+
+    assert.equal(concurrentTriggered, true);
+    assert.equal(syncSummary.total_remembered_batches, 1008);
+
+    // Page 3 items already verified on disk (#101..#104, #106..#119) MUST be skipped (0 extra downloads)
+    assert.equal(
+      backend.downloadRequestsByBatch.get(batch110Id),
+      reqCountBeforeResume.get(batch110Id),
+      'Verified batch #110 should be skipped by batch_id + SHA-256 on resume'
+    );
+    // Tampered batch #105 MUST be re-downloaded once
+    assert.equal(
+      backend.downloadRequestsByBatch.get(batch105Id),
+      reqCountBeforeResume.get(batch105Id) + 1,
+      'Tampered batch #105 should fail SHA-256 check and re-download cleanly'
+    );
+
+    // 5. Run real CLI binary a second time via child_process: must skip all 1,008 with 0 new downloads
+    const cliRun = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['scripts/craftly-corpus.mjs', '--sync'], {
+        env: {
+          ...process.env,
+          CRAFTLY_CORPUS_URL: apiUrl,
+          CRAFTLY_CLI_KEY: apiKey,
+          CRAFTLY_OUT_DIR: outDir,
+          CRAFTLY_STATE_FILE: stateFile,
+          CRAFTLY_LIMIT: '50',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString();
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString();
+      });
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.equal(cliRun.status, 0, cliRun.stderr);
+    const cliResult = JSON.parse(cliRun.stdout);
+    assert.equal(cliResult.newly_downloaded, 0);
+    assert.equal(cliResult.total_remembered_batches, 1008);
+
+    // 6. Verify every published batch appears exactly once on disk as corpus_000001.zip .. corpus_001008.zip
+    const diskFiles = fs.readdirSync(outDir).filter((f) => f.endsWith('.zip')).sort();
+    assert.equal(diskFiles.length, 1008);
+    const allPublished = backend.publishedRows('asc');
+    assert.equal(allPublished.length, 1008);
+
+    const seenBatchIds = new Set();
+    for (let i = 0; i < allPublished.length; i++) {
+      const row = allPublished[i];
+      assert.equal(row.corpus_seq, i + 1);
+      assert.ok(!seenBatchIds.has(row.batch_id));
+      seenBatchIds.add(row.batch_id);
+
+      const expectedName = formatSerialFilename(row.corpus_seq);
+      assert.equal(diskFiles[i], expectedName);
+      const diskBytes = fs.readFileSync(path.join(outDir, expectedName));
+      assert.equal(sha256BufferHex(diskBytes), row.sha256);
+      assert.equal(verifyZipBuffer(diskBytes), 1);
+    }
+
+    // Verify `latest` now points to concurrent upload #1008
+    const latestAfter = await fetch(`${apiUrl}?action=latest`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    }).then((r) => r.json());
+    assert.equal(latestAfter.corpus_seq, 1008);
+    assert.equal(latestAfter.filename, 'corpus_001008.zip');
+
+    console.log(
+      JSON.stringify(
+        {
+          passed: true,
+          legacy_repaired_preserved_batch_ids: legacyBatchIds.length,
+          total_published_batches: allPublished.length,
+          unique_files_on_disk: diskFiles.length,
+          interrupted_cursor_preserved_at_seq: 100,
+          concurrent_uploads_captured: 3,
+          latest_serial: latestAfter.corpus_seq,
+        },
+        null,
+        2
+      )
+    );
+  } finally {
+    server.close();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

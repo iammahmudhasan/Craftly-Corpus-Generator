@@ -20,6 +20,7 @@ export interface CorpusUpload {
   original_filename: string;
   storage_path: string;
   file_size_bytes: number;
+  sha256?: string | null;
   mime_type: string;
   dataset_name: string;
   model_version: string;
@@ -76,6 +77,7 @@ export interface Database {
           original_filename: string;
           storage_path: string;
           file_size_bytes: number;
+          sha256?: string | null;
           mime_type?: string;
           dataset_name?: string;
           model_version?: string;
@@ -91,6 +93,7 @@ export interface Database {
           original_filename?: string;
           storage_path?: string;
           file_size_bytes?: number;
+          sha256?: string | null;
           mime_type?: string;
           dataset_name?: string;
           model_version?: string;

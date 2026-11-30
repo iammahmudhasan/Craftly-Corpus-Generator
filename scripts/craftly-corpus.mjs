@@ -1,9 +1,161 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import zlib from 'node:zlib';
 
-// Load variables from .env in current working directory if not already set in process.env
-function loadEnvFile(envPath = path.resolve(process.cwd(), '.env')) {
+// Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buffer.length; i++) {
+    crc = CRC32_TABLE[(crc ^ buffer[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function sha256BufferHex(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+export function formatSerialFilename(corpusSeq) {
+  if (typeof corpusSeq !== 'number' || !Number.isInteger(corpusSeq) || corpusSeq <= 0) {
+    throw new Error(`Invalid published corpus_seq: ${corpusSeq}`);
+  }
+  return `corpus_${String(corpusSeq).padStart(6, '0')}.zip`;
+}
+
+/**
+ * Verifies ZIP EOCD, Central Directory, Local File Headers, compression streams, and CRC-32 checksums.
+ */
+export function verifyZipBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 22) {
+    throw new Error('Archive is smaller than minimum ZIP size (22 bytes)');
+  }
+
+  const minOffset = Math.max(0, buffer.length - 65557);
+  let eocdOffset = -1;
+  for (let pos = buffer.length - 22; pos >= minOffset; pos--) {
+    if (buffer.readUInt32LE(pos) === 0x06054b50) {
+      const commentLen = buffer.readUInt16LE(pos + 20);
+      if (pos + 22 + commentLen === buffer.length) {
+        eocdOffset = pos;
+        break;
+      }
+    }
+  }
+
+  if (eocdOffset === -1) {
+    throw new Error('Invalid ZIP: End of Central Directory record not found');
+  }
+
+  const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
+  const cdSize = buffer.readUInt32LE(eocdOffset + 12);
+  const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
+
+  if (cdOffset + cdSize > eocdOffset) {
+    throw new Error('Invalid ZIP: Central Directory extends past EOCD');
+  }
+
+  let cursor = cdOffset;
+  for (let entryIndex = 0; entryIndex < totalEntries; entryIndex++) {
+    if (cursor + 46 > cdOffset + cdSize || buffer.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error(`Invalid ZIP: corrupt Central Directory entry ${entryIndex}`);
+    }
+
+    const flags = buffer.readUInt16LE(cursor + 8);
+    const method = buffer.readUInt16LE(cursor + 10);
+    const expectedCrc = buffer.readUInt32LE(cursor + 16);
+    const compressedSize = buffer.readUInt32LE(cursor + 20);
+    const uncompressedSize = buffer.readUInt32LE(cursor + 24);
+    const nameLen = buffer.readUInt16LE(cursor + 28);
+    const extraLen = buffer.readUInt16LE(cursor + 30);
+    const commentLen = buffer.readUInt16LE(cursor + 32);
+    const localHeaderOffset = buffer.readUInt32LE(cursor + 42);
+
+    if (localHeaderOffset + 30 > cdOffset || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`Invalid ZIP: corrupt Local File Header at entry ${entryIndex}`);
+    }
+
+    const lfhNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
+    const lfhExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
+    const dataEnd = dataStart + compressedSize;
+
+    if (dataEnd > cdOffset) {
+      throw new Error(`Invalid ZIP: entry ${entryIndex} compressed data out of bounds`);
+    }
+
+    if ((flags & 0x0001) !== 0) {
+      throw new Error(`Unsupported encrypted ZIP entry ${entryIndex}`);
+    }
+
+    const compressedSlice = buffer.subarray(dataStart, dataEnd);
+    let payload;
+    if (method === 0) {
+      payload = compressedSlice;
+    } else if (method === 8) {
+      payload = zlib.inflateRawSync(compressedSlice);
+    } else {
+      throw new Error(`Unsupported ZIP compression method ${method} at entry ${entryIndex}`);
+    }
+
+    if (payload.length !== uncompressedSize) {
+      throw new Error(
+        `ZIP entry ${entryIndex} size mismatch: expected ${uncompressedSize}, got ${payload.length}`
+      );
+    }
+    if (crc32(payload) !== expectedCrc) {
+      throw new Error(`ZIP entry ${entryIndex} CRC-32 mismatch`);
+    }
+
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return totalEntries;
+}
+
+export function extractZipArchive(resolvedZip, resolvedExtractDir) {
+  fs.mkdirSync(resolvedExtractDir, { recursive: true });
+  if (process.platform === 'win32') {
+    try {
+      execSync(`tar.exe -xf "${resolvedZip}" -C "${resolvedExtractDir}"`, { stdio: 'inherit' });
+    } catch {
+      execSync(
+        `powershell -NoProfile -Command "Expand-Archive -Path '${resolvedZip.replace(/'/g, "''")}' -DestinationPath '${resolvedExtractDir.replace(/'/g, "''")}' -Force"`,
+        { stdio: 'inherit' }
+      );
+    }
+  } else {
+    execSync(`unzip -o "${resolvedZip}" -d "${resolvedExtractDir}"`, { stdio: 'inherit' });
+  }
+}
+
+export function writeFileAtomic(targetPath, data) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const tempPath = `${targetPath}.part.${process.pid}.${Date.now()}`;
+  try {
+    fs.writeFileSync(tempPath, data);
+    fs.renameSync(tempPath, targetPath);
+  } catch (err) {
+    fs.rmSync(tempPath, { force: true });
+    throw err;
+  }
+}
+
+export function loadEnvFile(envPath = path.resolve(process.cwd(), '.env')) {
   if (!fs.existsSync(envPath)) return;
   const content = fs.readFileSync(envPath, 'utf8');
   for (const rawLine of content.split(/\r?\n/)) {
@@ -25,45 +177,64 @@ function loadEnvFile(envPath = path.resolve(process.cwd(), '.env')) {
   }
 }
 
-loadEnvFile();
-
-const derivedUrl = process.env.VITE_SUPABASE_URL
-  ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-cli`
-  : '';
-const apiUrl = process.env.CRAFTLY_CORPUS_URL || derivedUrl;
-const apiKey = process.env.CRAFTLY_CLI_KEY;
-const outZip = process.env.CRAFTLY_OUT_ZIP || './corpus.zip';
-const extractDir = process.env.CRAFTLY_EXTRACT_DIR || './corpus_data';
-const dataset = process.env.CRAFTLY_DATASET?.trim();
-
-if (!apiUrl || !apiKey) {
-  console.error(
-    'Set CRAFTLY_CORPUS_URL (or VITE_SUPABASE_URL) and CRAFTLY_CLI_KEY in environment or .env.'
-  );
-  process.exit(1);
-}
-
-const baseApiUrl = apiUrl.replace(/\/+$/, '');
-const syncMode = process.argv.includes('--sync') || process.env.CRAFTLY_SYNC === '1';
-const stateFile = path.resolve(process.env.CRAFTLY_STATE_FILE || './.craftly-synced.json');
-
-function extractZipArchive(resolvedZip, resolvedExtractDir) {
-  fs.mkdirSync(resolvedExtractDir, { recursive: true });
-  if (process.platform === 'win32') {
+function loadSyncState(stateFile) {
+  const empty = { cursor: null, verified_batches: {} };
+  let state = empty;
+  if (fs.existsSync(stateFile)) {
     try {
-      execSync(`tar.exe -xf "${resolvedZip}" -C "${resolvedExtractDir}"`, { stdio: 'inherit' });
+      const parsed = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      const verified =
+        parsed?.verified_batches && typeof parsed.verified_batches === 'object'
+          ? parsed.verified_batches
+          : {};
+      state = {
+        cursor: typeof parsed?.cursor === 'string' && parsed.cursor ? parsed.cursor : null,
+        verified_batches: verified,
+      };
     } catch {
-      execSync(
-        `powershell -NoProfile -Command "Expand-Archive -Path '${resolvedZip.replace(/'/g, "''")}' -DestinationPath '${resolvedExtractDir.replace(/'/g, "''")}' -Force"`,
-        { stdio: 'inherit' }
-      );
+      state = empty;
     }
-  } else {
-    execSync(`unzip -o "${resolvedZip}" -d "${resolvedExtractDir}"`, { stdio: 'inherit' });
   }
+
+  const journalPath = `${stateFile}.journal`;
+  if (fs.existsSync(journalPath)) {
+    try {
+      const lines = fs.readFileSync(journalPath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const entry = JSON.parse(trimmed);
+        if (entry?.batch_id && typeof entry.sha256 === 'string') {
+          state.verified_batches[entry.batch_id] = {
+            corpus_seq: entry.corpus_seq,
+            filename: entry.filename,
+            sha256: entry.sha256,
+            file_size_bytes: entry.file_size_bytes,
+          };
+        }
+      }
+    } catch {
+      // Ignore partial trailing journal line after abrupt crash
+    }
+  }
+  return state;
 }
 
-async function fetchCliJson(params) {
+function appendVerifiedBatchJournal(stateFile, batchId, record) {
+  const journalPath = `${stateFile}.journal`;
+  fs.mkdirSync(path.dirname(journalPath), { recursive: true });
+  fs.appendFileSync(
+    journalPath,
+    `${JSON.stringify({ batch_id: batchId, ...record })}\n`
+  );
+}
+
+function saveSyncState(stateFile, state) {
+  writeFileAtomic(stateFile, JSON.stringify(state, null, 2));
+  fs.rmSync(`${stateFile}.journal`, { force: true });
+}
+
+async function fetchCliJson(baseApiUrl, apiKey, params) {
   const endpoint = `${baseApiUrl}?${params.toString()}`;
   const res = await fetch(endpoint, {
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -75,7 +246,34 @@ async function fetchCliJson(params) {
   return data;
 }
 
-async function downloadAndVerifyArchive(meta, resolvedZip, resolvedExtractDir) {
+function isBatchAlreadyVerifiedOnDisk(item, targetPath, state) {
+  const rec = state.verified_batches?.[item.batch_id];
+  if (!rec || typeof rec.sha256 !== 'string' || rec.sha256.length !== 64) {
+    return false;
+  }
+  if (rec.corpus_seq !== item.corpus_seq) {
+    return false;
+  }
+  if (typeof item.sha256 === 'string' && item.sha256.length === 64 && rec.sha256 !== item.sha256) {
+    return false;
+  }
+  if (!fs.existsSync(targetPath)) {
+    return false;
+  }
+
+  const diskBuffer = fs.readFileSync(targetPath);
+  if (
+    typeof item.file_size_bytes === 'number' &&
+    item.file_size_bytes > 0 &&
+    diskBuffer.length !== item.file_size_bytes
+  ) {
+    return false;
+  }
+  const actualDiskSha = sha256BufferHex(diskBuffer);
+  return actualDiskSha === rec.sha256;
+}
+
+async function downloadAndVerifyArchive(meta, targetPath) {
   if (!meta.download_url) {
     throw new Error(`Missing download_url for batch ${meta.batch_id || 'unknown'}`);
   }
@@ -93,106 +291,230 @@ async function downloadAndVerifyArchive(meta, resolvedZip, resolvedExtractDir) {
       `Byte size mismatch for ${meta.batch_id}: expected ${meta.file_size_bytes}, got ${buffer.length}`
     );
   }
-  fs.mkdirSync(path.dirname(resolvedZip), { recursive: true });
-  fs.writeFileSync(resolvedZip, buffer);
-  try {
-    extractZipArchive(resolvedZip, resolvedExtractDir);
-  } catch (err) {
-    fs.rmSync(resolvedZip, { force: true });
-    throw err;
+
+  const actualSha256 = sha256BufferHex(buffer);
+  if (typeof meta.sha256 === 'string' && meta.sha256.length === 64 && actualSha256 !== meta.sha256) {
+    throw new Error(
+      `SHA-256 mismatch for ${meta.batch_id}: expected ${meta.sha256}, got ${actualSha256}`
+    );
   }
-  return buffer.length;
+
+  verifyZipBuffer(buffer);
+  writeFileAtomic(targetPath, buffer);
+
+  return {
+    bytes: buffer.length,
+    sha256: actualSha256,
+  };
 }
 
-function loadSyncedBatchIds() {
-  if (!fs.existsSync(stateFile)) return new Set();
-  try {
-    const raw = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (Array.isArray(raw?.synced_batch_ids)) {
-      return new Set(raw.synced_batch_ids.filter((id) => typeof id === 'string'));
-    }
-  } catch {
-    // Ignore malformed state file and resync cleanly
-  }
-  return new Set();
-}
-
-function saveSyncedBatchIds(batchSet) {
-  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-  fs.writeFileSync(
-    stateFile,
-    JSON.stringify({ synced_batch_ids: Array.from(batchSet) }, null, 2)
-  );
-}
-
-if (syncMode) {
-  const seen = loadSyncedBatchIds();
+export async function syncCorpus({
+  apiUrl,
+  apiKey,
+  outDir = './',
+  stateFile = './.craftly-synced.json',
+  limit = 100,
+  dataset,
+  extract = false,
+  extractDir = './corpus_data',
+  maxItems,
+  onItemSaved,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const resolvedOutDir = path.resolve(outDir);
+  const resolvedStateFile = path.resolve(stateFile);
   const resolvedExtractDir = path.resolve(extractDir);
-  let cursor = null;
+  fs.mkdirSync(resolvedOutDir, { recursive: true });
+
+  const state = loadSyncState(resolvedStateFile);
+  let cursor = state.cursor;
   let downloadedNow = 0;
+  let skippedVerified = 0;
 
   while (true) {
-    const query = new URLSearchParams({ action: 'list', order: 'asc', limit: '100' });
+    const query = new URLSearchParams({
+      action: 'list',
+      order: 'asc',
+      limit: String(limit),
+    });
     if (dataset) query.set('dataset', dataset);
     if (cursor) query.set('cursor', cursor);
 
-    const page = await fetchCliJson(query);
-    for (const item of page.archives ?? []) {
-      if (!item?.batch_id || seen.has(item.batch_id)) continue;
-      const meta = await fetchCliJson(
-        new URLSearchParams({ action: 'download', batch_id: item.batch_id })
-      );
-      const zipTarget = path.resolve(
-        path.dirname(path.resolve(outZip)),
-        `corpus_${item.batch_id}.zip`
-      );
-      await downloadAndVerifyArchive(meta, zipTarget, resolvedExtractDir);
-      seen.add(item.batch_id);
-      saveSyncedBatchIds(seen);
-      downloadedNow += 1;
+    const page = await fetchCliJson(baseApiUrl, apiKey, query);
+    const items = Array.isArray(page.archives) ? page.archives : [];
+
+    if (items.length === 0) {
+      break;
     }
 
-    cursor = page.next_cursor || null;
-    if (!cursor) break;
+    for (const item of items) {
+      if (!item?.batch_id || typeof item.corpus_seq !== 'number') {
+        throw new Error(`Invalid archive entry in list response: ${JSON.stringify(item)}`);
+      }
+
+      const filename = formatSerialFilename(item.corpus_seq);
+      const targetPath = path.join(resolvedOutDir, filename);
+
+      if (isBatchAlreadyVerifiedOnDisk(item, targetPath, state)) {
+        skippedVerified += 1;
+        continue;
+      }
+
+      if (typeof maxItems === 'number' && downloadedNow >= maxItems) {
+        const stopErr = new Error(`Simulated interruption after ${downloadedNow} downloads`);
+        stopErr.code = 'SIMULATED_INTERRUPT';
+        throw stopErr;
+      }
+
+      const meta = await fetchCliJson(
+        baseApiUrl,
+        apiKey,
+        new URLSearchParams({ action: 'download', batch_id: item.batch_id })
+      );
+
+      const { bytes, sha256 } = await downloadAndVerifyArchive(meta, targetPath);
+
+      if (extract) {
+        extractZipArchive(targetPath, path.join(resolvedExtractDir, filename.replace(/\.zip$/, '')));
+      }
+
+      const record = {
+        corpus_seq: item.corpus_seq,
+        filename,
+        sha256,
+        file_size_bytes: bytes,
+      };
+      state.verified_batches[item.batch_id] = record;
+      // Persist verified batch record to journal while keeping page cursor at last completed page
+      appendVerifiedBatchJournal(resolvedStateFile, item.batch_id, record);
+      downloadedNow += 1;
+
+      if (onItemSaved) {
+        await onItemSaved({ corpus_seq: item.corpus_seq, batch_id: item.batch_id, filename });
+      }
+    }
+
+    // Advance cursor ONLY after every item on the entire page has been safely saved
+    const pageCheckpointCursor = page.next_cursor || page.end_cursor || null;
+    if (pageCheckpointCursor) {
+      state.cursor = pageCheckpointCursor;
+      saveSyncState(resolvedStateFile, state);
+      cursor = pageCheckpointCursor;
+    } else {
+      break;
+    }
   }
 
-  console.log(
-    JSON.stringify(
-      {
-        synced: true,
-        newly_downloaded: downloadedNow,
-        total_remembered_batches: seen.size,
-        state_file: stateFile,
-        extracted_to: extractDir,
-      },
-      null,
-      2
-    )
-  );
-} else {
+  return {
+    synced: true,
+    newly_downloaded: downloadedNow,
+    skipped_verified: skippedVerified,
+    total_remembered_batches: Object.keys(state.verified_batches).length,
+    cursor: state.cursor,
+    out_dir: resolvedOutDir,
+    state_file: resolvedStateFile,
+  };
+}
+
+export async function fetchLatestCorpus({
+  apiUrl,
+  apiKey,
+  outDir = './',
+  outZip,
+  dataset,
+  extract = true,
+  extractDir = './corpus_data',
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
   const query = new URLSearchParams({ action: 'latest' });
-  if (dataset) {
-    query.set('dataset', dataset);
+  if (dataset) query.set('dataset', dataset);
+
+  const data = await fetchCliJson(baseApiUrl, apiKey, query);
+  const filename =
+    typeof data.filename === 'string' && data.filename
+      ? data.filename
+      : formatSerialFilename(data.corpus_seq);
+  const targetPath = outZip
+    ? path.resolve(outZip)
+    : path.resolve(outDir, filename);
+
+  const { bytes, sha256 } = await downloadAndVerifyArchive(data, targetPath);
+
+  if (extract) {
+    extractZipArchive(targetPath, path.resolve(extractDir));
   }
 
-  const data = await fetchCliJson(query);
-  const resolvedZip = path.resolve(outZip);
-  const resolvedExtractDir = path.resolve(extractDir);
-  await downloadAndVerifyArchive(data, resolvedZip, resolvedExtractDir);
+  return {
+    downloaded: true,
+    corpus_seq: data.corpus_seq,
+    filename,
+    batch_id: data.batch_id,
+    sha256,
+    original_filename: data.original_filename,
+    file_size_bytes: bytes,
+    saved_to: targetPath,
+    extracted_to: extract ? extractDir : null,
+  };
+}
 
-  console.log(
-    JSON.stringify(
-      {
-        downloaded: true,
-        corpus_seq: data.corpus_seq ?? null,
-        batch_id: data.batch_id,
-        original_filename: data.original_filename,
-        file_size_bytes: data.file_size_bytes,
-        saved_to: outZip,
-        extracted_to: extractDir,
-      },
-      null,
-      2
-    )
-  );
+async function runFromCli() {
+  loadEnvFile();
+
+  const derivedUrl = process.env.VITE_SUPABASE_URL
+    ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-cli`
+    : '';
+  const apiUrl = process.env.CRAFTLY_CORPUS_URL || derivedUrl;
+  const apiKey = process.env.CRAFTLY_CLI_KEY;
+  const outZip = process.env.CRAFTLY_OUT_ZIP || '';
+  const outDir = process.env.CRAFTLY_OUT_DIR || (outZip ? path.dirname(path.resolve(outZip)) : './');
+  const extractDir = process.env.CRAFTLY_EXTRACT_DIR || './corpus_data';
+  const dataset = process.env.CRAFTLY_DATASET?.trim();
+  const limit = Math.min(Math.max(Number(process.env.CRAFTLY_LIMIT || '100') || 100, 1), 500);
+  const syncMode = process.argv.includes('--sync') || process.env.CRAFTLY_SYNC === '1';
+  const stateFile = process.env.CRAFTLY_STATE_FILE || path.join(outDir, '.craftly-synced.json');
+
+  if (!apiUrl || !apiKey) {
+    console.error(
+      'Set CRAFTLY_CORPUS_URL (or VITE_SUPABASE_URL) and CRAFTLY_CLI_KEY in environment or .env.'
+    );
+    process.exit(1);
+  }
+
+  if (syncMode) {
+    const extract = process.argv.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1';
+    const summary = await syncCorpus({
+      apiUrl,
+      apiKey,
+      outDir,
+      stateFile,
+      limit,
+      dataset,
+      extract,
+      extractDir,
+    });
+    console.log(JSON.stringify(summary, null, 2));
+  } else {
+    const extract = process.env.CRAFTLY_EXTRACT !== '0';
+    const summary = await fetchLatestCorpus({
+      apiUrl,
+      apiKey,
+      outDir,
+      outZip: outZip || undefined,
+      dataset,
+      extract,
+      extractDir,
+    });
+    console.log(JSON.stringify(summary, null, 2));
+  }
+}
+
+const isMainModule =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isMainModule) {
+  runFromCli().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
 }

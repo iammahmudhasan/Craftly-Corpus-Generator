@@ -16,16 +16,27 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-async function sha256Hex(rawKey: string): Promise<string> {
-  const bytes = new TextEncoder().encode(rawKey);
+async function sha256BytesHex(data: ArrayBuffer | Uint8Array): Promise<string> {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-function encodeCursor(createdAt: string, id: string, order: 'asc' | 'desc'): string {
-  const payload = JSON.stringify({ c: createdAt, i: id, o: order });
+async function sha256Hex(rawKey: string): Promise<string> {
+  return sha256BytesHex(new TextEncoder().encode(rawKey));
+}
+
+function formatSerialFilename(seq: number | null | undefined): string | null {
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) {
+    return null;
+  }
+  return `corpus_${String(seq).padStart(6, '0')}.zip`;
+}
+
+function encodeCursor(seq: number, order: 'asc' | 'desc'): string {
+  const payload = JSON.stringify({ s: seq, o: order });
   const bytes = new TextEncoder().encode(payload);
   let binary = '';
   for (const byte of bytes) {
@@ -36,7 +47,14 @@ function encodeCursor(createdAt: string, id: string, order: 'asc' | 'desc'): str
 
 function decodeCursor(
   raw: string
-): { c: string; i: string; o: 'asc' | 'desc' } | null {
+): { s: number; o?: 'asc' | 'desc' } | null {
+  if (/^\d+$/.test(raw)) {
+    const num = Number(raw);
+    if (Number.isSafeInteger(num) && num >= 0) {
+      return { s: num };
+    }
+    return null;
+  }
   try {
     const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((raw.length + 3) % 4);
     const binary = atob(padded);
@@ -45,19 +63,18 @@ function decodeCursor(
       bytes[idx] = binary.charCodeAt(idx);
     }
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
-      c?: unknown;
-      i?: unknown;
+      s?: unknown;
       o?: unknown;
     };
     if (
-      typeof parsed.c !== 'string' ||
-      typeof parsed.i !== 'string' ||
-      (parsed.o !== 'asc' && parsed.o !== 'desc') ||
-      Number.isNaN(Date.parse(parsed.c))
+      typeof parsed.s !== 'number' ||
+      !Number.isSafeInteger(parsed.s) ||
+      parsed.s < 0 ||
+      (parsed.o !== 'asc' && parsed.o !== 'desc')
     ) {
       return null;
     }
-    return { c: parsed.c, i: parsed.i, o: parsed.o };
+    return { s: parsed.s, o: parsed.o };
   } catch {
     return null;
   }
@@ -146,7 +163,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid pagination cursor.' }, 400);
       }
 
-      if (decodedCursor && orderParam && decodedCursor.o !== orderParam) {
+      if (decodedCursor && decodedCursor.o && orderParam && decodedCursor.o !== orderParam) {
         return jsonResponse(
           { error: 'Order parameter does not match pagination cursor.' },
           400
@@ -154,7 +171,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       const sortOrder: 'asc' | 'desc' =
-        decodedCursor?.o ?? (orderParam === 'asc' ? 'asc' : 'desc');
+        decodedCursor?.o ?? (orderParam === 'desc' ? 'desc' : 'asc');
       const ascending = sortOrder === 'asc';
 
       let parsedOffset = 0;
@@ -175,7 +192,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let countQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('id', { count: 'exact', head: true });
+        .select('id', { count: 'exact', head: true })
+        .neq('status', 'failed')
+        .not('corpus_seq', 'is', null);
       if (datasetName) {
         countQuery = countQuery.eq('dataset_name', datasetName);
       }
@@ -191,8 +210,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
         .select('*')
-        .order('created_at', { ascending })
-        .order('id', { ascending });
+        .neq('status', 'failed')
+        .not('corpus_seq', 'is', null)
+        .order('corpus_seq', { ascending });
 
       if (datasetName) {
         listQuery = listQuery.eq('dataset_name', datasetName);
@@ -202,12 +222,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       if (decodedCursor) {
-        const tsQuoted = JSON.stringify(decodedCursor.c);
-        const idQuoted = JSON.stringify(decodedCursor.i);
-        const op = ascending ? 'gt' : 'lt';
-        listQuery = listQuery.or(
-          `created_at.${op}.${tsQuoted},and(created_at.eq.${tsQuoted},id.${op}.${idQuoted})`
-        );
+        listQuery = ascending
+          ? listQuery.gt('corpus_seq', decodedCursor.s)
+          : listQuery.lt('corpus_seq', decodedCursor.s);
         listQuery = listQuery.limit(limit + 1);
       } else {
         listQuery = listQuery.range(parsedOffset, parsedOffset + limit);
@@ -222,19 +239,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const hasMore = fetched.length > limit;
       const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
       const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
-      const nextCursor =
-        hasMore && lastRow ? encodeCursor(lastRow.created_at, lastRow.id, sortOrder) : null;
+      const endCursor =
+        lastRow && typeof lastRow.corpus_seq === 'number'
+          ? encodeCursor(lastRow.corpus_seq, sortOrder)
+          : null;
+      const nextCursor = hasMore ? endCursor : null;
 
-      const rows = pageRows.map((row) => ({
-        corpus_seq: typeof row.corpus_seq === 'number' ? row.corpus_seq : null,
-        batch_id: row.batch_id,
-        original_filename: row.original_filename,
-        dataset_name: row.dataset_name,
-        model_version: row.model_version,
-        file_size_bytes: row.file_size_bytes,
-        status: row.status,
-        created_at: row.created_at,
-      }));
+      const rows = pageRows.map((row) => {
+        const seq = typeof row.corpus_seq === 'number' ? row.corpus_seq : null;
+        return {
+          corpus_seq: seq,
+          filename: formatSerialFilename(seq),
+          batch_id: row.batch_id,
+          sha256: typeof row.sha256 === 'string' ? row.sha256 : null,
+          original_filename: row.original_filename,
+          dataset_name: row.dataset_name,
+          model_version: row.model_version,
+          file_size_bytes: row.file_size_bytes,
+          status: row.status,
+          created_at: row.created_at,
+        };
+      });
 
       return jsonResponse({
         count: rows.length,
@@ -244,12 +269,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
         order: sortOrder,
         has_more: hasMore,
         next_cursor: nextCursor,
+        end_cursor: endCursor,
         next_offset: !decodedCursor && hasMore ? parsedOffset + rows.length : null,
         archives: rows,
       });
     }
 
-    let archiveQuery = supabaseAdmin.from('corpus_uploads').select('*');
+    let archiveQuery = supabaseAdmin
+      .from('corpus_uploads')
+      .select('*')
+      .neq('status', 'failed')
+      .not('corpus_seq', 'is', null);
 
     if (action === 'download') {
       if (!batchId) {
@@ -260,7 +290,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (datasetName) {
         archiveQuery = archiveQuery.eq('dataset_name', datasetName);
       }
-      archiveQuery = archiveQuery.order('created_at', { ascending: false }).limit(1);
+      archiveQuery = archiveQuery.order('corpus_seq', { ascending: false }).limit(1);
     } else {
       return jsonResponse(
         { error: 'Unsupported action. Use latest, list, or download.' },
@@ -276,16 +306,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'No matching corpus archive found' }, 404);
     }
 
-    let resolvedSeq: number | null =
-      typeof archive.corpus_seq === 'number' ? archive.corpus_seq : null;
+    const resolvedSeq = typeof archive.corpus_seq === 'number' ? archive.corpus_seq : null;
+    let resolvedSha256 =
+      typeof archive.sha256 === 'string' && archive.sha256.length === 64
+        ? archive.sha256
+        : null;
 
-    if (resolvedSeq === null) {
-      const { count } = await supabaseAdmin
-        .from('corpus_uploads')
-        .select('id', { count: 'exact', head: true })
-        .lte('created_at', archive.created_at);
-      if (typeof count === 'number' && count >= 1) {
-        resolvedSeq = count;
+    if (!resolvedSha256) {
+      const { data: blobData, error: blobError } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .download(archive.storage_path);
+      if (!blobError && blobData) {
+        const buffer = await blobData.arrayBuffer();
+        resolvedSha256 = await sha256BytesHex(buffer);
+        // Best-effort cache into corpus_uploads.sha256 for fast future list responses
+        await supabaseAdmin
+          .from('corpus_uploads')
+          .update({ sha256: resolvedSha256 })
+          .eq('id', archive.id);
       }
     }
 
@@ -302,7 +340,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     return jsonResponse({
       corpus_seq: resolvedSeq,
+      filename: formatSerialFilename(resolvedSeq),
       batch_id: archive.batch_id,
+      sha256: resolvedSha256,
       original_filename: archive.original_filename,
       dataset_name: archive.dataset_name,
       model_version: archive.model_version,
