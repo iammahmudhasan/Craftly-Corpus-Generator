@@ -86,7 +86,7 @@ export const CliAccessCard: React.FC = () => {
       id: 'step-2',
       num: '2',
       title: 'Step 2: Check Total Number of Corpora',
-      description: 'See the total corpus count and list all uploaded batches.',
+      description: 'See total_count, current page archives, and the next_cursor pagination token.',
       code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=list"`,
     },
     {
@@ -100,26 +100,49 @@ export const CliAccessCard: React.FC = () => {
     {
       id: 'step-4',
       num: '4',
-      title: 'Step 4: Download Only New Corpora (e.g., #101 Onwards After Downloading #1–#100)',
+      title: 'Step 4: Sync Only New Corpora (Cursor + Verified batch_id)',
       description:
-        'Already downloaded #1 to #100? Filter by corpus_seq > 100 to pull only newer uploads.',
-      code: `for id in $(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=list" | jq -r '.archives[] | select((.corpus_seq // 0) > 100) | .batch_id'); do\n  DL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=download&batch_id=$id" | jq -r '.download_url')\n  curl -L "$DL" -o "corpus_\${id}.zip"\ndone`,
+        'Walk all pages via next_cursor and record each batch_id in synced_batches.txt only after size and ZIP integrity verify.',
+      code: `touch synced_batches.txt\nCURSOR=""\nwhile : ; do\n  QUERY="action=list&order=asc&limit=100"\n  [ -n "$CURSOR" ] && QUERY="$QUERY&cursor=$CURSOR"\n  RESP=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?$QUERY")\n  echo "$RESP" | jq -r '.archives[] | "\\(.batch_id) \\(.file_size_bytes)"' | while read -r ID BYTES; do\n    [ -z "$ID" ] && continue\n    grep -qxF "$ID" synced_batches.txt && continue\n    DL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=download&batch_id=$ID" | jq -r '.download_url')\n    curl -sL "$DL" -o "corpus_\${ID}.zip"\n    ACTUAL=$(wc -c < "corpus_\${ID}.zip" | tr -d ' ')\n    if [ "$ACTUAL" = "$BYTES" ] && unzip -tq "corpus_\${ID}.zip" >/dev/null 2>&1; then\n      echo "$ID" >> synced_batches.txt\n    else\n      rm -f "corpus_\${ID}.zip"\n    fi\n  done\n  CURSOR=$(echo "$RESP" | jq -r '.next_cursor // empty')\n  [ -z "$CURSOR" ] && break\ndone`,
     },
   ];
 
-  const modalSnippet = `import os, json, zipfile, urllib.request
+  const modalSnippet = `import os, json, pathlib, zipfile, urllib.request
 
-CORPUS_URL = os.environ["CORPUS_URL"]
+CORPUS_URL = os.environ["CORPUS_URL"].rstrip("/")
 CLI_KEY = os.environ["CLI_KEY"]
+STATE_FILE = pathlib.Path("/tmp/synced_batches.txt")
+OUT_DIR = pathlib.Path("/tmp/corpus_data")
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+seen = set(STATE_FILE.read_text().splitlines()) if STATE_FILE.exists() else set()
 
-req = urllib.request.Request(f"{CORPUS_URL}?action=latest", headers={"Authorization": f"Bearer {CLI_KEY}"})
-meta = json.loads(urllib.request.urlopen(req).read().decode())
+cursor = None
+while True:
+    qs = "action=list&order=asc&limit=100" + (f"&cursor={cursor}" if cursor else "")
+    req = urllib.request.Request(f"{CORPUS_URL}?{qs}", headers={"Authorization": f"Bearer {CLI_KEY}"})
+    page = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+    for item in page.get("archives", []):
+        bid = item["batch_id"]
+        if bid in seen:
+            continue
+        dl_req = urllib.request.Request(f"{CORPUS_URL}?action=download&batch_id={bid}", headers={"Authorization": f"Bearer {CLI_KEY}"})
+        meta = json.loads(urllib.request.urlopen(dl_req, timeout=30).read().decode())
+        zip_path = f"/tmp/corpus_{bid}.zip"
+        urllib.request.urlretrieve(meta["download_url"], zip_path)
+        if os.path.getsize(zip_path) != item["file_size_bytes"]:
+            raise RuntimeError(f"Size mismatch for {bid}")
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            if zf.testzip() is not None:
+                raise RuntimeError(f"Corrupt ZIP for {bid}")
+            zf.extractall(OUT_DIR)
+        seen.add(bid)
+        with STATE_FILE.open("a") as f:
+            f.write(bid + "\\n")
+    cursor = page.get("next_cursor")
+    if not cursor:
+        break
 
-urllib.request.urlretrieve(meta["download_url"], "/tmp/corpus.zip")
-with zipfile.ZipFile("/tmp/corpus.zip", "r") as zf:
-    zf.extractall("/tmp/corpus_data")
-
-print("Ready to train on:", meta["original_filename"])`;
+print("Ready to train on synced batches:", len(seen))`;
 
   const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;
