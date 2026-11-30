@@ -202,3 +202,80 @@ CREATE POLICY "Allow user or admin to delete objects"
 
 -- Enable realtime on corpus_uploads table
 ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_uploads;
+
+
+-- 4. CLI API Keys Table (Admin-only key management for Edge Function corpus-cli)
+CREATE TABLE IF NOT EXISTS public.cli_api_keys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  last_used_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cli_api_keys_key_hash ON public.cli_api_keys(key_hash);
+CREATE INDEX IF NOT EXISTS idx_cli_api_keys_is_active ON public.cli_api_keys(is_active);
+
+-- Ensure authenticated role has table privileges (RLS restricts actual rows to admins)
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.cli_api_keys TO authenticated;
+
+ALTER TABLE public.cli_api_keys ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Admins can read CLI API keys" ON public.cli_api_keys;
+CREATE POLICY "Admins can read CLI API keys"
+  ON public.cli_api_keys
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
+    )
+  );
+
+DROP POLICY IF EXISTS "Admins can create CLI API keys" ON public.cli_api_keys;
+CREATE POLICY "Admins can create CLI API keys"
+  ON public.cli_api_keys
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    created_by = auth.uid()
+    AND EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
+    )
+  );
+
+DROP POLICY IF EXISTS "Admins can update CLI API keys" ON public.cli_api_keys;
+CREATE POLICY "Admins can update CLI API keys"
+  ON public.cli_api_keys
+  FOR UPDATE
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
+    )
+  );
+
+DROP POLICY IF EXISTS "Admins can delete CLI API keys" ON public.cli_api_keys;
+CREATE POLICY "Admins can delete CLI API keys"
+  ON public.cli_api_keys
+  FOR DELETE
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
+    )
+  );

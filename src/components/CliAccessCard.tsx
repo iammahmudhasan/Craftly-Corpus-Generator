@@ -32,9 +32,28 @@ function generateRawCliKey(): string {
   return `cfk_live_${hex}`;
 }
 
+function formatSupabaseError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    return err.message || fallback;
+  }
+  if (err && typeof err === 'object') {
+    const e = err as { message?: string; code?: string; details?: string; hint?: string };
+    const parts = [
+      e.code ? `[${e.code}]` : null,
+      e.message || fallback,
+      e.details ? `Details: ${e.details}` : null,
+      e.hint ? `Hint: ${e.hint}` : null,
+    ].filter(Boolean);
+    if (parts.length > 0) return parts.join(' — ');
+  }
+  return fallback;
+}
+
 export const CliAccessCard: React.FC = () => {
-  const { user, profile } = useAuth();
-  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const { user, profile, role, isProfileLoading } = useAuth();
+  const isAdmin =
+    !(isProfileLoading && !profile) &&
+    String(profile?.role || role || '').trim().toLowerCase() === 'admin';
 
   const [keys, setKeys] = useState<CliApiKey[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);
@@ -61,13 +80,15 @@ export const CliAccessCard: React.FC = () => {
         .order('created_at', { ascending: false });
 
       if (error) {
-        throw error;
+        console.error('CLI keys fetch error:', error);
+        setErrorMessage(formatSupabaseError(error, 'Failed to load CLI keys.'));
+        return;
       }
 
       setKeys((data || []) as CliApiKey[]);
     } catch (err) {
       console.error('Error fetching CLI keys:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to load CLI keys.');
+      setErrorMessage(formatSupabaseError(err, 'Failed to load CLI keys.'));
     } finally {
       setLoadingKeys(false);
     }
@@ -104,7 +125,9 @@ export const CliAccessCard: React.FC = () => {
       ]);
 
       if (error) {
-        throw new Error(error.message);
+        console.error('CLI key insert error:', error);
+        setErrorMessage(formatSupabaseError(error, 'Failed to generate CLI key.'));
+        return;
       }
 
       setGeneratedToken(rawToken);
@@ -112,7 +135,7 @@ export const CliAccessCard: React.FC = () => {
       await fetchActiveKeys();
     } catch (err) {
       console.error('Error generating CLI key:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to generate CLI key.');
+      setErrorMessage(formatSupabaseError(err, 'Failed to generate CLI key.'));
     } finally {
       setIsGenerating(false);
     }
@@ -128,13 +151,15 @@ export const CliAccessCard: React.FC = () => {
         .eq('id', id);
 
       if (error) {
-        throw new Error(error.message);
+        console.error('CLI key revoke error:', error);
+        setErrorMessage(formatSupabaseError(error, 'Failed to revoke CLI key.'));
+        return;
       }
 
       setKeys((prev) => prev.filter((k) => k.id !== id));
     } catch (err) {
       console.error('Error revoking CLI key:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to revoke CLI key.');
+      setErrorMessage(formatSupabaseError(err, 'Failed to revoke CLI key.'));
     } finally {
       setRevokingId(null);
     }
