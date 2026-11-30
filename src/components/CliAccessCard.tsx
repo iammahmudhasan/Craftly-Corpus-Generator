@@ -15,6 +15,8 @@ import {
   X,
   RefreshCw,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 async function sha256Hex(rawKey: string): Promise<string> {
@@ -65,41 +67,59 @@ export const CliAccessCard: React.FC = () => {
   const [actionId, setActionId] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [copiedTarget, setCopiedTarget] = useState<'script' | 'curl' | 'modal' | null>(null);
-  const [guideTab, setGuideTab] = useState<'cli' | 'modal'>('cli');
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [showModalGuide, setShowModalGuide] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const functionBaseUrl = `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-cli`;
-  const scriptSnippet = `export CRAFTLY_CORPUS_URL="${functionBaseUrl}"\nexport CRAFTLY_CLI_KEY="<YOUR_CLI_KEY>"\nnode scripts/craftly-corpus.mjs`;
-  const curlSnippet = `curl -s -H "Authorization: Bearer <YOUR_CLI_KEY>" "${functionBaseUrl}?action=latest"`;
-  const modalSnippet = `import os
-import zipfile
-import urllib.request
-import json
 
-CORPUS_URL = os.environ.get("CRAFTLY_CORPUS_URL", "${functionBaseUrl}")
-CLI_KEY = os.environ["CRAFTLY_CLI_KEY"]        # cfk_live_...
+  const guideSteps = [
+    {
+      id: 'step-1',
+      num: '1',
+      title: 'Step 1: Set Your Endpoint & CLI Key (One-Time Setup)',
+      description:
+        'Generate a key above, then export your API URL and key in your terminal or agent environment.',
+      code: `export CORPUS_URL="${functionBaseUrl}"\nexport CLI_KEY="<YOUR_CLI_KEY>"`,
+    },
+    {
+      id: 'step-2',
+      num: '2',
+      title: 'Step 2: Check Total Number of Corpora',
+      description: 'See the total corpus count and list all uploaded batches.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=list"`,
+    },
+    {
+      id: 'step-3',
+      num: '3',
+      title: 'Step 3: Download the Latest Corpus',
+      description:
+        'Fetch and download the newest corpus.zip directly without opening the browser.',
+      code: `URL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=latest" | jq -r '.download_url')\ncurl -L "$URL" -o latest_corpus.zip`,
+    },
+    {
+      id: 'step-4',
+      num: '4',
+      title: 'Step 4: Download Only New Corpora (e.g., #101 Onwards After Downloading #1–#100)',
+      description:
+        'Already downloaded #1 to #100? Filter by corpus_seq > 100 to pull only newer uploads.',
+      code: `for id in $(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=list" | jq -r '.archives[] | select((.corpus_seq // 0) > 100) | .batch_id'); do\n  DL=$(curl -s -H "Authorization: Bearer $CLI_KEY" "$CORPUS_URL?action=download&batch_id=$id" | jq -r '.download_url')\n  curl -L "$DL" -o "corpus_\${id}.zip"\ndone`,
+    },
+  ];
 
-req = urllib.request.Request(
-    f"{CORPUS_URL}?action=latest",
-    headers={"Authorization": f"Bearer {CLI_KEY}"},
-)
+  const modalSnippet = `import os, json, zipfile, urllib.request
 
-with urllib.request.urlopen(req, timeout=30) as resp:
-    meta = json.loads(resp.read().decode("utf-8"))
+CORPUS_URL = os.environ["CORPUS_URL"]
+CLI_KEY = os.environ["CLI_KEY"]
 
-print("Fetched corpus:", meta["original_filename"], "| Batch:", meta["batch_id"])
+req = urllib.request.Request(f"{CORPUS_URL}?action=latest", headers={"Authorization": f"Bearer {CLI_KEY}"})
+meta = json.loads(urllib.request.urlopen(req).read().decode())
 
-zip_path = "/tmp/corpus.zip"
-extract_dir = "/tmp/corpus_data"
+urllib.request.urlretrieve(meta["download_url"], "/tmp/corpus.zip")
+with zipfile.ZipFile("/tmp/corpus.zip", "r") as zf:
+    zf.extractall("/tmp/corpus_data")
 
-urllib.request.urlretrieve(meta["download_url"], zip_path)
-
-with zipfile.ZipFile(zip_path, "r") as zf:
-    zf.extractall(extract_dir)
-
-print("Extracted files to:", extract_dir)
-# Start your model training pipeline on \`extract_dir\` here`;
+print("Ready to train on:", meta["original_filename"])`;
 
   const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;
@@ -230,7 +250,7 @@ print("Extracted files to:", extract_dir)
     setTimeout(() => setCopiedToken(false), 2000);
   };
 
-  const handleCopySnippet = (target: 'script' | 'curl' | 'modal', text: string) => {
+  const handleCopySnippet = (target: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedTarget(target);
     setTimeout(() => setCopiedTarget(null), 2000);
@@ -476,167 +496,116 @@ print("Extracted files to:", extract_dir)
         </div>
       </div>
 
-      {/* Admin-Only CLI & Modal Notebook Guide */}
-      <div className="pt-5 border-t border-zinc-200">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      {/* Quick Start Guide (Admin Only) */}
+      <div className="pt-6 border-t border-zinc-200 space-y-4">
+        <div>
           <div className="flex items-center space-x-2">
             <BookOpen className="w-4 h-4 text-black shrink-0" />
             <h3 className="text-sm font-bold text-black tracking-tight">
-              CLI &amp; Modal Notebook Guide
+              Quick Start Guide (Admin Only)
             </h3>
           </div>
-
-          <div className="inline-flex items-center p-0.5 bg-zinc-100 rounded-lg border border-zinc-200 text-xs self-start sm:self-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => setGuideTab('cli')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all ${
-                guideTab === 'cli'
-                  ? 'bg-black text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-black'
-              }`}
-            >
-              CLI &amp; Agent Access
-            </button>
-            <button
-              type="button"
-              onClick={() => setGuideTab('modal')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all ${
-                guideTab === 'modal'
-                  ? 'bg-black text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-black'
-              }`}
-            >
-              Modal Notebook Training
-            </button>
-          </div>
+          <p className="text-xs text-zinc-600 mt-1">
+            Simple step-by-step commands to check corpus count, download archives, and train in Modal.
+          </p>
         </div>
 
-        {guideTab === 'cli' ? (
-          <div className="space-y-4">
-            <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-zinc-700">
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">1. Generate Key</span>
-                Create a labeled <code className="font-mono text-black">cfk_live_...</code> key above and copy it once.
-              </li>
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">2. Export Env</span>
-                Set <code className="font-mono text-black">CRAFTLY_CORPUS_URL</code> and <code className="font-mono text-black">CRAFTLY_CLI_KEY</code> in your shell or agent.
-              </li>
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">3. Pull &amp; Unzip</span>
-                Run <code className="font-mono text-black">node scripts/craftly-corpus.mjs</code> or <code className="font-mono text-black">curl</code> with <code className="font-mono text-black">?action=latest</code>.
-              </li>
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">4. Revoke / Delete</span>
-                Click <strong className="text-black">Revoke</strong> or <strong className="text-black">Delete</strong> in the keys table above anytime access ends.
-              </li>
-            </ol>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 min-w-0">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
-                    Agent / Training Script Setup
+        {/* Steps 1 to 4 */}
+        <div className="space-y-3">
+          {guideSteps.map((step) => (
+            <div
+              key={step.id}
+              className="p-4 rounded-lg bg-white border border-zinc-200 space-y-2.5 min-w-0"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start space-x-2.5 min-w-0">
+                  <span className="w-5 h-5 rounded bg-black text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    {step.num}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopySnippet('script', scriptSnippet)}
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {copiedTarget === 'script' ? (
-                      <>
-                        <Check className="w-3 h-3 text-black" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 text-black" />
-                        <span>Copy Script</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-bold text-black">{step.title}</h4>
+                    <p className="text-xs text-zinc-600 mt-0.5">{step.description}</p>
+                  </div>
                 </div>
-                <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
-                  {scriptSnippet}
-                </pre>
-              </div>
 
-              <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 min-w-0">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
-                    Quick curl Fetch Snippet
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopySnippet('curl', curlSnippet)}
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {copiedTarget === 'curl' ? (
-                      <>
-                        <Check className="w-3 h-3 text-black" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 text-black" />
-                        <span>Copy curl</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
-                  {curlSnippet}
-                </pre>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-700">
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">1. Add Modal Secret</span>
-                In Modal Dashboard → <strong className="text-black">Secrets</strong>, create <code className="font-mono text-black">craftly-corpus-secrets</code> with <code className="font-mono text-black">CRAFTLY_CORPUS_URL</code> &amp; <code className="font-mono text-black">CRAFTLY_CLI_KEY</code>.
-              </li>
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">2. Fetch Signed URL</span>
-                The function calls <code className="font-mono text-black">?action=latest</code> with <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code>.
-              </li>
-              <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-                <span className="font-mono font-bold text-black block mb-1">3. Extract &amp; Train</span>
-                Downloads <code className="font-mono text-black">corpus.zip</code> into <code className="font-mono text-black">/tmp/corpus_data</code> (or <code className="font-mono text-black">/vol/corpus_data</code>) and starts training.
-              </li>
-            </ol>
-
-            <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
-                  Modal Notebook / Function (Python)
-                </span>
                 <button
                   type="button"
-                  onClick={() => handleCopySnippet('modal', modalSnippet)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => handleCopySnippet(step.id, step.code)}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
                 >
-                  {copiedTarget === 'modal' ? (
+                  {copiedTarget === step.id ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-white" />
-                      <span>Copied Modal Code</span>
+                      <Check className="w-3 h-3 text-black" />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5 text-white" />
-                      <span>Copy Modal Code</span>
+                      <Copy className="w-3 h-3 text-black" />
+                      <span>Copy</span>
                     </>
                   )}
                 </button>
               </div>
-              <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+
+              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+                {step.code}
+              </pre>
+            </div>
+          ))}
+        </div>
+
+        {/* Optional Collapsible: Modal Notebook Direct Pull (Python) */}
+        <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowModalGuide((prev) => !prev)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left bg-[#FAFAFA] hover:bg-zinc-100/70 transition-colors"
+          >
+            <div className="flex items-center space-x-2">
+              {showModalGuide ? (
+                <ChevronDown className="w-4 h-4 text-black shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-black shrink-0" />
+              )}
+              <span className="text-xs font-bold text-black">
+                Modal Notebook Direct Pull (Python)
+              </span>
+            </div>
+            <span className="text-[10px] font-mono text-zinc-500 uppercase">
+              {showModalGuide ? 'Hide' : 'Show'}
+            </span>
+          </button>
+
+          {showModalGuide && (
+            <div className="p-4 border-t border-zinc-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-zinc-600">
+                  Paste directly into a Modal Notebook cell with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> secrets set.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleCopySnippet('modal', modalSnippet)}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {copiedTarget === 'modal' ? (
+                    <>
+                      <Check className="w-3 h-3 text-white" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-white" />
+                      <span>Copy Python</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
                 {modalSnippet}
               </pre>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
