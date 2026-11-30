@@ -434,3 +434,472 @@ CREATE POLICY "Admins can delete CLI API keys"
       WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
     )
   );
+
+
+-- ==============================================================================
+-- 5. Static Suite Staging Bucket, Persistent Shared Corpus Index & Coverage
+-- ==============================================================================
+
+-- Private staging bucket (never publicly readable; accessed by Edge Function / worker)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'corpus-staging',
+  'corpus-staging',
+  false,
+  33554432, -- 32 MiB V21 maximum bucket ceiling
+  ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
+)
+ON CONFLICT (id) DO UPDATE
+SET
+  public = false,
+  allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
+
+-- Staged upload receipts before screening/publication
+CREATE TABLE IF NOT EXISTS public.corpus_staging (
+  staging_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id TEXT,
+  uploaded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  source_sha256 TEXT NOT NULL,
+  storage_path TEXT NOT NULL,
+  file_size_bytes BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'staged' CHECK (status IN ('staged', 'screened_pass', 'rejected', 'review', 'failed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.corpus_staging ENABLE ROW LEVEL SECURITY;
+
+-- Editorial/operator configurable coverage goals
+CREATE TABLE IF NOT EXISTS public.corpus_coverage_targets (
+  id TEXT PRIMARY KEY,
+  where_clause JSONB NOT NULL,
+  min_roots INT NOT NULL CHECK (min_roots > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+GRANT SELECT ON public.corpus_coverage_targets TO authenticated;
+ALTER TABLE public.corpus_coverage_targets ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can read coverage targets" ON public.corpus_coverage_targets;
+CREATE POLICY "Authenticated users can read coverage targets"
+  ON public.corpus_coverage_targets FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Admins manage coverage targets" ON public.corpus_coverage_targets;
+CREATE POLICY "Admins manage coverage targets"
+  ON public.corpus_coverage_targets FOR ALL TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(trim(role)) = 'admin'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(trim(role)) = 'admin'));
+
+-- Seed default illustrative policy targets once (minimum 1 primary per track x language x difficulty)
+INSERT INTO public.corpus_coverage_targets (id, where_clause, min_roots)
+SELECT
+  t || '-' || l || '-' || d,
+  jsonb_build_object('track', t, 'language', l, 'difficulty', d),
+  1
+FROM unnest(ARRAY['office', 'discovery', 'learning']) AS t
+CROSS JOIN unnest(ARRAY['bn', 'en']) AS l
+CROSS JOIN unnest(ARRAY['easy', 'moderate', 'hard', 'complex', 'impossible']) AS d
+ON CONFLICT (id) DO NOTHING;
+
+-- Persistent shared indexed TRAIN batches
+CREATE TABLE IF NOT EXISTS public.corpus_index_batches (
+  batch_id TEXT PRIMARY KEY,
+  uploaded_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  original_filename TEXT,
+  source_sha256 TEXT NOT NULL UNIQUE,
+  candidate_sha256 TEXT,
+  original_storage_path TEXT,
+  candidate_storage_path TEXT,
+  partition TEXT NOT NULL DEFAULT 'train' CHECK (partition = 'train'),
+  mode TEXT NOT NULL CHECK (mode IN ('admit', 'baseline')),
+  decision TEXT NOT NULL CHECK (decision IN ('PASS', 'REJECT', 'REVIEW', 'CONFLICT')),
+  code TEXT NOT NULL,
+  projection_hash TEXT NOT NULL,
+  case_count INT NOT NULL DEFAULT 0,
+  role_row_count INT NOT NULL DEFAULT 0,
+  events JSONB NOT NULL DEFAULT '[]'::jsonb,
+  receipt JSONB,
+  published_corpus_seq BIGINT,
+  indexed_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reconciled_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.corpus_index_batches ENABLE ROW LEVEL SECURITY;
+
+-- Persistent indexed primary + linked cases
+CREATE TABLE IF NOT EXISTS public.corpus_index_cases (
+  cid TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES public.corpus_index_batches(batch_id) ON DELETE CASCADE,
+  root_cid TEXT NOT NULL,
+  is_root BOOLEAN NOT NULL,
+  variant_relation TEXT NOT NULL,
+  track TEXT NOT NULL,
+  language TEXT NOT NULL,
+  difficulty TEXT NOT NULL,
+  family TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
+  novelty_signals JSONB NOT NULL DEFAULT '{}'::jsonb,
+  raw_sha256 TEXT NOT NULL,
+  norm_sha256 TEXT NOT NULL,
+  view_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_raw ON public.corpus_index_cases(raw_sha256);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_norm ON public.corpus_index_cases(norm_sha256);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_batch ON public.corpus_index_cases(batch_id);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_root ON public.corpus_index_cases(is_root);
+ALTER TABLE public.corpus_index_cases ENABLE ROW LEVEL SECURITY;
+
+-- Inverted sketch keys for scalable near-duplicate lookup
+CREATE TABLE IF NOT EXISTS public.corpus_index_keys (
+  key TEXT NOT NULL,
+  cid TEXT NOT NULL REFERENCES public.corpus_index_cases(cid) ON DELETE CASCADE,
+  PRIMARY KEY (key, cid)
+);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_keys_key ON public.corpus_index_keys(key);
+ALTER TABLE public.corpus_index_keys ENABLE ROW LEVEL SECURITY;
+
+-- Deterministic EXTRACT / TRACE role target registry
+CREATE TABLE IF NOT EXISTS public.corpus_role_targets (
+  input_sha256 TEXT NOT NULL,
+  target_sha256 TEXT NOT NULL,
+  batch_id TEXT NOT NULL REFERENCES public.corpus_index_batches(batch_id) ON DELETE CASCADE,
+  case_id TEXT,
+  row_id TEXT,
+  operation TEXT,
+  PRIMARY KEY (input_sha256, target_sha256, batch_id)
+);
+CREATE INDEX IF NOT EXISTS idx_corpus_role_targets_input ON public.corpus_role_targets(input_sha256);
+ALTER TABLE public.corpus_role_targets ENABLE ROW LEVEL SECURITY;
+
+-- Index reconciliation health & storage audit state
+CREATE TABLE IF NOT EXISTS public.corpus_reconciliation_state (
+  id TEXT PRIMARY KEY DEFAULT 'primary',
+  index_status TEXT NOT NULL DEFAULT 'ready' CHECK (index_status IN ('ready', 'partial', 'stale')),
+  last_reconciled_at TIMESTAMPTZ,
+  storage_objects_count INT NOT NULL DEFAULT 0,
+  indexed_archives_count INT NOT NULL DEFAULT 0,
+  missing_archives JSONB NOT NULL DEFAULT '[]'::jsonb,
+  unindexed_archives JSONB NOT NULL DEFAULT '[]'::jsonb,
+  removed_archives JSONB NOT NULL DEFAULT '[]'::jsonb,
+  audit_summary JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+ALTER TABLE public.corpus_reconciliation_state ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO public.corpus_reconciliation_state (id, index_status, last_reconciled_at)
+VALUES ('primary', 'ready', now())
+ON CONFLICT (id) DO NOTHING;
+
+-- Immutable intake & reconciliation event log
+CREATE TABLE IF NOT EXISTS public.corpus_intake_events (
+  event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id TEXT,
+  event_type TEXT NOT NULL,
+  actor_id UUID,
+  source_sha256 TEXT,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_corpus_intake_events_batch ON public.corpus_intake_events(batch_id);
+ALTER TABLE public.corpus_intake_events ENABLE ROW LEVEL SECURITY;
+
+-- Concurrency-safe, idempotent admission commit RPC (called by service_role Edge Function)
+CREATE OR REPLACE FUNCTION public.commit_screened_corpus_batch(p_payload JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_batch_id TEXT := p_payload->>'batch_id';
+  v_source_sha TEXT := p_payload->>'source_sha256';
+  v_candidate_sha TEXT := p_payload->>'candidate_sha256';
+  v_projection TEXT := p_payload->>'projection_hash';
+  v_mode TEXT := COALESCE(p_payload->>'mode', 'admit');
+  v_uploaded_by UUID := NULLIF(p_payload->>'uploaded_by', '')::UUID;
+  v_orig_filename TEXT := COALESCE(NULLIF(p_payload->>'original_filename', ''), 'corpus.zip');
+  v_dataset_name TEXT := COALESCE(NULLIF(p_payload->>'dataset_name', ''), 'default-corpus');
+  v_model_version TEXT := COALESCE(NULLIF(p_payload->>'model_version', ''), 'v1.0');
+  v_storage_path TEXT := p_payload->>'storage_path';
+  v_orig_storage_path TEXT := p_payload->>'original_storage_path';
+  v_cand_storage_path TEXT := p_payload->>'candidate_storage_path';
+  v_file_size BIGINT := COALESCE((p_payload->>'file_size_bytes')::BIGINT, 0);
+  v_upload_batch_uuid UUID := COALESCE(NULLIF(p_payload->>'upload_batch_uuid', '')::UUID, gen_random_uuid());
+  v_index_status TEXT;
+  v_existing RECORD;
+  v_dup_case RECORD;
+  v_case JSONB;
+  v_key TEXT;
+  v_role JSONB;
+  v_role_conflict INT;
+  v_seq BIGINT := NULL;
+  v_upload_id UUID := NULL;
+  v_event_id UUID;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+
+  SELECT index_status INTO v_index_status
+  FROM public.corpus_reconciliation_state
+  WHERE id = 'primary';
+
+  IF v_mode = 'admit' AND COALESCE(v_index_status, 'partial') <> 'ready' THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'http_status', 503,
+      'code', 'index_incomplete',
+      'message', 'Index scan is partial or stale; publication is withheld until reconciliation completes.'
+    );
+  END IF;
+
+  -- Check idempotency or identity conflict
+  SELECT batch_id, source_sha256, projection_hash, receipt, published_corpus_seq, decision, code
+  INTO v_existing
+  FROM public.corpus_index_batches
+  WHERE (batch_id = v_batch_id OR source_sha256 = v_source_sha)
+    AND indexed_active = true
+  LIMIT 1;
+
+  IF FOUND THEN
+    IF v_existing.batch_id = v_batch_id
+       AND v_existing.source_sha256 = v_source_sha
+       AND v_existing.projection_hash = v_projection THEN
+      RETURN jsonb_build_object(
+        'ok', true,
+        'idempotent', true,
+        'http_status', 200,
+        'code', 'already_indexed',
+        'corpus_seq', v_existing.published_corpus_seq,
+        'receipt', v_existing.receipt
+      );
+    ELSE
+      RETURN jsonb_build_object(
+        'ok', false,
+        'http_status', 409,
+        'code', 'identity_conflict',
+        'message', 'Batch ID or archive digest conflicts with a previously registered archive.'
+      );
+    END IF;
+  END IF;
+
+  -- Re-check exact duplicate inside transaction lock to block simultaneous duplicate copies
+  FOR v_case IN SELECT * FROM jsonb_array_elements(COALESCE(p_payload->'cases', '[]'::JSONB))
+  LOOP
+    SELECT cid, batch_id INTO v_dup_case
+    FROM public.corpus_index_cases c
+    WHERE c.cid = v_case->>'cid'
+       OR c.raw_sha256 = v_case->>'raw_sha256'
+       OR c.norm_sha256 = v_case->>'norm_sha256'
+    LIMIT 1;
+
+    IF FOUND THEN
+      RETURN jsonb_build_object(
+        'ok', false,
+        'http_status', 409,
+        'code', 'repeated_workflow',
+        'colliding_case_id', v_case->>'cid',
+        'existing_case_id', v_dup_case.cid,
+        'existing_batch_id', v_dup_case.batch_id
+      );
+    END IF;
+  END LOOP;
+
+  -- Re-check deterministic EXTRACT/TRACE target conflicts under lock
+  FOR v_role IN SELECT * FROM jsonb_array_elements(COALESCE(p_payload->'role_pairs', '[]'::JSONB))
+  LOOP
+    SELECT COUNT(*) INTO v_role_conflict
+    FROM public.corpus_role_targets rt
+    WHERE rt.input_sha256 = v_role->>'input_sha256'
+      AND rt.target_sha256 <> v_role->>'target_sha256';
+
+    IF v_role_conflict > 0 THEN
+      RETURN jsonb_build_object(
+        'ok', false,
+        'http_status', 422,
+        'code', 'conflicting_role_targets',
+        'input_sha256', v_role->>'input_sha256'
+      );
+    END IF;
+  END LOOP;
+
+  IF v_mode = 'admit' THEN
+    -- Preserve unique original_filename rule on published corpus_uploads
+    IF EXISTS (
+      SELECT 1 FROM public.corpus_uploads
+      WHERE lower(original_filename) = lower(v_orig_filename)
+    ) THEN
+      RETURN jsonb_build_object(
+        'ok', false,
+        'http_status', 409,
+        'code', 'duplicate_filename',
+        'message', 'An archive with this original_filename already exists.'
+      );
+    END IF;
+
+    INSERT INTO public.corpus_uploads (
+      batch_id,
+      uploaded_by,
+      original_filename,
+      storage_path,
+      file_size_bytes,
+      sha256,
+      mime_type,
+      dataset_name,
+      model_version,
+      status
+    )
+    VALUES (
+      v_upload_batch_uuid,
+      v_uploaded_by,
+      v_orig_filename,
+      v_storage_path,
+      v_file_size,
+      COALESCE(v_candidate_sha, v_source_sha),
+      'application/zip',
+      v_dataset_name,
+      v_model_version,
+      'queued'
+    )
+    RETURNING id, corpus_seq INTO v_upload_id, v_seq;
+  END IF;
+
+  INSERT INTO public.corpus_index_batches (
+    batch_id,
+    uploaded_by,
+    original_filename,
+    source_sha256,
+    candidate_sha256,
+    original_storage_path,
+    candidate_storage_path,
+    partition,
+    mode,
+    decision,
+    code,
+    projection_hash,
+    case_count,
+    role_row_count,
+    events,
+    receipt,
+    published_corpus_seq,
+    indexed_active
+  )
+  VALUES (
+    v_batch_id,
+    v_uploaded_by,
+    v_orig_filename,
+    v_source_sha,
+    v_candidate_sha,
+    v_orig_storage_path,
+    v_cand_storage_path,
+    'train',
+    v_mode,
+    'PASS',
+    CASE WHEN v_mode = 'baseline' THEN 'historical_index_only' ELSE 'screened_candidate' END,
+    v_projection,
+    COALESCE((p_payload->>'case_count')::INT, 0),
+    COALESCE((p_payload->>'role_row_count')::INT, 0),
+    COALESCE(p_payload->'events', '[]'::JSONB),
+    jsonb_set(
+      COALESCE(p_payload->'receipt', '{}'::JSONB),
+      '{corpus_seq}',
+      COALESCE(to_jsonb(v_seq), 'null'::JSONB),
+      true
+    ),
+    v_seq,
+    true
+  );
+
+  FOR v_case IN SELECT * FROM jsonb_array_elements(COALESCE(p_payload->'cases', '[]'::JSONB))
+  LOOP
+    INSERT INTO public.corpus_index_cases (
+      cid, batch_id, root_cid, is_root, variant_relation,
+      track, language, difficulty, family, domain,
+      keywords, novelty_signals, raw_sha256, norm_sha256, view_json
+    )
+    VALUES (
+      v_case->>'cid',
+      v_batch_id,
+      v_case->>'root_cid',
+      COALESCE((v_case->>'is_root')::BOOLEAN, true),
+      COALESCE(v_case->>'variant_relation', 'primary'),
+      COALESCE(v_case->>'track', 'unspecified'),
+      COALESCE(v_case->>'language', 'unspecified'),
+      COALESCE(v_case->>'difficulty', 'unspecified'),
+      COALESCE(v_case->>'family', 'unspecified'),
+      COALESCE(v_case->>'domain', 'unspecified'),
+      COALESCE(v_case->'keywords', '[]'::JSONB),
+      COALESCE(v_case->'novelty_signals', '{}'::JSONB),
+      v_case->>'raw_sha256',
+      v_case->>'norm_sha256',
+      COALESCE(v_case->'view_json', '{}'::JSONB)
+    );
+
+    FOR v_key IN SELECT jsonb_array_elements_text(COALESCE(v_case->'keys', '[]'::JSONB))
+    LOOP
+      INSERT INTO public.corpus_index_keys (key, cid)
+      VALUES (v_key, v_case->>'cid')
+      ON CONFLICT DO NOTHING;
+    END LOOP;
+  END LOOP;
+
+  FOR v_role IN SELECT * FROM jsonb_array_elements(COALESCE(p_payload->'role_pairs', '[]'::JSONB))
+  LOOP
+    INSERT INTO public.corpus_role_targets (
+      input_sha256, target_sha256, batch_id, case_id, row_id, operation
+    )
+    VALUES (
+      v_role->>'input_sha256',
+      v_role->>'target_sha256',
+      v_batch_id,
+      v_role->>'case_id',
+      v_role->>'row_id',
+      v_role->>'operation'
+    )
+    ON CONFLICT DO NOTHING;
+  END LOOP;
+
+  INSERT INTO public.corpus_intake_events (
+    batch_id, event_type, actor_id, source_sha256, payload
+  )
+  VALUES (
+    v_batch_id,
+    CASE WHEN v_mode = 'baseline' THEN 'baseline_indexed' ELSE 'candidate_committed' END,
+    v_uploaded_by,
+    v_source_sha,
+    jsonb_build_object('corpus_seq', v_seq, 'candidate_sha256', v_candidate_sha)
+  )
+  RETURNING event_id INTO v_event_id;
+
+  UPDATE public.corpus_reconciliation_state
+  SET
+    indexed_archives_count = (SELECT COUNT(*) FROM public.corpus_index_batches WHERE indexed_active = true),
+    last_reconciled_at = now()
+  WHERE id = 'primary';
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'idempotent', false,
+    'http_status', CASE WHEN v_mode = 'baseline' THEN 200 ELSE 201 END,
+    'code', CASE WHEN v_mode = 'baseline' THEN 'historical_index_only' ELSE 'screened_candidate' END,
+    'upload_id', v_upload_id,
+    'corpus_seq', v_seq,
+    'event_id', v_event_id
+  );
+END;
+$$;
+
+-- Rollback helper if object upload to corpus-archives is interrupted after reservation
+CREATE OR REPLACE FUNCTION public.rollback_interrupted_corpus_commit(p_batch_id TEXT, p_upload_id UUID DEFAULT NULL)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+  IF p_upload_id IS NOT NULL THEN
+    DELETE FROM public.corpus_uploads WHERE id = p_upload_id;
+  END IF;
+  DELETE FROM public.corpus_index_batches WHERE batch_id = p_batch_id;
+  INSERT INTO public.corpus_intake_events (batch_id, event_type, payload)
+  VALUES (p_batch_id, 'publish_rolled_back', jsonb_build_object('upload_id', p_upload_id));
+END;
+$$;

@@ -27,3 +27,7 @@ dist-ssr
 # Environment
 .env
 .env.production
+
+# Python caches
+__pycache__/
+*.py[cod]

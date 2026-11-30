@@ -75,6 +75,7 @@ export const CliAccessCard: React.FC = () => {
   const baseSupabaseOrigin = (supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '');
   const functionBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-cli`;
   const apiBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-api`;
+  const uploadBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-upload`;
 
   const restApiSteps = [
     {
@@ -129,8 +130,16 @@ export const CliAccessCard: React.FC = () => {
       num: '3',
       title: 'Develop locally — Supabase Edge Function CLI',
       description:
-        'Download, deploy with --no-verify-jwt (matching verify_jwt = false in supabase/config.toml), or remove the corpus-api function.',
-      code: `supabase functions download corpus-api\nsupabase functions deploy corpus-api --no-verify-jwt\nsupabase functions delete corpus-api`,
+        'Download, deploy with --no-verify-jwt (matching verify_jwt = false in supabase/config.toml), or remove functions locally.',
+      code: `supabase functions download corpus-api\nsupabase functions deploy corpus-api --no-verify-jwt\nsupabase functions deploy corpus-upload --no-verify-jwt\nsupabase functions delete corpus-api`,
+    },
+    {
+      id: 'ref-upload-gate',
+      num: '4',
+      title: 'Static Screening Upload Gate (Same URL for GET & POST)',
+      description:
+        'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the ZIP (max 200 KB) to private staging, runs static repairs/diversity screening, and returns receipt + updated coverage.',
+      code: `# 1) GET coverage & target gaps before generation\ncurl -s -H "Authorization: Bearer $CLI_KEY" "${uploadBaseUrl}"\n\n# 2) POST ZIP archive for static screening & publication\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus_new.zip" \\\n  --data-binary @corpus_new.zip \\\n  "${uploadBaseUrl}"`,
     },
   ];
 

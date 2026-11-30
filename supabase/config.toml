@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.corpus-api]
 verify_jwt = false
+
+[functions.corpus-upload]
+verify_jwt = false
