@@ -213,6 +213,33 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.corpus_uploads TO authenticated;
 -- Enable RLS on corpus_uploads
 ALTER TABLE public.corpus_uploads ENABLE ROW LEVEL SECURITY;
 
+-- Remove any legacy/restrictive policies on corpus_uploads or corpus-archives storage objects
+DO $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT policyname
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'corpus_uploads'
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.corpus_uploads', pol.policyname);
+  END LOOP;
+
+  FOR pol IN
+    SELECT policyname
+    FROM pg_policies
+    WHERE schemaname = 'storage'
+      AND tablename = 'objects'
+      AND (
+        COALESCE(qual, '') ILIKE '%corpus-archives%'
+        OR COALESCE(with_check, '') ILIKE '%corpus-archives%'
+      )
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON storage.objects', pol.policyname);
+  END LOOP;
+END $$;
+
 -- Corpus Uploads Policies:
 -- Select: Contributors see their own uploads; Admins see all uploads
 DROP POLICY IF EXISTS "Contributors see own uploads and Admins see all" ON public.corpus_uploads;
