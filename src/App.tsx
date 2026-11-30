@@ -10,7 +10,8 @@ import {
   HardDrive,
   Cpu,
   Lock,
-  Loader2
+  Loader2,
+  Download
 } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -54,6 +55,19 @@ export const App: React.FC = () => {
           <AuthScreen />
         ) : (
           <div className="space-y-7 animate-in fade-in duration-200">
+            {/* Authenticated Top-Right Utility Corner */}
+            <div className="flex justify-end -mb-3">
+              <a
+                href="/Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
+                download="Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white border border-zinc-300 hover:border-black hover:bg-zinc-50 text-xs font-medium text-black shadow-xs transition-colors whitespace-nowrap"
+                title="Download Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
+              >
+                <Download className="w-3.5 h-3.5 text-black shrink-0" />
+                <span>Prompt V21 (.md)</span>
+              </a>
+            </div>
+
             {/* Contributor / Admin Status Hero */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm">
               <div className="min-w-0">
