@@ -19,6 +19,15 @@ import {
 const MAX_FILE_SIZE_BYTES = 204800; // 200 KB
 const CONCURRENCY_LIMIT = 6;
 
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error(label)), ms);
+    }),
+  ]);
+}
+
 type BulkItemStatus =
   | 'queued'
   | 'uploading'
@@ -220,18 +229,24 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     try {
       const userId = user.id;
 
-      // Pre-fetch existing filenames once for fast batch duplicate detection
+      // Pre-fetch existing filenames once for fast batch duplicate detection (bounded by 5s timeout so workers never stall)
       const existingNames = new Set<string>();
-      const { data: existingRows, error: preflightError } = await supabase
-        .from('corpus_uploads')
-        .select('original_filename');
+      try {
+        const { data: existingRows, error: preflightError } = await withTimeout(
+          supabase.from('corpus_uploads').select('original_filename'),
+          5000,
+          'Preflight duplicate check timed out'
+        );
 
-      if (!preflightError && existingRows) {
-        for (const row of existingRows as { original_filename: string }[]) {
-          if (row.original_filename) {
-            existingNames.add(row.original_filename.toLowerCase());
+        if (!preflightError && existingRows) {
+          for (const row of existingRows as { original_filename: string }[]) {
+            if (row.original_filename) {
+              existingNames.add(row.original_filename.toLowerCase());
+            }
           }
         }
+      } catch (preflightErr) {
+        console.warn('Preflight duplicate check skipped:', preflightErr);
       }
 
       const targetDataset = datasetName.trim() || 'default-corpus';
@@ -265,13 +280,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           const sanitizedName = item.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           let storagePath = `${userId}/${Date.now()}_${sanitizedName}`;
 
-          let { error: storageError } = await supabase.storage
-            .from(BUCKET_NAME)
-            .upload(storagePath, item.file, {
-              cacheControl: '3600',
-              upsert: false,
-              contentType: item.file.type || 'application/zip',
-            });
+          let { error: storageError } = await withTimeout(
+            supabase.storage
+              .from(BUCKET_NAME)
+              .upload(storagePath, item.file, {
+                cacheControl: '3600',
+                upsert: false,
+                contentType: item.file.type || 'application/zip',
+              }),
+            30000,
+            'Storage upload timed out'
+          );
 
           // If two different requests hit same timestamp key, retry with incremented timestamp
           if (
@@ -280,13 +299,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               (storageError as { statusCode?: string }).statusCode === '409')
           ) {
             storagePath = `${userId}/${Date.now() + 1}_${item.id.slice(0, 6)}_${sanitizedName}`;
-            const retryRes = await supabase.storage
-              .from(BUCKET_NAME)
-              .upload(storagePath, item.file, {
-                cacheControl: '3600',
-                upsert: false,
-                contentType: item.file.type || 'application/zip',
-              });
+            const retryRes = await withTimeout(
+              supabase.storage
+                .from(BUCKET_NAME)
+                .upload(storagePath, item.file, {
+                  cacheControl: '3600',
+                  upsert: false,
+                  contentType: item.file.type || 'application/zip',
+                }),
+              30000,
+              'Storage upload retry timed out'
+            );
             storageError = retryRes.error;
           }
 
@@ -299,11 +322,14 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             return;
           }
 
-          const fileBuffer = await item.file.arrayBuffer();
-          const digest = await crypto.subtle.digest('SHA-256', fileBuffer);
-          const fileSha256 = Array.from(new Uint8Array(digest))
-            .map((b) => b.toString(16).padStart(2, '0'))
-            .join('');
+          let fileSha256: string | null = null;
+          if (globalThis.crypto?.subtle) {
+            const fileBuffer = await item.file.arrayBuffer();
+            const digest = await globalThis.crypto.subtle.digest('SHA-256', fileBuffer);
+            fileSha256 = Array.from(new Uint8Array(digest))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+          }
 
           const batchId = crypto.randomUUID();
           const uploadRecord = {
@@ -319,29 +345,39 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             status: 'queued' as const,
           };
 
-          let { data: insertedRow, error: dbError } = await supabase
-            .from('corpus_uploads')
-            .insert([uploadRecord])
-            .select('*')
-            .single();
+          let { data: insertedRow, error: dbError } = await withTimeout(
+            supabase
+              .from('corpus_uploads')
+              .insert([uploadRecord])
+              .select('*')
+              .single(),
+            20000,
+            'Database insert timed out'
+          );
 
           if (
             dbError &&
             (dbError.code === 'PGRST204' || dbError.message.toLowerCase().includes('sha256'))
           ) {
             const { sha256: _ignored, ...legacyRecord } = uploadRecord;
-            ({ data: insertedRow, error: dbError } = await supabase
-              .from('corpus_uploads')
-              .insert([legacyRecord])
-              .select('*')
-              .single());
+            ({ data: insertedRow, error: dbError } = await withTimeout(
+              supabase
+                .from('corpus_uploads')
+                .insert([legacyRecord])
+                .select('*')
+                .single(),
+              20000,
+              'Database insert retry timed out'
+            ));
           }
 
           if (dbError) {
+            const isSerialConflict = dbError.message.toLowerCase().includes('corpus_seq');
             const isUniqueViolation =
-              dbError.code === '23505' ||
-              dbError.message.includes('23505') ||
-              dbError.message.toLowerCase().includes('duplicate key');
+              !isSerialConflict &&
+              (dbError.code === '23505' ||
+                dbError.message.includes('23505') ||
+                dbError.message.toLowerCase().includes('duplicate key'));
 
             if (isUniqueViolation) {
               await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});

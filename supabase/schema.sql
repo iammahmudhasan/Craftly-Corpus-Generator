@@ -192,7 +192,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 DROP TRIGGER IF EXISTS trg_assign_corpus_upload_serial ON public.corpus_uploads;
 CREATE TRIGGER trg_assign_corpus_upload_serial

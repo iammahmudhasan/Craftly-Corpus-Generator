@@ -31,6 +31,15 @@ export function normalizeRole(rawRole: unknown): UserRole {
   return String(rawRole || '').trim().toLowerCase() === 'admin' ? 'admin' : 'contributor';
 }
 
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error(label)), ms);
+    }),
+  ]);
+}
+
 function readCachedProfile(u: User): UserProfile | null {
   try {
     const raw = window.localStorage.getItem(`${PROFILE_CACHE_PREFIX}${u.id}`);
@@ -125,11 +134,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Always fetch public.profiles (id, full_name, role) as the single source of truth
   const fetchProfileSafely = async (currentUser: User) => {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, full_name, role')
-        .eq('id', currentUser.id)
-        .single();
+      const { data, error } = await withTimeout(
+        supabase
+          .from('profiles')
+          .select('id, full_name, role')
+          .eq('id', currentUser.id)
+          .single(),
+        6000,
+        'Profile sync timed out'
+      );
 
       if (error) {
         console.error('Profile fetch error:', error);
@@ -210,10 +223,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     initAuth();
 
-    // Listen to live auth state changes and await public.profiles sync
+    // Listen to live auth state changes synchronously to avoid Supabase Web Lock deadlocks
     let subscription: { unsubscribe: () => void } | null = null;
     try {
-      const { data } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+      const { data } = supabase.auth.onAuthStateChange((event, newSession) => {
         if (!isMounted.current) return;
 
         if (event === 'SIGNED_OUT') {
@@ -233,32 +246,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
-          try {
-            const { data: checkData } = await supabase.auth.getSession();
-            if (checkData?.session?.user) {
-              hydrateSessionUser(checkData.session.user, checkData.session);
-              await fetchProfileSafely(checkData.session.user);
-              return;
+          // Defer getSession outside onAuthStateChange so GoTrue releases its lock first
+          setTimeout(async () => {
+            if (!isMounted.current) return;
+            try {
+              const { data: checkData } = await supabase.auth.getSession();
+              if (checkData?.session?.user && isMounted.current) {
+                hydrateSessionUser(checkData.session.user, checkData.session);
+                void fetchProfileSafely(checkData.session.user);
+                return;
+              }
+            } catch {
+              // Fall through if session check fails
             }
-          } catch {
-            // Fall through if session check fails
-          }
 
-          clearCachedProfile(activeUserIdRef.current);
-          activeUserIdRef.current = null;
-          setUser(null);
-          setSession(null);
-          updateProfileState(null);
-          setIsProfileLoading(false);
-          setLoading(false);
+            if (!isMounted.current) return;
+            clearCachedProfile(activeUserIdRef.current);
+            activeUserIdRef.current = null;
+            setUser(null);
+            setSession(null);
+            updateProfileState(null);
+            setIsProfileLoading(false);
+            setLoading(false);
+          }, 0);
           return;
         }
 
         if (newSession?.user) {
-          hydrateSessionUser(newSession.user, newSession);
-          await fetchProfileSafely(newSession.user);
-        }
-        if (isMounted.current) {
+          const sessionUser = newSession.user;
+          hydrateSessionUser(sessionUser, newSession);
+          setLoading(false);
+          // Schedule profile query in next macrotask so Supabase auth lock is never deadlocked
+          setTimeout(() => {
+            if (isMounted.current) {
+              void fetchProfileSafely(sessionUser);
+            }
+          }, 0);
+        } else {
           setLoading(false);
         }
       });
