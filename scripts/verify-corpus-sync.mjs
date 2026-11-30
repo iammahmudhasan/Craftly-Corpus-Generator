@@ -223,10 +223,12 @@ class MockCorpusBackend {
         return;
       }
 
-      if (url.pathname !== '/functions/v1/corpus-cli') {
+      if (url.pathname !== '/functions/v1/corpus-cli' && url.pathname !== '/functions/v1/corpus-api') {
         res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
         return;
       }
+
+      const isRestApi = url.pathname === '/functions/v1/corpus-api';
 
       const auth = req.headers.authorization || '';
       if (auth !== `Bearer ${baseKey}`) {
@@ -258,38 +260,54 @@ class MockCorpusBackend {
         const pageRows = filtered.slice(0, limit);
         const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
         const endCursor = lastRow ? encodeCursor(lastRow.corpus_seq, order) : null;
+        const serialized = pageRows.map((r) => ({
+          corpus_seq: r.corpus_seq,
+          filename: formatSerialFilename(r.corpus_seq),
+          batch_id: r.batch_id,
+          sha256: r.sha256,
+          original_filename: r.original_filename,
+          dataset_name: r.dataset_name,
+          model_version: r.model_version,
+          file_size_bytes: r.file_size_bytes,
+          status: r.status,
+          created_at: r.created_at,
+        }));
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            count: pageRows.length,
-            total_count: all.length,
-            limit,
-            order,
-            has_more: hasMore,
-            next_cursor: hasMore ? endCursor : null,
-            end_cursor: endCursor,
-            archives: pageRows.map((r) => ({
-              corpus_seq: r.corpus_seq,
-              filename: formatSerialFilename(r.corpus_seq),
-              batch_id: r.batch_id,
-              sha256: r.sha256,
-              original_filename: r.original_filename,
-              dataset_name: r.dataset_name,
-              model_version: r.model_version,
-              file_size_bytes: r.file_size_bytes,
-              status: r.status,
-              created_at: r.created_at,
-            })),
-          })
-        );
+        if (isRestApi) {
+          // Simulate deployed corpus-api response shape (corpora + offset + has_more, no cursor)
+          const offsetNum = Number(url.searchParams.get('offset') || '0') || 0;
+          res.end(
+            JSON.stringify({
+              count: serialized.length,
+              total_count: all.length,
+              limit,
+              offset: offsetNum,
+              has_more: hasMore,
+              corpora: serialized,
+            })
+          );
+        } else {
+          res.end(
+            JSON.stringify({
+              count: serialized.length,
+              total_count: all.length,
+              limit,
+              order,
+              has_more: hasMore,
+              next_cursor: hasMore ? endCursor : null,
+              end_cursor: endCursor,
+              archives: serialized,
+            })
+          );
+        }
         return;
       }
 
       let archive = null;
       if (action === 'latest') {
         archive = this.publishedRows('desc')[0] || null;
-      } else if (action === 'download') {
+      } else if (action === 'download' || action === 'get') {
         const batchId = url.searchParams.get('batch_id');
         archive = this.rows.find(
           (r) => r.batch_id === batchId && r.status !== 'failed' && typeof r.corpus_seq === 'number'
@@ -564,6 +582,33 @@ async function runTests() {
     assert.equal(latestAfter.corpus_seq, 1008);
     assert.equal(latestAfter.filename, 'corpus_001008.zip');
 
+    // 7. Also verify deployed corpus-api (corpora + offset + has_more): interrupted restart + full sync + new upload!
+    const restUrl = `http://127.0.0.1:${port}/functions/v1/corpus-api`;
+    const restOutDir = path.join(tempRoot, 'rest_archives');
+    const restStateFile = path.join(tempRoot, '.rest-synced.json');
+    backend.failOnceForSerial = 120;
+    await assert.rejects(() =>
+      syncCorpus({ apiUrl: restUrl, apiKey, outDir: restOutDir, stateFile: restStateFile, limit: 100 })
+    );
+    const restIntState = JSON.parse(fs.readFileSync(restStateFile, 'utf8'));
+    assert.equal(restIntState.offset, 100);
+    await syncCorpus({ apiUrl: restUrl, apiKey, outDir: restOutDir, stateFile: restStateFile, limit: 100 });
+    // Simulate new upload #1009 and re-sync via offset pagination
+    backend.publishConcurrent({
+      original_filename: 'new_upload_1009.zip',
+      buffer: buildValidZipBuffer('doc_1009.txt', 'new-upload-1009-payload'),
+    });
+    const restFinal = await syncCorpus({
+      apiUrl: restUrl,
+      apiKey,
+      outDir: restOutDir,
+      stateFile: restStateFile,
+      limit: 100,
+    });
+    assert.equal(restFinal.newly_downloaded, 1);
+    assert.equal(restFinal.total_remembered_batches, 1009);
+    assert.ok(fs.existsSync(path.join(restOutDir, 'corpus_001009.zip')));
+
     console.log(
       JSON.stringify(
         {
@@ -573,6 +618,7 @@ async function runTests() {
           unique_files_on_disk: diskFiles.length,
           interrupted_cursor_preserved_at_seq: 100,
           concurrent_uploads_captured: 3,
+          rest_api_offset_sync_total: restFinal.total_remembered_batches,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

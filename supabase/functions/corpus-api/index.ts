@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 
 const UUID_REGEX =
@@ -84,13 +84,47 @@ function serializeCorpusSummary(row: CorpusRow) {
   };
 }
 
+function encodeCursor(seq: number): string {
+  const payload = JSON.stringify({ s: seq, o: 'asc' });
+  const bytes = new TextEncoder().encode(payload);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function decodeCursor(raw: string): number | null {
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+  try {
+    const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((raw.length + 3) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { s?: unknown };
+    return typeof parsed.s === 'number' && Number.isSafeInteger(parsed.s) && parsed.s >= 0
+      ? parsed.s
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
   }
 
-  if (req.method !== 'GET') {
-    return jsonResponse({ error: 'Method not allowed. Use GET.' }, 405);
+  const reqUrl = new URL(req.url);
+  const reqSubPath = extractSubPath(reqUrl.pathname);
+  const reqAction = reqUrl.searchParams.get('action')?.trim().toLowerCase() || '';
+  const isBackfillRoute = reqSubPath === '/backfill' || (!reqSubPath && reqAction === 'backfill');
+
+  if (req.method !== 'GET' && !(req.method === 'POST' && isBackfillRoute)) {
+    return jsonResponse({ error: 'Method not allowed. Use GET (or POST for action=backfill).' }, 405);
   }
 
   try {
@@ -181,20 +215,122 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
+    // Admin Backfill Endpoint: repairs missing/duplicate serials & backfills verified SHA-256 digests in batches
+    if (isBackfillRoute) {
+      const batchLimit = Math.min(
+        Math.max(parseNonNegativeInt(url.searchParams.get('limit'), 50) ?? 50, 1),
+        100
+      );
+
+      // Load all non-failed rows in publication order to detect NULL/duplicate serials cleanly
+      const allRows: {
+        id: string;
+        batch_id: string;
+        corpus_seq: number | null;
+        storage_path: string;
+        sha256: string | null;
+        created_at: string;
+      }[] = [];
+      let scanFrom = 0;
+      while (true) {
+        const { data: chunk, error: chunkErr } = await supabaseAdmin
+          .from('corpus_uploads')
+          .select('id, batch_id, corpus_seq, storage_path, sha256, created_at')
+          .neq('status', 'failed')
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(scanFrom, scanFrom + 999);
+        if (chunkErr) return jsonResponse({ error: chunkErr.message }, 500);
+        const list = (chunk ?? []) as typeof allRows;
+        allRows.push(...list);
+        if (list.length < 1000) break;
+        scanFrom += 1000;
+      }
+
+      const seqCounts = new Map<number, number>();
+      let hasMissingOrDupSeq = false;
+      for (const r of allRows) {
+        if (typeof r.corpus_seq !== 'number' || r.corpus_seq < 1) {
+          hasMissingOrDupSeq = true;
+        } else {
+          const next = (seqCounts.get(r.corpus_seq) || 0) + 1;
+          seqCounts.set(r.corpus_seq, next);
+          if (next > 1) hasMissingOrDupSeq = true;
+        }
+      }
+
+      let repairedSerials = 0;
+      if (hasMissingOrDupSeq) {
+        // Assign permanent monotonic 1..N serials if NULLs or duplicates remain (preserves batch_ids)
+        for (let idx = 0; idx < allRows.length; idx++) {
+          const targetSeq = idx + 1;
+          if (allRows[idx].corpus_seq !== targetSeq) {
+            const { error: upErr } = await supabaseAdmin
+              .from('corpus_uploads')
+              .update({ corpus_seq: targetSeq })
+              .eq('id', allRows[idx].id);
+            if (!upErr) {
+              allRows[idx].corpus_seq = targetSeq;
+              repairedSerials += 1;
+            }
+          }
+        }
+      }
+
+      const missingShaRows = allRows.filter(
+        (r) => typeof r.sha256 !== 'string' || r.sha256.length !== 64
+      );
+      let backfilledSha = 0;
+      const shaErrors: { batch_id: string; error: string }[] = [];
+
+      for (const row of missingShaRows.slice(0, batchLimit)) {
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage
+          .from('corpus-archives')
+          .download(row.storage_path);
+        if (dlErr || !blob) {
+          shaErrors.push({ batch_id: row.batch_id, error: dlErr?.message || 'Download failed' });
+          continue;
+        }
+        const computed = await sha256BytesHex(await blob.arrayBuffer());
+        const { error: saveErr } = await supabaseAdmin
+          .from('corpus_uploads')
+          .update({ sha256: computed })
+          .eq('id', row.id);
+        if (saveErr) {
+          shaErrors.push({ batch_id: row.batch_id, error: saveErr.message });
+        } else {
+          backfilledSha += 1;
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        total_published: allRows.length,
+        repaired_serials: repairedSerials,
+        backfilled_sha256: backfilledSha,
+        remaining_sha256: Math.max(0, missingShaRows.length - backfilledSha),
+        errors: shaErrors,
+      });
+    }
+
     // Aggregate stats
     if (subPath === '/stats' || (!subPath && actionParam === 'stats')) {
       let totalCount = 0;
+      let indexedSeqCount = 0;
+      let missingSha256Count = 0;
       let highestCorpusSeq: number | null = null;
       let totalSizeBytes = 0;
+      const seqSeen = new Map<number, number>();
       const pageSize = 1000;
       let from = 0;
 
       while (true) {
         let statsQuery = supabaseAdmin
           .from('corpus_uploads')
-          .select('corpus_seq, file_size_bytes')
+          .select('corpus_seq, file_size_bytes, sha256')
           .neq('status', 'failed')
-          .order('corpus_seq', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, from + pageSize - 1);
 
         if (datasetName) {
@@ -206,17 +342,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return jsonResponse({ error: statsError.message }, 500);
         }
 
-        const rows = (batch ?? []) as { corpus_seq: number | null; file_size_bytes: number | null }[];
+        const rows = (batch ?? []) as {
+          corpus_seq: number | null;
+          file_size_bytes: number | null;
+          sha256?: string | null;
+        }[];
         for (const row of rows) {
           totalCount += 1;
           if (typeof row.file_size_bytes === 'number' && row.file_size_bytes > 0) {
             totalSizeBytes += row.file_size_bytes;
           }
-          if (
-            typeof row.corpus_seq === 'number' &&
-            (highestCorpusSeq === null || row.corpus_seq > highestCorpusSeq)
-          ) {
-            highestCorpusSeq = row.corpus_seq;
+          if (typeof row.corpus_seq === 'number' && row.corpus_seq >= 1) {
+            indexedSeqCount += 1;
+            seqSeen.set(row.corpus_seq, (seqSeen.get(row.corpus_seq) || 0) + 1);
+            if (highestCorpusSeq === null || row.corpus_seq > highestCorpusSeq) {
+              highestCorpusSeq = row.corpus_seq;
+            }
+          }
+          if (typeof row.sha256 !== 'string' || row.sha256.length !== 64) {
+            missingSha256Count += 1;
           }
         }
 
@@ -226,8 +370,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
         from += pageSize;
       }
 
+      let duplicateSeqCount = 0;
+      for (const count of seqSeen.values()) {
+        if (count > 1) duplicateSeqCount += count - 1;
+      }
+
       return jsonResponse({
         total_count: totalCount,
+        indexed_seq_count: indexedSeqCount,
+        missing_seq_count: totalCount - indexedSeqCount,
+        duplicate_seq_count: duplicateSeqCount,
+        missing_sha256_count: missingSha256Count,
         highest_corpus_seq: highestCorpusSeq,
         total_size_bytes: totalSizeBytes,
         total_size_kb: Number((totalSizeBytes / 1024).toFixed(2)),
@@ -245,6 +398,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const offset = parseNonNegativeInt(url.searchParams.get('offset'), 0);
       if (offset === null) {
         return jsonResponse({ error: 'Invalid offset parameter. Must be a non-negative integer.' }, 400);
+      }
+
+      const cursorParam = url.searchParams.get('cursor')?.trim() || null;
+      const cursorSeq = cursorParam ? decodeCursor(cursorParam) : null;
+      if (cursorParam && cursorSeq === null) {
+        return jsonResponse({ error: 'Invalid cursor parameter.' }, 400);
       }
 
       const afterSeqParam = url.searchParams.get('after_seq');
@@ -271,7 +430,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .order('corpus_seq', { ascending: true })
-        .range(offset, offset + limit);
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true });
 
       if (datasetName) {
         countQuery = countQuery.eq('dataset_name', datasetName);
@@ -280,6 +440,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (afterSeq !== null) {
         countQuery = countQuery.gt('corpus_seq', afterSeq);
         listQuery = listQuery.gt('corpus_seq', afterSeq);
+      }
+      if (cursorSeq !== null) {
+        listQuery = listQuery.gt('corpus_seq', cursorSeq).limit(limit + 1);
+      } else {
+        listQuery = listQuery.range(offset, offset + limit);
       }
 
       const [{ count: totalCount, error: countError }, { data: listRows, error: listError }] =
@@ -295,13 +460,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const fetched = (listRows ?? []) as CorpusRow[];
       const hasMore = fetched.length > limit;
       const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+      const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+      const endCursor =
+        lastRow && typeof lastRow.corpus_seq === 'number' ? encodeCursor(lastRow.corpus_seq) : null;
 
       return jsonResponse({
         count: pageRows.length,
         total_count: typeof totalCount === 'number' ? totalCount : pageRows.length,
         limit,
-        offset,
+        offset: cursorSeq !== null ? null : offset,
         has_more: hasMore,
+        next_offset: cursorSeq === null && hasMore ? offset + pageRows.length : null,
+        next_cursor: hasMore ? endCursor : null,
+        end_cursor: endCursor,
         corpora: pageRows.map(serializeCorpusSummary),
       });
     }

@@ -178,7 +178,7 @@ export function loadEnvFile(envPath = path.resolve(process.cwd(), '.env')) {
 }
 
 function loadSyncState(stateFile) {
-  const empty = { cursor: null, verified_batches: {} };
+  const empty = { cursor: null, offset: 0, verified_batches: {} };
   let state = empty;
   if (fs.existsSync(stateFile)) {
     try {
@@ -189,6 +189,7 @@ function loadSyncState(stateFile) {
           : {};
       state = {
         cursor: typeof parsed?.cursor === 'string' && parsed.cursor ? parsed.cursor : null,
+        offset: typeof parsed?.offset === 'number' && parsed.offset >= 0 ? parsed.offset : 0,
         verified_batches: verified,
       };
     } catch {
@@ -328,8 +329,10 @@ export async function syncCorpus({
 
   const state = loadSyncState(resolvedStateFile);
   let cursor = state.cursor;
+  let offset = state.offset || 0;
   let downloadedNow = 0;
   let skippedVerified = 0;
+  const usesCorpusApi = baseApiUrl.endsWith('/corpus-api');
 
   while (true) {
     const query = new URLSearchParams({
@@ -338,21 +341,32 @@ export async function syncCorpus({
       limit: String(limit),
     });
     if (dataset) query.set('dataset', dataset);
-    if (cursor) query.set('cursor', cursor);
+    if (cursor) {
+      query.set('cursor', cursor);
+    } else if (offset > 0 || usesCorpusApi) {
+      query.set('offset', String(offset));
+    }
 
     const page = await fetchCliJson(baseApiUrl, apiKey, query);
-    const items = Array.isArray(page.archives) ? page.archives : [];
+    const items = Array.isArray(page.corpora)
+      ? page.corpora
+      : Array.isArray(page.archives)
+      ? page.archives
+      : [];
 
     if (items.length === 0) {
       break;
     }
 
     for (const item of items) {
-      if (!item?.batch_id || typeof item.corpus_seq !== 'number') {
+      if (!item?.batch_id) {
         throw new Error(`Invalid archive entry in list response: ${JSON.stringify(item)}`);
       }
 
-      const filename = formatSerialFilename(item.corpus_seq);
+      const filename =
+        typeof item.corpus_seq === 'number' && Number.isInteger(item.corpus_seq) && item.corpus_seq > 0
+          ? formatSerialFilename(item.corpus_seq)
+          : `corpus_${item.batch_id}.zip`;
       const targetPath = path.join(resolvedOutDir, filename);
 
       if (isBatchAlreadyVerifiedOnDisk(item, targetPath, state)) {
@@ -366,10 +380,11 @@ export async function syncCorpus({
         throw stopErr;
       }
 
+      const detailAction = Array.isArray(page.corpora) ? 'get' : 'download';
       const meta = await fetchCliJson(
         baseApiUrl,
         apiKey,
-        new URLSearchParams({ action: 'download', batch_id: item.batch_id })
+        new URLSearchParams({ action: detailAction, batch_id: item.batch_id })
       );
 
       const { bytes, sha256 } = await downloadAndVerifyArchive(meta, targetPath);
@@ -379,13 +394,13 @@ export async function syncCorpus({
       }
 
       const record = {
-        corpus_seq: item.corpus_seq,
+        corpus_seq: item.corpus_seq ?? null,
         filename,
         sha256,
         file_size_bytes: bytes,
       };
       state.verified_batches[item.batch_id] = record;
-      // Persist verified batch record to journal while keeping page cursor at last completed page
+      // Persist verified batch record to journal while keeping page cursor/offset at last completed page
       appendVerifiedBatchJournal(resolvedStateFile, item.batch_id, record);
       downloadedNow += 1;
 
@@ -394,14 +409,24 @@ export async function syncCorpus({
       }
     }
 
-    // Advance cursor ONLY after every item on the entire page has been safely saved
+    // Advance cursor/offset ONLY after every item on the entire page has been safely saved
     const pageCheckpointCursor = page.next_cursor || page.end_cursor || null;
-    if (pageCheckpointCursor) {
-      state.cursor = pageCheckpointCursor;
+    if (cursor || pageCheckpointCursor) {
+      if (pageCheckpointCursor) {
+        state.cursor = pageCheckpointCursor;
+        cursor = pageCheckpointCursor;
+      }
+      state.offset = offset + items.length;
+      offset = state.offset;
       saveSyncState(resolvedStateFile, state);
-      cursor = pageCheckpointCursor;
+      if (!pageCheckpointCursor && !page.has_more) break;
     } else {
-      break;
+      offset += items.length;
+      state.offset = offset;
+      saveSyncState(resolvedStateFile, state);
+      if (!page.has_more) {
+        break;
+      }
     }
   }
 
@@ -411,6 +436,7 @@ export async function syncCorpus({
     skipped_verified: skippedVerified,
     total_remembered_batches: Object.keys(state.verified_batches).length,
     cursor: state.cursor,
+    offset: state.offset,
     out_dir: resolvedOutDir,
     state_file: resolvedStateFile,
   };
@@ -461,7 +487,7 @@ async function runFromCli() {
   loadEnvFile();
 
   const derivedUrl = process.env.VITE_SUPABASE_URL
-    ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-cli`
+    ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-api`
     : '';
   const apiUrl = process.env.CRAFTLY_CORPUS_URL || derivedUrl;
   const apiKey = process.env.CRAFTLY_CLI_KEY;
