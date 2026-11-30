@@ -24,8 +24,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   adminFilterMineOnly = false,
   refreshTrigger = 0,
 }) => {
-  const { user, role } = useAuth();
-  const isAdmin = role === 'admin';
+  const { user, profile } = useAuth();
+  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   const [uploads, setUploads] = useState<CorpusUpload[]>([]);
   const [loading, setLoading] = useState(true);

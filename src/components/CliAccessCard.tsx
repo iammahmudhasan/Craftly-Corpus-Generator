@@ -33,8 +33,8 @@ function generateRawCliKey(): string {
 }
 
 export const CliAccessCard: React.FC = () => {
-  const { user, profile, role } = useAuth();
-  const isAdmin = profile?.role === 'admin' || role === 'admin';
+  const { user, profile } = useAuth();
+  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   const [keys, setKeys] = useState<CliApiKey[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);

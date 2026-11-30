@@ -11,12 +11,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   adminViewMode = 'all',
   onAdminViewModeChange,
 }) => {
-  const { user, profile, role, signOut } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const [logoError, setLogoError] = useState(false);
 
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Contributor';
   const displayEmail = user?.email || profile?.email || '';
-  const isAdmin = role === 'admin';
+  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-200 bg-white/95 backdrop-blur-md">
