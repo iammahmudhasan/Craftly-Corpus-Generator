@@ -315,9 +315,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           if (storageError) {
             existingNames.delete(lowerName);
+            const rawMsg = storageError.message || 'Storage upload failed';
+            const reason = rawMsg.toLowerCase().includes('row-level security')
+              ? `Storage RLS rejected upload (${rawMsg})`
+              : rawMsg;
             updateItem(item.id, {
               status: 'failed',
-              reason: storageError.message || 'Storage upload failed',
+              reason,
             });
             return;
           }
@@ -390,9 +394,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
             existingNames.delete(lowerName);
             await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+            const rawDbMsg = dbError.message || 'Database insert failed';
+            const reason = rawDbMsg.toLowerCase().includes('row-level security')
+              ? `Database RLS rejected insert (${rawDbMsg})`
+              : rawDbMsg;
             updateItem(item.id, {
               status: 'failed',
-              reason: dbError.message || 'Database insert failed',
+              reason,
             });
             return;
           }

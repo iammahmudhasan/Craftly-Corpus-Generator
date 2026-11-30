@@ -207,6 +207,9 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
   WHERE corpus_seq IS NOT NULL AND status <> 'failed';
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
 
+-- Ensure authenticated role has table privileges on corpus_uploads (RLS governs row access)
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.corpus_uploads TO authenticated;
+
 -- Enable RLS on corpus_uploads
 ALTER TABLE public.corpus_uploads ENABLE ROW LEVEL SECURITY;
 
@@ -275,7 +278,7 @@ SET
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:
--- Upload policy: strictly enforces (storage.foldername(name))[1] = auth.uid()::text
+-- Upload policy: allows any authenticated contributor/admin to upload inside their own user_id folder
 DROP POLICY IF EXISTS "Allow authenticated uploads to user folder" ON storage.objects;
 CREATE POLICY "Allow authenticated uploads to user folder"
   ON storage.objects
@@ -283,7 +286,7 @@ CREATE POLICY "Allow authenticated uploads to user folder"
   TO authenticated
   WITH CHECK (
     bucket_id = 'corpus-archives'
-    AND (storage.foldername(name))[1] = auth.uid()::text
+    AND lower((storage.foldername(name))[1]) = lower(auth.uid()::text)
   );
 
 -- Download/Read policy: uploader can read/download their files; Admins can read/download all
@@ -314,8 +317,19 @@ CREATE POLICY "Allow user or admin to delete objects"
     )
   );
 
--- Enable realtime on corpus_uploads table
-ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_uploads;
+-- Enable realtime on corpus_uploads table safely (idempotent)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'corpus_uploads'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_uploads;
+  END IF;
+END $$;
 
 
 -- 4. CLI API Keys Table (Admin-only key management for Edge Function corpus-cli)
