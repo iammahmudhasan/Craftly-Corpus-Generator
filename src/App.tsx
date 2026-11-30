@@ -158,7 +158,7 @@ export const App: React.FC = () => {
             </section>
 
             {/* Section 3: Admin-Only CLI & Agent Access */}
-            {String(profile?.role || '').trim().toLowerCase() === 'admin' && (
+            {isAdmin && (
               <section aria-label="CLI and Agent Access">
                 <CliAccessCard />
               </section>

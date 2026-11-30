@@ -52,10 +52,10 @@ function formatSupabaseError(err: unknown, fallback: string): string {
 }
 
 export const CliAccessCard: React.FC = () => {
-  const { user, profile, role, isProfileLoading } = useAuth();
+  const { user, profile, isProfileLoading } = useAuth();
   const isAdmin =
     !(isProfileLoading && !profile) &&
-    String(profile?.role || role || '').trim().toLowerCase() === 'admin';
+    String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   const [keys, setKeys] = useState<CliApiKey[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);
