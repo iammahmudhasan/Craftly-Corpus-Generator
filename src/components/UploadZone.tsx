@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import {
@@ -56,11 +56,22 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   // Upload states
   const [isUploading, setIsUploading] = useState(false);
+  const [batchCompleted, setBatchCompleted] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const autoResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelAutoReset = useCallback(() => {
+    if (autoResetTimerRef.current) {
+      clearTimeout(autoResetTimerRef.current);
+      autoResetTimerRef.current = null;
+    }
+  }, []);
 
   const addFilesToQueue = useCallback((fileList: FileList | File[]) => {
+    cancelAutoReset();
+    setBatchCompleted(false);
     setGlobalError(null);
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
@@ -179,6 +190,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   };
 
   const clearCompleted = () => {
+    cancelAutoReset();
+    setBatchCompleted(false);
     setQueue((prev) =>
       prev.filter((item) => item.status === 'queued' || item.status === 'uploading' || item.status === 'failed')
     );
@@ -187,8 +200,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   const clearAllQueue = () => {
     if (isUploading) return;
+    cancelAutoReset();
+    setBatchCompleted(false);
     setQueue([]);
     setGlobalError(null);
+    setQueueFilter('all');
     setShowAllItems(false);
   };
 
@@ -196,6 +212,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   const runBatch = async (itemsToRun: QueueItem[]) => {
     if (!user || itemsToRun.length === 0) return;
 
+    cancelAutoReset();
+    setBatchCompleted(false);
     setIsUploading(true);
     setGlobalError(null);
 
@@ -362,6 +380,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       if (anyUploaded && onUploadSuccess) {
         onUploadSuccess();
       }
+      setBatchCompleted(true);
     } catch (err) {
       console.error('Bulk upload error:', err);
       setGlobalError(err instanceof Error ? err.message : 'Bulk upload failed unexpectedly.');
@@ -424,6 +443,38 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
     return { total, queued, uploading, uploaded, skipped, rejected, failed, processed, percent };
   }, [queue]);
+
+  // Auto-reset temporary batch queue UI 1500ms after batch finishes processing
+  useEffect(() => {
+    if (!batchCompleted || isUploading || queue.length === 0) {
+      return;
+    }
+
+    const remaining = counts.queued + counts.uploading;
+    if (remaining !== 0) {
+      return;
+    }
+
+    cancelAutoReset();
+    autoResetTimerRef.current = setTimeout(() => {
+      setQueue((prev) => prev.filter((item) => item.status === 'failed'));
+      setQueueFilter('all');
+      setShowAllItems(false);
+      setBatchCompleted(false);
+      autoResetTimerRef.current = null;
+    }, 1500);
+
+    return () => {
+      cancelAutoReset();
+    };
+  }, [
+    batchCompleted,
+    isUploading,
+    queue.length,
+    counts.queued,
+    counts.uploading,
+    cancelAutoReset,
+  ]);
 
   const filteredQueue = useMemo(() => {
     if (queueFilter === 'all') return queue;
