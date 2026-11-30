@@ -11,12 +11,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   adminViewMode = 'all',
   onAdminViewModeChange,
 }) => {
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, isProfileLoading, signOut } = useAuth();
   const [logoError, setLogoError] = useState(false);
 
-  const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Contributor';
+  const isResolvingProfile = isProfileLoading && !profile;
+  const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Member';
   const displayEmail = user?.email || profile?.email || '';
-  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-200 bg-white/95 backdrop-blur-md">
@@ -78,21 +79,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 <div className="hidden sm:flex flex-col min-w-0 text-left">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-black truncate max-w-[130px] md:max-w-[160px]">
-                      {displayName}
-                    </span>
-
-                    {/* Role badge */}
-                    {isAdmin ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white shrink-0 whitespace-nowrap">
-                        <Shield className="w-2.5 h-2.5" />
-                        <span>Admin</span>
-                      </span>
+                    {isResolvingProfile ? (
+                      <>
+                        <span className="inline-block h-3.5 w-24 rounded bg-zinc-200 animate-pulse" />
+                        <span className="inline-flex items-center px-2 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-zinc-100 text-zinc-500 border border-zinc-200 shrink-0 whitespace-nowrap animate-pulse">
+                          ...
+                        </span>
+                      </>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-zinc-100 text-zinc-900 border border-zinc-300 shrink-0 whitespace-nowrap">
-                        <User className="w-2.5 h-2.5 text-zinc-600" />
-                        <span>Contributor</span>
-                      </span>
+                      <>
+                        <span className="text-xs font-medium text-black truncate max-w-[130px] md:max-w-[160px]">
+                          {displayName}
+                        </span>
+
+                        {/* Role badge */}
+                        {isAdmin ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white shrink-0 whitespace-nowrap">
+                            <Shield className="w-2.5 h-2.5" />
+                            <span>Admin</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-zinc-100 text-zinc-900 border border-zinc-300 shrink-0 whitespace-nowrap">
+                            <User className="w-2.5 h-2.5 text-zinc-600" />
+                            <span>Contributor</span>
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                   <p className="text-[10px] text-zinc-500 font-mono truncate max-w-[150px] md:max-w-[190px]">

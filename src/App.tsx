@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { user, profile, loading } = useAuth();
-  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const { user, profile, loading, isProfileLoading } = useAuth();
+  const isResolvingProfile = isProfileLoading && !profile;
+  const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
   const normalizedRole = isAdmin ? 'admin' : 'contributor';
   
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
@@ -58,9 +59,15 @@ export const App: React.FC = () => {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate max-w-xl">
-                    Welcome back, {profile?.full_name || user.email?.split('@')[0] || 'Contributor'}
+                    {isResolvingProfile
+                      ? 'Welcome back'
+                      : `Welcome back, ${profile?.full_name || user.email?.split('@')[0] || 'Member'}`}
                   </span>
-                  {isAdmin ? (
+                  {isResolvingProfile ? (
+                    <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-zinc-100 text-zinc-500 border border-zinc-200 shrink-0 whitespace-nowrap animate-pulse">
+                      ...
+                    </span>
+                  ) : isAdmin ? (
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0 whitespace-nowrap">
                       Admin Mode
                     </span>
@@ -71,7 +78,9 @@ export const App: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-zinc-600 mt-1 max-w-2xl leading-relaxed">
-                  {isAdmin
+                  {isResolvingProfile
+                    ? 'Syncing workspace permissions...'
+                    : isAdmin
                     ? 'You have administrative oversight to monitor all contributor corpus archives, review queue health, and download ZIPs.'
                     : 'Upload your corpus.zip directly. Files are strictly organized into your isolated storage path under multi-tenant RLS.'}
                 </p>
@@ -123,10 +132,14 @@ export const App: React.FC = () => {
                   <span className="truncate">Your Role</span>
                 </div>
                 <div className="text-sm font-bold text-black font-mono capitalize truncate">
-                  {normalizedRole} Access
+                  {isResolvingProfile ? '...' : `${normalizedRole} Access`}
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                  {isAdmin ? 'Cross-contributor download' : 'Self-upload & isolated download'}
+                  {isResolvingProfile
+                    ? 'Syncing role permissions'
+                    : isAdmin
+                    ? 'Cross-contributor download'
+                    : 'Self-upload & isolated download'}
                 </div>
               </div>
             </div>

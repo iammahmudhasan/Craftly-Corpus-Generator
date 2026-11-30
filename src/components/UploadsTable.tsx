@@ -24,8 +24,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   adminFilterMineOnly = false,
   refreshTrigger = 0,
 }) => {
-  const { user, profile } = useAuth();
-  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const { user, profile, isProfileLoading } = useAuth();
+  const isResolvingProfile = isProfileLoading && !profile;
+  const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   const [uploads, setUploads] = useState<CorpusUpload[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,7 +41,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   // Fetch uploads & associated profile information
   const fetchUploads = useCallback(async () => {
-    if (!user) return;
+    if (!user || isResolvingProfile) return;
     setLoading(true);
     setErrorMessage(null);
 
@@ -89,7 +90,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [user, isAdmin, adminFilterMineOnly]);
+  }, [user, isAdmin, isResolvingProfile, adminFilterMineOnly]);
 
   useEffect(() => {
     fetchUploads();

@@ -8,6 +8,7 @@ interface AuthContextType {
   profile: UserProfile | null;
   session: Session | null;
   loading: boolean;
+  isProfileLoading: boolean;
   role: UserRole;
   isConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
@@ -18,8 +19,60 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const PROFILE_CACHE_PREFIX = 'craftly_profile_';
+
+interface CachedProfilePayload {
+  full_name: string | null;
+  role: UserRole;
+  updatedAt: string;
+}
+
 export function normalizeRole(rawRole: unknown): UserRole {
   return String(rawRole || '').trim().toLowerCase() === 'admin' ? 'admin' : 'contributor';
+}
+
+function readCachedProfile(u: User): UserProfile | null {
+  try {
+    const raw = window.localStorage.getItem(`${PROFILE_CACHE_PREFIX}${u.id}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedProfilePayload>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      id: u.id,
+      email: u.email || null,
+      full_name:
+        parsed.full_name ||
+        u.user_metadata?.full_name ||
+        u.email?.split('@')[0] ||
+        'Contributor',
+      role: normalizeRole(parsed.role),
+      created_at: u.created_at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(userId: string, fullName: string | null, role: UserRole) {
+  try {
+    const payload: CachedProfilePayload = {
+      full_name: fullName,
+      role,
+      updatedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(`${PROFILE_CACHE_PREFIX}${userId}`, JSON.stringify(payload));
+  } catch {
+    // Ignore localStorage quota/privacy restrictions
+  }
+}
+
+function clearCachedProfile(userId: string | null | undefined) {
+  if (!userId) return;
+  try {
+    window.localStorage.removeItem(`${PROFILE_CACHE_PREFIX}${userId}`);
+  } catch {
+    // Ignore localStorage restrictions
+  }
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -27,11 +80,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false);
+
   const isMounted = useRef(true);
   const isSigningInRef = useRef(false);
   const isExplicitSignOutRef = useRef(false);
+  const activeUserIdRef = useRef<string | null>(null);
+  const profileRef = useRef<UserProfile | null>(null);
 
-  // Fallback profile before/if database row resolves (never reads user_metadata.role)
+  const updateProfileState = (nextProfile: UserProfile | null) => {
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+  };
+
+  // Fallback profile ONLY used after database query completes with no row / error
   const createFallbackProfile = (u: User): UserProfile => ({
     id: u.id,
     email: u.email || null,
@@ -39,6 +101,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     role: 'contributor',
     created_at: u.created_at,
   });
+
+  const hydrateSessionUser = (sessionUser: User, nextSession: Session | null) => {
+    activeUserIdRef.current = sessionUser.id;
+    setSession(nextSession);
+    setUser(sessionUser);
+
+    if (profileRef.current && profileRef.current.id === sessionUser.id) {
+      setIsProfileLoading(false);
+      return;
+    }
+
+    const cached = readCachedProfile(sessionUser);
+    if (cached) {
+      updateProfileState(cached);
+      setIsProfileLoading(false);
+    } else {
+      updateProfileState(null);
+      setIsProfileLoading(true);
+    }
+  };
 
   // Always fetch public.profiles (id, full_name, role) as the single source of truth
   const fetchProfileSafely = async (currentUser: User) => {
@@ -51,25 +133,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         console.error('Profile fetch error:', error);
+        if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
+          updateProfileState(createFallbackProfile(currentUser));
+        }
         return;
       }
 
       if (data && isMounted.current) {
         const row = data as { id: string; full_name?: string | null; role?: string | null };
-        setProfile({
+        const normalizedRole = normalizeRole(row.role);
+        const resolvedName =
+          row.full_name ||
+          currentUser.user_metadata?.full_name ||
+          currentUser.email?.split('@')[0] ||
+          'Contributor';
+
+        writeCachedProfile(currentUser.id, resolvedName, normalizedRole);
+        updateProfileState({
           id: row.id || currentUser.id,
           email: currentUser.email || null,
-          full_name:
-            row.full_name ||
-            currentUser.user_metadata?.full_name ||
-            currentUser.email?.split('@')[0] ||
-            'Contributor',
-          role: normalizeRole(row.role),
+          full_name: resolvedName,
+          role: normalizedRole,
           created_at: currentUser.created_at,
         });
+      } else if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
+        updateProfileState(createFallbackProfile(currentUser));
       }
     } catch (err) {
       console.error('Profile fetch error:', err);
+      if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
+        updateProfileState(createFallbackProfile(currentUser));
+      }
+    } finally {
+      if (isMounted.current) {
+        setIsProfileLoading(false);
+      }
     }
   };
 
@@ -97,13 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const initialSession = data?.session ?? null;
 
         if (isMounted.current && initialSession?.user) {
-          setSession(initialSession);
-          setUser(initialSession.user);
-          setProfile((prev) =>
-            prev && prev.id === initialSession.user.id
-              ? prev
-              : createFallbackProfile(initialSession.user)
-          );
+          hydrateSessionUser(initialSession.user, initialSession);
           await fetchProfileSafely(initialSession.user);
         }
       } catch (err) {
@@ -131,9 +223,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           if (isExplicitSignOutRef.current) {
             isExplicitSignOutRef.current = false;
+            clearCachedProfile(activeUserIdRef.current);
+            activeUserIdRef.current = null;
             setUser(null);
             setSession(null);
-            setProfile(null);
+            updateProfileState(null);
+            setIsProfileLoading(false);
             setLoading(false);
             return;
           }
@@ -141,8 +236,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             const { data: checkData } = await supabase.auth.getSession();
             if (checkData?.session?.user) {
-              setSession(checkData.session);
-              setUser(checkData.session.user);
+              hydrateSessionUser(checkData.session.user, checkData.session);
               await fetchProfileSafely(checkData.session.user);
               return;
             }
@@ -150,21 +244,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // Fall through if session check fails
           }
 
+          clearCachedProfile(activeUserIdRef.current);
+          activeUserIdRef.current = null;
           setUser(null);
           setSession(null);
-          setProfile(null);
+          updateProfileState(null);
+          setIsProfileLoading(false);
           setLoading(false);
           return;
         }
 
         if (newSession?.user) {
-          setSession(newSession);
-          setUser(newSession.user);
-          setProfile((prev) =>
-            prev && prev.id === newSession.user.id
-              ? prev
-              : createFallbackProfile(newSession.user)
-          );
+          hydrateSessionUser(newSession.user, newSession);
           await fetchProfileSafely(newSession.user);
         }
         if (isMounted.current) {
@@ -198,9 +289,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        setUser(data.user);
-        setSession(data.session);
-        setProfile(createFallbackProfile(data.user));
+        hydrateSessionUser(data.user, data.session);
         await fetchProfileSafely(data.user);
       }
 
@@ -240,9 +329,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user && data.session) {
+        activeUserIdRef.current = data.user.id;
         setUser(data.user);
         setSession(data.session);
-        setProfile(createFallbackProfile(data.user));
+        setIsProfileLoading(true);
+        updateProfileState(null);
 
         try {
           await supabase.from('profiles').upsert({
@@ -269,19 +360,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     isExplicitSignOutRef.current = true;
+    const prevUserId = activeUserIdRef.current;
     try {
       await supabase.auth.signOut();
     } catch (err) {
       console.warn('Sign out warning:', err);
     } finally {
+      clearCachedProfile(prevUserId);
+      activeUserIdRef.current = null;
       setUser(null);
-      setProfile(null);
+      updateProfileState(null);
       setSession(null);
+      setIsProfileLoading(false);
     }
   };
 
   const refreshProfile = async () => {
     if (user) {
+      setIsProfileLoading(true);
       await fetchProfileSafely(user);
     }
   };
@@ -295,6 +391,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         session,
         loading,
+        isProfileLoading,
         role,
         isConfigured: isSupabaseConfigured,
         signIn,
