@@ -43,6 +43,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     batchId: string;
     storagePath: string;
     size: string;
+    corpusSeq: number | null;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -207,9 +208,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         status: 'queued' as const,
       };
 
-      const { error: dbError } = await supabase
+      const { data: insertedRow, error: dbError } = await supabase
         .from('corpus_uploads')
-        .insert([uploadRecord]);
+        .insert([uploadRecord])
+        .select('*')
+        .single();
 
       if (dbError) {
         const isUniqueViolation =
@@ -226,6 +229,21 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         throw new Error(`Database record insert failed: ${dbError.message}`);
       }
 
+      // Resolve sequential corpus number purely from corpus_seq or chronological count (never from filename)
+      let resolvedSeq: number | null =
+        typeof (insertedRow as { corpus_seq?: unknown })?.corpus_seq === 'number'
+          ? (insertedRow as { corpus_seq: number }).corpus_seq
+          : null;
+
+      if (resolvedSeq == null) {
+        const { count } = await supabase
+          .from('corpus_uploads')
+          .select('id', { count: 'exact', head: true });
+        if (typeof count === 'number' && count >= 1) {
+          resolvedSeq = count;
+        }
+      }
+
       setUploadProgress(100);
 
       // Success
@@ -234,6 +252,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         batchId,
         storagePath,
         size: formatBytes(selectedFile.size),
+        corpusSeq: resolvedSeq,
       });
 
       setSelectedFile(null);
@@ -309,8 +328,14 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 <strong className="block font-semibold text-black text-sm mb-1">
                   Corpus Archive Queued Successfully
                 </strong>
-                <p className="text-zinc-700 mb-2">
-                  <span className="font-mono text-black font-semibold">{successInfo.filename}</span> ({successInfo.size}) has been verified and stored in <span className="font-mono text-zinc-800">{BUCKET_NAME}</span>.
+                <p className="text-zinc-700 mb-2 flex flex-wrap items-center gap-1.5">
+                  {successInfo.corpusSeq != null && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white shrink-0">
+                      #{successInfo.corpusSeq}
+                    </span>
+                  )}
+                  <span className="font-mono text-black font-semibold">{successInfo.filename}</span>
+                  <span>({successInfo.size}) has been verified and stored in <span className="font-mono text-zinc-800">{BUCKET_NAME}</span>.</span>
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-zinc-200 font-mono text-[11px] text-zinc-600">
                   <div>

@@ -14,6 +14,7 @@ export interface UserProfile {
 
 export interface CorpusUpload {
   id: string;
+  corpus_seq?: number | null;
   batch_id: string;
   uploaded_by: string;
   original_filename: string;

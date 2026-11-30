@@ -170,6 +170,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const uniqueDatasets = Array.from(new Set(uploads.map((u) => u.dataset_name)));
 
+  // Compute sequential 1-based serial number per upload from corpus_seq or created_at order (never from filename)
+  const serialById = new Map<string, number>();
+  const chronological = [...uploads].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+  chronological.forEach((item, idx) => {
+    const seq = typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
+    serialById.set(item.id, seq);
+  });
+
   const filteredUploads = uploads.filter((u) => {
     const matchesSearch =
       !searchQuery ||
@@ -350,6 +360,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   `User ${upload.uploaded_by.slice(0, 8)}`;
 
                 const isMine = upload.uploaded_by === user?.id;
+                const serialNumber = serialById.get(upload.id) ?? 1;
 
                 return (
                   <tr 
@@ -363,8 +374,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                           <FileArchive className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-semibold text-black font-mono truncate max-w-[200px] sm:max-w-[260px]" title={upload.original_filename}>
-                            {upload.original_filename}
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
+                              #{serialNumber}
+                            </span>
+                            <span className="font-semibold text-black font-mono truncate max-w-[180px] sm:max-w-[240px]" title={upload.original_filename}>
+                              {upload.original_filename}
+                            </span>
                           </div>
                           <div className="flex items-center space-x-1.5 mt-0.5">
                             <span 
