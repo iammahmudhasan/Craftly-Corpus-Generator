@@ -1,0 +1,2 @@
+[functions.corpus-cli]
+verify_jwt = false

@@ -8,6 +8,7 @@ import {
   Copy,
   Check,
   Trash2,
+  Ban,
   Plus,
   Loader2,
   AlertCircle,
@@ -23,8 +24,9 @@ async function sha256Hex(rawKey: string): Promise<string> {
     .join('');
 }
 
+// Generate 'cfk_live_' + 48 hex characters (24 random bytes)
 function generateRawCliKey(): string {
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   const hex = Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -59,16 +61,17 @@ export const CliAccessCard: React.FC = () => {
   const [loadingKeys, setLoadingKeys] = useState(false);
   const [keyLabel, setKeyLabel] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [actionId, setActionId] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
-  const [copiedCurl, setCopiedCurl] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'script' | 'curl' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const apiEndpoint = `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-cli?action=latest`;
-  const curlSnippet = `curl -s -H "Authorization: Bearer <YOUR_CLI_KEY>" "${apiEndpoint}"`;
+  const functionBaseUrl = `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-cli`;
+  const scriptSnippet = `export CRAFTLY_CORPUS_URL="${functionBaseUrl}"\nexport CRAFTLY_CLI_KEY="<YOUR_CLI_KEY>"\nnode scripts/craftly-corpus.mjs`;
+  const curlSnippet = `curl -s -H "Authorization: Bearer <YOUR_CLI_KEY>" "${functionBaseUrl}?action=latest"`;
 
-  const fetchActiveKeys = useCallback(async () => {
+  const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;
     setLoadingKeys(true);
     setErrorMessage(null);
@@ -76,7 +79,6 @@ export const CliAccessCard: React.FC = () => {
       const { data, error } = await supabase
         .from('cli_api_keys')
         .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
-        .eq('is_active', true)
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -95,8 +97,8 @@ export const CliAccessCard: React.FC = () => {
   }, [user, isAdmin]);
 
   useEffect(() => {
-    fetchActiveKeys();
-  }, [fetchActiveKeys]);
+    fetchKeys();
+  }, [fetchKeys]);
 
   if (!isAdmin || !user) {
     return null;
@@ -132,7 +134,7 @@ export const CliAccessCard: React.FC = () => {
 
       setGeneratedToken(rawToken);
       setKeyLabel('');
-      await fetchActiveKeys();
+      await fetchKeys();
     } catch (err) {
       console.error('Error generating CLI key:', err);
       setErrorMessage(formatSupabaseError(err, 'Failed to generate CLI key.'));
@@ -142,7 +144,7 @@ export const CliAccessCard: React.FC = () => {
   };
 
   const handleRevokeKey = async (id: string) => {
-    setRevokingId(id);
+    setActionId(id);
     setErrorMessage(null);
     try {
       const { error } = await supabase
@@ -156,12 +158,38 @@ export const CliAccessCard: React.FC = () => {
         return;
       }
 
-      setKeys((prev) => prev.filter((k) => k.id !== id));
+      setKeys((prev) =>
+        prev.map((k) => (k.id === id ? { ...k, is_active: false } : k))
+      );
     } catch (err) {
       console.error('Error revoking CLI key:', err);
       setErrorMessage(formatSupabaseError(err, 'Failed to revoke CLI key.'));
     } finally {
-      setRevokingId(null);
+      setActionId(null);
+    }
+  };
+
+  const handleDeleteKey = async (id: string) => {
+    setActionId(id);
+    setErrorMessage(null);
+    try {
+      const { error } = await supabase
+        .from('cli_api_keys')
+        .delete()
+        .eq('id', id);
+
+      if (error) {
+        console.error('CLI key delete error:', error);
+        setErrorMessage(formatSupabaseError(error, 'Failed to delete CLI key.'));
+        return;
+      }
+
+      setKeys((prev) => prev.filter((k) => k.id !== id));
+    } catch (err) {
+      console.error('Error deleting CLI key:', err);
+      setErrorMessage(formatSupabaseError(err, 'Failed to delete CLI key.'));
+    } finally {
+      setActionId(null);
     }
   };
 
@@ -172,11 +200,13 @@ export const CliAccessCard: React.FC = () => {
     setTimeout(() => setCopiedToken(false), 2000);
   };
 
-  const handleCopyCurl = () => {
-    navigator.clipboard.writeText(curlSnippet);
-    setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2000);
+  const handleCopySnippet = (target: 'script' | 'curl', text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedTarget(target);
+    setTimeout(() => setCopiedTarget(null), 2000);
   };
+
+  const activeCount = keys.filter((k) => k.is_active).length;
 
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
@@ -197,10 +227,10 @@ export const CliAccessCard: React.FC = () => {
 
         <button
           type="button"
-          onClick={fetchActiveKeys}
+          onClick={fetchKeys}
           disabled={loadingKeys}
           className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap disabled:opacity-50"
-          title="Refresh active keys"
+          title="Refresh CLI keys"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingKeys ? 'animate-spin text-black' : ''}`} />
           <span>Refresh Keys</span>
@@ -304,11 +334,11 @@ export const CliAccessCard: React.FC = () => {
         </button>
       </form>
 
-      {/* Active Keys Table */}
+      {/* Keys Table */}
       <div className="mb-6">
         <div className="flex items-center justify-between mb-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700 font-mono">
-            Active CLI Keys ({keys.length})
+            CLI API Keys ({activeCount} active / {keys.length} total)
           </h3>
         </div>
 
@@ -318,25 +348,26 @@ export const CliAccessCard: React.FC = () => {
               <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-mono uppercase tracking-wider text-zinc-600">
                 <th className="py-2.5 px-4">Label</th>
                 <th className="py-2.5 px-4">Key Prefix</th>
+                <th className="py-2.5 px-4">Status</th>
                 <th className="py-2.5 px-4">Created</th>
                 <th className="py-2.5 px-4">Last Used</th>
-                <th className="py-2.5 px-4 text-right">Action</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 text-xs">
               {loadingKeys && keys.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-zinc-500 font-mono">
+                  <td colSpan={6} className="py-8 text-center text-zinc-500 font-mono">
                     <div className="inline-flex items-center space-x-2">
                       <Loader2 className="w-4 h-4 animate-spin text-black" />
-                      <span>Loading active CLI keys...</span>
+                      <span>Loading CLI keys...</span>
                     </div>
                   </td>
                 </tr>
               ) : keys.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-zinc-500">
-                    No active CLI keys yet. Generate one above to authorize an agent or terminal.
+                  <td colSpan={6} className="py-8 text-center text-zinc-500">
+                    No CLI keys yet. Generate one above to authorize an agent or terminal.
                   </td>
                 </tr>
               ) : (
@@ -349,6 +380,17 @@ export const CliAccessCard: React.FC = () => {
                       <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-black text-[11px]">
                         {k.key_prefix}...
                       </span>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {k.is_active ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-black text-white">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-zinc-100 text-zinc-500 border border-zinc-300 line-through">
+                          Revoked
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-zinc-600 text-[11px] whitespace-nowrap">
                       {new Date(k.created_at).toLocaleDateString(undefined, {
@@ -368,24 +410,33 @@ export const CliAccessCard: React.FC = () => {
                         : 'Never used'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleRevokeKey(k.id)}
-                        disabled={revokingId === k.id}
-                        className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {revokingId === k.id ? (
-                          <>
-                            <Loader2 className="w-3 h-3 animate-spin text-black" />
-                            <span>Revoking...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Trash2 className="w-3 h-3 text-black" />
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {k.is_active && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeKey(k.id)}
+                            disabled={actionId === k.id}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {actionId === k.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-black" />
+                            ) : (
+                              <Ban className="w-3 h-3 text-black" />
+                            )}
                             <span>Revoke</span>
-                          </>
+                          </button>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteKey(k.id)}
+                          disabled={actionId === k.id}
+                          className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+                          title="Delete key permanently"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -395,33 +446,63 @@ export const CliAccessCard: React.FC = () => {
         </div>
       </div>
 
-      {/* Copyable curl Snippet */}
-      <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
-            Quick CLI Fetch Snippet
-          </span>
-          <button
-            type="button"
-            onClick={handleCopyCurl}
-            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap"
-          >
-            {copiedCurl ? (
-              <>
-                <Check className="w-3 h-3 text-black" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3 text-black" />
-                <span>Copy curl</span>
-              </>
-            )}
-          </button>
+      {/* Copyable Runner Snippets */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
+              Agent / Training Script Setup
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopySnippet('script', scriptSnippet)}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
+            >
+              {copiedTarget === 'script' ? (
+                <>
+                  <Check className="w-3 h-3 text-black" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-black" />
+                  <span>Copy Script</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+            {scriptSnippet}
+          </pre>
         </div>
-        <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all">
-          {curlSnippet}
-        </pre>
+
+        <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
+              Quick curl Fetch Snippet
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopySnippet('curl', curlSnippet)}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
+            >
+              {copiedTarget === 'curl' ? (
+                <>
+                  <Check className="w-3 h-3 text-black" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-black" />
+                  <span>Copy curl</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+            {curlSnippet}
+          </pre>
+        </div>
       </div>
     </div>
   );

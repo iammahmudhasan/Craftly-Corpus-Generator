@@ -74,7 +74,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'CLI API key has expired' }, 401);
     }
 
-    // Update last_used_at asynchronously without blocking response
+    // Update last_used_at without blocking on non-critical tracking failures
     await supabaseAdmin
       .from('cli_api_keys')
       .update({ last_used_at: new Date().toISOString() })
@@ -92,9 +92,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (action === 'list') {
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select(
-          'batch_id, original_filename, dataset_name, model_version, file_size_bytes, status, created_at'
-        )
+        .select('*')
         .order('created_at', { ascending: false })
         .limit(50);
 
@@ -107,17 +105,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: listError.message }, 500);
       }
 
+      const rows = (archives ?? []).map((row, index, arr) => ({
+        corpus_seq: typeof row.corpus_seq === 'number' ? row.corpus_seq : arr.length - index,
+        batch_id: row.batch_id,
+        original_filename: row.original_filename,
+        dataset_name: row.dataset_name,
+        model_version: row.model_version,
+        file_size_bytes: row.file_size_bytes,
+        status: row.status,
+        created_at: row.created_at,
+      }));
+
       return jsonResponse({
-        count: archives?.length ?? 0,
-        archives: archives ?? [],
+        count: rows.length,
+        archives: rows,
       });
     }
 
-    let archiveQuery = supabaseAdmin
-      .from('corpus_uploads')
-      .select(
-        'batch_id, original_filename, storage_path, dataset_name, model_version, file_size_bytes, mime_type, status, created_at'
-      );
+    let archiveQuery = supabaseAdmin.from('corpus_uploads').select('*');
 
     if (action === 'download') {
       if (!batchId) {
@@ -144,6 +149,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'No matching corpus archive found' }, 404);
     }
 
+    let resolvedSeq: number | null =
+      typeof archive.corpus_seq === 'number' ? archive.corpus_seq : null;
+
+    if (resolvedSeq === null) {
+      const { count } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id', { count: 'exact', head: true })
+        .lte('created_at', archive.created_at);
+      if (typeof count === 'number' && count >= 1) {
+        resolvedSeq = count;
+      }
+    }
+
     const { data: signedData, error: signedError } = await supabaseAdmin.storage
       .from('corpus-archives')
       .createSignedUrl(archive.storage_path, expiresIn);
@@ -156,6 +174,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     return jsonResponse({
+      corpus_seq: resolvedSeq,
       batch_id: archive.batch_id,
       original_filename: archive.original_filename,
       dataset_name: archive.dataset_name,
