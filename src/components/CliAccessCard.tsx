@@ -17,6 +17,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Globe,
 } from 'lucide-react';
 
 async function sha256Hex(rawKey: string): Promise<string> {
@@ -71,7 +72,40 @@ export const CliAccessCard: React.FC = () => {
   const [showModalGuide, setShowModalGuide] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const functionBaseUrl = `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-cli`;
+  const baseSupabaseOrigin = (supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '');
+  const functionBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-cli`;
+  const apiBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-api`;
+
+  const restApiSteps = [
+    {
+      id: 'api-1',
+      num: '1',
+      title: 'API 1 — Base URL & Auth Header',
+      description: 'Export your corpus-api endpoint and Admin CLI key.',
+      code: `export API_URL="${apiBaseUrl}"\nexport CLI_KEY="<YOUR_CLI_KEY>"`,
+    },
+    {
+      id: 'api-2',
+      num: '2',
+      title: 'API 2 — Check Corpus Stats (Total Count & Latest Seq)',
+      description: 'Inspect total_count, highest_corpus_seq, and archive storage totals.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=stats"`,
+    },
+    {
+      id: 'api-3',
+      num: '3',
+      title: 'API 3 — List Only New Corpora After #100 (after_seq=100)',
+      description: 'Fetch corpora strictly after a known corpus_seq in ascending order.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=list&after_seq=100"`,
+    },
+    {
+      id: 'api-4',
+      num: '4',
+      title: 'API 4 — Fetch Latest Corpus & Signed Download URL',
+      description: 'Retrieve metadata and a fresh signed download_url for the newest corpus.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=latest"`,
+    },
+  ];
 
   const guideSteps = [
     {
@@ -295,6 +329,53 @@ print("Synced verified batches:", len(state["batches"]))`;
   };
 
   const activeCount = keys.filter((k) => k.is_active).length;
+
+  const renderGuideSteps = (
+    items: { id: string; num: string; title: string; description: string; code: string }[]
+  ) => (
+    <div className="space-y-3">
+      {items.map((step) => (
+        <div
+          key={step.id}
+          className="p-4 rounded-lg bg-white border border-zinc-200 space-y-2.5 min-w-0"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start space-x-2.5 min-w-0">
+              <span className="w-5 h-5 rounded bg-black text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
+                {step.num}
+              </span>
+              <div className="min-w-0">
+                <h4 className="text-xs font-bold text-black">{step.title}</h4>
+                <p className="text-xs text-zinc-600 mt-0.5">{step.description}</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleCopySnippet(step.id, step.code)}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
+            >
+              {copiedTarget === step.id ? (
+                <>
+                  <Check className="w-3 h-3 text-black" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-black" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+            {step.code}
+          </pre>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
@@ -549,48 +630,7 @@ print("Synced verified batches:", len(state["batches"]))`;
         </div>
 
         {/* Steps 1 to 4 */}
-        <div className="space-y-3">
-          {guideSteps.map((step) => (
-            <div
-              key={step.id}
-              className="p-4 rounded-lg bg-white border border-zinc-200 space-y-2.5 min-w-0"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start space-x-2.5 min-w-0">
-                  <span className="w-5 h-5 rounded bg-black text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
-                    {step.num}
-                  </span>
-                  <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-black">{step.title}</h4>
-                    <p className="text-xs text-zinc-600 mt-0.5">{step.description}</p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleCopySnippet(step.id, step.code)}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
-                >
-                  {copiedTarget === step.id ? (
-                    <>
-                      <Check className="w-3 h-3 text-black" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3 text-black" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
-                {step.code}
-              </pre>
-            </div>
-          ))}
-        </div>
+        {renderGuideSteps(guideSteps)}
 
         {/* Optional Collapsible: Modal Notebook Direct Pull (Python) */}
         <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
@@ -644,6 +684,23 @@ print("Synced verified batches:", len(state["batches"]))`;
             </div>
           )}
         </div>
+      </div>
+
+      {/* REST API Guide (Admin Only) */}
+      <div className="mt-6 pt-6 border-t border-zinc-200 space-y-4">
+        <div>
+          <div className="flex items-center space-x-2">
+            <Globe className="w-4 h-4 text-black shrink-0" />
+            <h3 className="text-sm font-bold text-black tracking-tight">
+              REST API Guide (Admin Only)
+            </h3>
+          </div>
+          <p className="text-xs text-zinc-600 mt-1">
+            Call corpus-api with your Bearer key to check stats, filter batches after a sequence number, and get signed download URLs.
+          </p>
+        </div>
+
+        {renderGuideSteps(restApiSteps)}
       </div>
     </div>
   );
