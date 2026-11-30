@@ -29,6 +29,18 @@ export interface CorpusUpload {
   uploader_profile?: UserProfile | null;
 }
 
+export interface CliApiKey {
+  id: string;
+  name: string;
+  key_prefix: string;
+  key_hash?: string;
+  created_by: string;
+  is_active: boolean;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+}
+
 export interface Database {
   public: {
     Tables: {

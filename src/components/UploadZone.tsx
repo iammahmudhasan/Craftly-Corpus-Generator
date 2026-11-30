@@ -13,6 +13,12 @@ import {
   FolderLock
 } from 'lucide-react';
 
+const MAX_FILE_SIZE_BYTES = 204800; // 200 KB
+const MAX_SIZE_ERROR =
+  'File exceeds the 200 KB maximum limit. Please upload a corpus archive of 200 KB or less.';
+const DUPLICATE_NAME_ERROR =
+  'A corpus with this filename already exists. Rename your .zip file before uploading.';
+
 interface UploadZoneProps {
   onUploadSuccess?: () => void;
 }
@@ -54,6 +60,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
     if (!isZipExtension && !isZipMime) {
       setErrorMessage(`Invalid file format: "${file.name}". Please upload a valid .zip corpus archive.`);
+      return;
+    }
+
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      setSelectedFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setErrorMessage(MAX_SIZE_ERROR);
       return;
     }
 
@@ -113,18 +128,45 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       return;
     }
 
+    if (selectedFile.size > MAX_FILE_SIZE_BYTES) {
+      setErrorMessage(MAX_SIZE_ERROR);
+      return;
+    }
+
     setIsUploading(true);
-    setUploadProgress(15);
+    setUploadProgress(10);
     setErrorMessage(null);
     setSuccessInfo(null);
 
     try {
       const userId = user.id;
+
+      // Pre-flight duplicate filename check (case-insensitive)
+      const escapedFilename = selectedFile.name.replace(/[\\%_]/g, '\\$&');
+      const { data: existingRows, error: dupCheckError } = await supabase
+        .from('corpus_uploads')
+        .select('id, original_filename')
+        .ilike('original_filename', escapedFilename)
+        .limit(5);
+
+      if (
+        !dupCheckError &&
+        existingRows &&
+        existingRows.some(
+          (row: { original_filename: string }) =>
+            row.original_filename.toLowerCase() === selectedFile.name.toLowerCase()
+        )
+      ) {
+        throw new Error(DUPLICATE_NAME_ERROR);
+      }
+
+      setUploadProgress(25);
+
       const timestamp = Date.now();
       const sanitizedName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const storagePath = `${userId}/${timestamp}_${sanitizedName}`;
 
-      setUploadProgress(40);
+      setUploadProgress(45);
 
       // Upload to private Supabase Storage bucket 'corpus-archives'
       const { error: storageError } = await supabase.storage
@@ -170,6 +212,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         .insert([uploadRecord]);
 
       if (dbError) {
+        const isUniqueViolation =
+          dbError.code === '23505' ||
+          dbError.message.includes('23505') ||
+          dbError.message.toLowerCase().includes('duplicate key');
+
+        if (isUniqueViolation) {
+          // Clean up orphaned archive in storage if DB rejected due to duplicate filename
+          await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+          throw new Error(DUPLICATE_NAME_ERROR);
+        }
+
         throw new Error(`Database record insert failed: ${dbError.message}`);
       }
 
@@ -204,10 +257,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
         <div>
-          <h2 className="text-lg font-bold text-black flex items-center space-x-2">
+          <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
             <span>Frictionless Corpus Ingestion</span>
             <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-900 border border-zinc-300 uppercase shrink-0 whitespace-nowrap">
-              .ZIP ONLY
+              .ZIP ONLY • MAX 200 KB
             </span>
           </h2>
           <p className="text-xs text-zinc-600 mt-1 font-sans">
@@ -233,7 +286,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           <ShieldAlert className="w-4 h-4 shrink-0 text-black mt-0.5" />
           <div className="flex-1">
             <strong className="block font-semibold text-black mb-0.5">
-              Upload Failed / RLS Check
+              Upload Blocked / Validation Check
             </strong>
             <p className="leading-relaxed text-zinc-700">{errorMessage}</p>
           </div>
@@ -316,7 +369,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 Drag & drop your <span className="font-mono bg-zinc-200/70 px-1.5 py-0.5 rounded text-black">corpus.zip</span> here
               </p>
               <p className="text-xs text-zinc-600">
-                or click to browse your local file system
+                or click to browse your local file system • <span className="font-mono font-medium text-zinc-800">.ZIP ONLY • MAX 200 KB</span>
               </p>
             </div>
 

@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
+import { CliAccessCard } from './components/CliAccessCard';
 import { 
   Shield, 
   HardDrive,
@@ -140,6 +141,13 @@ export const App: React.FC = () => {
                 refreshTrigger={refreshKey}
               />
             </section>
+
+            {/* Section 3: Admin-Only CLI & Agent Access */}
+            {(profile?.role === 'admin' || role === 'admin') && (
+              <section aria-label="CLI and Agent Access">
+                <CliAccessCard />
+              </section>
+            )}
           </div>
         )}
       </main>

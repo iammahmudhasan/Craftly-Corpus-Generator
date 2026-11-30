@@ -17,6 +17,8 @@ export const isSupabaseConfigured = Boolean(
 const fallbackUrl = isSupabaseConfigured ? envUrl : 'https://placeholder.supabase.co';
 const fallbackKey = isSupabaseConfigured ? envAnonKey : 'placeholder-key';
 
+export const supabaseUrl = envUrl || '';
+
 export const supabase = createClient(fallbackUrl, fallbackKey, {
   auth: {
     persistSession: true,

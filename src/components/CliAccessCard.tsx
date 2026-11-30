@@ -1,0 +1,403 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { supabase, supabaseUrl } from '../lib/supabase';
+import type { CliApiKey } from '../types/database';
+import {
+  Terminal,
+  Key,
+  Copy,
+  Check,
+  Trash2,
+  Plus,
+  Loader2,
+  AlertCircle,
+  X,
+  RefreshCw,
+} from 'lucide-react';
+
+async function sha256Hex(rawKey: string): Promise<string> {
+  const bytes = new TextEncoder().encode(rawKey);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generateRawCliKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `cfk_live_${hex}`;
+}
+
+export const CliAccessCard: React.FC = () => {
+  const { user, profile, role } = useAuth();
+  const isAdmin = profile?.role === 'admin' || role === 'admin';
+
+  const [keys, setKeys] = useState<CliApiKey[]>([]);
+  const [loadingKeys, setLoadingKeys] = useState(false);
+  const [keyLabel, setKeyLabel] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedCurl, setCopiedCurl] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const apiEndpoint = `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-cli?action=latest`;
+  const curlSnippet = `curl -s -H "Authorization: Bearer <YOUR_CLI_KEY>" "${apiEndpoint}"`;
+
+  const fetchActiveKeys = useCallback(async () => {
+    if (!user || !isAdmin) return;
+    setLoadingKeys(true);
+    setErrorMessage(null);
+    try {
+      const { data, error } = await supabase
+        .from('cli_api_keys')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        throw error;
+      }
+
+      setKeys((data || []) as CliApiKey[]);
+    } catch (err) {
+      console.error('Error fetching CLI keys:', err);
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to load CLI keys.');
+    } finally {
+      setLoadingKeys(false);
+    }
+  }, [user, isAdmin]);
+
+  useEffect(() => {
+    fetchActiveKeys();
+  }, [fetchActiveKeys]);
+
+  if (!isAdmin || !user) {
+    return null;
+  }
+
+  const handleGenerateKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setGeneratedToken(null);
+    setIsGenerating(true);
+
+    try {
+      const rawToken = generateRawCliKey();
+      const keyPrefix = rawToken.slice(0, 16);
+      const keyHash = await sha256Hex(rawToken);
+      const name = keyLabel.trim() || 'CLI Agent Key';
+
+      const { error } = await supabase.from('cli_api_keys').insert([
+        {
+          name,
+          key_prefix: keyPrefix,
+          key_hash: keyHash,
+          created_by: user.id,
+          is_active: true,
+        },
+      ]);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      setGeneratedToken(rawToken);
+      setKeyLabel('');
+      await fetchActiveKeys();
+    } catch (err) {
+      console.error('Error generating CLI key:', err);
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to generate CLI key.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleRevokeKey = async (id: string) => {
+    setRevokingId(id);
+    setErrorMessage(null);
+    try {
+      const { error } = await supabase
+        .from('cli_api_keys')
+        .update({ is_active: false })
+        .eq('id', id);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      setKeys((prev) => prev.filter((k) => k.id !== id));
+    } catch (err) {
+      console.error('Error revoking CLI key:', err);
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to revoke CLI key.');
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleCopyToken = () => {
+    if (!generatedToken) return;
+    navigator.clipboard.writeText(generatedToken);
+    setCopiedToken(true);
+    setTimeout(() => setCopiedToken(false), 2000);
+  };
+
+  const handleCopyCurl = () => {
+    navigator.clipboard.writeText(curlSnippet);
+    setCopiedCurl(true);
+    setTimeout(() => setCopiedCurl(false), 2000);
+  };
+
+  return (
+    <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
+        <div>
+          <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
+            <Terminal className="w-4 h-4 text-black shrink-0" />
+            <span>CLI &amp; Agent Access</span>
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-black text-white uppercase shrink-0 whitespace-nowrap">
+              ADMIN ONLY
+            </span>
+          </h2>
+          <p className="text-xs text-zinc-600 mt-1">
+            Generate SHA-256 hashed API keys (<code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1 py-0.5 rounded">cfk_live_...</code>) for automated agents and training scripts.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchActiveKeys}
+          disabled={loadingKeys}
+          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap disabled:opacity-50"
+          title="Refresh active keys"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingKeys ? 'animate-spin text-black' : ''}`} />
+          <span>Refresh Keys</span>
+        </button>
+      </div>
+
+      {/* Error Alert */}
+      {errorMessage && (
+        <div className="mb-5 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-black" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="text-zinc-500 hover:text-black"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Newly Generated Raw Key Callout (Displayed Once) */}
+      {generatedToken && (
+        <div className="mb-6 p-4 rounded-xl bg-[#FAFAFA] border-2 border-black text-black">
+          <div className="flex items-start justify-between gap-3 mb-2">
+            <div className="flex items-center space-x-2">
+              <Key className="w-4 h-4 text-black shrink-0" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                New CLI Key Generated — Copy Now
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGeneratedToken(null)}
+              className="text-zinc-500 hover:text-black"
+              aria-label="Dismiss generated key"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-xs text-zinc-600 mb-3">
+            Only the SHA-256 hash is stored in the database. This raw token will not be displayed again.
+          </p>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <code className="flex-1 bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs font-mono text-black select-all break-all">
+              {generatedToken}
+            </code>
+            <button
+              type="button"
+              onClick={handleCopyToken}
+              className="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors shrink-0 whitespace-nowrap"
+            >
+              {copiedToken ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-white" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-white" />
+                  <span>Copy Key</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Generate Key Form */}
+      <form onSubmit={handleGenerateKey} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 mb-6">
+        <div className="flex-1">
+          <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+            Key Label
+          </label>
+          <input
+            type="text"
+            value={keyLabel}
+            onChange={(e) => setKeyLabel(e.target.value)}
+            placeholder="e.g. Claude Code Training Agent"
+            className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black placeholder-zinc-400 transition-colors"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={isGenerating}
+          className="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
+        >
+          {isGenerating ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+              <span>Generating...</span>
+            </>
+          ) : (
+            <>
+              <Plus className="w-3.5 h-3.5 text-white" />
+              <span>Generate CLI Key</span>
+            </>
+          )}
+        </button>
+      </form>
+
+      {/* Active Keys Table */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700 font-mono">
+            Active CLI Keys ({keys.length})
+          </h3>
+        </div>
+
+        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+                <th className="py-2.5 px-4">Label</th>
+                <th className="py-2.5 px-4">Key Prefix</th>
+                <th className="py-2.5 px-4">Created</th>
+                <th className="py-2.5 px-4">Last Used</th>
+                <th className="py-2.5 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-200 text-xs">
+              {loadingKeys && keys.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-zinc-500 font-mono">
+                    <div className="inline-flex items-center space-x-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-black" />
+                      <span>Loading active CLI keys...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : keys.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-zinc-500">
+                    No active CLI keys yet. Generate one above to authorize an agent or terminal.
+                  </td>
+                </tr>
+              ) : (
+                keys.map((k) => (
+                  <tr key={k.id} className="hover:bg-zinc-50 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-black">
+                      {k.name}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-zinc-700 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-black text-[11px]">
+                        {k.key_prefix}...
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-zinc-600 text-[11px] whitespace-nowrap">
+                      {new Date(k.created_at).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-zinc-500 text-[11px] whitespace-nowrap">
+                      {k.last_used_at
+                        ? new Date(k.last_used_at).toLocaleString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'Never used'}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeKey(k.id)}
+                        disabled={revokingId === k.id}
+                        className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {revokingId === k.id ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin text-black" />
+                            <span>Revoking...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 className="w-3 h-3 text-black" />
+                            <span>Revoke</span>
+                          </>
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Copyable curl Snippet */}
+      <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-700">
+            Quick CLI Fetch Snippet
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyCurl}
+            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap"
+          >
+            {copiedCurl ? (
+              <>
+                <Check className="w-3 h-3 text-black" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3 text-black" />
+                <span>Copy curl</span>
+              </>
+            )}
+          </button>
+        </div>
+        <pre className="p-3 rounded-md bg-white border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all">
+          {curlSnippet}
+        </pre>
+      </div>
+    </div>
+  );
+};
