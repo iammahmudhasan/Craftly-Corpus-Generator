@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
@@ -12,7 +12,9 @@ import {
   Loader2, 
   FileArchive, 
   Copy, 
-  Check
+  Check,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 
 interface UploadsTableProps {
@@ -39,40 +41,74 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
 
-  // Fetch uploads & associated profile information
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleScrollTop = () => {
+    tableContainerRef.current?.scrollTo({
+      top: 0,
+      behavior: 'smooth',
+    });
+  };
+
+  const handleScrollBottom = () => {
+    if (!tableContainerRef.current) return;
+    tableContainerRef.current.scrollTo({
+      top: tableContainerRef.current.scrollHeight,
+      behavior: 'smooth',
+    });
+  };
+
+  // Fetch all uploads cleanly in paginated batches & enrich profile information
   const fetchUploads = useCallback(async () => {
     if (!user || isResolvingProfile) return;
     setLoading(true);
     setErrorMessage(null);
 
     try {
-      let query = supabase
-        .from('corpus_uploads')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const PAGE_SIZE = 1000;
+      let uploadRows: CorpusUpload[] = [];
+      let from = 0;
 
-      if (!isAdmin || adminFilterMineOnly) {
-        query = query.eq('uploaded_by', user.id);
+      while (true) {
+        let query = supabase
+          .from('corpus_uploads')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (!isAdmin || adminFilterMineOnly) {
+          query = query.eq('uploaded_by', user.id);
+        }
+
+        const { data, error } = await query;
+
+        if (error) {
+          throw error;
+        }
+
+        const batch = (data || []) as CorpusUpload[];
+        uploadRows = uploadRows.concat(batch);
+
+        if (batch.length < PAGE_SIZE) {
+          break;
+        }
+        from += PAGE_SIZE;
       }
-
-      const { data, error } = await query;
-
-      if (error) {
-        throw error;
-      }
-
-      const uploadRows = (data || []) as CorpusUpload[];
 
       if (isAdmin && uploadRows.length > 0) {
         const uniqueUserIds = Array.from(new Set(uploadRows.map((r) => r.uploaded_by)));
-        const { data: profilesData } = await supabase
-          .from('profiles')
-          .select('*')
-          .in('id', uniqueUserIds);
-
         const profileMap = new Map<string, UserProfile>();
-        if (profilesData) {
-          (profilesData as UserProfile[]).forEach((p) => profileMap.set(p.id, p));
+
+        for (let i = 0; i < uniqueUserIds.length; i += 200) {
+          const idChunk = uniqueUserIds.slice(i, i + 200);
+          const { data: profilesData } = await supabase
+            .from('profiles')
+            .select('*')
+            .in('id', idChunk);
+
+          if (profilesData) {
+            (profilesData as UserProfile[]).forEach((p) => profileMap.set(p.id, p));
+          }
         }
 
         const enriched = uploadRows.map((upload) => ({
@@ -301,6 +337,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
           {/* Refresh Button */}
           <button
+            type="button"
             onClick={fetchUploads}
             disabled={loading}
             className="p-2 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50"
@@ -308,6 +345,28 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
           </button>
+
+          {/* Quick Scroll Controls */}
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleScrollTop}
+              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap"
+              title="Scroll to top (newest uploads)"
+            >
+              <ArrowUp className="w-3 h-3 text-black" />
+              <span>Top</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleScrollBottom}
+              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap"
+              title="Scroll to bottom (oldest uploads)"
+            >
+              <ArrowDown className="w-3 h-3 text-black" />
+              <span>Bottom</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -319,11 +378,14 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
       )}
 
-      {/* Table Container */}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+      {/* Scrollable Table Container with Sticky Header */}
+      <div
+        ref={tableContainerRef}
+        className="max-h-[500px] overflow-y-auto overflow-x-auto rounded-lg border border-zinc-200 bg-white"
+      >
         <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+          <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
+            <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
               <th className="py-3 px-4">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
                 <th className="py-3 px-4">Contributor</th>
