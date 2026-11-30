@@ -95,18 +95,23 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   useEffect(() => {
     fetchUploads();
 
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel('corpus_uploads_realtime')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'corpus_uploads' },
         () => {
-          fetchUploads();
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            fetchUploads();
+          }, 400);
         }
       )
       .subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
   }, [fetchUploads, refreshTrigger]);
