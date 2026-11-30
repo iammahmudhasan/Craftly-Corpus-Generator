@@ -74,51 +74,32 @@ export const CliAccessCard: React.FC = () => {
   const curlSnippet = `curl -s -H "Authorization: Bearer <YOUR_CLI_KEY>" "${functionBaseUrl}?action=latest"`;
   const modalSnippet = `import os
 import zipfile
-import modal
+import urllib.request
+import json
 
-app = modal.App("craftly-corpus-training")
-image = modal.Image.debian_slim().pip_install("requests")
+CORPUS_URL = os.environ.get("CRAFTLY_CORPUS_URL", "${functionBaseUrl}")
+CLI_KEY = os.environ["CRAFTLY_CLI_KEY"]        # cfk_live_...
 
-@app.function(
-    image=image,
-    secrets=[modal.Secret.from_name("craftly-corpus-secrets")],
+req = urllib.request.Request(
+    f"{CORPUS_URL}?action=latest",
+    headers={"Authorization": f"Bearer {CLI_KEY}"},
 )
-def train_from_latest_corpus():
-    import requests
 
-    api_url = os.environ.get(
-        "CRAFTLY_CORPUS_URL",
-        "${functionBaseUrl}?action=latest",
-    )
-    cli_key = os.environ["CRAFTLY_CLI_KEY"]
+with urllib.request.urlopen(req, timeout=30) as resp:
+    meta = json.loads(resp.read().decode("utf-8"))
 
-    # 1. Fetch short-lived signed download URL for latest corpus.zip
-    resp = requests.get(
-        api_url,
-        headers={"Authorization": f"Bearer {cli_key}"},
-        timeout=30,
-    )
-    resp.raise_for_status()
-    meta = resp.json()
+print("Fetched corpus:", meta["original_filename"], "| Batch:", meta["batch_id"])
 
-    # 2. Download & extract corpus.zip to /tmp/corpus_data (or /vol/corpus_data)
-    zip_path = "/tmp/corpus.zip"
-    extract_dir = "/tmp/corpus_data"
-    os.makedirs(extract_dir, exist_ok=True)
+zip_path = "/tmp/corpus.zip"
+extract_dir = "/tmp/corpus_data"
 
-    with requests.get(meta["download_url"], stream=True, timeout=120) as r:
-        r.raise_for_status()
-        with open(zip_path, "wb") as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                f.write(chunk)
+urllib.request.urlretrieve(meta["download_url"], zip_path)
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(extract_dir)
+with zipfile.ZipFile(zip_path, "r") as zf:
+    zf.extractall(extract_dir)
 
-    print(f"Extracted #{meta.get('corpus_seq')} ({meta['original_filename']}) -> {extract_dir}")
-
-    # 3. Run model training directly using files inside extract_dir
-    # train_model(data_dir=extract_dir)`;
+print("Extracted files to:", extract_dir)
+# Start your model training pipeline on \`extract_dir\` here`;
 
   const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;
@@ -615,7 +596,7 @@ def train_from_latest_corpus():
             <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-700">
               <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
                 <span className="font-mono font-bold text-black block mb-1">1. Add Modal Secret</span>
-                In Modal Dashboard → <strong className="text-black">Secrets</strong>, create <code className="font-mono text-black">craftly-corpus-secrets</code> with <code className="font-mono text-black">CRAFTLY_CLI_KEY</code>.
+                In Modal Dashboard → <strong className="text-black">Secrets</strong>, create <code className="font-mono text-black">craftly-corpus-secrets</code> with <code className="font-mono text-black">CRAFTLY_CORPUS_URL</code> &amp; <code className="font-mono text-black">CRAFTLY_CLI_KEY</code>.
               </li>
               <li className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
                 <span className="font-mono font-bold text-black block mb-1">2. Fetch Signed URL</span>
