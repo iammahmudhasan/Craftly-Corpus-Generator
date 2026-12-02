@@ -70,6 +70,8 @@ export const CliAccessCard: React.FC = () => {
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [showModalGuide, setShowModalGuide] = useState(false);
+  const [showRestApiGuide, setShowRestApiGuide] = useState(false);
+  const [showReferenceGuide, setShowReferenceGuide] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const baseSupabaseOrigin = (supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '');
@@ -413,6 +415,48 @@ print("Synced verified batches:", len(state["batches"]))`;
     </div>
   );
 
+  const renderCollapsibleSection = ({
+    title,
+    icon,
+    isOpen,
+    onToggle,
+    children,
+  }: {
+    title: string;
+    icon?: React.ReactNode;
+    isOpen: boolean;
+    onToggle: () => void;
+    children: React.ReactNode;
+  }) => (
+    <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="w-full px-4 py-3 flex items-center justify-between text-left bg-[#FAFAFA] hover:bg-zinc-100/70 transition-colors"
+      >
+        <div className="flex items-center space-x-2">
+          {isOpen ? (
+            <ChevronDown className="w-4 h-4 text-black shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-black shrink-0" />
+          )}
+          {icon}
+          <span className="text-xs font-bold text-black">{title}</span>
+        </div>
+        <span className="text-[10px] font-mono text-zinc-500 uppercase">
+          {isOpen ? 'Hide' : 'Show'}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="p-4 border-t border-zinc-200 space-y-4">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
       {/* Header */}
@@ -669,29 +713,12 @@ print("Synced verified batches:", len(state["batches"]))`;
         {renderGuideSteps(guideSteps)}
 
         {/* Optional Collapsible: Modal Notebook Direct Pull (Python) */}
-        <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowModalGuide((prev) => !prev)}
-            className="w-full px-4 py-3 flex items-center justify-between text-left bg-[#FAFAFA] hover:bg-zinc-100/70 transition-colors"
-          >
-            <div className="flex items-center space-x-2">
-              {showModalGuide ? (
-                <ChevronDown className="w-4 h-4 text-black shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-black shrink-0" />
-              )}
-              <span className="text-xs font-bold text-black">
-                Modal Notebook Direct Pull (Python)
-              </span>
-            </div>
-            <span className="text-[10px] font-mono text-zinc-500 uppercase">
-              {showModalGuide ? 'Hide' : 'Show'}
-            </span>
-          </button>
-
-          {showModalGuide && (
-            <div className="p-4 border-t border-zinc-200 space-y-2.5">
+        {renderCollapsibleSection({
+          title: 'Modal Notebook Direct Pull (Python)',
+          isOpen: showModalGuide,
+          onToggle: () => setShowModalGuide((prev) => !prev),
+          children: (
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-zinc-600">
                   Paste directly into a Modal Notebook cell with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> secrets set.
@@ -718,42 +745,41 @@ print("Synced verified batches:", len(state["batches"]))`;
                 {modalSnippet}
               </pre>
             </div>
-          )}
-        </div>
+          ),
+        })}
       </div>
 
-      {/* REST API Guide (Admin Only) */}
-      <div className="mt-6 pt-6 border-t border-zinc-200 space-y-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Globe className="w-4 h-4 text-black shrink-0" />
-            <h3 className="text-sm font-bold text-black tracking-tight">
-              REST API Guide (Admin Only)
-            </h3>
-          </div>
-          <p className="text-xs text-zinc-600 mt-1">
-            Call corpus-api with your Bearer key to check stats, filter batches after a sequence number, and get signed download URLs.
-          </p>
-        </div>
+      {/* Collapsible Additional Guides (Admin Only, hidden by default) */}
+      <div className="mt-4 space-y-3">
+        {renderCollapsibleSection({
+          title: 'REST API Guide (Admin Only)',
+          icon: <Globe className="w-3.5 h-3.5 text-black shrink-0" />,
+          isOpen: showRestApiGuide,
+          onToggle: () => setShowRestApiGuide((prev) => !prev),
+          children: (
+            <>
+              <p className="text-xs text-zinc-600">
+                Call corpus-api with your Bearer key to check stats, filter batches after a sequence number, and get signed download URLs.
+              </p>
+              {renderGuideSteps(restApiSteps)}
+            </>
+          ),
+        })}
 
-        {renderGuideSteps(restApiSteps)}
-      </div>
-
-      {/* Function Invoke & Local CLI Reference (Admin Only) */}
-      <div className="mt-6 pt-6 border-t border-zinc-200 space-y-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Terminal className="w-4 h-4 text-black shrink-0" />
-            <h3 className="text-sm font-bold text-black tracking-tight">
-              Function Invoke &amp; Local CLI Reference (Admin Only)
-            </h3>
-          </div>
-          <p className="text-xs text-zinc-600 mt-1">
-            Invoke <code className="font-mono text-black">corpus-api</code> or <code className="font-mono text-black">corpus-cli</code> using <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code> (optional <code className="font-mono text-black">apikey</code> header supported; <code className="font-mono text-black">verify_jwt = false</code> in <code className="font-mono text-black">supabase/config.toml</code>).
-          </p>
-        </div>
-
-        {renderGuideSteps(referenceSteps)}
+        {renderCollapsibleSection({
+          title: 'Function Invoke & Local CLI Reference (Admin Only)',
+          icon: <Terminal className="w-3.5 h-3.5 text-black shrink-0" />,
+          isOpen: showReferenceGuide,
+          onToggle: () => setShowReferenceGuide((prev) => !prev),
+          children: (
+            <>
+              <p className="text-xs text-zinc-600">
+                Invoke <code className="font-mono text-black">corpus-api</code> or <code className="font-mono text-black">corpus-cli</code> using <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code> (optional <code className="font-mono text-black">apikey</code> header supported; <code className="font-mono text-black">verify_jwt = false</code> in <code className="font-mono text-black">supabase/config.toml</code>).
+              </p>
+              {renderGuideSteps(referenceSteps)}
+            </>
+          ),
+        })}
       </div>
     </div>
   );
