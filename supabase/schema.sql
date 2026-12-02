@@ -140,6 +140,57 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
   END IF;
 
+  -- Idempotent safety repair: ensure no non-failed row has NULL/<1/duplicate corpus_seq
+  IF EXISTS (
+    SELECT 1 FROM public.corpus_uploads
+    WHERE (status = 'failed' AND corpus_seq IS NOT NULL)
+       OR (status <> 'failed' AND (corpus_seq IS NULL OR corpus_seq < 1))
+  ) OR EXISTS (
+    SELECT 1 FROM public.corpus_uploads
+    WHERE corpus_seq IS NOT NULL AND status <> 'failed'
+    GROUP BY corpus_seq
+    HAVING COUNT(*) > 1
+  ) THEN
+    DROP INDEX IF EXISTS public.uq_corpus_uploads_corpus_seq;
+
+    UPDATE public.corpus_uploads
+    SET corpus_seq = NULL
+    WHERE status = 'failed' AND corpus_seq IS NOT NULL;
+
+    -- Keep earliest row for each valid positive corpus_seq; null out invalid or duplicate rows
+    WITH ranked AS (
+      SELECT
+        id,
+        corpus_seq,
+        ROW_NUMBER() OVER (PARTITION BY corpus_seq ORDER BY created_at ASC, id ASC) AS dup_rank
+      FROM public.corpus_uploads
+      WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq >= 1
+    )
+    UPDATE public.corpus_uploads u
+    SET corpus_seq = NULL
+    FROM ranked r
+    WHERE u.id = r.id AND r.dup_rank > 1;
+
+    UPDATE public.corpus_uploads
+    SET corpus_seq = NULL
+    WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq < 1;
+
+    WITH base AS (
+      SELECT COALESCE(MAX(corpus_seq), 0) AS max_seq
+      FROM public.corpus_uploads
+      WHERE corpus_seq IS NOT NULL
+    ),
+    missing AS (
+      SELECT id, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
+      FROM public.corpus_uploads
+      WHERE status <> 'failed' AND corpus_seq IS NULL
+    )
+    UPDATE public.corpus_uploads u
+    SET corpus_seq = base.max_seq + missing.rn
+    FROM base, missing
+    WHERE u.id = missing.id;
+  END IF;
+
   seq_name := pg_get_serial_sequence('public.corpus_uploads', 'corpus_seq');
   IF seq_name IS NOT NULL THEN
     PERFORM setval(
@@ -160,6 +211,10 @@ RETURNS TRIGGER AS $$
 DECLARE
   next_serial BIGINT;
 BEGIN
+  IF current_setting('craftly.repairing_seq', true) = 'on' THEN
+    RETURN NEW;
+  END IF;
+
   IF TG_OP = 'INSERT' THEN
     IF NEW.status = 'failed' THEN
       NEW.corpus_seq := NULL;
@@ -177,15 +232,17 @@ BEGIN
   END IF;
 
   IF TG_OP = 'UPDATE' THEN
-    -- Preserve permanent serial once assigned
-    IF OLD.corpus_seq IS NOT NULL THEN
+    -- Preserve valid permanent serial once assigned; assign one if missing/invalid on any non-failed row
+    IF OLD.corpus_seq IS NOT NULL AND OLD.corpus_seq >= 1 THEN
       NEW.corpus_seq := OLD.corpus_seq;
-    ELSIF OLD.status = 'failed' AND NEW.status <> 'failed' THEN
+    ELSIF NEW.status <> 'failed' THEN
       PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
       SELECT COALESCE(MAX(corpus_seq), 0) + 1 INTO next_serial
       FROM public.corpus_uploads
       WHERE corpus_seq IS NOT NULL;
       NEW.corpus_seq := next_serial;
+    ELSE
+      NEW.corpus_seq := NULL;
     END IF;
     RETURN NEW;
   END IF;
@@ -193,6 +250,78 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+-- Service-role RPC to safely repair NULL, <1, or duplicate corpus_seq values without renumbering valid unique serials
+CREATE OR REPLACE FUNCTION public.repair_corpus_upload_sequences()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_cleared_failed INT := 0;
+  v_repaired_count INT := 0;
+  v_seq_name TEXT;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
+  PERFORM set_config('craftly.repairing_seq', 'on', true);
+
+  UPDATE public.corpus_uploads
+  SET corpus_seq = NULL
+  WHERE status = 'failed' AND corpus_seq IS NOT NULL;
+  GET DIAGNOSTICS v_cleared_failed = ROW_COUNT;
+
+  -- Null out duplicate positive serials (keeping earliest row per corpus_seq) and <1 serials
+  WITH ranked AS (
+    SELECT
+      id,
+      ROW_NUMBER() OVER (PARTITION BY corpus_seq ORDER BY created_at ASC, id ASC) AS dup_rank
+    FROM public.corpus_uploads
+    WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq >= 1
+  )
+  UPDATE public.corpus_uploads u
+  SET corpus_seq = NULL
+  FROM ranked r
+  WHERE u.id = r.id AND r.dup_rank > 1;
+
+  UPDATE public.corpus_uploads
+  SET corpus_seq = NULL
+  WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq < 1;
+
+  WITH base AS (
+    SELECT COALESCE(MAX(corpus_seq), 0) AS max_seq
+    FROM public.corpus_uploads
+    WHERE corpus_seq IS NOT NULL
+  ),
+  missing AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
+    FROM public.corpus_uploads
+    WHERE status <> 'failed' AND corpus_seq IS NULL
+  )
+  UPDATE public.corpus_uploads u
+  SET corpus_seq = base.max_seq + missing.rn
+  FROM base, missing
+  WHERE u.id = missing.id;
+  GET DIAGNOSTICS v_repaired_count = ROW_COUNT;
+
+  v_seq_name := pg_get_serial_sequence('public.corpus_uploads', 'corpus_seq');
+  IF v_seq_name IS NOT NULL THEN
+    PERFORM setval(
+      v_seq_name,
+      GREATEST((SELECT COALESCE(MAX(corpus_seq), 1) FROM public.corpus_uploads), 1),
+      EXISTS (SELECT 1 FROM public.corpus_uploads WHERE corpus_seq IS NOT NULL)
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'cleared_failed', v_cleared_failed,
+    'repaired_serials', v_repaired_count
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.repair_corpus_upload_sequences() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.repair_corpus_upload_sequences() TO service_role;
 
 DROP TRIGGER IF EXISTS trg_assign_corpus_upload_serial ON public.corpus_uploads;
 CREATE TRIGGER trg_assign_corpus_upload_serial
@@ -631,7 +760,7 @@ DECLARE
   v_key TEXT;
   v_role JSONB;
   v_role_conflict INT;
-  v_seq BIGINT := NULL;
+  v_seq BIGINT := NULLIF(p_payload->>'published_corpus_seq', '')::BIGINT;
   v_upload_id UUID := NULL;
   v_event_id UUID;
 BEGIN
@@ -903,3 +1032,75 @@ BEGIN
   VALUES (p_batch_id, 'publish_rolled_back', jsonb_build_object('upload_id', p_upload_id));
 END;
 $$;
+
+-- Service-role RPC comparing storage.objects ('corpus-archives') vs public.corpus_uploads vs public.corpus_index_batches
+CREATE OR REPLACE FUNCTION public.get_corpus_storage_audit()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, storage
+AS $$
+DECLARE
+  v_storage_count INT := 0;
+  v_total_uploads INT := 0;
+  v_published_uploads INT := 0;
+  v_failed_uploads INT := 0;
+  v_missing_seq_uploads INT := 0;
+  v_indexed_batches INT := 0;
+  v_missing_from_storage JSONB := '[]'::jsonb;
+  v_orphaned_storage JSONB := '[]'::jsonb;
+BEGIN
+  SELECT COUNT(*) INTO v_storage_count
+  FROM storage.objects
+  WHERE bucket_id = 'corpus-archives';
+
+  SELECT
+    COUNT(*),
+    COUNT(*) FILTER (WHERE status <> 'failed'),
+    COUNT(*) FILTER (WHERE status = 'failed'),
+    COUNT(*) FILTER (WHERE status <> 'failed' AND (corpus_seq IS NULL OR corpus_seq < 1))
+  INTO v_total_uploads, v_published_uploads, v_failed_uploads, v_missing_seq_uploads
+  FROM public.corpus_uploads;
+
+  SELECT COUNT(*) INTO v_indexed_batches
+  FROM public.corpus_index_batches
+  WHERE indexed_active = true;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', u.id,
+    'batch_id', u.batch_id,
+    'corpus_seq', u.corpus_seq,
+    'storage_path', u.storage_path,
+    'status', u.status
+  ) ORDER BY u.created_at ASC, u.id ASC), '[]'::jsonb)
+  INTO v_missing_from_storage
+  FROM public.corpus_uploads u
+  LEFT JOIN storage.objects o
+    ON o.bucket_id = 'corpus-archives' AND o.name = u.storage_path
+  WHERE u.status <> 'failed' AND o.id IS NULL;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'storage_path', o.name,
+    'created_at', o.created_at
+  ) ORDER BY o.created_at ASC, o.name ASC), '[]'::jsonb)
+  INTO v_orphaned_storage
+  FROM storage.objects o
+  LEFT JOIN public.corpus_uploads u
+    ON u.storage_path = o.name
+  WHERE o.bucket_id = 'corpus-archives' AND u.id IS NULL;
+
+  RETURN jsonb_build_object(
+    'storage_objects_count', v_storage_count,
+    'db_total_uploads', v_total_uploads,
+    'db_published_uploads', v_published_uploads,
+    'db_failed_uploads', v_failed_uploads,
+    'db_missing_seq_uploads', v_missing_seq_uploads,
+    'indexed_archives_count', v_indexed_batches,
+    'missing_from_storage', v_missing_from_storage,
+    'orphaned_storage_objects', v_orphaned_storage
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_corpus_storage_audit() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_corpus_storage_audit() TO service_role;

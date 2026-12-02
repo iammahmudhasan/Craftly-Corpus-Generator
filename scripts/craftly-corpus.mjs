@@ -309,6 +309,30 @@ async function downloadAndVerifyArchive(meta, targetPath) {
   };
 }
 
+function resolveLocalArchiveFilename(item, state, ownerByFilename) {
+  const existingRec = state.verified_batches?.[item.batch_id];
+  if (existingRec && typeof existingRec.filename === 'string' && existingRec.filename) {
+    ownerByFilename.set(existingRec.filename, item.batch_id);
+    return existingRec.filename;
+  }
+
+  const hasValidSeq =
+    typeof item.corpus_seq === 'number' && Number.isInteger(item.corpus_seq) && item.corpus_seq > 0;
+  const baseName = hasValidSeq ? formatSerialFilename(item.corpus_seq) : `corpus_${item.batch_id}.zip`;
+  const existingOwner = ownerByFilename.get(baseName);
+
+  if (!existingOwner || existingOwner === item.batch_id) {
+    ownerByFilename.set(baseName, item.batch_id);
+    return baseName;
+  }
+
+  const disambiguated = hasValidSeq
+    ? `corpus_${String(item.corpus_seq).padStart(6, '0')}_${item.batch_id}.zip`
+    : `corpus_${item.batch_id}.zip`;
+  ownerByFilename.set(disambiguated, item.batch_id);
+  return disambiguated;
+}
+
 export async function syncCorpus({
   apiUrl,
   apiKey,
@@ -328,6 +352,12 @@ export async function syncCorpus({
   fs.mkdirSync(resolvedOutDir, { recursive: true });
 
   const state = loadSyncState(resolvedStateFile);
+  const ownerByFilename = new Map();
+  for (const [batchId, rec] of Object.entries(state.verified_batches || {})) {
+    if (rec && typeof rec.filename === 'string' && rec.filename) {
+      ownerByFilename.set(rec.filename, batchId);
+    }
+  }
   let cursor = state.cursor;
   let offset = state.offset || 0;
   let downloadedNow = 0;
@@ -363,10 +393,7 @@ export async function syncCorpus({
         throw new Error(`Invalid archive entry in list response: ${JSON.stringify(item)}`);
       }
 
-      const filename =
-        typeof item.corpus_seq === 'number' && Number.isInteger(item.corpus_seq) && item.corpus_seq > 0
-          ? formatSerialFilename(item.corpus_seq)
-          : `corpus_${item.batch_id}.zip`;
+      const filename = resolveLocalArchiveFilename(item, state, ownerByFilename);
       const targetPath = path.join(resolvedOutDir, filename);
 
       if (isBatchAlreadyVerifiedOnDisk(item, targetPath, state)) {

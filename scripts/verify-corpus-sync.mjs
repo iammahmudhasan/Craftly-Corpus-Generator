@@ -91,8 +91,15 @@ function buildValidZipBuffer(entryName, textContent) {
   return Buffer.concat([lfh, compressedBuf, cd, eocd]);
 }
 
-function encodeCursor(seq, order) {
-  return Buffer.from(JSON.stringify({ s: seq, o: order }), 'utf8').toString('base64url');
+function encodeCursor(seq, order, createdAt, id) {
+  return Buffer.from(
+    JSON.stringify({
+      s: seq,
+      ...(createdAt && id ? { t: createdAt, i: id } : {}),
+      o: order,
+    }),
+    'utf8'
+  ).toString('base64url');
 }
 
 function decodeCursor(raw) {
@@ -186,9 +193,21 @@ class MockCorpusBackend {
     const rows = this.rows.filter(
       (r) => r.status !== 'failed' && typeof r.corpus_seq === 'number'
     );
-    rows.sort((a, b) =>
-      order === 'asc' ? a.corpus_seq - b.corpus_seq : b.corpus_seq - a.corpus_seq
-    );
+    rows.sort((a, b) => {
+      const cmp =
+        a.corpus_seq !== b.corpus_seq
+          ? a.corpus_seq - b.corpus_seq
+          : a.created_at !== b.created_at
+          ? a.created_at < b.created_at
+            ? -1
+            : 1
+          : a.id < b.id
+          ? -1
+          : a.id > b.id
+          ? 1
+          : 0;
+      return order === 'asc' ? cmp : -cmp;
+    });
     return rows;
   }
 
@@ -248,9 +267,24 @@ class MockCorpusBackend {
         const all = this.publishedRows(order);
         let filtered = all;
         if (decoded) {
-          filtered = all.filter((r) =>
-            order === 'asc' ? r.corpus_seq > decoded.s : r.corpus_seq < decoded.s
-          );
+          filtered = all.filter((r) => {
+            if (decoded.t && decoded.i) {
+              const cmp =
+                r.corpus_seq !== decoded.s
+                  ? r.corpus_seq - decoded.s
+                  : r.created_at !== decoded.t
+                  ? r.created_at < decoded.t
+                    ? -1
+                    : 1
+                  : r.id < decoded.i
+                  ? -1
+                  : r.id > decoded.i
+                  ? 1
+                  : 0;
+              return order === 'asc' ? cmp > 0 : cmp < 0;
+            }
+            return order === 'asc' ? r.corpus_seq > decoded.s : r.corpus_seq < decoded.s;
+          });
         } else {
           const offset = Number(url.searchParams.get('offset') || '0') || 0;
           filtered = all.slice(offset);
@@ -259,7 +293,9 @@ class MockCorpusBackend {
         const hasMore = filtered.length > limit;
         const pageRows = filtered.slice(0, limit);
         const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
-        const endCursor = lastRow ? encodeCursor(lastRow.corpus_seq, order) : null;
+        const endCursor = lastRow
+          ? encodeCursor(lastRow.corpus_seq, order, lastRow.created_at, lastRow.id)
+          : null;
         const serialized = pageRows.map((r) => ({
           corpus_seq: r.corpus_seq,
           filename: formatSerialFilename(r.corpus_seq),
@@ -452,7 +488,10 @@ async function runTests() {
     const stateRaw = fs.existsSync(stateFile)
       ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
       : { cursor: null, verified_batches: {} };
-    assert.deepEqual(decodeCursor(stateRaw.cursor), { s: 100, o: 'asc' });
+    const decodedCheckpoint = decodeCursor(stateRaw.cursor);
+    assert.equal(decodedCheckpoint?.s, 100);
+    assert.equal(decodedCheckpoint?.o, 'asc');
+    assert.ok(typeof decodedCheckpoint?.t === 'string' && typeof decodedCheckpoint?.i === 'string');
     const journalCount = fs.existsSync(`${stateFile}.journal`)
       ? fs.readFileSync(`${stateFile}.journal`, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
       : 0;
@@ -609,6 +648,71 @@ async function runTests() {
     assert.equal(restFinal.total_remembered_batches, 1009);
     assert.ok(fs.existsSync(path.join(restOutDir, 'corpus_001009.zip')));
 
+    // 8. Verify composite keyset cursor pagination + unique local filenames when duplicate corpus_seq crosses page boundaries
+    const dupBackend = new MockCorpusBackend();
+    const dupIds = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+    const dupSeqs = [1, 2, 2, 2, 3];
+    for (let i = 0; i < dupIds.length; i++) {
+      dupBackend.insertLegacyRaw({
+        batch_id: dupIds[i],
+        corpus_seq: dupSeqs[i],
+        status: 'completed',
+        created_at: new Date(baseTimeMs + i * 1000).toISOString(),
+        original_filename: `dup_${i}.zip`,
+        buffer: buildValidZipBuffer(`dup_${i}.txt`, `dup-payload-${dupIds[i]}`),
+      });
+    }
+    const dupServer = dupBackend.createServer(apiKey);
+    await new Promise((resolve) => dupServer.listen(0, '127.0.0.1', resolve));
+    const dupPort = dupServer.address().port;
+    const dupOutDir = path.join(tempRoot, 'dup_archives');
+    const dupStateFile = path.join(tempRoot, '.dup-synced.json');
+    try {
+      const dupSync1 = await syncCorpus({
+        apiUrl: `http://127.0.0.1:${dupPort}/functions/v1/corpus-cli`,
+        apiKey,
+        outDir: dupOutDir,
+        stateFile: dupStateFile,
+        limit: 2, // Splits corpus_seq=2 across pages 1, 2, and 3
+      });
+      assert.equal(dupSync1.newly_downloaded, 5);
+      assert.equal(dupSync1.total_remembered_batches, 5);
+      const dupDiskFiles = fs.readdirSync(dupOutDir).filter((f) => f.endsWith('.zip')).sort();
+      assert.equal(dupDiskFiles.length, 5, 'Duplicate corpus_seq must not overwrite files on disk');
+
+      const dupSync2 = await syncCorpus({
+        apiUrl: `http://127.0.0.1:${dupPort}/functions/v1/corpus-cli`,
+        apiKey,
+        outDir: dupOutDir,
+        stateFile: dupStateFile,
+        limit: 2,
+      });
+      assert.equal(dupSync2.newly_downloaded, 0);
+      assert.equal(dupSync2.total_remembered_batches, 5);
+
+      // Re-scan from start with verified_batches intact: must skip all 5 (including duplicate seqs)
+      const dupSaved = JSON.parse(fs.readFileSync(dupStateFile, 'utf8'));
+      fs.writeFileSync(dupStateFile, JSON.stringify({ ...dupSaved, cursor: null, offset: 0 }, null, 2));
+      const dupSync3 = await syncCorpus({
+        apiUrl: `http://127.0.0.1:${dupPort}/functions/v1/corpus-cli`,
+        apiKey,
+        outDir: dupOutDir,
+        stateFile: dupStateFile,
+        limit: 2,
+      });
+      assert.equal(dupSync3.newly_downloaded, 0);
+      assert.equal(dupSync3.skipped_verified, 5);
+      assert.equal(dupSync3.total_remembered_batches, 5);
+    } finally {
+      dupServer.close();
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -619,6 +723,7 @@ async function runTests() {
           interrupted_cursor_preserved_at_seq: 100,
           concurrent_uploads_captured: 3,
           rest_api_offset_sync_total: restFinal.total_remembered_batches,
+          duplicate_seq_keyset_total: 5,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

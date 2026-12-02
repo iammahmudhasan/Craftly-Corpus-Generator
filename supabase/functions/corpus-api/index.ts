@@ -84,8 +84,18 @@ function serializeCorpusSummary(row: CorpusRow) {
   };
 }
 
-function encodeCursor(seq: number): string {
-  const payload = JSON.stringify({ s: seq, o: 'asc' });
+interface DecodedCursor {
+  s: number;
+  t?: string;
+  i?: string;
+}
+
+function encodeCursor(seq: number, createdAt?: string, id?: string): string {
+  const payload = JSON.stringify({
+    s: seq,
+    ...(createdAt && id ? { t: createdAt, i: id } : {}),
+    o: 'asc',
+  });
   const bytes = new TextEncoder().encode(payload);
   let binary = '';
   for (const byte of bytes) {
@@ -94,23 +104,141 @@ function encodeCursor(seq: number): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function decodeCursor(raw: string): number | null {
+function decodeCursor(raw: string): DecodedCursor | null {
   if (/^\d+$/.test(raw)) {
     const n = Number(raw);
-    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+    return Number.isSafeInteger(n) && n >= 0 ? { s: numOrZero(n) } : null;
   }
   try {
     const padded = raw.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((raw.length + 3) % 4);
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { s?: unknown };
-    return typeof parsed.s === 'number' && Number.isSafeInteger(parsed.s) && parsed.s >= 0
-      ? parsed.s
-      : null;
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+      s?: unknown;
+      t?: unknown;
+      i?: unknown;
+    };
+    if (typeof parsed.s !== 'number' || !Number.isSafeInteger(parsed.s) || parsed.s < 0) {
+      return null;
+    }
+    if (parsed.t !== undefined || parsed.i !== undefined) {
+      if (
+        typeof parsed.t !== 'string' ||
+        Number.isNaN(Date.parse(parsed.t)) ||
+        typeof parsed.i !== 'string' ||
+        !UUID_REGEX.test(parsed.i)
+      ) {
+        return null;
+      }
+      return { s: parsed.s, t: parsed.t, i: parsed.i };
+    }
+    return { s: parsed.s };
   } catch {
     return null;
   }
+}
+
+function numOrZero(n: number): number {
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
+// deno-lint-ignore no-explicit-any
+function applyKeysetCursorFilter(query: any, cursor: DecodedCursor): any {
+  if (cursor.t && cursor.i) {
+    const tQuoted = JSON.stringify(cursor.t);
+    const iQuoted = JSON.stringify(cursor.i);
+    return query.or(
+      `corpus_seq.gt.${cursor.s},and(corpus_seq.eq.${cursor.s},created_at.gt.${tQuoted}),and(corpus_seq.eq.${cursor.s},created_at.eq.${tQuoted},id.gt.${iQuoted})`
+    );
+  }
+  return query.gt('corpus_seq', cursor.s);
+}
+
+async function repairMissingAndDuplicateSerials(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): Promise<{
+  repairedSerials: number;
+  rows: {
+    id: string;
+    batch_id: string;
+    corpus_seq: number | null;
+    storage_path: string;
+    sha256: string | null;
+    created_at: string;
+  }[];
+}> {
+  // Prefer atomic DB RPC when schema.sql has been applied
+  let rpcRepaired = 0;
+  try {
+    const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('repair_corpus_upload_sequences');
+    if (!rpcErr && rpcData && typeof rpcData.repaired_serials === 'number') {
+      rpcRepaired = rpcData.repaired_serials;
+    }
+  } catch {
+    // Fallback to client-side repair below when RPC is not yet installed
+  }
+
+  const allRows: {
+    id: string;
+    batch_id: string;
+    corpus_seq: number | null;
+    storage_path: string;
+    sha256: string | null;
+    created_at: string;
+  }[] = [];
+  let scanFrom = 0;
+  while (true) {
+    const { data: chunk, error: chunkErr } = await supabaseAdmin
+      .from('corpus_uploads')
+      .select('id, batch_id, corpus_seq, storage_path, sha256, created_at')
+      .neq('status', 'failed')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(scanFrom, scanFrom + 999);
+    if (chunkErr) throw new Error(chunkErr.message);
+    const list = (chunk ?? []) as typeof allRows;
+    allRows.push(...list);
+    if (list.length < 1000) break;
+    scanFrom += 1000;
+  }
+
+  // Fallback repair in JS preserving valid unique serials (never collides with existing unique serials)
+  const seenSeq = new Set<number>();
+  let maxSeq = 0;
+  const rowsToAssign: typeof allRows = [];
+
+  for (const r of allRows) {
+    if (typeof r.corpus_seq === 'number' && Number.isInteger(r.corpus_seq) && r.corpus_seq >= 1) {
+      if (r.corpus_seq > maxSeq) maxSeq = r.corpus_seq;
+      if (!seenSeq.has(r.corpus_seq)) {
+        seenSeq.add(r.corpus_seq);
+        continue;
+      }
+    }
+    rowsToAssign.push(r);
+  }
+
+  let repairedSerials = 0;
+  for (const r of rowsToAssign) {
+    maxSeq += 1;
+    const { data: updated, error: upErr } = await supabaseAdmin
+      .from('corpus_uploads')
+      .update({ corpus_seq: maxSeq })
+      .eq('id', r.id)
+      .select('corpus_seq')
+      .maybeSingle();
+    if (!upErr) {
+      const assignedSeq: number =
+        typeof updated?.corpus_seq === 'number' ? updated.corpus_seq : maxSeq;
+      r.corpus_seq = assignedSeq;
+      if (assignedSeq > maxSeq) maxSeq = assignedSeq;
+      repairedSerials += 1;
+    }
+  }
+
+  return { repairedSerials: rpcRepaired + repairedSerials, rows: allRows };
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -222,60 +350,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         100
       );
 
-      // Load all non-failed rows in publication order to detect NULL/duplicate serials cleanly
-      const allRows: {
-        id: string;
-        batch_id: string;
-        corpus_seq: number | null;
-        storage_path: string;
-        sha256: string | null;
-        created_at: string;
-      }[] = [];
-      let scanFrom = 0;
-      while (true) {
-        const { data: chunk, error: chunkErr } = await supabaseAdmin
-          .from('corpus_uploads')
-          .select('id, batch_id, corpus_seq, storage_path, sha256, created_at')
-          .neq('status', 'failed')
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .range(scanFrom, scanFrom + 999);
-        if (chunkErr) return jsonResponse({ error: chunkErr.message }, 500);
-        const list = (chunk ?? []) as typeof allRows;
-        allRows.push(...list);
-        if (list.length < 1000) break;
-        scanFrom += 1000;
-      }
-
-      const seqCounts = new Map<number, number>();
-      let hasMissingOrDupSeq = false;
-      for (const r of allRows) {
-        if (typeof r.corpus_seq !== 'number' || r.corpus_seq < 1) {
-          hasMissingOrDupSeq = true;
-        } else {
-          const next = (seqCounts.get(r.corpus_seq) || 0) + 1;
-          seqCounts.set(r.corpus_seq, next);
-          if (next > 1) hasMissingOrDupSeq = true;
-        }
-      }
-
-      let repairedSerials = 0;
-      if (hasMissingOrDupSeq) {
-        // Assign permanent monotonic 1..N serials if NULLs or duplicates remain (preserves batch_ids)
-        for (let idx = 0; idx < allRows.length; idx++) {
-          const targetSeq = idx + 1;
-          if (allRows[idx].corpus_seq !== targetSeq) {
-            const { error: upErr } = await supabaseAdmin
-              .from('corpus_uploads')
-              .update({ corpus_seq: targetSeq })
-              .eq('id', allRows[idx].id);
-            if (!upErr) {
-              allRows[idx].corpus_seq = targetSeq;
-              repairedSerials += 1;
-            }
-          }
-        }
-      }
+      const { repairedSerials, rows: allRows } = await repairMissingAndDuplicateSerials(supabaseAdmin);
 
       const missingShaRows = allRows.filter(
         (r) => typeof r.sha256 !== 'string' || r.sha256.length !== 64
@@ -370,6 +445,65 @@ Deno.serve(async (req: Request): Promise<Response> => {
         from += pageSize;
       }
 
+      let failedCountQuery = supabaseAdmin
+        .from('corpus_uploads')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'failed');
+      if (datasetName) {
+        failedCountQuery = failedCountQuery.eq('dataset_name', datasetName);
+      }
+      const { count: failedCountRaw } = await failedCountQuery;
+      const failedCount = typeof failedCountRaw === 'number' ? failedCountRaw : 0;
+
+      let storageAudit: Record<string, unknown> | null = null;
+      try {
+        const { data: rpcAudit, error: rpcAuditErr } = await supabaseAdmin.rpc('get_corpus_storage_audit');
+        if (!rpcAuditErr && rpcAudit && typeof rpcAudit === 'object') {
+          const auditObj = rpcAudit as {
+            storage_objects_count?: number;
+            indexed_archives_count?: number;
+            missing_from_storage?: unknown[];
+            orphaned_storage_objects?: unknown[];
+          };
+          storageAudit = {
+            storage_objects_count: auditObj.storage_objects_count ?? null,
+            indexed_archives_count: auditObj.indexed_archives_count ?? null,
+            missing_from_storage_count: Array.isArray(auditObj.missing_from_storage)
+              ? auditObj.missing_from_storage.length
+              : 0,
+            orphaned_storage_objects_count: Array.isArray(auditObj.orphaned_storage_objects)
+              ? auditObj.orphaned_storage_objects.length
+              : 0,
+          };
+        }
+      } catch {
+        // Fallback to reconciliation state row below
+      }
+
+      if (!storageAudit) {
+        const { data: recState } = await supabaseAdmin
+          .from('corpus_reconciliation_state')
+          .select('index_status, storage_objects_count, indexed_archives_count, missing_archives, unindexed_archives, removed_archives, audit_summary')
+          .eq('id', 'primary')
+          .maybeSingle();
+        if (recState) {
+          storageAudit = {
+            index_status: recState.index_status,
+            storage_objects_count: recState.storage_objects_count,
+            indexed_archives_count: recState.indexed_archives_count,
+            missing_from_storage_count: Array.isArray(recState.missing_archives)
+              ? recState.missing_archives.length
+              : 0,
+            unindexed_archives_count: Array.isArray(recState.unindexed_archives)
+              ? recState.unindexed_archives.length
+              : 0,
+            removed_archives_count: Array.isArray(recState.removed_archives)
+              ? recState.removed_archives.length
+              : 0,
+          };
+        }
+      }
+
       let duplicateSeqCount = 0;
       for (const count of seqSeen.values()) {
         if (count > 1) duplicateSeqCount += count - 1;
@@ -377,6 +511,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       return jsonResponse({
         total_count: totalCount,
+        all_uploads_count: totalCount + failedCount,
+        failed_count: failedCount,
         indexed_seq_count: indexedSeqCount,
         missing_seq_count: totalCount - indexedSeqCount,
         duplicate_seq_count: duplicateSeqCount,
@@ -384,6 +520,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         highest_corpus_seq: highestCorpusSeq,
         total_size_bytes: totalSizeBytes,
         total_size_kb: Number((totalSizeBytes / 1024).toFixed(2)),
+        ...(storageAudit ? { reconciliation: storageAudit } : {}),
       });
     }
 
@@ -401,8 +538,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       const cursorParam = url.searchParams.get('cursor')?.trim() || null;
-      const cursorSeq = cursorParam ? decodeCursor(cursorParam) : null;
-      if (cursorParam && cursorSeq === null) {
+      const decodedCursor = cursorParam ? decodeCursor(cursorParam) : null;
+      if (cursorParam && decodedCursor === null) {
         return jsonResponse({ error: 'Invalid cursor parameter.' }, 400);
       }
 
@@ -418,17 +555,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
+      // Ensure any non-failed rows missing a valid corpus_seq are assigned sequentially before listing
+      const { count: unnumberedCount } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id', { count: 'exact', head: true })
+        .neq('status', 'failed')
+        .or('corpus_seq.is.null,corpus_seq.lt.1');
+      if (typeof unnumberedCount === 'number' && unnumberedCount > 0) {
+        await repairMissingAndDuplicateSerials(supabaseAdmin);
+      }
+
       let countQuery = supabaseAdmin
         .from('corpus_uploads')
         .select('id', { count: 'exact', head: true })
         .neq('status', 'failed')
-        .not('corpus_seq', 'is', null);
+        .not('corpus_seq', 'is', null)
+        .gte('corpus_seq', 1);
 
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
         .select('*')
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
+        .gte('corpus_seq', 1)
         .order('corpus_seq', { ascending: true })
         .order('created_at', { ascending: true })
         .order('id', { ascending: true });
@@ -441,8 +590,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         countQuery = countQuery.gt('corpus_seq', afterSeq);
         listQuery = listQuery.gt('corpus_seq', afterSeq);
       }
-      if (cursorSeq !== null) {
-        listQuery = listQuery.gt('corpus_seq', cursorSeq).limit(limit + 1);
+      if (decodedCursor !== null) {
+        listQuery = applyKeysetCursorFilter(listQuery, decodedCursor).limit(limit + 1);
       } else {
         listQuery = listQuery.range(offset, offset + limit);
       }
@@ -462,15 +611,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
       const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
       const endCursor =
-        lastRow && typeof lastRow.corpus_seq === 'number' ? encodeCursor(lastRow.corpus_seq) : null;
+        lastRow && typeof lastRow.corpus_seq === 'number'
+          ? encodeCursor(lastRow.corpus_seq, lastRow.created_at, lastRow.id)
+          : null;
 
       return jsonResponse({
         count: pageRows.length,
         total_count: typeof totalCount === 'number' ? totalCount : pageRows.length,
         limit,
-        offset: cursorSeq !== null ? null : offset,
+        offset: decodedCursor !== null ? null : offset,
         has_more: hasMore,
-        next_offset: cursorSeq === null && hasMore ? offset + pageRows.length : null,
+        next_offset: decodedCursor === null && hasMore ? offset + pageRows.length : null,
         next_cursor: hasMore ? endCursor : null,
         end_cursor: endCursor,
         corpora: pageRows.map(serializeCorpusSummary),
@@ -482,13 +633,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .from('corpus_uploads')
       .select('*')
       .neq('status', 'failed')
-      .not('corpus_seq', 'is', null);
+      .not('corpus_seq', 'is', null)
+      .gte('corpus_seq', 1);
 
     if (subPath === '/corpora/latest' || (!subPath && actionParam === 'latest')) {
       if (datasetName) {
         targetQuery = targetQuery.eq('dataset_name', datasetName);
       }
-      targetQuery = targetQuery.order('corpus_seq', { ascending: false }).limit(1);
+      targetQuery = targetQuery
+        .order('corpus_seq', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1);
     } else if (
       subPath.startsWith('/corpora/') ||
       (!subPath &&

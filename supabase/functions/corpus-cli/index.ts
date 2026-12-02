@@ -28,6 +28,9 @@ async function sha256Hex(rawKey: string): Promise<string> {
   return sha256BytesHex(new TextEncoder().encode(rawKey));
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function formatSerialFilename(seq: number | null | undefined): string | null {
   if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) {
     return null;
@@ -35,8 +38,24 @@ function formatSerialFilename(seq: number | null | undefined): string | null {
   return `corpus_${String(seq).padStart(6, '0')}.zip`;
 }
 
-function encodeCursor(seq: number, order: 'asc' | 'desc'): string {
-  const payload = JSON.stringify({ s: seq, o: order });
+interface DecodedCliCursor {
+  s: number;
+  o?: 'asc' | 'desc';
+  t?: string;
+  i?: string;
+}
+
+function encodeCursor(
+  seq: number,
+  order: 'asc' | 'desc',
+  createdAt?: string,
+  id?: string
+): string {
+  const payload = JSON.stringify({
+    s: seq,
+    ...(createdAt && id ? { t: createdAt, i: id } : {}),
+    o: order,
+  });
   const bytes = new TextEncoder().encode(payload);
   let binary = '';
   for (const byte of bytes) {
@@ -45,9 +64,7 @@ function encodeCursor(seq: number, order: 'asc' | 'desc'): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function decodeCursor(
-  raw: string
-): { s: number; o?: 'asc' | 'desc' } | null {
+function decodeCursor(raw: string): DecodedCliCursor | null {
   if (/^\d+$/.test(raw)) {
     const num = Number(raw);
     if (Number.isSafeInteger(num) && num >= 0) {
@@ -65,6 +82,8 @@ function decodeCursor(
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
       s?: unknown;
       o?: unknown;
+      t?: unknown;
+      i?: unknown;
     };
     if (
       typeof parsed.s !== 'number' ||
@@ -74,9 +93,67 @@ function decodeCursor(
     ) {
       return null;
     }
+    if (parsed.t !== undefined || parsed.i !== undefined) {
+      if (
+        typeof parsed.t !== 'string' ||
+        Number.isNaN(Date.parse(parsed.t)) ||
+        typeof parsed.i !== 'string' ||
+        !UUID_REGEX.test(parsed.i)
+      ) {
+        return null;
+      }
+      return { s: parsed.s, o: parsed.o, t: parsed.t, i: parsed.i };
+    }
     return { s: parsed.s, o: parsed.o };
   } catch {
     return null;
+  }
+}
+
+async function ensurePublishedSeqsAssigned(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.rpc('repair_corpus_upload_sequences');
+    if (!error) return;
+  } catch {
+    // Fallback below when RPC is not installed yet
+  }
+
+  const allRows: { id: string; corpus_seq: number | null }[] = [];
+  let from = 0;
+  while (true) {
+    const { data: chunk, error: chunkErr } = await supabaseAdmin
+      .from('corpus_uploads')
+      .select('id, corpus_seq')
+      .neq('status', 'failed')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + 999);
+    if (chunkErr) return;
+    const list = (chunk ?? []) as { id: string; corpus_seq: number | null }[];
+    allRows.push(...list);
+    if (list.length < 1000) break;
+    from += 1000;
+  }
+
+  const seenSeq = new Set<number>();
+  let maxSeq = 0;
+  const rowsToAssign: { id: string }[] = [];
+  for (const r of allRows) {
+    if (typeof r.corpus_seq === 'number' && Number.isInteger(r.corpus_seq) && r.corpus_seq >= 1) {
+      if (r.corpus_seq > maxSeq) maxSeq = r.corpus_seq;
+      if (!seenSeq.has(r.corpus_seq)) {
+        seenSeq.add(r.corpus_seq);
+        continue;
+      }
+    }
+    rowsToAssign.push(r);
+  }
+  for (const r of rowsToAssign) {
+    maxSeq += 1;
+    await supabaseAdmin.from('corpus_uploads').update({ corpus_seq: maxSeq }).eq('id', r.id);
   }
 }
 
@@ -190,11 +267,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid since timestamp. Use ISO-8601 format.' }, 400);
       }
 
+      const { count: unnumberedCount } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id', { count: 'exact', head: true })
+        .neq('status', 'failed')
+        .or('corpus_seq.is.null,corpus_seq.lt.1');
+      if (typeof unnumberedCount === 'number' && unnumberedCount > 0) {
+        await ensurePublishedSeqsAssigned(supabaseAdmin);
+      }
+
       let countQuery = supabaseAdmin
         .from('corpus_uploads')
         .select('id', { count: 'exact', head: true })
         .neq('status', 'failed')
-        .not('corpus_seq', 'is', null);
+        .not('corpus_seq', 'is', null)
+        .gte('corpus_seq', 1);
       if (datasetName) {
         countQuery = countQuery.eq('dataset_name', datasetName);
       }
@@ -212,7 +299,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .select('*')
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
-        .order('corpus_seq', { ascending });
+        .gte('corpus_seq', 1)
+        .order('corpus_seq', { ascending })
+        .order('created_at', { ascending })
+        .order('id', { ascending });
 
       if (datasetName) {
         listQuery = listQuery.eq('dataset_name', datasetName);
@@ -222,9 +312,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       if (decodedCursor) {
-        listQuery = ascending
-          ? listQuery.gt('corpus_seq', decodedCursor.s)
-          : listQuery.lt('corpus_seq', decodedCursor.s);
+        if (decodedCursor.t && decodedCursor.i) {
+          const op = ascending ? 'gt' : 'lt';
+          const tQuoted = JSON.stringify(decodedCursor.t);
+          const iQuoted = JSON.stringify(decodedCursor.i);
+          listQuery = listQuery.or(
+            `corpus_seq.${op}.${decodedCursor.s},and(corpus_seq.eq.${decodedCursor.s},created_at.${op}.${tQuoted}),and(corpus_seq.eq.${decodedCursor.s},created_at.eq.${tQuoted},id.${op}.${iQuoted})`
+          );
+        } else {
+          listQuery = ascending
+            ? listQuery.gt('corpus_seq', decodedCursor.s)
+            : listQuery.lt('corpus_seq', decodedCursor.s);
+        }
         listQuery = listQuery.limit(limit + 1);
       } else {
         listQuery = listQuery.range(parsedOffset, parsedOffset + limit);
@@ -241,13 +340,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
       const endCursor =
         lastRow && typeof lastRow.corpus_seq === 'number'
-          ? encodeCursor(lastRow.corpus_seq, sortOrder)
+          ? encodeCursor(lastRow.corpus_seq, sortOrder, lastRow.created_at, lastRow.id)
           : null;
       const nextCursor = hasMore ? endCursor : null;
 
       const rows = pageRows.map((row) => {
         const seq = typeof row.corpus_seq === 'number' ? row.corpus_seq : null;
         return {
+          id: row.id,
           corpus_seq: seq,
           filename: formatSerialFilename(seq),
           batch_id: row.batch_id,
@@ -279,7 +379,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .from('corpus_uploads')
       .select('*')
       .neq('status', 'failed')
-      .not('corpus_seq', 'is', null);
+      .not('corpus_seq', 'is', null)
+      .gte('corpus_seq', 1);
 
     if (action === 'download') {
       if (!batchId) {
@@ -290,7 +391,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (datasetName) {
         archiveQuery = archiveQuery.eq('dataset_name', datasetName);
       }
-      archiveQuery = archiveQuery.order('corpus_seq', { ascending: false }).limit(1);
+      archiveQuery = archiveQuery
+        .order('corpus_seq', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1);
     } else {
       return jsonResponse(
         { error: 'Unsupported action. Use latest, list, or download.' },
