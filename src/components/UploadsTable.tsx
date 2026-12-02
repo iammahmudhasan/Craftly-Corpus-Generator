@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
+import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
 import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
 import { 
   Download, 
@@ -14,7 +15,8 @@ import {
   Copy, 
   Check,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  X
 } from 'lucide-react';
 
 interface UploadsTableProps {
@@ -33,6 +35,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [uploads, setUploads] = useState<CorpusUpload[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadAllProgress, setDownloadAllProgress] = useState<{ done: number; total: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   
@@ -42,6 +45,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
+  const downloadAllAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      downloadAllAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleScrollTop = () => {
     tableContainerRef.current?.scrollTo({
@@ -152,6 +162,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     };
   }, [fetchUploads, refreshTrigger]);
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(blobUrl);
+  };
+
   // Download ZIP using Supabase createSignedUrl(storage_path, 60)
   const handleDownload = async (upload: CorpusUpload) => {
     setDownloadingId(upload.id);
@@ -167,15 +188,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       }
 
       const response = await fetch(data.signedUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} while downloading archive`);
+      }
       const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = upload.original_filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(blobUrl);
+      triggerBlobDownload(blob, upload.original_filename);
     } catch (err) {
       console.error('Download error:', err);
       setErrorMessage(
@@ -185,6 +202,140 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       );
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleCancelDownloadAll = () => {
+    downloadAllAbortRef.current?.abort();
+  };
+
+  const handleDownloadAll = async () => {
+    if (filteredUploads.length === 0 || downloadAllProgress) return;
+
+    const controller = new AbortController();
+    downloadAllAbortRef.current = controller;
+    setErrorMessage(null);
+
+    // Order chronologically (#1..#N) inside the combined archive
+    const targets = [...filteredUploads].sort(
+      (a, b) => (serialById.get(a.id) ?? 0) - (serialById.get(b.id) ?? 0)
+    );
+    setDownloadAllProgress({ done: 0, total: targets.length });
+
+    try {
+      // 1. Batch-sign URLs in chunks of 100 with a 5-minute TTL
+      const signedUrlByPath = new Map<string, string>();
+      const signFailures: string[] = [];
+      const SIGN_CHUNK = 100;
+
+      for (let i = 0; i < targets.length; i += SIGN_CHUNK) {
+        if (controller.signal.aborted) return;
+        const chunkPaths = Array.from(new Set(targets.slice(i, i + SIGN_CHUNK).map((t) => t.storage_path)));
+        const { data: signedList, error: signErr } = await supabase.storage
+          .from(BUCKET_NAME)
+          .createSignedUrls(chunkPaths, 300);
+
+        if (signErr) {
+          throw new Error(signErr.message || 'Failed to generate signed download URLs');
+        }
+        for (const item of signedList || []) {
+          if (item.path && item.signedUrl) {
+            signedUrlByPath.set(item.path, item.signedUrl);
+          } else if (item.path) {
+            signFailures.push(item.path);
+          }
+        }
+      }
+
+      // 2. Download all archives concurrently (bounded pool of 8)
+      const CONCURRENCY = 8;
+      const downloadedBytes = new Array<Uint8Array | null>(targets.length).fill(null);
+      const failures: string[] = [...signFailures];
+      let cursor = 0;
+      let done = 0;
+
+      const worker = async () => {
+        while (cursor < targets.length && !controller.signal.aborted) {
+          const idx = cursor++;
+          const upload = targets[idx];
+          const url = signedUrlByPath.get(upload.storage_path);
+          if (!url) {
+            done += 1;
+            setDownloadAllProgress({ done, total: targets.length });
+            continue;
+          }
+          try {
+            const res = await fetch(url, { signal: controller.signal });
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            downloadedBytes[idx] = new Uint8Array(await res.arrayBuffer());
+          } catch (err) {
+            if (controller.signal.aborted) return;
+            failures.push(upload.original_filename || upload.batch_id);
+            console.warn(`Failed downloading ${upload.original_filename}:`, err);
+          } finally {
+            if (!controller.signal.aborted) {
+              done += 1;
+              setDownloadAllProgress({ done, total: targets.length });
+            }
+          }
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker())
+      );
+      if (controller.signal.aborted) return;
+
+      // 3. Assemble combined ZIP with unique corpus_XXXXXX.zip filenames
+      const usedNames = new Set<string>();
+      const entries: ZipBundleEntry[] = [];
+      for (let idx = 0; idx < targets.length; idx++) {
+        const bytes = downloadedBytes[idx];
+        if (!bytes) continue;
+        const upload = targets[idx];
+        const serial = serialById.get(upload.id);
+        let entryName =
+          typeof serial === 'number' && serial > 0
+            ? `corpus_${String(serial).padStart(6, '0')}.zip`
+            : `corpus_${upload.batch_id}.zip`;
+        if (usedNames.has(entryName)) {
+          entryName = `corpus_${String(serial ?? 0).padStart(6, '0')}_${upload.batch_id.slice(0, 8)}.zip`;
+        }
+        usedNames.add(entryName);
+        entries.push({ name: entryName, bytes });
+      }
+
+      if (entries.length === 0) {
+        throw new Error('Could not download any corpus archives.');
+      }
+
+      const zipBlob = buildStoreZipBlob(entries);
+      const isFiltered = Boolean(searchQuery || statusFilter !== 'all' || datasetFilter !== 'all');
+      const bundleFilename = isFiltered
+        ? `craftly-corpus-filtered-${entries.length}.zip`
+        : `craftly-corpus-all-${entries.length}.zip`;
+      triggerBlobDownload(zipBlob, bundleFilename);
+
+      if (failures.length > 0) {
+        setErrorMessage(
+          `Downloaded ${entries.length}/${targets.length} archives; ${failures.length} failed (${failures.slice(0, 3).join(', ')}).`
+        );
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      console.error('Download all error:', err);
+      setErrorMessage(
+        err instanceof Error
+          ? `Bulk download failed: ${err.message}`
+          : 'Failed to download all corpus archives.'
+      );
+    } finally {
+      if (downloadAllAbortRef.current === controller) {
+        downloadAllAbortRef.current = null;
+      }
+      setDownloadAllProgress(null);
     }
   };
 
@@ -367,8 +518,65 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span>Bottom</span>
             </button>
           </div>
+
+          {/* Download All Filtered Archives */}
+          {downloadAllProgress ? (
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap"
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                <span className="font-mono">
+                  Bundling {downloadAllProgress.done}/{downloadAllProgress.total}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelDownloadAll}
+                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap"
+                title="Cancel bulk download"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleDownloadAll}
+              disabled={loading || filteredUploads.length === 0}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Bundle and download all listed corpus ZIPs in one .zip archive"
+            >
+              <Download className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>Download All ({filteredUploads.length})</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Bulk download progress bar */}
+      {downloadAllProgress && (
+        <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-700">
+            <span>Downloading &amp; bundling {downloadAllProgress.total} corpus ZIPs into a single archive...</span>
+            <span className="font-bold text-black">
+              {downloadAllProgress.done}/{downloadAllProgress.total} (
+              {Math.round((downloadAllProgress.done / Math.max(downloadAllProgress.total, 1)) * 100)}%)
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+            <div
+              className="h-full bg-black transition-all duration-150"
+              style={{
+                width: `${Math.round((downloadAllProgress.done / Math.max(downloadAllProgress.total, 1)) * 100)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Error alert */}
       {errorMessage && (

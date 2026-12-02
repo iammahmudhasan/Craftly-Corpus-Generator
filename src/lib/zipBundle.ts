@@ -1,0 +1,114 @@
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export interface ZipBundleEntry {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * Bundles already-compressed corpus ZIPs into a single standard STORE (method 0) ZIP Blob
+ * with UTF-8 filename flags and IEEE 802.3 CRC-32 checksums.
+ */
+export function buildStoreZipBlob(entries: ZipBundleEntry[]): Blob {
+  if (entries.length > 0xffff) {
+    throw new Error('Cannot bundle more than 65,535 entries in a standard ZIP archive.');
+  }
+
+  const encoder = new TextEncoder();
+  const parts: BlobPart[] = [];
+  const centralDirParts: Uint8Array<ArrayBuffer>[] = [];
+  let offset = 0;
+  let centralDirSize = 0;
+
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name);
+    const data = entry.bytes;
+    const checksum = crc32(data);
+    const size = data.byteLength;
+
+    if (offset + 30 + nameBytes.length + size > 0xffffffff) {
+      throw new Error('Combined archive exceeds the 4 GiB standard ZIP limit.');
+    }
+
+    // Local File Header (30 bytes + filename)
+    const lfh = new Uint8Array(30 + nameBytes.length);
+    const lfhView = new DataView(lfh.buffer);
+    lfhView.setUint32(0, 0x04034b50, true); // signature
+    lfhView.setUint16(4, 20, true); // version needed (2.0)
+    lfhView.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    lfhView.setUint16(8, 0, true); // compression method: 0 (STORE)
+    lfhView.setUint16(10, 0, true); // mod time
+    lfhView.setUint16(12, 0, true); // mod date
+    lfhView.setUint32(14, checksum, true);
+    lfhView.setUint32(18, size, true);
+    lfhView.setUint32(22, size, true);
+    lfhView.setUint16(26, nameBytes.length, true);
+    lfhView.setUint16(28, 0, true);
+    lfh.set(nameBytes, 30);
+
+    // Central Directory Header (46 bytes + filename)
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cdView = new DataView(cd.buffer);
+    cdView.setUint32(0, 0x02014b50, true);
+    cdView.setUint16(4, 20, true); // version made by
+    cdView.setUint16(6, 20, true); // version needed
+    cdView.setUint16(8, 0x0800, true); // UTF-8 filename flag
+    cdView.setUint16(10, 0, true); // STORE
+    cdView.setUint16(12, 0, true);
+    cdView.setUint16(14, 0, true);
+    cdView.setUint32(16, checksum, true);
+    cdView.setUint32(20, size, true);
+    cdView.setUint32(24, size, true);
+    cdView.setUint16(28, nameBytes.length, true);
+    cdView.setUint16(30, 0, true);
+    cdView.setUint16(32, 0, true);
+    cdView.setUint16(34, 0, true);
+    cdView.setUint16(36, 0, true);
+    cdView.setUint32(38, 0, true);
+    cdView.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+
+    parts.push(new Uint8Array(lfh), new Uint8Array(data));
+    centralDirParts.push(cd);
+
+    offset += lfh.byteLength + size;
+    centralDirSize += cd.byteLength;
+  }
+
+  for (const cd of centralDirParts) {
+    parts.push(cd);
+  }
+
+  // End of Central Directory (22 bytes)
+  const eocd = new Uint8Array(22);
+  const eocdView = new DataView(eocd.buffer);
+  eocdView.setUint32(0, 0x06054b50, true);
+  eocdView.setUint16(4, 0, true);
+  eocdView.setUint16(6, 0, true);
+  eocdView.setUint16(8, entries.length, true);
+  eocdView.setUint16(10, entries.length, true);
+  eocdView.setUint32(12, centralDirSize, true);
+  eocdView.setUint32(16, offset, true);
+  eocdView.setUint16(20, 0, true);
+  parts.push(eocd);
+
+  return new Blob(parts, { type: 'application/zip' });
+}
