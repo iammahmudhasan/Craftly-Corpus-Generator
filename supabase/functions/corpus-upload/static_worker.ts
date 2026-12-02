@@ -698,7 +698,8 @@ export function evaluateNearMatch(
 
 export async function screenV21Archive(
   raw: Uint8Array,
-  maxZipBytes: number = MAX_V21_TOTAL_BYTES
+  maxZipBytes: number = MAX_V21_TOTAL_BYTES,
+  options: { buildRepairedZip?: boolean } = {}
 ): Promise<ScreenedArchive> {
   const sourceSha = await sha256Hex(raw);
   const { members, events } = await readZipMembers(raw, maxZipBytes);
@@ -974,8 +975,9 @@ export async function screenV21Archive(
     });
   }
 
-  const sealed = await buildCanonicalZip(repaired);
-  const candidateSha = await sha256Hex(sealed);
+  const shouldBuildZip = options.buildRepairedZip !== false;
+  const sealed = shouldBuildZip ? await buildCanonicalZip(repaired) : new Uint8Array(0);
+  const candidateSha = shouldBuildZip ? await sha256Hex(sealed) : sourceSha;
   const projectionHash = await sha256Hex(
     JSON.stringify({
       cases: projections.map((p) => [p.cid, p.root_cid, p.raw_sha256, p.norm_sha256]),

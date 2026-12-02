@@ -5,7 +5,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import { build as esbuild } from 'esbuild';
 
 import {
   formatSerialFilename,
@@ -742,6 +744,200 @@ async function runTests() {
       dupServer.close();
     }
 
+    // 10. Verify bounded, cursor/offset-resumable, time-guarded reconcile helper
+    const reconcileBundle = path.join(tempRoot, 'reconcile.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/reconcile.ts')],
+      outfile: reconcileBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const reconcileMod = await import(pathToFileURL(reconcileBundle).href);
+    assert.equal(reconcileMod.clampReconcileLimit(undefined), 5);
+    assert.equal(reconcileMod.clampReconcileLimit(100), 20);
+
+    const makeMockUpload = (seq) => {
+      const buf = buildValidZipBuffer(`case_${seq}.txt`, `payload-${seq}`);
+      return {
+        row: {
+          id: crypto.randomUUID(),
+          batch_id: crypto.randomUUID(),
+          uploaded_by: crypto.randomUUID(),
+          original_filename: `corpus_${seq}.zip`,
+          storage_path: `user/${seq}.zip`,
+          sha256: sha256BufferHex(buf),
+          corpus_seq: seq,
+          dataset_name: 'default-corpus',
+          model_version: 'v1.0',
+          file_size_bytes: buf.length,
+          status: 'queued',
+          created_at: new Date(baseTimeMs + seq * 1000).toISOString(),
+        },
+        bytes: buf,
+      };
+    };
+
+    const mockItems = Array.from({ length: 8 }, (_, idx) => makeMockUpload(idx + 4)); // seq 4..11
+    const missingSeq = 5;
+    const corruptSeq = 7;
+    const indexedStore = [];
+    const bytesByPath = new Map(mockItems.map((m) => [m.row.storage_path, m.bytes]));
+    bytesByPath.delete(mockItems.find((m) => m.row.corpus_seq === missingSeq).row.storage_path);
+    const savedStates = [];
+
+    const makeAdapter = () => ({
+      downloadArchive: async (storagePath) => {
+        const b = bytesByPath.get(storagePath);
+        return b ? { bytes: new Uint8Array(b) } : { bytes: null, error: 'Object not found' };
+      },
+      commitBaseline: async (payload) => {
+        indexedStore.push({
+          batch_id: payload.batch_id,
+          source_sha256: payload.source_sha256,
+          candidate_sha256: payload.candidate_sha256,
+          published_corpus_seq: payload.published_corpus_seq,
+          indexed_active: true,
+        });
+        return { ok: true, idempotent: false };
+      },
+      deleteRemovedBatch: async () => {},
+      saveReconciliationState: async (patch) => {
+        savedStates.push(patch);
+      },
+    });
+
+    const mockScreen = async (rawBytes) => {
+      const sha = sha256BufferHex(Buffer.from(rawBytes));
+      const matched = mockItems.find((m) => m.row.sha256 === sha);
+      if (matched?.row.corpus_seq === corruptSeq) {
+        throw new Error('Corrupt V21 archive');
+      }
+      return {
+        batch_id: `screened_${matched.row.corpus_seq}`,
+        source_sha256: sha,
+        candidate_sha256: sha,
+        repaired_bytes: new Uint8Array(0),
+        projection_hash: sha,
+        case_count: 1,
+        role_row_count: 1,
+        events: [],
+        cases: [],
+        role_pairs: [],
+        defects: [],
+      };
+    };
+
+    const cursorBatches = [];
+    let recCursor = null;
+    while (true) {
+      const res = await reconcileMod.runBoundedReconcile(
+        {
+          allUploads: mockItems.map((m) => m.row),
+          indexedBatches: [...indexedStore],
+          storageAudit: {
+            storageObjectsCount: 7,
+            failedCount: 0,
+            missingSeqCount: 0,
+            missingFromStorage: [
+              {
+                batch_id: mockItems[1].row.batch_id,
+                corpus_seq: missingSeq,
+                storage_path: mockItems[1].row.storage_path,
+              },
+            ],
+            orphanedStorage: [],
+          },
+          actorUserId: 'admin-1',
+          adapter: makeAdapter(),
+        },
+        { limit: 3, cursor: recCursor, screenFn: mockScreen }
+      );
+      cursorBatches.push(res);
+      if (!res.has_more) break;
+      recCursor = res.next_cursor;
+    }
+
+    assert.equal(cursorBatches.length, 3);
+    assert.equal(cursorBatches[0].processed_count, 3);
+    assert.equal(cursorBatches[0].reconciled_count, 2);
+    assert.equal(cursorBatches[0].errors.length, 1);
+    assert.equal(cursorBatches[1].processed_count, 3);
+    assert.equal(cursorBatches[1].reconciled_count, 2);
+    assert.equal(cursorBatches[1].errors.length, 1);
+    assert.equal(cursorBatches[2].processed_count, 2);
+    assert.equal(cursorBatches[2].reconciled_count, 2);
+    assert.equal(cursorBatches[2].has_more, false);
+    assert.equal(cursorBatches[2].next_cursor, null);
+    assert.equal(cursorBatches[2].remaining_unindexed, 2);
+    assert.equal(indexedStore.length, 6);
+
+    // Offset continuation + time-budget early exit check on clean items
+    const offsetItems = Array.from({ length: 5 }, (_, idx) => makeMockUpload(idx + 101));
+    const offsetBytes = new Map(offsetItems.map((m) => [m.row.storage_path, m.bytes]));
+    const offsetIndexed = [];
+    let fakeClock = 1000;
+    const timedRes = await reconcileMod.runBoundedReconcile(
+      {
+        allUploads: offsetItems.map((m) => m.row),
+        indexedBatches: [...offsetIndexed],
+        storageAudit: {
+          storageObjectsCount: 5,
+          failedCount: 0,
+          missingSeqCount: 0,
+          missingFromStorage: [],
+          orphanedStorage: [],
+        },
+        actorUserId: 'admin-1',
+        adapter: {
+          downloadArchive: async (p) => {
+            fakeClock += 150;
+            return { bytes: new Uint8Array(offsetBytes.get(p)) };
+          },
+          commitBaseline: async (payload) => {
+            offsetIndexed.push({
+              batch_id: payload.batch_id,
+              source_sha256: payload.source_sha256,
+              candidate_sha256: payload.candidate_sha256,
+              published_corpus_seq: payload.published_corpus_seq,
+              indexed_active: true,
+            });
+            return { ok: true, idempotent: false };
+          },
+          deleteRemovedBatch: async () => {},
+          saveReconciliationState: async () => {},
+        },
+      },
+      {
+        limit: 10,
+        offset: 0,
+        budgetMs: 250,
+        now: () => fakeClock,
+        screenFn: async (rawBytes) => {
+          const sha = sha256BufferHex(Buffer.from(rawBytes));
+          return {
+            batch_id: `off_${sha.slice(0, 8)}`,
+            source_sha256: sha,
+            candidate_sha256: sha,
+            repaired_bytes: new Uint8Array(0),
+            projection_hash: sha,
+            case_count: 1,
+            role_row_count: 1,
+            events: [],
+            cases: [],
+            role_pairs: [],
+            defects: [],
+          };
+        },
+      }
+    );
+    assert.equal(timedRes.timed_out_early, true);
+    assert.equal(timedRes.processed_count, 2);
+    assert.equal(timedRes.reconciled_count, 2);
+    assert.equal(timedRes.has_more, true);
+    assert.equal(timedRes.next_offset, 0);
+
     console.log(
       JSON.stringify(
         {
@@ -753,6 +949,8 @@ async function runTests() {
           concurrent_uploads_captured: 3,
           rest_api_offset_sync_total: restFinal.total_remembered_batches,
           duplicate_seq_keyset_total: 5,
+          reconcile_cursor_batches: cursorBatches.length,
+          reconcile_timed_out_early_processed: timedRes.processed_count,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

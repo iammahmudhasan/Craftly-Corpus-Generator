@@ -11,6 +11,16 @@ import {
   screenV21Archive,
   sha256Hex,
 } from './static_worker.ts';
+import {
+  clampReconcileBudgetMs,
+  clampReconcileLimit,
+  decodeReconcileCursor,
+  type ReconcileIndexedBatchRow,
+  type ReconcileOptions,
+  type ReconcileSummary,
+  type ReconcileUploadRow,
+  runBoundedReconcile,
+} from './reconcile.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -266,43 +276,19 @@ async function auditOrReconcileWithStorage(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any,
   actorUserId: string,
-  applyChanges: boolean
-) {
-  if (applyChanges) {
-    await supabaseAdmin.rpc('repair_corpus_upload_sequences').then(
-      () => null,
-      () => null
-    );
-  }
-
+  applyChanges: boolean,
+  reconcileOptions: ReconcileOptions = {}
+): Promise<ReconcileSummary | null> {
   const [allUploads, indexedBatches] = await Promise.all([
-    fetchAllRows<{
-      id: string;
-      batch_id: string;
-      uploaded_by: string;
-      original_filename: string;
-      storage_path: string;
-      sha256: string | null;
-      corpus_seq: number | null;
-      dataset_name: string;
-      model_version: string;
-      file_size_bytes: number;
-      status: string;
-    }>((from, to) =>
+    fetchAllRows<ReconcileUploadRow>((from, to) =>
       supabaseAdmin
         .from('corpus_uploads')
-        .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status')
+        .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status, created_at')
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
         .range(from, to)
     ),
-    fetchAllRows<{
-      batch_id: string;
-      source_sha256: string;
-      candidate_sha256: string | null;
-      published_corpus_seq: number | null;
-      indexed_active: boolean;
-    }>((from, to) =>
+    fetchAllRows<ReconcileIndexedBatchRow>((from, to) =>
       supabaseAdmin
         .from('corpus_index_batches')
         .select('batch_id, source_sha256, candidate_sha256, published_corpus_seq, indexed_active')
@@ -313,6 +299,13 @@ async function auditOrReconcileWithStorage(
 
   const publishedUploads = allUploads.filter((u) => u.status !== 'failed');
   const storageAudit = await inspectStorageAndUploads(supabaseAdmin, allUploads);
+
+  if (applyChanges && storageAudit.missingSeqCount > 0) {
+    await supabaseAdmin.rpc('repair_corpus_upload_sequences').then(
+      () => null,
+      () => null
+    );
+  }
 
   const indexedBySeq = new Set(
     indexedBatches
@@ -327,7 +320,6 @@ async function auditOrReconcileWithStorage(
     publishedUploads.map((u) => u.corpus_seq).filter((s): s is number => typeof s === 'number')
   );
   const publishedBatchIds = new Set(publishedUploads.map((u) => u.batch_id));
-  const missingStorageBatchIds = new Set(storageAudit.missingFromStorage.map((m) => m.batch_id));
 
   const unindexed = publishedUploads.filter(
     (u) =>
@@ -372,94 +364,50 @@ async function auditOrReconcileWithStorage(
       patch.removed_archives = removed.map((r) => r.batch_id);
     }
     await supabaseAdmin.from('corpus_reconciliation_state').update(patch).eq('id', 'primary');
-    return;
+    return null;
   }
 
-  // Reconcile additions & removals cleanly
-  const unindexedFailures: { batch_id: string; reason: string }[] = [];
-  for (const rem of removed) {
-    await supabaseAdmin.from('corpus_index_batches').delete().eq('batch_id', rem.batch_id);
-    await supabaseAdmin.from('corpus_intake_events').insert({
-      batch_id: rem.batch_id,
-      event_type: 'reconciled_removal',
-      actor_id: actorUserId,
-    });
-  }
-
-  for (const up of unindexed) {
-    if (missingStorageBatchIds.has(up.batch_id)) {
-      unindexedFailures.push({ batch_id: up.batch_id, reason: 'Missing storage object' });
-      continue;
-    }
-    try {
-      const { data: blob, error: dlErr } = await supabaseAdmin.storage
-        .from('corpus-archives')
-        .download(up.storage_path);
-      if (dlErr || !blob) {
-        unindexedFailures.push({ batch_id: up.batch_id, reason: dlErr?.message || 'Missing storage object' });
-        continue;
-      }
-      const rawBytes = new Uint8Array(await blob.arrayBuffer());
-      const verifiedSha = await sha256Hex(rawBytes);
-      if (up.sha256 && up.sha256 !== verifiedSha) {
-        unindexedFailures.push({ batch_id: up.batch_id, reason: 'Storage digest mismatch' });
-        continue;
-      }
-      const screened = await screenV21Archive(rawBytes, 32 << 20);
-      const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('commit_screened_corpus_batch', {
-        p_payload: {
-          batch_id: screened.batch_id,
-          upload_batch_uuid: up.batch_id,
-          published_corpus_seq: up.corpus_seq,
-          source_sha256: screened.source_sha256,
-          candidate_sha256: screened.candidate_sha256,
-          projection_hash: screened.projection_hash,
-          mode: 'baseline',
-          uploaded_by: up.uploaded_by,
-          original_filename: up.original_filename,
-          dataset_name: up.dataset_name,
-          model_version: up.model_version,
-          storage_path: up.storage_path,
-          original_storage_path: up.storage_path,
-          candidate_storage_path: up.storage_path,
-          file_size_bytes: rawBytes.length,
-          case_count: screened.case_count,
-          role_row_count: screened.role_row_count,
-          events: screened.events,
-          cases: screened.cases,
-          role_pairs: screened.role_pairs,
+  return await runBoundedReconcile(
+    {
+      allUploads,
+      indexedBatches,
+      storageAudit,
+      actorUserId,
+      adapter: {
+        downloadArchive: async (storagePath: string) => {
+          const { data: blob, error: dlErr } = await supabaseAdmin.storage
+            .from('corpus-archives')
+            .download(storagePath);
+          if (dlErr || !blob) {
+            return { bytes: null, error: dlErr?.message || 'Missing storage object' };
+          }
+          return { bytes: new Uint8Array(await blob.arrayBuffer()) };
         },
-      });
-      if (rpcErr || !rpcRes?.ok) {
-        unindexedFailures.push({
-          batch_id: up.batch_id,
-          reason: rpcErr?.message || rpcRes?.message || rpcRes?.code || 'Failed baseline commit',
-        });
-      }
-    } catch (err) {
-      unindexedFailures.push({
-        batch_id: up.batch_id,
-        reason: err instanceof Error ? err.message : 'Failed baseline screening',
-      });
-    }
-  }
-
-  const finalIndexedCount = publishedUploads.length - unindexedFailures.length;
-  const nextStatus =
-    unindexedFailures.length === 0 && storageAudit.missingFromStorage.length === 0 ? 'ready' : 'partial';
-  await supabaseAdmin
-    .from('corpus_reconciliation_state')
-    .update({
-      index_status: nextStatus,
-      last_reconciled_at: new Date().toISOString(),
-      storage_objects_count: storageAudit.storageObjectsCount,
-      indexed_archives_count: finalIndexedCount,
-      missing_archives: storageAudit.missingFromStorage,
-      unindexed_archives: unindexedFailures,
-      removed_archives: [],
-      audit_summary: buildAuditSummary(finalIndexedCount),
-    })
-    .eq('id', 'primary');
+        commitBaseline: async (payload: Record<string, unknown>) => {
+          const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('commit_screened_corpus_batch', {
+            p_payload: payload,
+          });
+          return {
+            ok: Boolean(!rpcErr && rpcRes?.ok),
+            idempotent: Boolean(rpcRes?.idempotent),
+            reason: rpcErr?.message || rpcRes?.message || rpcRes?.code,
+          };
+        },
+        deleteRemovedBatch: async (batchId: string, actorId: string) => {
+          await supabaseAdmin.from('corpus_index_batches').delete().eq('batch_id', batchId);
+          await supabaseAdmin.from('corpus_intake_events').insert({
+            batch_id: batchId,
+            event_type: 'reconciled_removal',
+            actor_id: actorId,
+          });
+        },
+        saveReconciliationState: async (patch: Record<string, unknown>) => {
+          await supabaseAdmin.from('corpus_reconciliation_state').update(patch).eq('id', 'primary');
+        },
+      },
+    },
+    reconcileOptions
+  );
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -497,7 +445,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // -------------------------------------------------------------------------
     if (req.method === 'GET') {
       const doReconcile = url.searchParams.get('reconcile') === '1' && caller.isAdmin;
-      await auditOrReconcileWithStorage(supabaseAdmin, caller.userId, doReconcile);
+      const reconcileCursor = url.searchParams.get('cursor')?.trim() || null;
+      if (doReconcile && reconcileCursor && !decodeReconcileCursor(reconcileCursor)) {
+        return jsonResponse({ error: 'Invalid cursor parameter.' }, 400);
+      }
+      const reconcileBatchSize = url.searchParams.get('batch_size');
+      const reconcileOffsetRaw = url.searchParams.get('offset');
+      const reconcileOffset = reconcileOffsetRaw ? Number(reconcileOffsetRaw) : 0;
+      const reconcileSummary = await auditOrReconcileWithStorage(
+        supabaseAdmin,
+        caller.userId,
+        doReconcile,
+        doReconcile
+          ? {
+              limit: clampReconcileLimit(reconcileBatchSize),
+              cursor: reconcileCursor,
+              offset: Number.isInteger(reconcileOffset) && reconcileOffset >= 0 ? reconcileOffset : 0,
+            }
+          : {}
+      );
 
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '12') || 12, 1), 200);
       const afterFamily = url.searchParams.get('after_family') || '';
@@ -521,6 +487,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             unindexed_archives: stateRow.unindexed_archives ?? [],
             removed_archives: stateRow.removed_archives ?? [],
             audit_summary: stateRow.audit_summary ?? {},
+            ...(reconcileSummary ? { reconcile_batch: reconcileSummary } : {}),
             coverage,
             training_authorized: false,
             next_action:
@@ -537,6 +504,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         last_reconciled_at: stateRow.last_reconciled_at,
         publication_withheld: false,
         audit_summary: stateRow.audit_summary ?? {},
+        ...(reconcileSummary ? { reconcile_batch: reconcileSummary } : {}),
         target_population: targetPopulation,
         coverage,
         training_authorized: false,
@@ -549,23 +517,76 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // POST /functions/v1/corpus-upload?action=reconcile -> Admin Reconcile Hook
+    // POST /functions/v1/corpus-upload?action=reconcile -> Bounded Admin Reconcile
     // -------------------------------------------------------------------------
     if (action === 'reconcile') {
       if (!caller.isAdmin) {
         return jsonResponse({ error: 'Forbidden: reconciliation requires admin role.' }, 403);
       }
-      await auditOrReconcileWithStorage(supabaseAdmin, caller.userId, true);
-      const { coverage, stateRow } = await loadCoverageContext(supabaseAdmin);
+
+      let bodyParams: Record<string, unknown> = {};
+      const reqContentType = (req.headers.get('Content-Type') || '').toLowerCase();
+      if (reqContentType.includes('application/json')) {
+        try {
+          const text = (await req.text()).trim();
+          if (text) {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              bodyParams = parsed as Record<string, unknown>;
+            }
+          }
+        } catch {
+          return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+        }
+      }
+
+      const rawLimit =
+        url.searchParams.get('limit') ??
+        url.searchParams.get('batch_size') ??
+        bodyParams.limit ??
+        bodyParams.batch_size;
+      const rawCursor =
+        url.searchParams.get('cursor')?.trim() ??
+        (typeof bodyParams.cursor === 'string' ? bodyParams.cursor.trim() : '') ??
+        '';
+      const cursor = rawCursor || null;
+      if (cursor && !decodeReconcileCursor(cursor)) {
+        return jsonResponse({ error: 'Invalid cursor parameter.' }, 400);
+      }
+
+      const rawOffset = url.searchParams.get('offset') ?? bodyParams.offset;
+      let offset = 0;
+      if (rawOffset !== null && rawOffset !== undefined && String(rawOffset).trim() !== '') {
+        const parsedOffset = Number(rawOffset);
+        if (!Number.isInteger(parsedOffset) || parsedOffset < 0) {
+          return jsonResponse({ error: 'Invalid offset parameter. Must be a non-negative integer.' }, 400);
+        }
+        offset = parsedOffset;
+      }
+
+      const rawBudget = url.searchParams.get('budget_ms') ?? bodyParams.budget_ms;
+      const limit = clampReconcileLimit(rawLimit);
+      const budgetMs = clampReconcileBudgetMs(rawBudget);
+
+      const summary = await auditOrReconcileWithStorage(supabaseAdmin, caller.userId, true, {
+        limit,
+        cursor,
+        offset,
+        budgetMs,
+      });
+
+      const includeCoverage =
+        url.searchParams.get('include_coverage') !== '0' &&
+        bodyParams.include_coverage !== false &&
+        (summary?.elapsed_ms ?? 0) < 20_000;
+      const coveragePayload = includeCoverage
+        ? { coverage: (await loadCoverageContext(supabaseAdmin)).coverage }
+        : {};
+
       return jsonResponse({
         code: 'reconciled',
-        index_status: stateRow.index_status,
-        last_reconciled_at: stateRow.last_reconciled_at,
-        missing_archives: stateRow.missing_archives ?? [],
-        unindexed_archives: stateRow.unindexed_archives ?? [],
-        removed_archives: stateRow.removed_archives ?? [],
-        audit_summary: stateRow.audit_summary ?? {},
-        coverage,
+        ...(summary || {}),
+        ...coveragePayload,
       });
     }
 
