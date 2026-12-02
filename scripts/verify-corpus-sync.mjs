@@ -744,7 +744,7 @@ async function runTests() {
       dupServer.close();
     }
 
-    // 10. Verify bounded, cursor/offset-resumable, time-guarded reconcile helper
+    // 10. Verify zero-full-scan slice reconcile (limit=1 default / max 5, cursor/offset continuation, deferral, timeout)
     const reconcileBundle = path.join(tempRoot, 'reconcile.mjs');
     await esbuild({
       entryPoints: [path.resolve('supabase/functions/corpus-upload/reconcile.ts')],
@@ -755,10 +755,10 @@ async function runTests() {
       target: 'node20',
     });
     const reconcileMod = await import(pathToFileURL(reconcileBundle).href);
-    assert.equal(reconcileMod.clampReconcileLimit(undefined), 5);
-    assert.equal(reconcileMod.clampReconcileLimit(100), 20);
+    assert.equal(reconcileMod.clampReconcileLimit(undefined), 1);
+    assert.equal(reconcileMod.clampReconcileLimit(100), 5);
 
-    const makeMockUpload = (seq) => {
+    const makeMockUpload = (seq, sizeOverride) => {
       const buf = buildValidZipBuffer(`case_${seq}.txt`, `payload-${seq}`);
       return {
         row: {
@@ -771,7 +771,7 @@ async function runTests() {
           corpus_seq: seq,
           dataset_name: 'default-corpus',
           model_version: 'v1.0',
-          file_size_bytes: buf.length,
+          file_size_bytes: sizeOverride ?? buf.length,
           status: 'queued',
           created_at: new Date(baseTimeMs + seq * 1000).toISOString(),
         },
@@ -779,41 +779,21 @@ async function runTests() {
       };
     };
 
-    const mockItems = Array.from({ length: 8 }, (_, idx) => makeMockUpload(idx + 4)); // seq 4..11
-    const missingSeq = 5;
-    const corruptSeq = 7;
+    const mockItems = [
+      makeMockUpload(10),
+      makeMockUpload(11), // missing blob
+      makeMockUpload(12, 10_000_000), // oversized -> deferred without downloading
+      makeMockUpload(13),
+      makeMockUpload(14),
+    ];
     const indexedStore = [];
     const bytesByPath = new Map(mockItems.map((m) => [m.row.storage_path, m.bytes]));
-    bytesByPath.delete(mockItems.find((m) => m.row.corpus_seq === missingSeq).row.storage_path);
-    const savedStates = [];
-
-    const makeAdapter = () => ({
-      downloadArchive: async (storagePath) => {
-        const b = bytesByPath.get(storagePath);
-        return b ? { bytes: new Uint8Array(b) } : { bytes: null, error: 'Object not found' };
-      },
-      commitBaseline: async (payload) => {
-        indexedStore.push({
-          batch_id: payload.batch_id,
-          source_sha256: payload.source_sha256,
-          candidate_sha256: payload.candidate_sha256,
-          published_corpus_seq: payload.published_corpus_seq,
-          indexed_active: true,
-        });
-        return { ok: true, idempotent: false };
-      },
-      deleteRemovedBatch: async () => {},
-      saveReconciliationState: async (patch) => {
-        savedStates.push(patch);
-      },
-    });
+    bytesByPath.delete(mockItems[1].row.storage_path);
+    const downloadedPaths = [];
 
     const mockScreen = async (rawBytes) => {
       const sha = sha256BufferHex(Buffer.from(rawBytes));
       const matched = mockItems.find((m) => m.row.sha256 === sha);
-      if (matched?.row.corpus_seq === corruptSeq) {
-        throw new Error('Corrupt V21 archive');
-      }
       return {
         batch_id: `screened_${matched.row.corpus_seq}`,
         source_sha256: sha,
@@ -829,88 +809,94 @@ async function runTests() {
       };
     };
 
-    const cursorBatches = [];
+    // Simulate slice-only cursor continuation with limit=1 (default)
+    const sliceBatches = [];
     let recCursor = null;
     while (true) {
+      const decoded = recCursor ? reconcileMod.decodeReconcileCursor(recCursor) : null;
+      const unindexedRows = mockItems
+        .map((m) => m.row)
+        .filter((r) => !indexedStore.some((b) => b.published_corpus_seq === r.corpus_seq))
+        .filter((r) => !decoded || r.corpus_seq > decoded.s);
+      const candidateBatch = unindexedRows.slice(0, 1);
+      const hasMoreAfterBatch = unindexedRows.length > 1;
+
       const res = await reconcileMod.runBoundedReconcile(
         {
-          allUploads: mockItems.map((m) => m.row),
-          indexedBatches: [...indexedStore],
-          storageAudit: {
-            storageObjectsCount: 7,
-            failedCount: 0,
-            missingSeqCount: 0,
-            missingFromStorage: [
-              {
-                batch_id: mockItems[1].row.batch_id,
-                corpus_seq: missingSeq,
-                storage_path: mockItems[1].row.storage_path,
-              },
-            ],
-            orphanedStorage: [],
+          candidateBatch,
+          hasMoreAfterBatch,
+          totalUnindexedBefore: unindexedRows.length + (decoded ? sliceBatches.reduce((acc, b) => acc + b.errors.length + b.deferred.length, 0) : 0),
+          indexedCountBefore: indexedStore.length,
+          adapter: {
+            downloadArchive: async (storagePath) => {
+              downloadedPaths.push(storagePath);
+              const b = bytesByPath.get(storagePath);
+              return b ? { bytes: new Uint8Array(b) } : { bytes: null, error: 'Object not found' };
+            },
+            commitBaseline: async (payload) => {
+              indexedStore.push({
+                batch_id: payload.batch_id,
+                published_corpus_seq: payload.published_corpus_seq,
+              });
+              return { ok: true, idempotent: false };
+            },
+            saveReconciliationState: async () => {},
           },
-          actorUserId: 'admin-1',
-          adapter: makeAdapter(),
         },
-        { limit: 3, cursor: recCursor, screenFn: mockScreen }
+        { cursor: recCursor, screenFn: mockScreen } // omitted limit -> defaults to 1
       );
-      cursorBatches.push(res);
+      sliceBatches.push(res);
       if (!res.has_more) break;
       recCursor = res.next_cursor;
     }
 
-    assert.equal(cursorBatches.length, 3);
-    assert.equal(cursorBatches[0].processed_count, 3);
-    assert.equal(cursorBatches[0].reconciled_count, 2);
-    assert.equal(cursorBatches[0].errors.length, 1);
-    assert.equal(cursorBatches[1].processed_count, 3);
-    assert.equal(cursorBatches[1].reconciled_count, 2);
-    assert.equal(cursorBatches[1].errors.length, 1);
-    assert.equal(cursorBatches[2].processed_count, 2);
-    assert.equal(cursorBatches[2].reconciled_count, 2);
-    assert.equal(cursorBatches[2].has_more, false);
-    assert.equal(cursorBatches[2].next_cursor, null);
-    assert.equal(cursorBatches[2].remaining_unindexed, 2);
-    assert.equal(indexedStore.length, 6);
+    assert.equal(sliceBatches.length, 5);
+    assert.equal(sliceBatches[0].limit, 1);
+    assert.equal(sliceBatches[0].reconciled_count, 1);
+    assert.equal(sliceBatches[1].errors.length, 1);
+    assert.equal(sliceBatches[2].deferred_count, 1);
+    assert.ok(!downloadedPaths.includes(mockItems[2].row.storage_path), 'Oversized item must be deferred before download');
+    assert.equal(sliceBatches[4].has_more, false);
+    assert.equal(indexedStore.length, 3);
 
-    // Offset continuation + time-budget early exit check on clean items
-    const offsetItems = Array.from({ length: 5 }, (_, idx) => makeMockUpload(idx + 101));
-    const offsetBytes = new Map(offsetItems.map((m) => [m.row.storage_path, m.bytes]));
-    const offsetIndexed = [];
+    // Per-item timeout deferral + hard handler budget early exit
+    const slowItems = Array.from({ length: 4 }, (_, idx) => makeMockUpload(idx + 201));
+    const slowBytes = new Map(slowItems.map((m) => [m.row.storage_path, m.bytes]));
+    const hangRes = await reconcileMod.runBoundedReconcile(
+      {
+        candidateBatch: [slowItems[0].row],
+        hasMoreAfterBatch: true,
+        totalUnindexedBefore: 4,
+        indexedCountBefore: 0,
+        adapter: {
+          downloadArchive: () => new Promise(() => {}), // simulates stalled download
+          commitBaseline: async () => ({ ok: true }),
+          saveReconciliationState: async () => {},
+        },
+      },
+      { limit: 1, perItemBudgetMs: 35, budgetMs: 500 }
+    );
+    assert.equal(hangRes.deferred_count, 1);
+    assert.equal(hangRes.has_more, true);
+
     let fakeClock = 1000;
     const timedRes = await reconcileMod.runBoundedReconcile(
       {
-        allUploads: offsetItems.map((m) => m.row),
-        indexedBatches: [...offsetIndexed],
-        storageAudit: {
-          storageObjectsCount: 5,
-          failedCount: 0,
-          missingSeqCount: 0,
-          missingFromStorage: [],
-          orphanedStorage: [],
-        },
-        actorUserId: 'admin-1',
+        candidateBatch: slowItems.map((m) => m.row),
+        hasMoreAfterBatch: false,
+        totalUnindexedBefore: 4,
+        indexedCountBefore: 0,
         adapter: {
           downloadArchive: async (p) => {
             fakeClock += 150;
-            return { bytes: new Uint8Array(offsetBytes.get(p)) };
+            return { bytes: new Uint8Array(slowBytes.get(p)) };
           },
-          commitBaseline: async (payload) => {
-            offsetIndexed.push({
-              batch_id: payload.batch_id,
-              source_sha256: payload.source_sha256,
-              candidate_sha256: payload.candidate_sha256,
-              published_corpus_seq: payload.published_corpus_seq,
-              indexed_active: true,
-            });
-            return { ok: true, idempotent: false };
-          },
-          deleteRemovedBatch: async () => {},
+          commitBaseline: async () => ({ ok: true, idempotent: false }),
           saveReconciliationState: async () => {},
         },
       },
       {
-        limit: 10,
+        limit: 5,
         offset: 0,
         budgetMs: 250,
         now: () => fakeClock,
@@ -938,6 +924,67 @@ async function runTests() {
     assert.equal(timedRes.has_more, true);
     assert.equal(timedRes.next_offset, 0);
 
+    // 11. Verify static_worker readZipMembers (>128KB deflated member) does not deadlock Web Streams
+    const workerBundle = path.join(tempRoot, 'static_worker.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/static_worker.ts')],
+      outfile: workerBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const workerMod = await import(pathToFileURL(workerBundle).href);
+    const bigPayload = 'A123456789'.repeat(16000); // 160 KB > 64 KB Web Stream buffer
+    const bigMembers = {
+      'MANIFEST.json': JSON.stringify({ batch_id: 'big_1', partition: 'train', track: 'office' }),
+      'CASES.jsonl': bigPayload,
+      'ROLE-CANDIDATES.jsonl': '{"id":"r1"}\n',
+      'coverage.json': '{}',
+    };
+    const localParts = [];
+    const cdParts = [];
+    let zipOff = 0;
+    for (const [entryName, text] of Object.entries(bigMembers)) {
+      const nBuf = Buffer.from(entryName, 'utf8');
+      const rBuf = Buffer.from(text, 'utf8');
+      const cBuf = zlib.deflateRawSync(rBuf);
+      const cCrc = crc32(rBuf);
+      const lfh = Buffer.alloc(30 + nBuf.length);
+      lfh.writeUInt32LE(0x04034b50, 0);
+      lfh.writeUInt16LE(20, 4);
+      lfh.writeUInt16LE(8, 8);
+      lfh.writeUInt32LE(cCrc, 14);
+      lfh.writeUInt32LE(cBuf.length, 18);
+      lfh.writeUInt32LE(rBuf.length, 22);
+      lfh.writeUInt16LE(nBuf.length, 26);
+      nBuf.copy(lfh, 30);
+      const cd = Buffer.alloc(46 + nBuf.length);
+      cd.writeUInt32LE(0x02014b50, 0);
+      cd.writeUInt16LE(20, 4);
+      cd.writeUInt16LE(20, 6);
+      cd.writeUInt16LE(8, 10);
+      cd.writeUInt32LE(cCrc, 16);
+      cd.writeUInt32LE(cBuf.length, 20);
+      cd.writeUInt32LE(rBuf.length, 24);
+      cd.writeUInt16LE(nBuf.length, 28);
+      cd.writeUInt32LE(zipOff, 42);
+      nBuf.copy(cd, 46);
+      localParts.push(lfh, cBuf);
+      cdParts.push(cd);
+      zipOff += lfh.length + cBuf.length;
+    }
+    const cdAll = Buffer.concat(cdParts);
+    const bigEocd = Buffer.alloc(22);
+    bigEocd.writeUInt32LE(0x06054b50, 0);
+    bigEocd.writeUInt16LE(4, 8);
+    bigEocd.writeUInt16LE(4, 10);
+    bigEocd.writeUInt32LE(cdAll.length, 12);
+    bigEocd.writeUInt32LE(zipOff, 16);
+    const bigZip = new Uint8Array(Buffer.concat([...localParts, cdAll, bigEocd]));
+    const { members } = await workerMod.readZipMembers(bigZip, 32 << 20);
+    assert.equal(members.get('CASES.jsonl').length, bigPayload.length);
+
     console.log(
       JSON.stringify(
         {
@@ -949,8 +996,9 @@ async function runTests() {
           concurrent_uploads_captured: 3,
           rest_api_offset_sync_total: restFinal.total_remembered_batches,
           duplicate_seq_keyset_total: 5,
-          reconcile_cursor_batches: cursorBatches.length,
+          reconcile_limit1_batches: sliceBatches.length,
           reconcile_timed_out_early_processed: timedRes.processed_count,
+          large_zip_inflate_bytes: bigPayload.length,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

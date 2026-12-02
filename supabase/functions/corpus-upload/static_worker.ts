@@ -89,22 +89,31 @@ export async function sha256Hex(data: Uint8Array | string): Promise<string> {
     .join('');
 }
 
-async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  const cs = new CompressionStream('deflate-raw');
-  const writer = cs.writable.getWriter();
-  await writer.write(new Uint8Array(bytes));
-  await writer.close();
-  const ab = await new Response(cs.readable).arrayBuffer();
+async function runTransformStream(
+  stream: { readable: ReadableStream<Uint8Array>; writable: WritableStream<BufferSource> },
+  bytes: Uint8Array
+): Promise<Uint8Array> {
+  const readPromise = new Response(stream.readable).arrayBuffer();
+  const writer = stream.writable.getWriter();
+  const writePromise = (async () => {
+    try {
+      await writer.write(new Uint8Array(bytes));
+      await writer.close();
+    } catch (err) {
+      await writer.abort(err).catch(() => {});
+      throw err;
+    }
+  })();
+  const [, ab] = await Promise.all([writePromise, readPromise]);
   return new Uint8Array(ab);
 }
 
+async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+  return runTransformStream(new CompressionStream('deflate-raw'), bytes);
+}
+
 async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  const ds = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  await writer.write(new Uint8Array(bytes));
-  await writer.close();
-  const ab = await new Response(ds.readable).arrayBuffer();
-  return new Uint8Array(ab);
+  return runTransformStream(new DecompressionStream('deflate-raw'), bytes);
 }
 
 export class IntakeError extends Error {
