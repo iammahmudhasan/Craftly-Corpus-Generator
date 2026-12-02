@@ -429,12 +429,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
       {/* Top Header & Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center space-x-2">
             <h2 className="text-lg font-bold text-black tracking-tight">
               {isAdmin && !adminFilterMineOnly ? 'Corpus Archives — Admin Oversight' : 'My Upload History'}
             </h2>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200">
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
               {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
             </span>
           </div>
@@ -446,16 +446,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
 
         {/* Search & Actions Bar */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
           {/* Search Box */}
-          <div className="relative min-w-[180px] flex-1 sm:flex-initial">
+          <div className="relative min-w-[140px] flex-1 sm:flex-initial">
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter by name, ID..."
-              className="w-full sm:w-52 bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-3 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
+              className="w-full sm:w-44 bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-3 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
             />
           </div>
 
@@ -497,7 +497,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
           </button>
 
-          {/* Quick Scroll Controls */}
+          {/* Quick Scroll & Download All Controls */}
           <div className="inline-flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -517,43 +517,40 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <ArrowDown className="w-3 h-3 text-black" />
               <span>Bottom</span>
             </button>
-          </div>
 
-          {/* Download All Filtered Archives */}
-          {downloadAllProgress ? (
-            <div className="inline-flex items-center gap-1.5 shrink-0">
+            {downloadAllProgress ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap"
+                >
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                  <span>Download All</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelDownloadAll}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap"
+                  title="Cancel bulk download"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                disabled
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap"
+                onClick={handleDownloadAll}
+                disabled={loading || filteredUploads.length === 0}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Bundle and download all listed corpus ZIPs in one .zip archive"
               >
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                <span className="font-mono">
-                  Bundling {downloadAllProgress.done}/{downloadAllProgress.total}
-                </span>
+                <Download className="w-3.5 h-3.5 text-white shrink-0" />
+                <span>Download All</span>
               </button>
-              <button
-                type="button"
-                onClick={handleCancelDownloadAll}
-                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap"
-                title="Cancel bulk download"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleDownloadAll}
-              disabled={loading || filteredUploads.length === 0}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-              title="Bundle and download all listed corpus ZIPs in one .zip archive"
-            >
-              <Download className="w-3.5 h-3.5 text-white shrink-0" />
-              <span>Download All ({filteredUploads.length})</span>
-            </button>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
