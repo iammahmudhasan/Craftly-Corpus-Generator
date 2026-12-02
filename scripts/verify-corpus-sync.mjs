@@ -361,6 +361,18 @@ class MockCorpusBackend {
         return;
       }
 
+      if (!this.blobs.has(archive.batch_id)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            error: 'Storage archive object not found',
+            code: 'storage_object_not_found',
+            corpus_seq: archive.corpus_seq,
+            batch_id: archive.batch_id,
+          })
+        );
+        return;
+      }
+
       const origin = `http://${req.headers.host}`;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
@@ -709,6 +721,23 @@ async function runTests() {
       assert.equal(dupSync3.newly_downloaded, 0);
       assert.equal(dupSync3.skipped_verified, 5);
       assert.equal(dupSync3.total_remembered_batches, 5);
+
+      // 9. Verify a missing storage blob (404 storage_object_not_found) is skipped cleanly without aborting remaining items
+      dupBackend.blobs.delete(dupIds[1]);
+      const missingOutDir = path.join(tempRoot, 'missing_blob_archives');
+      const missingStateFile = path.join(tempRoot, '.missing-synced.json');
+      const missingSync = await syncCorpus({
+        apiUrl: `http://127.0.0.1:${dupPort}/functions/v1/corpus-cli`,
+        apiKey,
+        outDir: missingOutDir,
+        stateFile: missingStateFile,
+        limit: 2,
+      });
+      assert.equal(missingSync.newly_downloaded, 4);
+      assert.equal(missingSync.missing_count, 1);
+      assert.equal(missingSync.missing_items[0].batch_id, dupIds[1]);
+      assert.equal(missingSync.total_remembered_batches, 4);
+      assert.equal(fs.readdirSync(missingOutDir).filter((f) => f.endsWith('.zip')).length, 4);
     } finally {
       dupServer.close();
     }

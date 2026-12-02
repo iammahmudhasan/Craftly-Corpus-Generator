@@ -722,10 +722,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .createSignedUrl(archive.storage_path, expiresIn);
 
     if (signedError || !signedData?.signedUrl) {
-      return jsonResponse(
-        { error: signedError?.message || 'Failed to generate signed URL' },
-        500
-      );
+      const errObj = signedError as { message?: string; statusCode?: string | number; status?: number } | null;
+      const errMsg = errObj?.message || 'Failed to generate signed URL';
+      const isMissingObject =
+        errObj?.statusCode === 404 ||
+        errObj?.statusCode === '404' ||
+        errObj?.status === 404 ||
+        errMsg.toLowerCase().includes('not found');
+
+      if (isMissingObject) {
+        return jsonResponse(
+          {
+            error: 'Storage archive object not found',
+            code: 'storage_object_not_found',
+            corpus_seq: archive.corpus_seq,
+            batch_id: archive.batch_id,
+            storage_path: archive.storage_path,
+            details: errMsg,
+          },
+          404
+        );
+      }
+      return jsonResponse({ error: errMsg }, 500);
     }
 
     return jsonResponse({

@@ -242,9 +242,16 @@ async function fetchCliJson(baseApiUrl, apiKey, params) {
   });
   const data = await res.json();
   if (!res.ok) {
-    throw new Error(`CLI request failed (${res.status}): ${JSON.stringify(data)}`);
+    const err = new Error(`CLI request failed (${res.status}): ${JSON.stringify(data)}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   return data;
+}
+
+function isMissingArchiveError(err) {
+  return err?.status === 404 || err?.data?.code === 'storage_object_not_found';
 }
 
 function isBatchAlreadyVerifiedOnDisk(item, targetPath, state) {
@@ -280,7 +287,9 @@ async function downloadAndVerifyArchive(meta, targetPath) {
   }
   const fileRes = await fetch(meta.download_url);
   if (!fileRes.ok) {
-    throw new Error(`Failed to download corpus archive: ${fileRes.statusText}`);
+    const err = new Error(`Failed to download corpus archive (${fileRes.status}): ${fileRes.statusText}`);
+    err.status = fileRes.status;
+    throw err;
   }
   const buffer = Buffer.from(await fileRes.arrayBuffer());
   if (
@@ -362,6 +371,7 @@ export async function syncCorpus({
   let offset = state.offset || 0;
   let downloadedNow = 0;
   let skippedVerified = 0;
+  const missingItems = [];
   const usesCorpusApi = baseApiUrl.endsWith('/corpus-api');
 
   while (true) {
@@ -408,13 +418,31 @@ export async function syncCorpus({
       }
 
       const detailAction = Array.isArray(page.corpora) ? 'get' : 'download';
-      const meta = await fetchCliJson(
-        baseApiUrl,
-        apiKey,
-        new URLSearchParams({ action: detailAction, batch_id: item.batch_id })
-      );
+      let downloadResult;
+      try {
+        const meta = await fetchCliJson(
+          baseApiUrl,
+          apiKey,
+          new URLSearchParams({ action: detailAction, batch_id: item.batch_id })
+        );
+        downloadResult = await downloadAndVerifyArchive(meta, targetPath);
+      } catch (err) {
+        if (isMissingArchiveError(err)) {
+          console.warn(
+            `[craftly-corpus] Skipping missing archive (404): seq=${item.corpus_seq ?? 'null'} batch_id=${item.batch_id} filename=${filename} — ${err.message}`
+          );
+          missingItems.push({
+            corpus_seq: item.corpus_seq ?? null,
+            batch_id: item.batch_id,
+            filename,
+            reason: err.message,
+          });
+          continue;
+        }
+        throw err;
+      }
 
-      const { bytes, sha256 } = await downloadAndVerifyArchive(meta, targetPath);
+      const { bytes, sha256 } = downloadResult;
 
       if (extract) {
         extractZipArchive(targetPath, path.join(resolvedExtractDir, filename.replace(/\.zip$/, '')));
@@ -461,6 +489,8 @@ export async function syncCorpus({
     synced: true,
     newly_downloaded: downloadedNow,
     skipped_verified: skippedVerified,
+    missing_count: missingItems.length,
+    missing_items: missingItems,
     total_remembered_batches: Object.keys(state.verified_batches).length,
     cursor: state.cursor,
     offset: state.offset,

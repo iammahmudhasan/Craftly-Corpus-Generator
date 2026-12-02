@@ -276,6 +276,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
         updateItem(item.id, { status: 'uploading', reason: undefined });
 
+        let uploadedStoragePath: string | null = null;
+        let pendingBatchId: string | null = null;
+        let dbCommitted = false;
+
         try {
           const sanitizedName = item.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           let storagePath = `${userId}/${Date.now()}_${sanitizedName}`;
@@ -326,6 +330,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             return;
           }
 
+          uploadedStoragePath = storagePath;
+
           let fileSha256: string | null = null;
           if (globalThis.crypto?.subtle) {
             const fileBuffer = await item.file.arrayBuffer();
@@ -336,6 +342,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           const batchId = crypto.randomUUID();
+          pendingBatchId = batchId;
           const uploadRecord = {
             batch_id: batchId,
             uploaded_by: userId,
@@ -385,6 +392,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
             if (isUniqueViolation) {
               await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+              uploadedStoragePath = null;
               updateItem(item.id, {
                 status: 'skipped_duplicate',
                 reason: 'Duplicate filename',
@@ -394,6 +402,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
             existingNames.delete(lowerName);
             await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+            uploadedStoragePath = null;
             const rawDbMsg = dbError.message || 'Database insert failed';
             const reason = rawDbMsg.toLowerCase().includes('row-level security')
               ? `Database RLS rejected insert (${rawDbMsg})`
@@ -405,6 +414,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             return;
           }
 
+          dbCommitted = true;
           anyUploaded = true;
           const corpusSeq =
             typeof (insertedRow as { corpus_seq?: unknown })?.corpus_seq === 'number'
@@ -419,6 +429,42 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             storagePath,
           });
         } catch (err) {
+          if (uploadedStoragePath && !dbCommitted) {
+            let committedRow: { corpus_seq?: number | null } | null = null;
+            if (pendingBatchId) {
+              try {
+                const { data: existingRow } = await withTimeout(
+                  supabase
+                    .from('corpus_uploads')
+                    .select('corpus_seq')
+                    .eq('batch_id', pendingBatchId)
+                    .maybeSingle(),
+                  5000,
+                  'DB verification timed out'
+                );
+                if (existingRow) {
+                  committedRow = existingRow as { corpus_seq?: number | null };
+                }
+              } catch {
+                // Ignore verification failure and proceed with safe cleanup
+              }
+            }
+
+            if (committedRow) {
+              anyUploaded = true;
+              updateItem(item.id, {
+                status: 'uploaded',
+                reason: undefined,
+                corpusSeq: typeof committedRow.corpus_seq === 'number' ? committedRow.corpus_seq : null,
+                batchId: pendingBatchId ?? undefined,
+                storagePath: uploadedStoragePath,
+              });
+              return;
+            }
+
+            await supabase.storage.from(BUCKET_NAME).remove([uploadedStoragePath]).catch(() => {});
+          }
+
           existingNames.delete(lowerName);
           updateItem(item.id, {
             status: 'failed',
