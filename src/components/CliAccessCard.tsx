@@ -69,6 +69,7 @@ export const CliAccessCard: React.FC = () => {
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [showQuickStartGuide, setShowQuickStartGuide] = useState(false);
   const [showModalGuide, setShowModalGuide] = useState(false);
   const [showRestApiGuide, setShowRestApiGuide] = useState(false);
   const [showReferenceGuide, setShowReferenceGuide] = useState(false);
@@ -695,24 +696,23 @@ print("Synced verified batches:", len(state["batches"]))`;
         </div>
       </div>
 
-      {/* Quick Start Guide (Admin Only) */}
-      <div className="pt-6 border-t border-zinc-200 space-y-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <BookOpen className="w-4 h-4 text-black shrink-0" />
-            <h3 className="text-sm font-bold text-black tracking-tight">
-              Quick Start Guide (Admin Only)
-            </h3>
-          </div>
-          <p className="text-xs text-zinc-600 mt-1">
-            Simple step-by-step commands to check corpus count, download archives, and train in Modal.
-          </p>
-        </div>
+      {/* Collapsible Guides (Admin Only, hidden by default) */}
+      <div className="pt-6 border-t border-zinc-200 space-y-3">
+        {renderCollapsibleSection({
+          title: 'Quick Start Guide (Admin Only)',
+          icon: <BookOpen className="w-3.5 h-3.5 text-black shrink-0" />,
+          isOpen: showQuickStartGuide,
+          onToggle: () => setShowQuickStartGuide((prev) => !prev),
+          children: (
+            <>
+              <p className="text-xs text-zinc-600">
+                Simple step-by-step commands to check corpus count, download archives, and train in Modal.
+              </p>
+              {renderGuideSteps(guideSteps)}
+            </>
+          ),
+        })}
 
-        {/* Steps 1 to 4 */}
-        {renderGuideSteps(guideSteps)}
-
-        {/* Optional Collapsible: Modal Notebook Direct Pull (Python) */}
         {renderCollapsibleSection({
           title: 'Modal Notebook Direct Pull (Python)',
           isOpen: showModalGuide,
@@ -747,10 +747,7 @@ print("Synced verified batches:", len(state["batches"]))`;
             </div>
           ),
         })}
-      </div>
 
-      {/* Collapsible Additional Guides (Admin Only, hidden by default) */}
-      <div className="mt-4 space-y-3">
         {renderCollapsibleSection({
           title: 'REST API Guide (Admin Only)',
           icon: <Globe className="w-3.5 h-3.5 text-black shrink-0" />,
