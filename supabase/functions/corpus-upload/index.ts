@@ -1187,11 +1187,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // POST /functions/v1/corpus-upload?action=trash|restore -> Move to Trash or Restore
+    // POST /functions/v1/corpus-upload?action=trash|restore -> Move to Trash or Restore (Admin only)
     // -------------------------------------------------------------------------
     if (action === 'trash' || action === 'restore') {
       if (req.method !== 'POST') {
         return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse(
+          {
+            error:
+              action === 'trash'
+                ? 'Forbidden: admin access is required to move corpus archives to Trash.'
+                : 'Forbidden: admin access is required to restore corpus archives from Trash.',
+          },
+          403
+        );
       }
       let bodyParams: Record<string, unknown> = {};
       try {
@@ -1227,6 +1238,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     ) {
       if (req.method !== 'POST') {
         return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse(
+          { error: 'Forbidden: admin access is required to manage the Training queue.' },
+          403
+        );
       }
       let bodyParams: Record<string, unknown> = {};
       try {
@@ -1266,9 +1283,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // POST|DELETE /functions/v1/corpus-upload?action=delete -> Batch Storage + DB Delete
+    // POST|DELETE /functions/v1/corpus-upload?action=delete -> Batch Storage + DB Delete (Admin only)
     // -------------------------------------------------------------------------
     if (action === 'delete') {
+      if (!caller.isAdmin) {
+        return jsonResponse(
+          { error: 'Forbidden: admin access is required to delete corpus archives.' },
+          403
+        );
+      }
       let bodyParams: Record<string, unknown> = {};
       try {
         const text = (await req.text()).trim();

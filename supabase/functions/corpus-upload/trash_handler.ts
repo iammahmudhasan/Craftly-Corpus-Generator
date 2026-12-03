@@ -40,6 +40,17 @@ export async function runBatchTrashUploads(
     isTrashed: boolean;
   }
 ): Promise<{ httpStatus: number; body: TrashBatchResult | { error: string } }> {
+  if (!params.isAdmin) {
+    return {
+      httpStatus: 403,
+      body: {
+        error: params.isTrashed
+          ? 'Forbidden: admin access is required to move corpus archives to Trash.'
+          : 'Forbidden: admin access is required to restore corpus archives from Trash.',
+      },
+    };
+  }
+
   const parsed = normalizeDeleteUploadIds(params.uploadIds);
   if (parsed.error) {
     return { httpStatus: 400, body: { error: parsed.error } };
@@ -61,16 +72,6 @@ export async function runBatchTrashUploads(
     if (!row) {
       failedIds.push(id);
       errors.push({ id, reason: 'Upload record not found.' });
-      continue;
-    }
-    if (!params.isAdmin && row.uploaded_by !== params.callerUserId) {
-      failedIds.push(id);
-      errors.push({
-        id,
-        reason: params.isTrashed
-          ? 'Forbidden: you can only move your own uploads to Trash.'
-          : 'Forbidden: you can only restore your own uploads.',
-      });
       continue;
     }
     authorizedIds.push(row.id);

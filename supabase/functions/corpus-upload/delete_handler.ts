@@ -79,6 +79,13 @@ export async function runBatchDeleteUploads(
   adapter: DeleteHandlerAdapter,
   params: { uploadIds: unknown; callerUserId: string; isAdmin: boolean }
 ): Promise<{ httpStatus: number; body: DeleteBatchResult | { error: string } }> {
+  if (!params.isAdmin) {
+    return {
+      httpStatus: 403,
+      body: { error: 'Forbidden: admin access is required to delete corpus archives.' },
+    };
+  }
+
   const parsed = normalizeDeleteUploadIds(params.uploadIds);
   if (parsed.error) {
     return { httpStatus: 400, body: { error: parsed.error } };
@@ -101,11 +108,6 @@ export async function runBatchDeleteUploads(
     if (!row) {
       // Idempotent retry behavior: already absent from corpus_uploads
       missingIds.push(id);
-      continue;
-    }
-    if (!params.isAdmin && row.uploaded_by !== params.callerUserId) {
-      failedIds.push(id);
-      errors.push({ id, reason: 'Forbidden: you can only delete your own uploads.' });
       continue;
     }
     authorizedRows.push(row);

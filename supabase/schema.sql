@@ -557,16 +557,14 @@ CREATE POLICY "Admins can update uploads"
   USING ((select private.is_current_user_admin()))
   WITH CHECK ((select private.is_current_user_admin()));
 
--- Delete: Admins or uploader can delete
+-- Delete: Admins only (contributors cannot delete archives after upload)
 DROP POLICY IF EXISTS "Contributors or Admins can delete uploads" ON public.corpus_uploads;
-CREATE POLICY "Contributors or Admins can delete uploads"
+DROP POLICY IF EXISTS "Admins can delete uploads" ON public.corpus_uploads;
+CREATE POLICY "Admins can delete uploads"
   ON public.corpus_uploads
   FOR DELETE
   TO authenticated
-  USING (
-    uploaded_by = (select auth.uid())
-    OR (select private.is_current_user_admin())
-  );
+  USING ((select private.is_current_user_admin()));
 
 
 -- 3. Storage Bucket Configuration
@@ -613,18 +611,16 @@ CREATE POLICY "Allow user to read own archives or admin to read all"
     )
   );
 
--- Allow delete for uploader or admin
+-- Delete objects: Admins only
 DROP POLICY IF EXISTS "Allow user or admin to delete objects" ON storage.objects;
-CREATE POLICY "Allow user or admin to delete objects"
+DROP POLICY IF EXISTS "Admins can delete corpus objects" ON storage.objects;
+CREATE POLICY "Admins can delete corpus objects"
   ON storage.objects
   FOR DELETE
   TO authenticated
   USING (
     bucket_id = 'corpus-archives'
-    AND (
-      lower((storage.foldername(name))[1]) = lower((select auth.uid())::text)
-      OR (select private.is_current_user_admin())
-    )
+    AND (select private.is_current_user_admin())
   );
 
 -- Enable realtime on corpus_uploads table safely (idempotent)

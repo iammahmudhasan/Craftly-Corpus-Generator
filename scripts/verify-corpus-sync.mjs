@@ -1231,13 +1231,21 @@ async function runTests() {
       },
     };
 
-    // Non-admin cannot delete another contributor's upload
+    // Non-admin cannot delete ANY upload (neither another user's nor their own)
     const forbiddenDel = await deleteMod.runBatchDeleteUploads(mockAdapter, {
       uploadIds: ['22222222-2222-4222-8222-222222222201'],
       callerUserId: contribA,
       isAdmin: false,
     });
     assert.equal(forbiddenDel.httpStatus, 403);
+    assert.equal(dbDeletedRecorded.length, 0);
+
+    const forbiddenOwnDel = await deleteMod.runBatchDeleteUploads(mockAdapter, {
+      uploadIds: ['11111111-1111-4111-8111-111111111101'],
+      callerUserId: contribA,
+      isAdmin: false,
+    });
+    assert.equal(forbiddenOwnDel.httpStatus, 403);
     assert.equal(dbDeletedRecorded.length, 0);
 
     // Admin batch delete isolates boom.zip, tolerates 404 on missing404.zip, and treats already-deleted ID idempotently
@@ -2040,8 +2048,7 @@ async function runTests() {
       isAdmin: false,
     });
     assert.equal(storageDeleteAttempts.length, 0);
-    assert.equal(spoofedDel.body.ok, false);
-    assert.equal(spoofedDel.body.failedIds.length, 2);
+    assert.equal(spoofedDel.httpStatus, 403);
 
     const migrationSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/migrations/20261203173500_security_and_query_hardening.sql'),
@@ -2137,7 +2144,7 @@ async function runTests() {
       },
     };
 
-    // Contributor A cannot trash Contributor B's archive
+    // Contributor cannot trash ANY archive (neither another user's nor their own)
     const forbiddenTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
       uploadIds: ['bbbb2222-2222-4222-8222-222222222201'],
       callerUserId: contribA,
@@ -2147,11 +2154,20 @@ async function runTests() {
     assert.equal(forbiddenTrash.httpStatus, 403);
     assert.equal(trashDbState.get('bbbb2222-2222-4222-8222-222222222201').is_trashed, false);
 
-    // Contributor A moves own archive to Trash without touching Storage
-    const okTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+    const forbiddenOwnTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
       uploadIds: ['aaaa1111-1111-4111-8111-111111111101'],
       callerUserId: contribA,
       isAdmin: false,
+      isTrashed: true,
+    });
+    assert.equal(forbiddenOwnTrash.httpStatus, 403);
+    assert.equal(trashDbState.get('aaaa1111-1111-4111-8111-111111111101').is_trashed, false);
+
+    // Admin moves archive to Trash without touching Storage
+    const okTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+      uploadIds: ['aaaa1111-1111-4111-8111-111111111101'],
+      callerUserId: contribB,
+      isAdmin: true,
       isTrashed: true,
     });
     assert.equal(okTrash.httpStatus, 200);
@@ -2159,6 +2175,16 @@ async function runTests() {
     assert.equal(okTrash.body.isTrashed, true);
     assert.equal(trashDbState.get('aaaa1111-1111-4111-8111-111111111101').is_trashed, true);
     assert.equal(trashAdapterStorageRemoved, false);
+
+    // Contributor cannot restore from Trash either
+    const forbiddenRestore = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+      uploadIds: ['aaaa1111-1111-4111-8111-111111111101'],
+      callerUserId: contribA,
+      isAdmin: false,
+      isTrashed: false,
+    });
+    assert.equal(forbiddenRestore.httpStatus, 403);
+    assert.equal(trashDbState.get('aaaa1111-1111-4111-8111-111111111101').is_trashed, true);
 
     // Admin can restore any user's archive back to active corpus
     const adminRestore = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
@@ -2743,12 +2769,17 @@ async function runTests() {
     );
 
     assert.equal(corpusUploadSrc.includes("action === 'training_status'"), true);
+    assert.equal(corpusUploadSrc.includes('Forbidden: admin access is required to delete corpus archives.'), true);
+    assert.equal(corpusUploadSrc.includes('Forbidden: admin access is required to move corpus archives to Trash.'), true);
     assert.equal(corpusApiSrc.includes(".eq('training_status', 'in_training')"), true);
     assert.equal(corpusApiSrc.includes("Forbidden: CLI key creator must hold admin role."), true);
     assert.equal(schemaSrc.includes("AND training_status = 'none'"), true);
+    assert.equal(schemaSrc.includes('CREATE POLICY "Admins can delete uploads"'), true);
+    assert.equal(schemaSrc.includes('CREATE POLICY "Admins can delete corpus objects"'), true);
     assert.equal(schemaSrc.includes('REVOKE ALL ON FUNCTION public.set_corpus_training_status_batch'), true);
     assert.equal(uploadsTableSrc.includes('const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly)'), true);
     assert.equal(uploadsTableSrc.includes('{canManageTraining && ('), true);
+    assert.equal(uploadsTableSrc.includes('{isAdmin && (filteredUploads.length > 0 || selectedIds.size > 0) && ('), true);
     assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
     assert.equal(uploadsTableSrc.includes('Send to Training'), true);
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
