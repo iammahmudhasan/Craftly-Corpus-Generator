@@ -449,7 +449,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         let query = supabase
           .from('corpus_uploads')
           .select(
-            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, created_at, updated_at'
+            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, created_at'
           )
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
@@ -572,7 +572,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       }
     } catch (err) {
       console.error('Error fetching corpus uploads:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to fetch uploads.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+          ? (err as { message: string }).message
+          : 'Failed to fetch uploads.';
+      setErrorMessage(msg);
     } finally {
       setLoading(false);
     }
@@ -798,7 +804,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       try {
         const { error } = await supabase
           .from('corpus_uploads')
-          .update({ status: newStatus, updated_at: new Date().toISOString() })
+          .update({ status: newStatus })
           .eq('id', uploadId);
 
         if (error) throw error;

@@ -120,6 +120,9 @@ END $$;
 
 -- 4. Enforce DB-level path ownership, non-traversal, and .zip archive constraints on corpus_uploads
 ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_uploads_storage_path_owner_zip;
 ALTER TABLE public.corpus_uploads
   ADD CONSTRAINT chk_corpus_uploads_storage_path_owner_zip CHECK (

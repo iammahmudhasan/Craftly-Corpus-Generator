@@ -2052,6 +2052,16 @@ async function runTests() {
     assert.equal(corpusUploadSrc.includes('SAFE_BATCH_ID_REGEX'), true);
     assert.equal(corpusUploadSrc.includes('Only .zip corpus archives are accepted.'), true);
 
+    const uploadsTableSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
+      'utf8'
+    );
+    assert.equal(
+      uploadsTableSrc.includes('status, error_message, created_at, updated_at'),
+      false
+    );
+    assert.equal(migrationSrc.includes('ADD COLUMN IF NOT EXISTS updated_at'), true);
+
     console.log(
       JSON.stringify(
         {

@@ -142,6 +142,9 @@ ALTER TABLE public.corpus_uploads
   ADD COLUMN IF NOT EXISTS sha256 TEXT;
 
 ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_200kb;
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_500kb;
