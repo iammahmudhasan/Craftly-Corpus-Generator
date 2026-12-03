@@ -1,4 +1,4 @@
-import type { CorpusUpload } from '../types/database';
+import type { CorpusUpload, TrainingStatus } from '../types/database';
 
 export const DELETE_BATCH_SIZE = 25;
 
@@ -40,14 +40,25 @@ export function groupContributorsByRole(
 }
 
 export type UploadSortOrder = 'desc' | 'asc';
+export type UploadViewScope = 'active' | 'training' | 'trash';
 
 export interface UploadFilterCriteria {
   searchQuery: string;
   contributorIdFilter: string;
   statusFilter: string;
   datasetFilter: string;
-  trashView?: 'active' | 'trash';
+  trashView?: UploadViewScope;
   serialById?: Map<string, number>;
+}
+
+export interface TrainingStatusBatchApiResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  trainingStatus: TrainingStatus;
+  updatedIds: string[];
+  failedIds: string[];
+  updatedCount: number;
+  errors: { id: string; reason: string }[];
 }
 
 export interface TrashBatchApiResponse {
@@ -91,22 +102,52 @@ export function chunkIds(ids: string[], chunkSize: number = DELETE_BATCH_SIZE): 
   return chunks;
 }
 
+export function matchesUploadViewScope(
+  upload: CorpusUpload,
+  viewScope: UploadViewScope = 'active'
+): boolean {
+  if (viewScope === 'trash') {
+    return Boolean(upload.is_trashed);
+  }
+  if (viewScope === 'training') {
+    return !upload.is_trashed && upload.training_status === 'in_training';
+  }
+  return !upload.is_trashed && upload.training_status !== 'in_training';
+}
+
+export function matchesStatusFilter(upload: CorpusUpload, statusFilter: string): boolean {
+  if (!statusFilter || statusFilter === 'all') return true;
+  if (statusFilter === 'in_training') {
+    return upload.training_status === 'in_training' || upload.status === 'processing';
+  }
+  if (statusFilter === 'completed') {
+    return upload.training_status === 'completed' || upload.status === 'completed';
+  }
+  if (statusFilter === 'queued') {
+    return upload.status === 'queued' && upload.training_status !== 'in_training';
+  }
+  if (statusFilter === 'processing') {
+    return upload.status === 'processing' || upload.training_status === 'in_training';
+  }
+  return upload.status === statusFilter;
+}
+
 export function filterUploadsForTable(
   uploads: CorpusUpload[],
   criteria: UploadFilterCriteria
 ): CorpusUpload[] {
   const q = criteria.searchQuery.trim().toLowerCase();
   const normalizedQ = q.startsWith('#') ? q.slice(1) : q;
-  const wantTrashed = criteria.trashView === 'trash';
+  const viewScope: UploadViewScope = criteria.trashView ?? 'active';
 
   return uploads.filter((u) => {
-    if (Boolean(u.is_trashed) !== wantTrashed) {
+    if (!matchesUploadViewScope(u, viewScope)) {
       return false;
     }
     if (criteria.contributorIdFilter !== 'all' && u.uploaded_by !== criteria.contributorIdFilter) {
       return false;
     }
-    if (criteria.statusFilter !== 'all' && u.status !== criteria.statusFilter) {
+    if (!matchesStatusFilter(u, criteria.statusFilter)) {
       return false;
     }
     if (criteria.datasetFilter !== 'all' && u.dataset_name !== criteria.datasetFilter) {
@@ -138,20 +179,26 @@ export function sortUploadsForDisplay(
   uploads: CorpusUpload[],
   options: {
     sortOrder?: UploadSortOrder;
-    trashView?: 'active' | 'trash';
+    trashView?: UploadViewScope;
   } = {}
 ): CorpusUpload[] {
   const sortOrder = options.sortOrder ?? 'desc';
-  const isTrash = options.trashView === 'trash';
+  const viewScope = options.trashView ?? 'active';
   const dir = sortOrder === 'asc' ? 1 : -1;
 
   return [...uploads].sort((a, b) => {
-    const aTime = isTrash
-      ? Date.parse(a.trashed_at || a.created_at)
-      : Date.parse(a.created_at);
-    const bTime = isTrash
-      ? Date.parse(b.trashed_at || b.created_at)
-      : Date.parse(b.created_at);
+    const aTime =
+      viewScope === 'trash'
+        ? Date.parse(a.trashed_at || a.created_at)
+        : viewScope === 'training'
+          ? Date.parse(a.training_queued_at || a.created_at)
+          : Date.parse(a.created_at);
+    const bTime =
+      viewScope === 'trash'
+        ? Date.parse(b.trashed_at || b.created_at)
+        : viewScope === 'training'
+          ? Date.parse(b.training_queued_at || b.created_at)
+          : Date.parse(b.created_at);
 
     if (aTime !== bTime) {
       return (aTime - bTime) * dir;
@@ -409,6 +456,67 @@ export async function runChunkedTrashAction(
     failedIds,
     updatedCount,
     indexBatchesUpdatedCount,
+    errors,
+  };
+}
+
+export async function runChunkedTrainingAction(
+  uploadIds: string[],
+  trainingBatchFn: (chunk: string[]) => Promise<TrainingStatusBatchApiResponse>,
+  options: {
+    trainingStatus: TrainingStatus;
+    chunkSize?: number;
+    signal?: AbortSignal;
+    onChunkComplete?: (chunkUpdatedIds: string[], progress: ChunkedDeleteProgress) => void;
+  }
+): Promise<TrainingStatusBatchApiResponse> {
+  const updatedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: { id: string; reason: string }[] = [];
+  let updatedCount = 0;
+
+  const { cancelled } = await executeChunkedLoop(uploadIds, trainingBatchFn, {
+    chunkSize: options.chunkSize,
+    signal: options.signal,
+    failureLabel: 'Batch training status update request failed',
+    onBatchProcessed(res, _chunk, { processed, total }) {
+      const chunkUpdated = res.updatedIds || [];
+      updatedIds.push(...chunkUpdated);
+      failedIds.push(...(res.failedIds || []));
+      errors.push(...(res.errors || []));
+      updatedCount += Number(res.updatedCount || 0);
+      options.onChunkComplete?.(chunkUpdated, {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+    onBatchError(chunk, msg, { processed, total }) {
+      for (const id of chunk) {
+        failedIds.push(id);
+        errors.push({ id, reason: msg });
+      }
+      options.onChunkComplete?.([], {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+  });
+
+  return {
+    ok: !cancelled && failedIds.length === 0,
+    cancelled,
+    trainingStatus: options.trainingStatus,
+    updatedIds,
+    failedIds,
+    updatedCount,
     errors,
   };
 }

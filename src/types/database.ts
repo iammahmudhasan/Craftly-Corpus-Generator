@@ -1,6 +1,7 @@
 export type UserRole = 'contributor' | 'admin';
 
 export type UploadStatus = 'queued' | 'processing' | 'completed' | 'failed';
+export type TrainingStatus = 'none' | 'in_training' | 'completed';
 
 export interface UserProfile {
   id: string;
@@ -29,6 +30,10 @@ export interface CorpusUpload {
   is_trashed?: boolean;
   trashed_at?: string | null;
   trashed_by?: string | null;
+  training_status?: TrainingStatus;
+  training_queued_at?: string | null;
+  training_queued_by?: string | null;
+  completed_at?: string | null;
   created_at: string;
   updated_at?: string;
   uploader_profile?: UserProfile | null;
@@ -93,6 +98,10 @@ export interface Database {
           is_trashed?: boolean;
           trashed_at?: string | null;
           trashed_by?: string | null;
+          training_status?: TrainingStatus;
+          training_queued_at?: string | null;
+          training_queued_by?: string | null;
+          completed_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -112,6 +121,10 @@ export interface Database {
           is_trashed?: boolean;
           trashed_at?: string | null;
           trashed_by?: string | null;
+          training_status?: TrainingStatus;
+          training_queued_at?: string | null;
+          training_queued_by?: string | null;
+          completed_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

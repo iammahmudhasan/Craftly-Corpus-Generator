@@ -133,6 +133,10 @@ CREATE TABLE IF NOT EXISTS public.corpus_uploads (
   is_trashed BOOLEAN NOT NULL DEFAULT false,
   trashed_at TIMESTAMPTZ NULL,
   trashed_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL,
+  training_status TEXT NOT NULL DEFAULT 'none' CHECK (training_status IN ('none', 'in_training', 'completed')),
+  training_queued_at TIMESTAMPTZ NULL,
+  training_queued_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL,
+  completed_at TEXT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -155,6 +159,23 @@ ALTER TABLE public.corpus_uploads
 
 ALTER TABLE public.corpus_uploads
   ADD COLUMN IF NOT EXISTS trashed_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS training_status TEXT NOT NULL DEFAULT 'none';
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS training_queued_at TIMESTAMPTZ NULL;
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS training_queued_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS completed_at TEXT NULL;
+
+ALTER TABLE public.corpus_uploads
+  DROP CONSTRAINT IF EXISTS chk_corpus_uploads_training_status;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_uploads_training_status CHECK (training_status IN ('none', 'in_training', 'completed'));
 
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_uploads_trash_state;
@@ -446,9 +467,15 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_dataset_published_seq
   ON public.corpus_uploads(dataset_name, corpus_seq ASC)
   WHERE corpus_seq IS NOT NULL AND status <> 'failed' AND is_trashed = false;
+DROP INDEX IF EXISTS public.idx_corpus_uploads_training_queue;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_training_queue
   ON public.corpus_uploads(corpus_seq ASC, created_at ASC, id ASC)
-  WHERE is_trashed = false AND status IN ('queued', 'processing') AND corpus_seq IS NOT NULL;
+  WHERE is_trashed = false AND training_status = 'in_training' AND status <> 'failed' AND corpus_seq IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_training_status
+  ON public.corpus_uploads(is_trashed, training_status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_training_queued_by
+  ON public.corpus_uploads(training_queued_by)
+  WHERE training_queued_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_sha256
   ON public.corpus_uploads(sha256)
@@ -511,6 +538,9 @@ CREATE POLICY "Contributors can insert their own uploads"
     uploaded_by = (select auth.uid())
     AND is_trashed = false
     AND trashed_at IS NULL
+    AND training_status = 'none'
+    AND training_queued_at IS NULL
+    AND training_queued_by IS NULL
     AND lower(split_part(storage_path, '/', 1)) = lower((select auth.uid())::text)
     AND storage_path !~ '(^|/)\.\.(/|$)'
     AND lower(storage_path) LIKE '%.zip'
@@ -1482,26 +1512,28 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   WITH scoped AS (
-    SELECT corpus_seq, file_size_bytes, sha256, status, is_trashed
+    SELECT corpus_seq, file_size_bytes, sha256, status, is_trashed, training_status
     FROM public.corpus_uploads
     WHERE p_dataset_name IS NULL OR dataset_name = p_dataset_name
   ),
   active_rows AS (
-    SELECT corpus_seq, file_size_bytes, sha256, status
+    SELECT corpus_seq, file_size_bytes, sha256, status, training_status
     FROM scoped
     WHERE is_trashed = false
   ),
   published AS (
-    SELECT corpus_seq, file_size_bytes, sha256, status
+    SELECT corpus_seq, file_size_bytes, sha256, status, training_status
     FROM active_rows
     WHERE status <> 'failed'
   )
   SELECT jsonb_build_object(
     'total_count', (SELECT COUNT(*)::BIGINT FROM published),
-    'training_queue_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status IN ('queued', 'processing')),
-    'queued_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'queued'),
-    'processing_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'processing'),
-    'completed_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'completed'),
+    'active_count', (SELECT COUNT(*)::BIGINT FROM active_rows WHERE training_status <> 'in_training'),
+    'training_queue_count', (SELECT COUNT(*)::BIGINT FROM published WHERE training_status = 'in_training'),
+    'in_training_count', (SELECT COUNT(*)::BIGINT FROM published WHERE training_status = 'in_training'),
+    'queued_count', (SELECT COUNT(*)::BIGINT FROM published WHERE training_status <> 'in_training' AND status = 'queued'),
+    'processing_count', (SELECT COUNT(*)::BIGINT FROM published WHERE training_status = 'in_training' OR status = 'processing'),
+    'completed_count', (SELECT COUNT(*)::BIGINT FROM published WHERE training_status = 'completed' OR status = 'completed'),
     'trashed_count', (SELECT COUNT(*)::BIGINT FROM scoped WHERE is_trashed = true),
     'failed_count', (SELECT COUNT(*)::BIGINT FROM active_rows WHERE status = 'failed'),
     'indexed_seq_count', (SELECT COUNT(*)::BIGINT FROM published WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1),
@@ -1523,6 +1555,98 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_corpus_upload_stats(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_corpus_upload_stats(TEXT) TO service_role;
+
+-- Atomic batch Training status transition RPC (service_role only, invoked via corpus-upload Edge Function)
+CREATE OR REPLACE FUNCTION public.set_corpus_training_status_batch(
+  p_upload_ids UUID[],
+  p_actor_id UUID DEFAULT NULL,
+  p_training_status TEXT DEFAULT 'in_training'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_updated_ids UUID[] := ARRAY[]::UUID[];
+  v_updated_count INT := 0;
+BEGIN
+  IF p_training_status NOT IN ('none', 'in_training', 'completed') THEN
+    RAISE EXCEPTION 'Invalid training_status: %. Expected none, in_training, or completed.', p_training_status;
+  END IF;
+
+  IF p_upload_ids IS NULL OR COALESCE(array_length(p_upload_ids, 1), 0) = 0 THEN
+    RETURN jsonb_build_object(
+      'updated_ids', '[]'::jsonb,
+      'updated_count', 0
+    );
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+
+  WITH updated_uploads AS (
+    UPDATE public.corpus_uploads u
+    SET
+      training_status = p_training_status,
+      training_queued_at = CASE
+        WHEN p_training_status = 'in_training' THEN COALESCE(u.training_queued_at, now())
+        WHEN p_training_status = 'none' THEN NULL
+        ELSE u.training_queued_at
+      END,
+      training_queued_by = CASE
+        WHEN p_training_status = 'in_training' THEN COALESCE(u.training_queued_by, p_actor_id)
+        WHEN p_training_status = 'none' THEN NULL
+        ELSE u.training_queued_by
+      END,
+      status = CASE
+        WHEN p_training_status = 'in_training' THEN 'processing'
+        WHEN p_training_status = 'completed' THEN 'completed'
+        ELSE 'queued'
+      END,
+      completed_at = CASE
+        WHEN p_training_status = 'completed' THEN COALESCE(u.completed_at, now()::text)
+        WHEN p_training_status = 'none' THEN NULL
+        ELSE u.completed_at
+      END,
+      updated_at = now()
+    WHERE u.id = ANY(p_upload_ids)
+      AND u.is_trashed = false
+      AND u.status <> 'failed'
+    RETURNING u.id
+  )
+  SELECT
+    COALESCE((SELECT array_agg(id) FROM updated_uploads), ARRAY[]::UUID[]),
+    (SELECT COUNT(*)::INT FROM updated_uploads)
+  INTO v_updated_ids, v_updated_count;
+
+  IF v_updated_count > 0 THEN
+    INSERT INTO public.corpus_intake_events (
+      batch_id,
+      event_type,
+      actor_id,
+      payload
+    )
+    VALUES (
+      NULL,
+      'uploads_training_status_updated',
+      p_actor_id,
+      jsonb_build_object(
+        'training_status', p_training_status,
+        'updated_count', v_updated_count,
+        'upload_ids', to_jsonb(v_updated_ids)
+      )
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'updated_ids', to_jsonb(v_updated_ids),
+    'updated_count', v_updated_count
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.set_corpus_training_status_batch(UUID[], UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_corpus_training_status_batch(UUID[], UUID, TEXT) TO service_role;
 
 -- Atomic batch Trash / Restore RPC (service_role only, invoked via corpus-upload Edge Function)
 CREATE OR REPLACE FUNCTION public.trash_corpus_uploads_batch(
@@ -1556,6 +1680,10 @@ BEGIN
       is_trashed = p_is_trashed,
       trashed_at = CASE WHEN p_is_trashed THEN COALESCE(u.trashed_at, now()) ELSE NULL END,
       trashed_by = CASE WHEN p_is_trashed THEN p_actor_id ELSE NULL END,
+      training_status = CASE WHEN p_is_trashed THEN 'none' ELSE u.training_status END,
+      training_queued_at = CASE WHEN p_is_trashed THEN NULL ELSE u.training_queued_at END,
+      training_queued_by = CASE WHEN p_is_trashed THEN NULL ELSE u.training_queued_by END,
+      status = CASE WHEN p_is_trashed AND u.status = 'processing' THEN 'queued' ELSE u.status END,
       updated_at = now()
     WHERE u.id = ANY(p_upload_ids)
     RETURNING u.id, u.batch_id, u.corpus_seq, u.uploaded_by, u.storage_path

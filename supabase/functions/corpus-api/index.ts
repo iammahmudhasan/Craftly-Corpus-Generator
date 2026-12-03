@@ -16,7 +16,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CORPUS_UPLOAD_SELECT_FIELDS =
-  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, is_trashed, trashed_at, created_at';
+  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, training_status, training_queued_at, is_trashed, trashed_at, created_at';
 
 function isSafeStoragePath(storagePath: unknown): storagePath is string {
   if (typeof storagePath !== 'string') return false;
@@ -83,6 +83,8 @@ interface CorpusRow {
   file_size_bytes: number;
   sha256?: string | null;
   status: string;
+  training_status?: string;
+  training_queued_at?: string | null;
   is_trashed?: boolean;
   trashed_at?: string | null;
   created_at: string;
@@ -113,6 +115,8 @@ function serializeCorpusSummary(
     file_size_bytes: row.file_size_bytes,
     sha256: typeof row.sha256 === 'string' ? row.sha256 : null,
     status: row.status,
+    training_status: row.training_status ?? 'none',
+    training_queued_at: row.training_queued_at ?? null,
     is_trashed: Boolean(row.is_trashed),
     trashed_at: row.trashed_at ?? null,
     created_at: row.created_at,
@@ -547,7 +551,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         updated_at: nowIso,
       };
       if (rawStatus === 'completed') {
+        updatePatch.training_status = 'completed';
         updatePatch.completed_at = nowIso;
+      } else if (rawStatus === 'processing') {
+        updatePatch.training_status = 'in_training';
+        updatePatch.training_queued_at = nowIso;
+      } else if (rawStatus === 'queued') {
+        updatePatch.training_status = 'none';
+        updatePatch.training_queued_at = null;
+        updatePatch.training_queued_by = null;
+        updatePatch.completed_at = null;
+      } else if (rawStatus === 'failed') {
+        updatePatch.training_status = 'none';
       }
 
       const targetDatasetFilter =
@@ -736,7 +751,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         while (true) {
           let statsQuery = supabaseAdmin
             .from('corpus_uploads')
-            .select('corpus_seq, file_size_bytes, sha256, status')
+            .select('corpus_seq, file_size_bytes, sha256, status, training_status')
             .eq('is_trashed', false)
             .neq('status', 'failed')
             .order('created_at', { ascending: true })
@@ -758,16 +773,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
             file_size_bytes: number | null;
             sha256?: string | null;
             status?: string | null;
+            training_status?: string | null;
           }[];
           for (const row of rows) {
             totalCount += 1;
-            if (row.status === 'queued') {
+            if (row.training_status === 'in_training') {
+              trainingQueueCount += 1;
+            }
+            if (row.status === 'queued' && row.training_status !== 'in_training') {
               queuedCount += 1;
-              trainingQueueCount += 1;
-            } else if (row.status === 'processing') {
+            } else if (row.status === 'processing' || row.training_status === 'in_training') {
               processingCount += 1;
-              trainingQueueCount += 1;
-            } else if (row.status === 'completed') {
+            } else if (row.status === 'completed' || row.training_status === 'completed') {
               completedCount += 1;
             }
             if (typeof row.file_size_bytes === 'number' && row.file_size_bytes > 0) {
@@ -930,9 +947,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const queueParam = url.searchParams.get('queue')?.trim().toLowerCase() || '';
       const rawStatusParam = url.searchParams.get('status')?.trim().toLowerCase() || '';
       const allStatusesFlag = url.searchParams.get('all_statuses')?.trim() === '1';
-      const includeProcessing =
-        (url.searchParams.get('include_processing')?.trim().toLowerCase() || '1') !== '0' &&
-        (url.searchParams.get('include_processing')?.trim().toLowerCase() || '') !== 'false';
 
       let statusFilterList: string[] | null = null;
       let includeFailedRows = false;
@@ -940,14 +954,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (isTrainingQueueRoute || queueParam === 'training') {
         resolvedListMode = 'training_queue';
-        statusFilterList = includeProcessing ? ['queued', 'processing'] : ['queued'];
+        statusFilterList = null;
       } else if (rawStatusParam === 'all' || allStatusesFlag) {
         resolvedListMode = 'all_batches';
         statusFilterList = null; // All non-failed unless include_failed=1
         includeFailedRows = url.searchParams.get('include_failed')?.trim() === '1';
-      } else if (rawStatusParam === 'training_queue' || rawStatusParam === 'training') {
+      } else if (
+        rawStatusParam === 'training_queue' ||
+        rawStatusParam === 'training' ||
+        rawStatusParam === 'in_training'
+      ) {
         resolvedListMode = 'training_queue';
-        statusFilterList = includeProcessing ? ['queued', 'processing'] : ['queued'];
+        statusFilterList = null;
       } else if (rawStatusParam) {
         const requested = Array.from(
           new Set(
@@ -961,7 +979,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           if (!VALID_UPLOAD_STATUSES.has(st)) {
             return jsonResponse(
               {
-                error: `Invalid status filter "${st}". Allowed: queued, processing, completed, failed, all, training_queue.`,
+                error: `Invalid status filter "${st}". Allowed: queued, processing, in_training, completed, failed, all, training_queue.`,
               },
               400
             );
@@ -1064,10 +1082,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         listQuery = listQuery.in('status', statusFilterList);
       }
 
-      // Training Queue strictly enforces is_trashed = false regardless of query flags
+      // Training Queue strictly enforces is_trashed = false and training_status = 'in_training'
       if (resolvedListMode === 'training_queue') {
-        countQuery = countQuery.eq('is_trashed', false);
-        listQuery = listQuery.eq('is_trashed', false);
+        countQuery = countQuery.eq('is_trashed', false).eq('training_status', 'in_training');
+        listQuery = listQuery.eq('is_trashed', false).eq('training_status', 'in_training');
       } else if (onlyTrashed) {
         countQuery = countQuery.eq('is_trashed', true);
         listQuery = listQuery.eq('is_trashed', true);
@@ -1124,7 +1142,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       return jsonResponse({
         mode: resolvedListMode,
-        statuses: statusFilterList ?? (includeFailedRows ? ['queued', 'processing', 'completed', 'failed'] : ['queued', 'processing', 'completed']),
+        statuses:
+          resolvedListMode === 'training_queue'
+            ? ['in_training']
+            : statusFilterList ??
+              (includeFailedRows
+                ? ['queued', 'processing', 'completed', 'failed']
+                : ['queued', 'processing', 'completed']),
         count: pageRows.length,
         total_count: typeof totalCount === 'number' ? totalCount : pageRows.length,
         limit,

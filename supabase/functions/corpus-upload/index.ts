@@ -28,7 +28,11 @@ import {
   runBatchDeleteUploads,
 } from './delete_handler.ts';
 import {
+  runBatchTrainingStatusUpdate,
   runBatchTrashUploads,
+  type TrainingStatusHandlerAdapter,
+  type TrainingStatusTargetRow,
+  type TrainingStatusValue,
   type TrashHandlerAdapter,
 } from './trash_handler.ts';
 import {
@@ -728,6 +732,46 @@ function createSupabaseTrashAdapter(
   };
 }
 
+function createSupabaseTrainingStatusAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): TrainingStatusHandlerAdapter {
+  return {
+    async fetchTargetUploads(uploadIds: string[]): Promise<TrainingStatusTargetRow[]> {
+      const { data, error } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, uploaded_by, storage_path, original_filename, status, is_trashed, training_status')
+        .in('id', uploadIds);
+      if (error) {
+        throw new Error(error.message || 'Failed to query target uploads');
+      }
+      return (data ?? []) as TrainingStatusTargetRow[];
+    },
+    async updateTrainingStatus(
+      uploadIds: string[],
+      actorId: string,
+      trainingStatus: TrainingStatusValue
+    ) {
+      const { data, error } = await supabaseAdmin.rpc('set_corpus_training_status_batch', {
+        p_upload_ids: uploadIds,
+        p_actor_id: actorId,
+        p_training_status: trainingStatus,
+      });
+      if (error) {
+        throw new Error(error.message || 'Database training status update RPC failed');
+      }
+      const res = (data ?? {}) as {
+        updated_ids?: string[];
+        updated_count?: number;
+      };
+      return {
+        updatedIds: Array.isArray(res.updated_ids) ? res.updated_ids : [],
+        updatedCount: Number(res.updated_count || 0),
+      };
+    },
+  };
+}
+
 function createSupabaseDeleteAdapter(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
@@ -1169,6 +1213,55 @@ Deno.serve(async (req: Request): Promise<Response> => {
         isAdmin: caller.isAdmin,
         isTrashed: action === 'trash',
       });
+      return jsonResponse(result.body, result.httpStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=training_status|send_to_training|mark_completed|return_to_active
+    // -------------------------------------------------------------------------
+    if (
+      action === 'training_status' ||
+      action === 'send_to_training' ||
+      action === 'mark_completed' ||
+      action === 'return_to_active'
+    ) {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const defaultStatus =
+        action === 'send_to_training'
+          ? 'in_training'
+          : action === 'mark_completed'
+            ? 'completed'
+            : action === 'return_to_active'
+              ? 'none'
+              : undefined;
+      const uploadIds = bodyParams.uploadIds ?? bodyParams.upload_ids;
+      const trainingStatus =
+        bodyParams.trainingStatus ?? bodyParams.training_status ?? defaultStatus;
+
+      const result = await runBatchTrainingStatusUpdate(
+        createSupabaseTrainingStatusAdapter(supabaseAdmin),
+        {
+          uploadIds,
+          callerUserId: caller.userId,
+          isAdmin: caller.isAdmin,
+          trainingStatus,
+        }
+      );
       return jsonResponse(result.body, result.httpStatus);
     }
 

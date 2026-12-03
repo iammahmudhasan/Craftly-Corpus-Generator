@@ -2596,6 +2596,145 @@ async function runTests() {
     assert.equal(cliAccessSrcForQueue.includes('--all-batches'), true);
     assert.equal(cliAccessSrcForQueue.includes('action=training_queue'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 25: Explicit Training Tab, Send to Training, Mark Completed & Queue Isolation
+    // ------------------------------------------------------------------
+    const trainMigrationSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261203224500_explicit_training_queue_status.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [schemaSrc, trainMigrationSrc]) {
+      assert.equal(sqlDoc.includes('training_status TEXT NOT NULL DEFAULT'), true);
+      assert.equal(sqlDoc.includes("CHECK (training_status IN ('none', 'in_training', 'completed'))"), true);
+      assert.equal(sqlDoc.includes('set_corpus_training_status_batch'), true);
+      assert.equal(sqlDoc.includes("WHERE is_trashed = false AND training_status = 'in_training'"), true);
+    }
+
+    // Exercise runBatchTrainingStatusUpdate directly from bundled trash_handler.ts
+    const trainingDbRows = [
+      { id: '11111111-1111-4111-8111-111111111101', uploaded_by: 'u1', storage_path: 'u1/a.zip', status: 'queued', is_trashed: false, training_status: 'none' },
+      { id: '11111111-1111-4111-8111-111111111102', uploaded_by: 'u2', storage_path: 'u2/b.zip', status: 'failed', is_trashed: false, training_status: 'none' },
+      { id: '11111111-1111-4111-8111-111111111103', uploaded_by: 'u1', storage_path: 'u1/c.zip', status: 'queued', is_trashed: true, training_status: 'none' },
+    ];
+    const trainingAdapter = {
+      async fetchTargetUploads(ids) {
+        const wanted = new Set(ids.map((id) => id.toLowerCase()));
+        return trainingDbRows.filter((r) => wanted.has(r.id));
+      },
+      async updateTrainingStatus(ids, _actor, nextTrainingStatus) {
+        const updatedIds = [];
+        for (const row of trainingDbRows) {
+          if (ids.includes(row.id) && !row.is_trashed && row.status !== 'failed') {
+            row.training_status = nextTrainingStatus;
+            row.status =
+              nextTrainingStatus === 'in_training'
+                ? 'processing'
+                : nextTrainingStatus === 'completed'
+                  ? 'completed'
+                  : 'queued';
+            updatedIds.push(row.id);
+          }
+        }
+        return { updatedIds, updatedCount: updatedIds.length };
+      },
+    };
+
+    // Contributor cannot transition Training Queue
+    const contribTrainTry = await trashMod.runBatchTrainingStatusUpdate(trainingAdapter, {
+      uploadIds: [trainingDbRows[0].id],
+      callerUserId: 'u1',
+      isAdmin: false,
+      trainingStatus: 'in_training',
+    });
+    assert.equal(contribTrainTry.httpStatus, 403);
+
+    // Admin Send to Training skips failed & trashed items cleanly while updating active non-failed item
+    const adminTrainRes = await trashMod.runBatchTrainingStatusUpdate(trainingAdapter, {
+      uploadIds: trainingDbRows.map((r) => r.id),
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      trainingStatus: 'in_training',
+    });
+    assert.equal(adminTrainRes.httpStatus, 200);
+    assert.equal(adminTrainRes.body.updatedCount, 1);
+    assert.deepEqual(adminTrainRes.body.updatedIds, [trainingDbRows[0].id]);
+    assert.equal(adminTrainRes.body.failedIds.length, 2);
+    assert.equal(trainingDbRows[0].training_status, 'in_training');
+    assert.equal(trainingDbRows[0].status, 'processing');
+
+    // Mark Completed transitions from Training -> Completed
+    const adminCompleteRes = await trashMod.runBatchTrainingStatusUpdate(trainingAdapter, {
+      uploadIds: [trainingDbRows[0].id],
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      trainingStatus: 'completed',
+    });
+    assert.equal(adminCompleteRes.httpStatus, 200);
+    assert.equal(trainingDbRows[0].training_status, 'completed');
+    assert.equal(trainingDbRows[0].status, 'completed');
+
+    // UI Tab Isolation: Active vs Training vs Trash
+    const tabRecords = [
+      { ...syntheticUploads[0], id: 'tab-active-1', created_at: '2026-12-03T10:00:00Z', status: 'queued', is_trashed: false, training_status: 'none' },
+      { ...syntheticUploads[0], id: 'tab-active-done', created_at: '2026-12-03T10:01:00Z', status: 'completed', is_trashed: false, training_status: 'completed' },
+      { ...syntheticUploads[0], id: 'tab-train-1', created_at: '2026-12-03T10:02:00Z', status: 'processing', is_trashed: false, training_status: 'in_training', training_queued_at: '2026-12-03T12:00:00Z' },
+      { ...syntheticUploads[0], id: 'tab-train-2', created_at: '2026-12-03T10:03:00Z', status: 'processing', is_trashed: false, training_status: 'in_training', training_queued_at: '2026-12-03T12:05:00Z' },
+      { ...syntheticUploads[0], id: 'tab-trash-1', created_at: '2026-12-03T10:04:00Z', status: 'queued', is_trashed: true, trashed_at: '2026-12-03T13:00:00Z', training_status: 'none' },
+    ];
+    const activeTabRows = bulkMod.filterUploadsForTable(tabRecords, {
+      searchQuery: '',
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+      trashView: 'active',
+    });
+    assert.deepEqual(activeTabRows.map((r) => r.id), ['tab-active-1', 'tab-active-done']);
+
+    const trainingTabRows = bulkMod.filterUploadsForTable(tabRecords, {
+      searchQuery: '',
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+      trashView: 'training',
+    });
+    assert.deepEqual(trainingTabRows.map((r) => r.id), ['tab-train-1', 'tab-train-2']);
+
+    const inTrainingStatusFilterRows = bulkMod.filterUploadsForTable(tabRecords, {
+      searchQuery: '',
+      contributorIdFilter: 'all',
+      statusFilter: 'in_training',
+      datasetFilter: 'all',
+      trashView: 'training',
+    });
+    assert.deepEqual(inTrainingStatusFilterRows.map((r) => r.id), ['tab-train-1', 'tab-train-2']);
+
+    // Chunked training action with AbortSignal cancels cleanly after first 25-item batch
+    const trainCancelCtl = new AbortController();
+    const bulkTrainRes = await bulkMod.runChunkedTrainingAction(
+      visibleIds.slice(0, 50),
+      async (chunk) => {
+        trainCancelCtl.abort();
+        return {
+          ok: true,
+          trainingStatus: 'in_training',
+          updatedIds: chunk,
+          failedIds: [],
+          updatedCount: chunk.length,
+          errors: [],
+        };
+      },
+      { trainingStatus: 'in_training', chunkSize: 25, signal: trainCancelCtl.signal }
+    );
+    assert.equal(bulkTrainRes.cancelled, true);
+    assert.equal(bulkTrainRes.updatedIds.length, 25);
+
+    assert.equal(corpusUploadSrc.includes("action === 'training_status'"), true);
+    assert.equal(corpusApiSrc.includes(".eq('training_status', 'in_training')"), true);
+    assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
+    assert.equal(uploadsTableSrc.includes('Send to Training'), true);
+    assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
+    assert.equal(uploadsTableSrc.includes('Return to Active'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2624,6 +2763,7 @@ async function runTests() {
           trash_restore_and_permanent_delete_verified: true,
           sequential_display_numbering_verified: true,
           training_queue_and_all_batches_commands_verified: true,
+          explicit_training_tab_and_queue_workflow_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

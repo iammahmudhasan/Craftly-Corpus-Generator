@@ -10,7 +10,9 @@ import {
   getVisibleSelectionStats,
   groupContributorsByRole,
   isAdminContributor,
+  matchesUploadViewScope,
   runChunkedDelete,
+  runChunkedTrainingAction,
   runChunkedTrashAction,
   sortUploadsForDisplay,
   toggleSelectAllVisible,
@@ -18,10 +20,12 @@ import {
   type ChunkedDeleteProgress,
   type ContributorSummary,
   type DeleteBatchApiResponse,
+  type TrainingStatusBatchApiResponse,
   type TrashBatchApiResponse,
   type UploadSortOrder,
+  type UploadViewScope,
 } from '../lib/bulkDelete';
-import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
+import type { CorpusUpload, TrainingStatus, UploadStatus, UserProfile } from '../types/database';
 import { 
   Download, 
   Search, 
@@ -41,7 +45,9 @@ import {
   RotateCcw,
   Users,
   ChevronDown,
-  ShieldCheck
+  ShieldCheck,
+  Layers,
+  Send
 } from 'lucide-react';
 
 const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
@@ -64,39 +70,37 @@ function formatUploadTimestamp(iso: string): { dateLabel: string; timeLabel: str
 }
 
 // Strict Monochrome Light-Mode Status Badges (module-level so rows never recreate it)
-function renderStatusBadge(status: UploadStatus) {
-  switch (status) {
-    case 'queued':
-      return (
-        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-100 text-zinc-800 border border-zinc-300 whitespace-nowrap shrink-0">
-          <Clock className="w-3 h-3 text-zinc-600" />
-          <span>Queued</span>
-        </span>
-      );
-    case 'processing':
-      return (
-        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-200 text-black border border-zinc-400 animate-pulse whitespace-nowrap shrink-0">
-          <Loader2 className="w-3 h-3 text-black animate-spin" />
-          <span>Processing</span>
-        </span>
-      );
-    case 'completed':
-      return (
-        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
-          <CheckCircle2 className="w-3 h-3 text-white" />
-          <span>Completed</span>
-        </span>
-      );
-    case 'failed':
-      return (
-        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-300 line-through whitespace-nowrap shrink-0">
-          <AlertCircle className="w-3 h-3 text-zinc-500" />
-          <span>Failed</span>
-        </span>
-      );
-    default:
-      return null;
+function renderStatusBadge(status: UploadStatus, trainingStatus?: TrainingStatus) {
+  if (status === 'failed') {
+    return (
+      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-300 line-through whitespace-nowrap shrink-0">
+        <AlertCircle className="w-3 h-3 text-zinc-500" />
+        <span>Failed</span>
+      </span>
+    );
   }
+  if (trainingStatus === 'in_training' || status === 'processing') {
+    return (
+      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-200 text-black border border-zinc-400 whitespace-nowrap shrink-0">
+        <Loader2 className="w-3 h-3 text-black animate-spin" />
+        <span>In Training</span>
+      </span>
+    );
+  }
+  if (trainingStatus === 'completed' || status === 'completed') {
+    return (
+      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
+        <CheckCircle2 className="w-3 h-3 text-white" />
+        <span>Completed</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-100 text-zinc-800 border border-zinc-300 whitespace-nowrap shrink-0">
+      <Clock className="w-3 h-3 text-zinc-600" />
+      <span>Queued</span>
+    </span>
+  );
 }
 
 interface UploadTableRowProps {
@@ -113,12 +117,15 @@ interface UploadTableRowProps {
   modelVersion: string | null;
   formattedSize: string;
   status: UploadStatus;
+  trainingStatus: TrainingStatus;
   isAdmin: boolean;
-  isTrashView: boolean;
+  viewScope: UploadViewScope;
   dateLabel: string;
   timeLabel: string;
   trashedDateLabel: string | null;
   trashedTimeLabel: string | null;
+  queuedDateLabel: string | null;
+  queuedTimeLabel: string | null;
   isSelected: boolean;
   isCopied: boolean;
   isDownloading: boolean;
@@ -126,8 +133,11 @@ interface UploadTableRowProps {
   measureRowRef?: React.Ref<HTMLTableRowElement>;
   onToggleSelect: (id: string) => void;
   onCopyBatchId: (batchId: string, copyKey: string) => void;
-  onUpdateStatus: (id: string, nextStatus: UploadStatus) => void;
+  onUpdateStatus: (id: string, nextValue: 'queued' | 'in_training' | 'completed' | 'failed') => void;
   onDownload: (id: string, storagePath: string, originalFilename: string) => void;
+  onSendToTraining: (id: string) => void;
+  onMarkCompleted: (id: string) => void;
+  onReturnToActive: (id: string) => void;
   onMoveToTrash: (id: string) => void;
   onRestore: (id: string) => void;
   onDeleteForeverSingle: (id: string) => void;
@@ -147,12 +157,15 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   modelVersion,
   formattedSize,
   status,
+  trainingStatus,
   isAdmin,
-  isTrashView,
+  viewScope,
   dateLabel,
   timeLabel,
   trashedDateLabel,
   trashedTimeLabel,
+  queuedDateLabel,
+  queuedTimeLabel,
   isSelected,
   isCopied,
   isDownloading,
@@ -162,10 +175,23 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   onCopyBatchId,
   onUpdateStatus,
   onDownload,
+  onSendToTraining,
+  onMarkCompleted,
+  onReturnToActive,
   onMoveToTrash,
   onRestore,
   onDeleteForeverSingle,
 }) {
+  const isTrashView = viewScope === 'trash';
+  const isTrainingView = viewScope === 'training';
+  const rowSelectValue: 'queued' | 'in_training' | 'completed' | 'failed' =
+    status === 'failed'
+      ? 'failed'
+      : trainingStatus === 'in_training' || status === 'processing'
+        ? 'in_training'
+        : trainingStatus === 'completed' || status === 'completed'
+          ? 'completed'
+          : 'queued';
   return (
     <tr
       ref={measureRowRef}
@@ -277,19 +303,25 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
 
       {/* Status */}
       <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
-        {renderStatusBadge(status)}
+        {renderStatusBadge(status, trainingStatus)}
 
         {/* Admin Quick Status Toggle */}
-        {isAdmin && (
+        {isAdmin && !isTrashView && (
           <div className="mt-1">
             <select
-              value={status}
-              onChange={(e) => onUpdateStatus(id, e.target.value as UploadStatus)}
-              className="bg-white border border-zinc-300 text-[10px] text-zinc-700 rounded px-1.5 py-0.5 hover:border-zinc-500 focus:outline-none"
-              title="Admin: override pipeline status"
+              value={rowSelectValue}
+              onChange={(e) =>
+                onUpdateStatus(
+                  id,
+                  e.target.value as 'queued' | 'in_training' | 'completed' | 'failed'
+                )
+              }
+              disabled={isDeleteDisabled}
+              className="bg-white border border-zinc-300 text-[10px] text-zinc-700 rounded px-1.5 py-0.5 hover:border-zinc-500 focus:outline-none disabled:opacity-50"
+              title="Admin: set corpus queue or completion status"
             >
               <option value="queued">Set: Queued</option>
-              <option value="processing">Set: Processing</option>
+              <option value="in_training">Set: In Training</option>
               <option value="completed">Set: Completed</option>
               <option value="failed">Set: Failed</option>
             </select>
@@ -309,6 +341,16 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               Uploaded {dateLabel} {timeLabel}
             </div>
           </div>
+        ) : isTrainingView && queuedDateLabel ? (
+          <div>
+            <div>
+              Queued {queuedDateLabel}{' '}
+              <span className="text-zinc-500">{queuedTimeLabel}</span>
+            </div>
+            <div className="text-[10px] text-zinc-500">
+              Uploaded {dateLabel} {timeLabel}
+            </div>
+          </div>
         ) : (
           <>
             {dateLabel}{' '}
@@ -317,7 +359,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
         )}
       </td>
 
-      {/* Actions: Download ZIP + Trash / Restore / Delete Forever */}
+      {/* Actions: Download ZIP + Training / Trash / Restore / Delete Forever */}
       <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
         <div className="inline-flex items-center justify-end gap-1.5">
           <button
@@ -363,17 +405,68 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </>
+          ) : isTrainingView ? (
+            <>
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onMarkCompleted(id)}
+                    disabled={isDeleteDisabled}
+                    className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
+                    title="Mark archive as Completed after training"
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Mark Completed</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onReturnToActive(id)}
+                    disabled={isDeleteDisabled}
+                    className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black disabled:opacity-50 transition-colors"
+                    title="Return archive from Training back to Active"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Return to Active</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => onMoveToTrash(id)}
+                disabled={isDeleteDisabled}
+                className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
+                title="Move archive to Trash"
+                aria-label={`Move ${originalFilename} to Trash`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={() => onMoveToTrash(id)}
-              disabled={isDeleteDisabled}
-              className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
-              title="Move archive to Trash"
-              aria-label={`Move ${originalFilename} to Trash`}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <>
+              {isAdmin && status !== 'failed' && (
+                <button
+                  type="button"
+                  onClick={() => onSendToTraining(id)}
+                  disabled={isDeleteDisabled}
+                  className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
+                  title="Send archive to the Training queue"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Send to Training</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onMoveToTrash(id)}
+                disabled={isDeleteDisabled}
+                className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
+                title="Move archive to Trash"
+                aria-label={`Move ${originalFilename} to Trash`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
         </div>
       </td>
@@ -402,8 +495,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
-  // Filtering, view scope (active vs trash), sorting & search states
-  const [viewScope, setViewScope] = useState<'active' | 'trash'>('active');
+  // Filtering, view scope (active vs training vs trash), sorting & search states
+  const [viewScope, setViewScope] = useState<UploadViewScope>('active');
   const [sortOrder, setSortOrder] = useState<UploadSortOrder>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -413,11 +506,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [contributors, setContributors] = useState<ContributorSummary[]>([]);
   const [isContributorMenuOpen, setIsContributorMenuOpen] = useState(false);
 
-  // Bulk / selective trash, restore & permanent delete states
+  // Bulk / selective training, trash, restore & permanent delete states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [pendingPermanentDeleteIds, setPendingPermanentDeleteIds] = useState<string[] | null>(null);
   const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
-  const [bulkActionMode, setBulkActionMode] = useState<'trash' | 'restore' | 'delete' | null>(null);
+  const [bulkActionMode, setBulkActionMode] = useState<
+    'trash' | 'restore' | 'delete' | 'to_training' | 'mark_completed' | 'return_to_active' | null
+  >(null);
   const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -526,7 +621,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         let query = supabase
           .from('corpus_uploads')
           .select(
-            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, created_at'
+            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, completed_at, created_at'
           )
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
@@ -877,15 +972,60 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   };
 
   const handleUpdateStatus = useCallback(
-    async (uploadId: string, newStatus: UploadStatus) => {
+    async (uploadId: string, newValue: 'queued' | 'in_training' | 'completed' | 'failed') => {
       try {
-        const { error } = await supabase
-          .from('corpus_uploads')
-          .update({ status: newStatus })
-          .eq('id', uploadId);
+        setErrorMessage(null);
+        if (newValue === 'failed') {
+          const { error } = await supabase
+            .from('corpus_uploads')
+            .update({
+              status: 'failed',
+              training_status: 'none',
+              training_queued_at: null,
+              training_queued_by: null,
+            })
+            .eq('id', uploadId);
 
-        if (error) throw error;
-        fetchUploads();
+          if (error) throw error;
+        } else {
+          if (!supabaseUrl) {
+            throw new Error('Supabase URL is not configured.');
+          }
+          const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (sessionErr || !accessToken) {
+            throw new Error('Your session has expired. Please sign in again.');
+          }
+          const nextTrainingStatus: TrainingStatus =
+            newValue === 'in_training'
+              ? 'in_training'
+              : newValue === 'completed'
+                ? 'completed'
+                : 'none';
+          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              uploadIds: [uploadId],
+              trainingStatus: nextTrainingStatus,
+            }),
+          });
+          const payload = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            errors?: { id: string; reason: string }[];
+          };
+          if (!res.ok) {
+            throw new Error(
+              payload.error ||
+                payload.errors?.[0]?.reason ||
+                `Request failed with HTTP ${res.status}`
+            );
+          }
+        }
+        await fetchUploads();
       } catch (err) {
         console.error('Status update error:', err);
         setErrorMessage(err instanceof Error ? err.message : 'Could not update status');
@@ -933,6 +1073,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         timeLabel: string;
         trashedDateLabel: string | null;
         trashedTimeLabel: string | null;
+        queuedDateLabel: string | null;
+        queuedTimeLabel: string | null;
       }
     >();
     for (const item of uploads) {
@@ -942,6 +1084,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         `User ${item.uploaded_by.slice(0, 8)}`;
       const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
       const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
+      const queuedFmt = item.training_queued_at ? formatUploadTimestamp(item.training_queued_at) : null;
       map.set(item.id, {
         uploaderName,
         formattedSize: formatBytes(item.file_size_bytes),
@@ -949,23 +1092,27 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         timeLabel,
         trashedDateLabel: trashedFmt?.dateLabel ?? null,
         trashedTimeLabel: trashedFmt?.timeLabel ?? null,
+        queuedDateLabel: queuedFmt?.dateLabel ?? null,
+        queuedTimeLabel: queuedFmt?.timeLabel ?? null,
       });
     }
     return map;
   }, [uploads]);
 
-  const { activeCount, trashedCount } = useMemo(() => {
+  const { activeCount, trainingCount, trashedCount } = useMemo(() => {
     let active = 0;
+    let training = 0;
     let trashed = 0;
     for (const u of uploads) {
       if (u.is_trashed) trashed += 1;
+      else if (u.training_status === 'in_training') training += 1;
       else active += 1;
     }
-    return { activeCount: active, trashedCount: trashed };
+    return { activeCount: active, trainingCount: training, trashedCount: trashed };
   }, [uploads]);
 
   const baseScopeSerialById = useMemo(() => {
-    const inScope = uploads.filter((u) => Boolean(u.is_trashed) === (viewScope === 'trash'));
+    const inScope = uploads.filter((u) => matchesUploadViewScope(u, viewScope));
     const sorted = sortUploadsForDisplay(inScope, { sortOrder, trashView: viewScope });
     return computeSequentialSerialMap(sorted, sortOrder);
   }, [uploads, viewScope, sortOrder]);
@@ -1034,7 +1181,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
 
-  const handleSwitchViewScope = useCallback((nextScope: 'active' | 'trash') => {
+  const handleSwitchViewScope = useCallback((nextScope: UploadViewScope) => {
     setViewScope(nextScope);
     setSelectedIds(new Set());
   }, []);
@@ -1234,6 +1381,195 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     [deleteProgress, fetchUploads, user]
   );
 
+  const runTrainingStatusIds = useCallback(
+    async (targetIds: string[], trainingStatus: TrainingStatus) => {
+      if (targetIds.length === 0 || deleteProgress) return;
+
+      const controller = new AbortController();
+      deleteAbortRef.current = controller;
+      const mode =
+        trainingStatus === 'in_training'
+          ? 'to_training'
+          : trainingStatus === 'completed'
+            ? 'mark_completed'
+            : 'return_to_active';
+      setBulkActionMode(mode);
+      setIsCancellingDelete(false);
+      setErrorMessage(null);
+      setDeleteSuccessMessage(null);
+      setDeleteProgress({
+        processed: 0,
+        total: targetIds.length,
+        deletedCount: 0,
+        failedCount: 0,
+        storageDeletedCount: 0,
+        dbDeletedCount: 0,
+      });
+
+      try {
+        if (!supabaseUrl) {
+          throw new Error('Supabase URL is not configured.');
+        }
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (sessionErr || !accessToken) {
+          throw new Error('Your session has expired. Please sign in again.');
+        }
+
+        const nowIso = new Date().toISOString();
+        const mappedStatus: UploadStatus =
+          trainingStatus === 'in_training'
+            ? 'processing'
+            : trainingStatus === 'completed'
+              ? 'completed'
+              : 'queued';
+
+        const summary = await runChunkedTrainingAction(
+          targetIds,
+          async (chunk) => {
+            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ uploadIds: chunk, trainingStatus }),
+            });
+            const payload = (await res.json().catch(() => ({}))) as Partial<TrainingStatusBatchApiResponse> & {
+              error?: string;
+            };
+            if (!res.ok) {
+              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
+            }
+            return {
+              ok: Boolean(payload.ok),
+              trainingStatus,
+              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
+              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
+              updatedCount: Number(payload.updatedCount || 0),
+              errors: Array.isArray(payload.errors) ? payload.errors : [],
+            };
+          },
+          {
+            trainingStatus,
+            chunkSize: DELETE_BATCH_SIZE,
+            signal: controller.signal,
+            onChunkComplete: (chunkUpdatedIds, progress) => {
+              setDeleteProgress(progress);
+              if (chunkUpdatedIds.length > 0) {
+                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
+                setUploads((prev) =>
+                  prev.map((u) =>
+                    updatedSet.has(u.id.toLowerCase())
+                      ? {
+                          ...u,
+                          training_status: trainingStatus,
+                          training_queued_at:
+                            trainingStatus === 'in_training'
+                              ? u.training_queued_at || nowIso
+                              : trainingStatus === 'none'
+                                ? null
+                                : u.training_queued_at,
+                          status: mappedStatus,
+                          completed_at:
+                            trainingStatus === 'completed'
+                              ? u.completed_at || nowIso
+                              : trainingStatus === 'none'
+                                ? null
+                                : u.completed_at,
+                        }
+                      : u
+                  )
+                );
+                setSelectedIds((prev) => {
+                  if (prev.size === 0) return prev;
+                  let next: Set<string> | null = null;
+                  for (const id of prev) {
+                    if (updatedSet.has(id.toLowerCase())) {
+                      if (!next) next = new Set(prev);
+                      next.delete(id);
+                    }
+                  }
+                  return next ?? prev;
+                });
+              }
+            },
+          }
+        );
+
+        const count = summary.updatedIds.length;
+        const actionVerb =
+          trainingStatus === 'in_training'
+            ? 'sent to Training'
+            : trainingStatus === 'completed'
+              ? 'marked Completed'
+              : 'returned to Active';
+
+        if (summary.cancelled) {
+          setDeleteSuccessMessage(
+            count > 0
+              ? `Cancelled after ${count} archive${count === 1 ? '' : 's'} ${actionVerb}.`
+              : 'Training queue update cancelled.'
+          );
+        } else if (count > 0) {
+          setDeleteSuccessMessage(
+            trainingStatus === 'in_training'
+              ? `Sent ${count} archive${count === 1 ? '' : 's'} to the Training queue.`
+              : trainingStatus === 'completed'
+                ? `Marked ${count} archive${count === 1 ? '' : 's'} as Completed.`
+                : `Returned ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
+          );
+        }
+
+        if (summary.failedIds.length > 0) {
+          const previewErrors = summary.errors
+            .slice(0, 3)
+            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
+            .join('; ');
+          setErrorMessage(
+            `Skipped or failed ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
+          );
+        }
+
+        await fetchUploads();
+      } catch (err) {
+        console.error('Training queue update error:', err);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to update Training queue status.'
+        );
+      } finally {
+        if (deleteAbortRef.current === controller) {
+          deleteAbortRef.current = null;
+        }
+        setDeleteProgress(null);
+        setBulkActionMode(null);
+        setIsCancellingDelete(false);
+      }
+    },
+    [deleteProgress, fetchUploads]
+  );
+
+  const handleSendSingleToTraining = useCallback(
+    (id: string) => {
+      void runTrainingStatusIds([id], 'in_training');
+    },
+    [runTrainingStatusIds]
+  );
+
+  const handleMarkSingleCompleted = useCallback(
+    (id: string) => {
+      void runTrainingStatusIds([id], 'completed');
+    },
+    [runTrainingStatusIds]
+  );
+
+  const handleReturnSingleToActive = useCallback(
+    (id: string) => {
+      void runTrainingStatusIds([id], 'none');
+    },
+    [runTrainingStatusIds]
+  );
+
   const handleMoveSingleToTrash = useCallback(
     (id: string) => {
       void runTrashOrRestoreIds([id], true);
@@ -1379,9 +1715,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
                 {viewScope === 'trash'
                   ? 'Trash — Trashed Corpus Archives'
-                  : isAdmin && !adminFilterMineOnly
-                  ? 'Corpus Archives — Admin Oversight'
-                  : 'My Upload History'}
+                  : viewScope === 'training'
+                    ? 'Training Queue — Ready for Model Training'
+                    : isAdmin && !adminFilterMineOnly
+                      ? 'Corpus Archives — Admin Oversight'
+                      : 'My Upload History'}
               </h2>
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
                 {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
@@ -1400,6 +1738,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleSwitchViewScope('training')}
+                  className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    viewScope === 'training'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Training ({trainingCount})</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleSwitchViewScope('trash')}
                   className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     viewScope === 'trash'
@@ -1415,9 +1765,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <p className="text-xs text-zinc-600 mt-1">
               {viewScope === 'trash'
                 ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect or fix examples, Restore to active, or Delete Permanently.'
-                : isAdmin && !adminFilterMineOnly
-                ? 'Showing all team contributor uploads across the organization with signed download links.'
-                : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
+                : viewScope === 'training'
+                  ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
+                  : isAdmin && !adminFilterMineOnly
+                    ? 'Showing incoming active contributor uploads. Send selected archives to Training or move unwanted files to Trash.'
+                    : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
             </p>
           </div>
 
@@ -1683,7 +2035,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           >
             <option value="all">All Statuses</option>
             <option value="queued">Queued</option>
-            <option value="processing">Processing</option>
+            <option value="in_training">In Training</option>
             <option value="completed">Completed</option>
             <option value="failed">Failed</option>
           </select>
@@ -1759,7 +2111,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span className="text-[11px] text-zinc-500">
                 {viewScope === 'trash'
                   ? 'Select archives to Restore back to active corpus or Delete Permanently.'
-                  : 'Select individual archives or click Select All to move archives to Trash.'}
+                  : viewScope === 'training'
+                    ? 'Select archives in Training to Mark Completed or Return to Active.'
+                    : 'Select individual archives or click Select All to send to Training or move to Trash.'}
               </span>
             )}
           </div>
@@ -1786,16 +2140,63 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <span>Delete Permanently ({selectedIds.size})</span>
                 </button>
               </div>
+            ) : viewScope === 'training' ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'completed')}
+                      disabled={Boolean(deleteProgress)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                      <span>Mark Completed ({selectedIds.size})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'none')}
+                      disabled={Boolean(deleteProgress)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
+                      <span>Return to Active ({selectedIds.size})</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Move to Trash ({selectedIds.size})</span>
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
-                disabled={Boolean(deleteProgress)}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-                <span>Move to Trash ({selectedIds.size})</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
+                    disabled={Boolean(deleteProgress)}
+                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5 text-white shrink-0" />
+                    <span>Send to Training ({selectedIds.size})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Move to Trash ({selectedIds.size})</span>
+                </button>
+              </div>
             )
           )}
         </div>
@@ -1810,11 +2211,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span>
                 {isCancellingDelete
                   ? `Cancelling after current batch (${deleteProgress.processed} / ${deleteProgress.total})...`
-                  : bulkActionMode === 'trash'
-                  ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
-                  : bulkActionMode === 'restore'
-                  ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
-                  : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
+                  : bulkActionMode === 'to_training'
+                    ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Training Queue...`
+                    : bulkActionMode === 'mark_completed'
+                      ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Completed...`
+                      : bulkActionMode === 'return_to_active'
+                        ? `Returning ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
+                        : bulkActionMode === 'trash'
+                          ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
+                          : bulkActionMode === 'restore'
+                            ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
+                            : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
               </span>
             </span>
             <div className="flex items-center gap-3">
@@ -1929,11 +2336,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
                     <p className="font-medium text-zinc-700">
-                      {viewScope === 'trash' ? 'Trash is empty' : 'No corpus archives found'}
+                      {viewScope === 'trash'
+                        ? 'Trash is empty'
+                        : viewScope === 'training'
+                          ? 'Training Queue is empty'
+                          : 'No corpus archives found'}
                     </p>
                     <p className="text-[11px] text-zinc-500">
                       {viewScope === 'trash' ? (
                         'Trashed corpus .zip archives appear here until restored or deleted permanently.'
+                      ) : viewScope === 'training' ? (
+                        'Select archives in Active and click Send to Training to stage batches for model training.'
                       ) : (
                         <>
                           Upload your first{' '}
@@ -1975,12 +2388,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       modelVersion={upload.model_version ?? null}
                       formattedSize={display?.formattedSize || formatBytes(upload.file_size_bytes)}
                       status={upload.status}
+                      trainingStatus={upload.training_status ?? 'none'}
                       isAdmin={isAdmin}
-                      isTrashView={viewScope === 'trash'}
+                      viewScope={viewScope}
                       dateLabel={display?.dateLabel || ''}
                       timeLabel={display?.timeLabel || ''}
                       trashedDateLabel={display?.trashedDateLabel ?? null}
                       trashedTimeLabel={display?.trashedTimeLabel ?? null}
+                      queuedDateLabel={display?.queuedDateLabel ?? null}
+                      queuedTimeLabel={display?.queuedTimeLabel ?? null}
                       isSelected={selectedIds.has(upload.id)}
                       isCopied={copiedId === `batch-${upload.id}`}
                       isDownloading={downloadingId === upload.id}
@@ -1990,6 +2406,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       onCopyBatchId={handleCopy}
                       onUpdateStatus={handleUpdateStatus}
                       onDownload={handleDownloadRow}
+                      onSendToTraining={handleSendSingleToTraining}
+                      onMarkCompleted={handleMarkSingleCompleted}
+                      onReturnToActive={handleReturnSingleToActive}
                       onMoveToTrash={handleMoveSingleToTrash}
                       onRestore={handleRestoreSingle}
                       onDeleteForeverSingle={handleDeleteForeverSingle}
