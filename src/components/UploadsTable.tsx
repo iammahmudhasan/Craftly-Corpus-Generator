@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
@@ -45,8 +46,7 @@ import {
   Users,
   ChevronDown,
   ShieldCheck,
-  Layers,
-  Send
+  Layers
 } from 'lucide-react';
 
 const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
@@ -68,35 +68,62 @@ function formatUploadTimestamp(iso: string): { dateLabel: string; timeLabel: str
   };
 }
 
+type RowStatusChoice = 'queued' | 'in_training' | 'completed' | 'failed';
+
+const ROW_STATUS_OPTIONS: {
+  value: RowStatusChoice;
+  label: string;
+  hint: string;
+}[] = [
+  { value: 'queued', label: 'Queued', hint: 'Active intake queue' },
+  { value: 'in_training', label: 'In Training', hint: 'Staged for training' },
+  { value: 'completed', label: 'Completed', hint: 'Training finished' },
+  { value: 'failed', label: 'Failed', hint: 'Excluded & failed' },
+];
+
+function renderStatusOptionIcon(value: RowStatusChoice) {
+  switch (value) {
+    case 'queued':
+      return <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;
+    case 'in_training':
+      return <Loader2 className="w-3.5 h-3.5 text-black shrink-0" />;
+    case 'completed':
+      return <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />;
+    case 'failed':
+      return <AlertCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0" />;
+  }
+}
+
 // Strict Monochrome Light-Mode Status Badges (module-level so rows never recreate it)
-function renderStatusBadge(status: UploadStatus, trainingStatus?: TrainingStatus) {
+function renderStatusBadge(status: UploadStatus, trainingStatus?: TrainingStatus, fullWidth = false) {
+  const widthClass = fullWidth ? 'w-full justify-start' : '';
   if (status === 'failed') {
     return (
-      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-300 line-through whitespace-nowrap shrink-0">
-        <AlertCircle className="w-3 h-3 text-zinc-500" />
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-200 line-through whitespace-nowrap shrink-0 ${widthClass}`}>
+        <AlertCircle className="w-3 h-3 text-zinc-400 shrink-0" />
         <span>Failed</span>
       </span>
     );
   }
   if (trainingStatus === 'in_training' || status === 'processing') {
     return (
-      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-200 text-black border border-zinc-400 whitespace-nowrap shrink-0">
-        <Loader2 className="w-3 h-3 text-black animate-spin" />
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-zinc-100 text-black border border-zinc-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <Loader2 className="w-3 h-3 text-black animate-spin shrink-0" />
         <span>In Training</span>
       </span>
     );
   }
   if (trainingStatus === 'completed' || status === 'completed') {
     return (
-      <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
-        <CheckCircle2 className="w-3 h-3 text-white" />
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-semibold bg-black text-white border border-black whitespace-nowrap shrink-0 ${widthClass}`}>
+        <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
         <span>Completed</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-100 text-zinc-800 border border-zinc-300 whitespace-nowrap shrink-0">
-      <Clock className="w-3 h-3 text-zinc-600" />
+    <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-zinc-50 text-zinc-800 border border-zinc-200 whitespace-nowrap shrink-0 ${widthClass}`}>
+      <Clock className="w-3 h-3 text-zinc-500 shrink-0" />
       <span>Queued</span>
     </span>
   );
@@ -130,10 +157,15 @@ interface UploadTableRowProps {
   isCopied: boolean;
   isDownloading: boolean;
   isDeleteDisabled: boolean;
+  isStatusMenuOpen: boolean;
   measureRowRef?: React.Ref<HTMLTableRowElement>;
   onToggleSelect: (id: string) => void;
   onCopyBatchId: (batchId: string, copyKey: string) => void;
-  onUpdateStatus: (id: string, nextValue: 'queued' | 'in_training' | 'completed' | 'failed') => void;
+  onOpenStatusMenu: (
+    id: string,
+    currentValue: RowStatusChoice,
+    anchorEl: HTMLButtonElement
+  ) => void;
   onDownload: (id: string, storagePath: string, originalFilename: string) => void;
   onSendToTraining: (id: string) => void;
   onMarkCompleted: (id: string) => void;
@@ -171,10 +203,11 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   isCopied,
   isDownloading,
   isDeleteDisabled,
+  isStatusMenuOpen,
   measureRowRef,
   onToggleSelect,
   onCopyBatchId,
-  onUpdateStatus,
+  onOpenStatusMenu,
   onDownload,
   onSendToTraining,
   onMarkCompleted,
@@ -306,30 +339,39 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
 
       {/* Status */}
       <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
-        {renderStatusBadge(status, trainingStatus)}
+        <div className="inline-flex flex-col items-stretch gap-1 w-[118px]">
+          {renderStatusBadge(status, trainingStatus, true)}
 
-        {/* Admin Oversight Quick Status Toggle */}
-        {canManageTraining && !isTrashView && (
-          <div className="mt-1">
-            <select
-              value={rowSelectValue}
-              onChange={(e) =>
-                onUpdateStatus(
-                  id,
-                  e.target.value as 'queued' | 'in_training' | 'completed' | 'failed'
-                )
-              }
+          {/* Admin Oversight Quick Status Selector */}
+          {canManageTraining && !isTrashView && (
+            <button
+              type="button"
+              data-row-status-trigger="true"
+              aria-haspopup="menu"
+              aria-expanded={isStatusMenuOpen}
               disabled={isDeleteDisabled}
-              className="bg-white border border-zinc-300 text-[10px] text-zinc-700 rounded px-1.5 py-0.5 hover:border-zinc-500 focus:outline-none disabled:opacity-50"
-              title="Admin: set corpus queue or completion status"
+              onClick={(e) => onOpenStatusMenu(id, rowSelectValue, e.currentTarget)}
+              title="Admin: change corpus queue or completion status"
+              className={`w-full h-6 px-2 rounded-md border inline-flex items-center justify-between gap-1 text-[10px] font-mono transition-colors focus:outline-none disabled:opacity-45 ${
+                isStatusMenuOpen
+                  ? 'border-black bg-zinc-100 text-black'
+                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-black'
+              }`}
             >
-              <option value="queued">Set: Queued</option>
-              <option value="in_training">Set: In Training</option>
-              <option value="completed">Set: Completed</option>
-              <option value="failed">Set: Failed</option>
-            </select>
-          </div>
-        )}
+              <span className="truncate">
+                Set:{' '}
+                <span className="font-semibold text-zinc-900">
+                  {ROW_STATUS_OPTIONS.find((opt) => opt.value === rowSelectValue)?.label ?? 'Queued'}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-3 h-3 text-zinc-500 shrink-0 transition-transform ${
+                  isStatusMenuOpen ? 'rotate-180 text-black' : ''
+                }`}
+              />
+            </button>
+          )}
+        </div>
       </td>
 
       {/* Timestamp */}
@@ -369,17 +411,17 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             type="button"
             onClick={() => onDownload(id, storagePath, originalFilename)}
             disabled={isDownloading}
-            className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
             title="Generate 60-second signed URL and download"
           >
             {isDownloading ? (
               <>
-                <Loader2 className="w-3 h-3 animate-spin text-white" />
+                <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
                 <span>Signing...</span>
               </>
             ) : (
               <>
-                <Download className="w-3 h-3 text-white" />
+                <Download className="w-3 h-3 text-white shrink-0" />
                 <span>Download ZIP</span>
               </>
             )}
@@ -391,17 +433,17 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onRestore(id)}
                 disabled={isDeleteDisabled}
-                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black disabled:opacity-50 transition-colors"
+                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Restore archive back to active corpus"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
                 <span>Restore</span>
               </button>
               <button
                 type="button"
                 onClick={() => onDeleteForeverSingle(id)}
                 disabled={isDeleteDisabled}
-                className="p-1.5 rounded-lg border border-red-200 hover:border-red-500 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 disabled:opacity-50 transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-red-200 hover:border-red-500 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
                 title="Delete permanently from Storage & Database"
                 aria-label={`Delete ${originalFilename} permanently`}
               >
@@ -414,27 +456,27 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onMarkCompleted(id)}
                 disabled={isDeleteDisabled}
-                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
+                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Mark archive as Completed after training"
               >
-                <CheckCircle2 className="w-3 h-3" />
+                <CheckCircle2 className="w-3 h-3 text-zinc-600 group-hover:text-black shrink-0" />
                 <span>Mark Completed</span>
               </button>
               <button
                 type="button"
                 onClick={() => onReturnToActive(id)}
                 disabled={isDeleteDisabled}
-                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black disabled:opacity-50 transition-colors"
+                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Return archive from Training back to Active"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
                 <span>Return to Active</span>
               </button>
               <button
                 type="button"
                 onClick={() => onMoveToTrash(id)}
                 disabled={isDeleteDisabled}
-                className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
                 title="Move archive to Trash"
                 aria-label={`Move ${originalFilename} to Trash`}
               >
@@ -448,10 +490,10 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                   type="button"
                   onClick={() => onSendToTraining(id)}
                   disabled={isDeleteDisabled}
-                  className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
+                  className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                   title="Send archive to the Training queue"
                 >
-                  <Send className="w-3 h-3" />
+                  <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
                   <span>Send to Training</span>
                 </button>
               )}
@@ -459,7 +501,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onMoveToTrash(id)}
                 disabled={isDeleteDisabled}
-                className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
                 title="Move archive to Trash"
                 aria-label={`Move ${originalFilename} to Trash`}
               >
@@ -505,6 +547,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
   const [contributors, setContributors] = useState<ContributorSummary[]>([]);
   const [isContributorMenuOpen, setIsContributorMenuOpen] = useState(false);
+  const [openRowStatusMenu, setOpenRowStatusMenu] = useState<{
+    uploadId: string;
+    currentValue: RowStatusChoice;
+    top: number;
+    left: number;
+    openUpwards: boolean;
+  } | null>(null);
 
   // Bulk / selective training, trash, restore & permanent delete states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -583,6 +632,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   }, []);
 
   const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    setOpenRowStatusMenu(null);
     const el = e.currentTarget;
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = window.requestAnimationFrame(() => {
@@ -590,6 +640,50 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       setScrollTop(el.scrollTop);
     });
   }, []);
+
+  useEffect(() => {
+    if (!openRowStatusMenu) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('[data-row-status-menu="true"]') ||
+        target?.closest('[data-row-status-trigger="true"]')
+      ) {
+        return;
+      }
+      setOpenRowStatusMenu(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenRowStatusMenu(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openRowStatusMenu]);
+
+  const handleOpenRowStatusMenu = useCallback(
+    (uploadId: string, currentValue: RowStatusChoice, anchorEl: HTMLButtonElement) => {
+      setOpenRowStatusMenu((prev) => {
+        if (prev?.uploadId === uploadId) return null;
+        const rect = anchorEl.getBoundingClientRect();
+        const menuWidth = 196;
+        const menuHeightEst = 216;
+        const openUpwards = window.innerHeight - rect.bottom < menuHeightEst && rect.top > menuHeightEst;
+        const top = openUpwards ? rect.top - 6 : rect.bottom + 6;
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+        return { uploadId, currentValue, top, left, openUpwards };
+      });
+    },
+    []
+  );
 
   const handleScrollTop = () => {
     tableContainerRef.current?.scrollTo({
@@ -1241,6 +1335,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     (nextScope: UploadViewScope) => {
       if (!isAdmin) return;
       if (nextScope === 'training' && !canManageTraining) return;
+      setOpenRowStatusMenu(null);
       if (tableContainerRef.current) {
         tableContainerRef.current.scrollTop = 0;
       }
@@ -2269,7 +2364,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     disabled={Boolean(deleteProgress)}
                     className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
-                    <Send className="w-3.5 h-3.5 text-white shrink-0" />
+                    <Layers className="w-3.5 h-3.5 text-white shrink-0" />
                     <span>Send to Training ({selectedIds.size})</span>
                   </button>
                 )}
@@ -2495,10 +2590,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       isCopied={copiedId === `batch-${upload.id}`}
                       isDownloading={downloadingId === upload.id}
                       isDeleteDisabled={Boolean(deleteProgress)}
+                      isStatusMenuOpen={openRowStatusMenu?.uploadId === upload.id}
                       measureRowRef={idx === 0 ? measureRowRef : undefined}
                       onToggleSelect={handleToggleRowSelection}
                       onCopyBatchId={handleCopy}
-                      onUpdateStatus={handleUpdateStatus}
+                      onOpenStatusMenu={handleOpenRowStatusMenu}
                       onDownload={handleDownloadRow}
                       onSendToTraining={handleSendSingleToTraining}
                       onMarkCompleted={handleMarkSingleCompleted}
@@ -2519,6 +2615,71 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Portal Popover Menu for Row Status Updates (never clipped by scroll container) */}
+      {canManageTraining &&
+        openRowStatusMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            data-row-status-menu="true"
+            role="menu"
+            aria-label="Update archive status"
+            style={{
+              top: `${openRowStatusMenu.top}px`,
+              left: `${openRowStatusMenu.left}px`,
+              transform: openRowStatusMenu.openUpwards ? 'translateY(-100%)' : undefined,
+            }}
+            className="fixed z-50 w-48 rounded-xl bg-white border border-zinc-200 shadow-lg ring-1 ring-black/5 p-1.5"
+          >
+            <div className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+              Update Status
+            </div>
+            <div className="space-y-0.5 mt-0.5">
+              {ROW_STATUS_OPTIONS.map((opt) => {
+                const isCurrent = openRowStatusMenu.currentValue === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isCurrent}
+                    onClick={() => {
+                      const targetId = openRowStatusMenu.uploadId;
+                      setOpenRowStatusMenu(null);
+                      if (!isCurrent) {
+                        void handleUpdateStatus(targetId, opt.value);
+                      }
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors ${
+                      isCurrent
+                        ? 'bg-zinc-100 text-black'
+                        : 'text-zinc-700 hover:bg-zinc-50 hover:text-black'
+                    }`}
+                  >
+                    <span className="flex items-start gap-2 min-w-0">
+                      <span className="mt-0.5">{renderStatusOptionIcon(opt.value)}</span>
+                      <span className="min-w-0">
+                        <span
+                          className={`block text-xs leading-tight ${
+                            isCurrent ? 'font-semibold text-black' : 'font-medium'
+                          }`}
+                        >
+                          {opt.label}
+                        </span>
+                        <span className="block text-[10px] text-zinc-400 leading-tight mt-0.5">
+                          {opt.hint}
+                        </span>
+                      </span>
+                    </span>
+                    {isCurrent && <Check className="w-3.5 h-3.5 text-black shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Destructive Permanent Delete Confirmation Modal (Admin only) */}
       {isAdmin && pendingPermanentDeleteIds && pendingPermanentDeleteIds.length > 0 && (
