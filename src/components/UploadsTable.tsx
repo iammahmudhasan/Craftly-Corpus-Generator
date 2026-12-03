@@ -118,7 +118,7 @@ interface UploadTableRowProps {
   formattedSize: string;
   status: UploadStatus;
   trainingStatus: TrainingStatus;
-  isAdmin: boolean;
+  canManageTraining: boolean;
   viewScope: UploadViewScope;
   dateLabel: string;
   timeLabel: string;
@@ -158,7 +158,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   formattedSize,
   status,
   trainingStatus,
-  isAdmin,
+  canManageTraining,
   viewScope,
   dateLabel,
   timeLabel,
@@ -305,8 +305,8 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
         {renderStatusBadge(status, trainingStatus)}
 
-        {/* Admin Quick Status Toggle */}
-        {isAdmin && !isTrashView && (
+        {/* Admin Oversight Quick Status Toggle */}
+        {canManageTraining && !isTrashView && (
           <div className="mt-1">
             <select
               value={rowSelectValue}
@@ -405,32 +405,28 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </>
-          ) : isTrainingView ? (
+          ) : canManageTraining && isTrainingView ? (
             <>
-              {isAdmin && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onMarkCompleted(id)}
-                    disabled={isDeleteDisabled}
-                    className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
-                    title="Mark archive as Completed after training"
-                  >
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Mark Completed</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onReturnToActive(id)}
-                    disabled={isDeleteDisabled}
-                    className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black disabled:opacity-50 transition-colors"
-                    title="Return archive from Training back to Active"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Return to Active</span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => onMarkCompleted(id)}
+                disabled={isDeleteDisabled}
+                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black disabled:opacity-50 transition-colors"
+                title="Mark archive as Completed after training"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                <span>Mark Completed</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onReturnToActive(id)}
+                disabled={isDeleteDisabled}
+                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black disabled:opacity-50 transition-colors"
+                title="Return archive from Training back to Active"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Return to Active</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onMoveToTrash(id)}
@@ -444,7 +440,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             </>
           ) : (
             <>
-              {isAdmin && status !== 'failed' && (
+              {canManageTraining && status !== 'failed' && (
                 <button
                   type="button"
                   onClick={() => onSendToTraining(id)}
@@ -486,6 +482,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const { user, profile, isProfileLoading } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly);
 
   const [uploads, setUploads] = useState<CorpusUpload[]>([]);
   const [loading, setLoading] = useState(true);
@@ -975,6 +972,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const handleUpdateStatus = useCallback(
     async (uploadId: string, newValue: 'queued' | 'in_training' | 'completed' | 'failed') => {
+      if (!canManageTraining) return;
       try {
         setErrorMessage(null);
         if (newValue === 'failed') {
@@ -1033,7 +1031,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         setErrorMessage(err instanceof Error ? err.message : 'Could not update status');
       }
     },
-    [fetchUploads]
+    [canManageTraining, fetchUploads]
   );
 
   const handleCopy = useCallback((text: string, id: string) => {
@@ -1101,43 +1099,60 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return map;
   }, [uploads]);
 
+  const effectiveViewScope: UploadViewScope = canManageTraining
+    ? viewScope
+    : viewScope === 'trash'
+      ? 'trash'
+      : 'active';
+
+  useEffect(() => {
+    if (!canManageTraining && viewScope === 'training') {
+      setViewScope('active');
+      setSelectedIds(new Set());
+    }
+  }, [canManageTraining, viewScope]);
+
   const { activeCount, trainingCount, trashedCount } = useMemo(() => {
     let active = 0;
     let training = 0;
     let trashed = 0;
     for (const u of uploads) {
       if (u.is_trashed) trashed += 1;
-      else if (u.training_status === 'in_training') training += 1;
+      else if (canManageTraining && u.training_status === 'in_training') training += 1;
       else active += 1;
     }
     return { activeCount: active, trainingCount: training, trashedCount: trashed };
-  }, [uploads]);
+  }, [uploads, canManageTraining]);
 
   const baseScopeSerialById = useMemo(() => {
-    const inScope = uploads.filter((u) => matchesUploadViewScope(u, viewScope));
-    const sorted = sortUploadsForDisplay(inScope, { sortOrder, trashView: viewScope });
+    const inScope = uploads.filter((u) =>
+      matchesUploadViewScope(u, effectiveViewScope, {
+        includeTrainingInActive: !canManageTraining,
+      })
+    );
+    const sorted = sortUploadsForDisplay(inScope, { sortOrder, trashView: effectiveViewScope });
     return computeSequentialSerialMap(sorted, sortOrder);
-  }, [uploads, viewScope, sortOrder]);
+  }, [uploads, effectiveViewScope, canManageTraining, sortOrder]);
 
   const filteredUploads = useMemo(() => {
     const matched = filterUploadsForTable(uploads, {
       searchQuery: deferredSearchQuery,
-      contributorIdFilter: isAdmin && !adminFilterMineOnly ? contributorFilter : 'all',
+      contributorIdFilter: canManageTraining ? contributorFilter : 'all',
       statusFilter,
       datasetFilter,
-      trashView: viewScope,
+      trashView: effectiveViewScope,
+      includeTrainingInActive: !canManageTraining,
       serialById: baseScopeSerialById,
     });
-    return sortUploadsForDisplay(matched, { sortOrder, trashView: viewScope });
+    return sortUploadsForDisplay(matched, { sortOrder, trashView: effectiveViewScope });
   }, [
     uploads,
     deferredSearchQuery,
-    isAdmin,
-    adminFilterMineOnly,
+    canManageTraining,
     contributorFilter,
     statusFilter,
     datasetFilter,
-    viewScope,
+    effectiveViewScope,
     sortOrder,
     baseScopeSerialById,
   ]);
@@ -1183,10 +1198,14 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
 
-  const handleSwitchViewScope = useCallback((nextScope: UploadViewScope) => {
-    setViewScope(nextScope);
-    setSelectedIds(new Set());
-  }, []);
+  const handleSwitchViewScope = useCallback(
+    (nextScope: UploadViewScope) => {
+      if (nextScope === 'training' && !canManageTraining) return;
+      setViewScope(nextScope);
+      setSelectedIds(new Set());
+    },
+    [canManageTraining]
+  );
 
   const handleToggleSelectAllVisible = useCallback(() => {
     setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
@@ -1385,7 +1404,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const runTrainingStatusIds = useCallback(
     async (targetIds: string[], trainingStatus: TrainingStatus) => {
-      if (targetIds.length === 0 || deleteProgress) return;
+      if (!canManageTraining || targetIds.length === 0 || deleteProgress) return;
 
       const controller = new AbortController();
       deleteAbortRef.current = controller;
@@ -1548,7 +1567,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         setIsCancellingDelete(false);
       }
     },
-    [deleteProgress, fetchUploads]
+    [canManageTraining, deleteProgress, fetchUploads]
   );
 
   const handleSendSingleToTraining = useCallback(
@@ -1715,11 +1734,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
-                {viewScope === 'trash'
+                {effectiveViewScope === 'trash'
                   ? 'Trash — Trashed Corpus Archives'
-                  : viewScope === 'training'
+                  : canManageTraining && effectiveViewScope === 'training'
                     ? 'Training Queue — Ready for Model Training'
-                    : isAdmin && !adminFilterMineOnly
+                    : canManageTraining
                       ? 'Corpus Archives — Admin Oversight'
                       : 'My Upload History'}
               </h2>
@@ -1731,30 +1750,32 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   type="button"
                   onClick={() => handleSwitchViewScope('active')}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    viewScope === 'active'
+                    effectiveViewScope === 'active'
                       ? 'bg-black text-white shadow-xs'
                       : 'text-zinc-600 hover:text-black'
                   }`}
                 >
                   Active ({activeCount})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchViewScope('training')}
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    viewScope === 'training'
-                      ? 'bg-black text-white shadow-xs'
-                      : 'text-zinc-600 hover:text-black'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>Training ({trainingCount})</span>
-                </button>
+                {canManageTraining && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchViewScope('training')}
+                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      effectiveViewScope === 'training'
+                        ? 'bg-black text-white shadow-xs'
+                        : 'text-zinc-600 hover:text-black'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>Training ({trainingCount})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleSwitchViewScope('trash')}
                   className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    viewScope === 'trash'
+                    effectiveViewScope === 'trash'
                       ? 'bg-black text-white shadow-xs'
                       : 'text-zinc-600 hover:text-black'
                   }`}
@@ -1765,11 +1786,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </div>
             </div>
             <p className="text-xs text-zinc-600 mt-1">
-              {viewScope === 'trash'
+              {effectiveViewScope === 'trash'
                 ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect or fix examples, Restore to active, or Delete Permanently.'
-                : viewScope === 'training'
+                : canManageTraining && effectiveViewScope === 'training'
                   ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
-                  : isAdmin && !adminFilterMineOnly
+                  : canManageTraining
                     ? 'Showing incoming active contributor uploads. Send selected archives to Training or move unwanted files to Trash.'
                     : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
             </p>
@@ -2111,17 +2132,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </>
             ) : (
               <span className="text-[11px] text-zinc-500">
-                {viewScope === 'trash'
+                {effectiveViewScope === 'trash'
                   ? 'Select archives to Restore back to active corpus or Delete Permanently.'
-                  : viewScope === 'training'
+                  : canManageTraining && effectiveViewScope === 'training'
                     ? 'Select archives in Training to Mark Completed or Return to Active.'
-                    : 'Select individual archives or click Select All to send to Training or move to Trash.'}
+                    : canManageTraining
+                      ? 'Select individual archives or click Select All to send to Training or move to Trash.'
+                      : 'Select individual archives or click Select All to move archives to Trash.'}
               </span>
             )}
           </div>
 
           {selectedIds.size > 0 && (
-            viewScope === 'trash' ? (
+            effectiveViewScope === 'trash' ? (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -2142,30 +2165,26 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <span>Delete Permanently ({selectedIds.size})</span>
                 </button>
               </div>
-            ) : viewScope === 'training' ? (
+            ) : canManageTraining && effectiveViewScope === 'training' ? (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'completed')}
-                      disabled={Boolean(deleteProgress)}
-                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                      <span>Mark Completed ({selectedIds.size})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'none')}
-                      disabled={Boolean(deleteProgress)}
-                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
-                      <span>Return to Active ({selectedIds.size})</span>
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'completed')}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Mark Completed ({selectedIds.size})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'none')}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
+                  <span>Return to Active ({selectedIds.size})</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
@@ -2178,7 +2197,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isAdmin && (
+                {canManageTraining && (
                   <button
                     type="button"
                     onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
@@ -2338,16 +2357,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
                     <p className="font-medium text-zinc-700">
-                      {viewScope === 'trash'
+                      {effectiveViewScope === 'trash'
                         ? 'Trash is empty'
-                        : viewScope === 'training'
+                        : canManageTraining && effectiveViewScope === 'training'
                           ? 'Training Queue is empty'
                           : 'No corpus archives found'}
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      {viewScope === 'trash' ? (
+                      {effectiveViewScope === 'trash' ? (
                         'Trashed corpus .zip archives appear here until restored or deleted permanently.'
-                      ) : viewScope === 'training' ? (
+                      ) : canManageTraining && effectiveViewScope === 'training' ? (
                         'Select archives in Active and click Send to Training to stage batches for model training.'
                       ) : (
                         <>
@@ -2391,8 +2410,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       formattedSize={display?.formattedSize || formatBytes(upload.file_size_bytes)}
                       status={upload.status}
                       trainingStatus={upload.training_status ?? 'none'}
-                      isAdmin={isAdmin}
-                      viewScope={viewScope}
+                      canManageTraining={canManageTraining}
+                      viewScope={effectiveViewScope}
                       dateLabel={display?.dateLabel || ''}
                       timeLabel={display?.timeLabel || ''}
                       trashedDateLabel={display?.trashedDateLabel ?? null}

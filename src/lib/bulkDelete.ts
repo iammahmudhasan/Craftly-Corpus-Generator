@@ -48,6 +48,7 @@ export interface UploadFilterCriteria {
   statusFilter: string;
   datasetFilter: string;
   trashView?: UploadViewScope;
+  includeTrainingInActive?: boolean;
   serialById?: Map<string, number>;
 }
 
@@ -104,13 +105,17 @@ export function chunkIds(ids: string[], chunkSize: number = DELETE_BATCH_SIZE): 
 
 export function matchesUploadViewScope(
   upload: CorpusUpload,
-  viewScope: UploadViewScope = 'active'
+  viewScope: UploadViewScope = 'active',
+  options: { includeTrainingInActive?: boolean } = {}
 ): boolean {
   if (viewScope === 'trash') {
     return Boolean(upload.is_trashed);
   }
   if (viewScope === 'training') {
     return !upload.is_trashed && upload.training_status === 'in_training';
+  }
+  if (options.includeTrainingInActive) {
+    return !upload.is_trashed;
   }
   return !upload.is_trashed && upload.training_status !== 'in_training';
 }
@@ -141,7 +146,11 @@ export function filterUploadsForTable(
   const viewScope: UploadViewScope = criteria.trashView ?? 'active';
 
   return uploads.filter((u) => {
-    if (!matchesUploadViewScope(u, viewScope)) {
+    if (
+      !matchesUploadViewScope(u, viewScope, {
+        includeTrainingInActive: criteria.includeTrainingInActive,
+      })
+    ) {
       return false;
     }
     if (criteria.contributorIdFilter !== 'all' && u.uploaded_by !== criteria.contributorIdFilter) {

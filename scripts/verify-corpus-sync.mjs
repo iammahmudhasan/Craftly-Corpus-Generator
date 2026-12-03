@@ -2728,8 +2728,27 @@ async function runTests() {
     assert.equal(bulkTrainRes.cancelled, true);
     assert.equal(bulkTrainRes.updatedIds.length, 25);
 
+    // Contributor / My Uploads view keeps all non-trashed uploads visible under Active (no Training tab)
+    const contributorActiveRows = bulkMod.filterUploadsForTable(tabRecords, {
+      searchQuery: '',
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+      trashView: 'active',
+      includeTrainingInActive: true,
+    });
+    assert.deepEqual(
+      contributorActiveRows.map((r) => r.id),
+      ['tab-active-1', 'tab-active-done', 'tab-train-1', 'tab-train-2']
+    );
+
     assert.equal(corpusUploadSrc.includes("action === 'training_status'"), true);
     assert.equal(corpusApiSrc.includes(".eq('training_status', 'in_training')"), true);
+    assert.equal(corpusApiSrc.includes("Forbidden: CLI key creator must hold admin role."), true);
+    assert.equal(schemaSrc.includes("AND training_status = 'none'"), true);
+    assert.equal(schemaSrc.includes('REVOKE ALL ON FUNCTION public.set_corpus_training_status_batch'), true);
+    assert.equal(uploadsTableSrc.includes('const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly)'), true);
+    assert.equal(uploadsTableSrc.includes('{canManageTraining && ('), true);
     assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
     assert.equal(uploadsTableSrc.includes('Send to Training'), true);
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
