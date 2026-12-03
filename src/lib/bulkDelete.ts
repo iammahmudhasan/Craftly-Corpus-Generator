@@ -39,12 +39,15 @@ export function groupContributorsByRole(
   return { regularContributors, adminContributors };
 }
 
+export type UploadSortOrder = 'desc' | 'asc';
+
 export interface UploadFilterCriteria {
   searchQuery: string;
   contributorIdFilter: string;
   statusFilter: string;
   datasetFilter: string;
   trashView?: 'active' | 'trash';
+  serialById?: Map<string, number>;
 }
 
 export interface TrashBatchApiResponse {
@@ -111,9 +114,12 @@ export function filterUploadsForTable(
     }
     if (!q) return true;
 
+    const displaySeq = criteria.serialById?.get(u.id);
     const seqMatch =
-      typeof u.corpus_seq === 'number' &&
-      (String(u.corpus_seq) === normalizedQ || `#${u.corpus_seq}` === q);
+      (typeof displaySeq === 'number' &&
+        (String(displaySeq) === normalizedQ || `#${displaySeq}` === q)) ||
+      (typeof u.corpus_seq === 'number' &&
+        (String(u.corpus_seq) === normalizedQ || `#${u.corpus_seq}` === q));
 
     return (
       seqMatch ||
@@ -126,6 +132,52 @@ export function filterUploadsForTable(
       Boolean(u.uploader_profile?.full_name && u.uploader_profile.full_name.toLowerCase().includes(q))
     );
   });
+}
+
+export function sortUploadsForDisplay(
+  uploads: CorpusUpload[],
+  options: {
+    sortOrder?: UploadSortOrder;
+    trashView?: 'active' | 'trash';
+  } = {}
+): CorpusUpload[] {
+  const sortOrder = options.sortOrder ?? 'desc';
+  const isTrash = options.trashView === 'trash';
+  const dir = sortOrder === 'asc' ? 1 : -1;
+
+  return [...uploads].sort((a, b) => {
+    const aTime = isTrash
+      ? Date.parse(a.trashed_at || a.created_at)
+      : Date.parse(a.created_at);
+    const bTime = isTrash
+      ? Date.parse(b.trashed_at || b.created_at)
+      : Date.parse(b.created_at);
+
+    if (aTime !== bTime) {
+      return (aTime - bTime) * dir;
+    }
+
+    const aSeq = typeof a.corpus_seq === 'number' ? a.corpus_seq : 0;
+    const bSeq = typeof b.corpus_seq === 'number' ? b.corpus_seq : 0;
+    if (aSeq !== bSeq) {
+      return (aSeq - bSeq) * dir;
+    }
+
+    return a.id.localeCompare(b.id) * dir;
+  });
+}
+
+export function computeSequentialSerialMap(
+  orderedUploads: CorpusUpload[],
+  sortOrder: UploadSortOrder = 'desc'
+): Map<string, number> {
+  const map = new Map<string, number>();
+  const total = orderedUploads.length;
+  for (let i = 0; i < total; i++) {
+    const serial = sortOrder === 'asc' ? i + 1 : total - i;
+    map.set(orderedUploads[i].id, serial);
+  }
+  return map;
 }
 
 export interface VisibleSelectionStats {

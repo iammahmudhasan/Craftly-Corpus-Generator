@@ -2232,6 +2232,68 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('Restore ('), true);
     assert.equal(uploadsTableSrc.includes('Delete Permanently'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 23: Sequential # Display Numbering After Deletions, Trash, Sorting & Filtering
+    // ------------------------------------------------------------------
+    // Simulate 5 remaining active archives whose DB corpus_seq has historical gaps (1703..1707), plus 2 deleted/trashed items
+    const gappedRecords = [
+      { ...syntheticUploads[0], id: 'seq-1', original_filename: 'corpus (455).zip', corpus_seq: 1703, created_at: '2026-12-03T10:00:00Z', is_trashed: false },
+      { ...syntheticUploads[0], id: 'seq-2', original_filename: 'corpus (454).zip', corpus_seq: 1704, created_at: '2026-12-03T10:01:00Z', is_trashed: false },
+      { ...syntheticUploads[0], id: 'seq-3', original_filename: 'corpus (453).zip', corpus_seq: 1705, created_at: '2026-12-03T10:02:00Z', is_trashed: false },
+      { ...syntheticUploads[0], id: 'seq-4', original_filename: 'corpus (452).zip', corpus_seq: 1706, created_at: '2026-12-03T10:03:00Z', is_trashed: false },
+      { ...syntheticUploads[0], id: 'seq-5', original_filename: 'corpus (451).zip', corpus_seq: 1707, created_at: '2026-12-03T10:04:00Z', is_trashed: false },
+      { ...syntheticUploads[0], id: 'seq-trashed', original_filename: 'corpus (999).zip', corpus_seq: 1600, created_at: '2026-12-03T09:00:00Z', is_trashed: true, trashed_at: '2026-12-03T11:00:00Z' },
+    ];
+
+    // Descending (newest first): 5 active archives display #5, #4, #3, #2, #1 (no #1707 gaps), filenames preserved
+    const activeOnly = bulkMod.filterUploadsForTable(gappedRecords, {
+      searchQuery: '',
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+      trashView: 'active',
+    });
+    const descOrdered = bulkMod.sortUploadsForDisplay(activeOnly, { sortOrder: 'desc', trashView: 'active' });
+    const descSerials = bulkMod.computeSequentialSerialMap(descOrdered, 'desc');
+    assert.deepEqual(
+      descOrdered.map((r) => ({ seq: descSerials.get(r.id), file: r.original_filename })),
+      [
+        { seq: 5, file: 'corpus (451).zip' },
+        { seq: 4, file: 'corpus (452).zip' },
+        { seq: 3, file: 'corpus (453).zip' },
+        { seq: 2, file: 'corpus (454).zip' },
+        { seq: 1, file: 'corpus (455).zip' },
+      ]
+    );
+
+    // Ascending (oldest first): 5 active archives display #1, #2, #3, #4, #5
+    const ascOrdered = bulkMod.sortUploadsForDisplay(activeOnly, { sortOrder: 'asc', trashView: 'active' });
+    const ascSerials = bulkMod.computeSequentialSerialMap(ascOrdered, 'asc');
+    assert.deepEqual(
+      ascOrdered.map((r) => descSerials.get(r.id)),
+      [1, 2, 3, 4, 5]
+    );
+    assert.deepEqual(
+      ascOrdered.map((r) => ascSerials.get(r.id)),
+      [1, 2, 3, 4, 5]
+    );
+
+    // Deleting / trashing middle items (#3 / seq-3 and #4 / seq-4) re-indexes remaining 3 items to #3, #2, #1 cleanly
+    const afterDelete = gappedRecords.filter((r) => r.id !== 'seq-3' && r.id !== 'seq-4' && !r.is_trashed);
+    const afterOrdered = bulkMod.sortUploadsForDisplay(afterDelete, { sortOrder: 'desc', trashView: 'active' });
+    const afterSerials = bulkMod.computeSequentialSerialMap(afterOrdered, 'desc');
+    assert.deepEqual(
+      afterOrdered.map((r) => ({ id: r.id, seq: afterSerials.get(r.id) })),
+      [
+        { id: 'seq-5', seq: 3 },
+        { id: 'seq-2', seq: 2 },
+        { id: 'seq-1', seq: 1 },
+      ]
+    );
+
+    assert.equal(uploadsTableSrc.includes('computeSequentialSerialMap'), true);
+    assert.equal(uploadsTableSrc.includes('sortUploadsForDisplay'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2258,6 +2320,7 @@ async function runTests() {
           contributor_default_signup_and_password_reset_verified: true,
           security_and_query_hardening_verified: true,
           trash_restore_and_permanent_delete_verified: true,
+          sequential_display_numbering_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

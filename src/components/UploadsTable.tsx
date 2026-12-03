@@ -4,6 +4,7 @@ import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
 import {
   clearSelection,
+  computeSequentialSerialMap,
   DELETE_BATCH_SIZE,
   filterUploadsForTable,
   getVisibleSelectionStats,
@@ -11,12 +12,14 @@ import {
   isAdminContributor,
   runChunkedDelete,
   runChunkedTrashAction,
+  sortUploadsForDisplay,
   toggleSelectAllVisible,
   toggleSingleSelection,
   type ChunkedDeleteProgress,
   type ContributorSummary,
   type DeleteBatchApiResponse,
   type TrashBatchApiResponse,
+  type UploadSortOrder,
 } from '../lib/bulkDelete';
 import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
 import { 
@@ -32,6 +35,7 @@ import {
   Check,
   ArrowUp,
   ArrowDown,
+  ArrowUpDown,
   X,
   Trash2,
   RotateCcw,
@@ -398,8 +402,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
-  // Filtering, view scope (active vs trash) & search states
+  // Filtering, view scope (active vs trash), sorting & search states
   const [viewScope, setViewScope] = useState<'active' | 'trash'>('active');
+  const [sortOrder, setSortOrder] = useState<UploadSortOrder>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [contributorFilter, setContributorFilter] = useState<string>('all');
@@ -922,7 +927,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     const map = new Map<
       string,
       {
-        serialNumber: number;
         uploaderName: string;
         formattedSize: string;
         dateLabel: string;
@@ -931,12 +935,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         trashedTimeLabel: string | null;
       }
     >();
-    const chronological = [...uploads].sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-    chronological.forEach((item, idx) => {
-      const serialNumber =
-        typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
+    for (const item of uploads) {
       const uploaderName =
         item.uploader_profile?.full_name ||
         item.uploader_profile?.email ||
@@ -944,7 +943,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
       const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
       map.set(item.id, {
-        serialNumber,
         uploaderName,
         formattedSize: formatBytes(item.file_size_bytes),
         dateLabel,
@@ -952,7 +950,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         trashedDateLabel: trashedFmt?.dateLabel ?? null,
         trashedTimeLabel: trashedFmt?.timeLabel ?? null,
       });
-    });
+    }
     return map;
   }, [uploads]);
 
@@ -966,13 +964,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return { activeCount: active, trashedCount: trashed };
   }, [uploads]);
 
-  const serialById = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const [id, info] of uploadDisplayById.entries()) {
-      map.set(id, info.serialNumber);
-    }
-    return map;
-  }, [uploadDisplayById]);
+  const baseScopeSerialById = useMemo(() => {
+    const inScope = uploads.filter((u) => Boolean(u.is_trashed) === (viewScope === 'trash'));
+    const sorted = sortUploadsForDisplay(inScope, { sortOrder, trashView: viewScope });
+    return computeSequentialSerialMap(sorted, sortOrder);
+  }, [uploads, viewScope, sortOrder]);
 
   const filteredUploads = useMemo(() => {
     const matched = filterUploadsForTable(uploads, {
@@ -981,15 +977,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       statusFilter,
       datasetFilter,
       trashView: viewScope,
+      serialById: baseScopeSerialById,
     });
-    if (viewScope === 'trash') {
-      return [...matched].sort((a, b) => {
-        const ta = a.trashed_at ? Date.parse(a.trashed_at) : Date.parse(a.created_at);
-        const tb = b.trashed_at ? Date.parse(b.trashed_at) : Date.parse(b.created_at);
-        return tb - ta;
-      });
-    }
-    return matched;
+    return sortUploadsForDisplay(matched, { sortOrder, trashView: viewScope });
   }, [
     uploads,
     deferredSearchQuery,
@@ -999,14 +989,21 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     statusFilter,
     datasetFilter,
     viewScope,
+    sortOrder,
+    baseScopeSerialById,
   ]);
+
+  const serialById = useMemo(
+    () => computeSequentialSerialMap(filteredUploads, sortOrder),
+    [filteredUploads, sortOrder]
+  );
 
   useEffect(() => {
     if (tableContainerRef.current) {
       tableContainerRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, viewScope]);
+  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, viewScope, sortOrder]);
 
   const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
   const { visibleSelectedCount, allVisibleSelected } = useMemo(
@@ -1663,6 +1660,21 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </div>
           )}
 
+          {/* Sort Order Toggle */}
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+            className="inline-flex items-center space-x-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
+            title={
+              sortOrder === 'desc'
+                ? 'Sorted newest first (#N..#1). Click to switch to oldest first.'
+                : 'Sorted oldest first (#1..#N). Click to switch to newest first.'
+            }
+          >
+            <ArrowUpDown className="w-3.5 h-3.5 text-zinc-600" />
+            <span>{sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</span>
+          </button>
+
           {/* Status Filter */}
           <select
             value={statusFilter}
@@ -1949,7 +1961,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     <UploadTableRow
                       key={upload.id}
                       id={upload.id}
-                      serialNumber={display?.serialNumber ?? 1}
+                      serialNumber={serialById.get(upload.id) ?? 1}
                       originalFilename={upload.original_filename}
                       batchId={upload.batch_id}
                       storagePath={upload.storage_path}
