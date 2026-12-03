@@ -13,6 +13,7 @@ import {
   type IncomingHashCandidate,
 } from '../lib/uploadDedupe';
 import {
+  UploadCloud,
   FileArchive,
   CheckCircle2,
   X,
@@ -703,71 +704,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           className="hidden"
         />
 
-        <div className="flex flex-col items-center justify-center gap-4">
-          {/* Layered Minimalist Squircle Icon Centerpiece */}
+        <div className="flex flex-col items-center justify-center gap-3.5">
           <div
-            className={`relative inline-flex items-center justify-center rounded-[22px] p-1.5 transition-all duration-200 ease-out ${
+            className={`p-3.5 rounded-2xl transition-all duration-150 ${
               isDragging
-                ? 'bg-black/[0.08] ring-1 ring-black/20 -translate-y-0.5 scale-[1.04]'
-                : 'bg-zinc-200/45 ring-1 ring-zinc-200/80 group-hover:bg-zinc-900/[0.06] group-hover:ring-zinc-300 group-hover:-translate-y-0.5 group-hover:scale-[1.03]'
+                ? 'bg-black text-white shadow-sm ring-4 ring-black/10'
+                : 'bg-white text-black border border-zinc-200 shadow-xs group-hover:border-zinc-400 group-hover:shadow-sm'
             }`}
           >
-            <div
-              className={`relative flex items-center justify-center rounded-2xl border transition-all duration-200 ease-out ${
-                queue.length > 0 ? 'w-12 h-12' : 'w-16 h-16'
-              } ${
-                isDragging
-                  ? 'bg-black border-black text-white shadow-[0_14px_28px_-6px_rgba(0,0,0,0.38)]'
-                  : 'bg-gradient-to-b from-white via-white to-zinc-100/80 border-zinc-200/90 text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_8px_20px_-6px_rgba(0,0,0,0.10)] group-hover:border-zinc-900 group-hover:shadow-[0_4px_12px_rgba(0,0,0,0.08),0_16px_30px_-8px_rgba(0,0,0,0.14)]'
-              }`}
-            >
-              {!isDragging && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-2.5 top-[1px] h-px rounded-full bg-white"
-                />
-              )}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 32 32"
-                fill="none"
-                className={queue.length > 0 ? 'w-6 h-6' : 'w-8 h-8'}
-              >
-                {/* Soft archive tray fill */}
-                <path
-                  d="M6.5 19.5h19v3.25A2.75 2.75 0 0 1 22.75 25.5H9.25a2.75 2.75 0 0 1-2.75-2.75V19.5Z"
-                  className="fill-current opacity-[0.08]"
-                />
-                {/* Archive tray base */}
-                <path
-                  d="M6.5 18.25v4.5A2.75 2.75 0 0 0 9.25 25.5h13.5a2.75 2.75 0 0 0 2.75-2.75v-4.5"
-                  stroke="currentColor"
-                  strokeWidth="1.85"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* Precision upload arrow */}
-                <g
-                  className={`transition-transform duration-200 ease-out ${
-                    isDragging ? '-translate-y-0.5' : 'group-hover:-translate-y-0.5'
-                  }`}
-                >
-                  <path
-                    d="M16 19.5V6.75"
-                    stroke="currentColor"
-                    strokeWidth="1.95"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M10.75 12 16 6.75 21.25 12"
-                    stroke="currentColor"
-                    strokeWidth="1.95"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              </svg>
-            </div>
+            <UploadCloud className={queue.length > 0 ? 'w-6 h-6' : 'w-7 h-7'} />
           </div>
 
           <div className="space-y-1">
