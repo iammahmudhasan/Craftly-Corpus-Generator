@@ -130,6 +130,9 @@ CREATE TABLE IF NOT EXISTS public.corpus_uploads (
   model_version TEXT NOT NULL DEFAULT 'v1.0',
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'completed', 'failed')),
   error_message TEXT,
+  is_trashed BOOLEAN NOT NULL DEFAULT false,
+  trashed_at TIMESTAMPTZ NULL,
+  trashed_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -143,6 +146,23 @@ ALTER TABLE public.corpus_uploads
 
 ALTER TABLE public.corpus_uploads
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS is_trashed BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS trashed_at TIMESTAMPTZ NULL;
+
+ALTER TABLE public.corpus_uploads
+  ADD COLUMN IF NOT EXISTS trashed_by UUID NULL REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE public.corpus_uploads
+  DROP CONSTRAINT IF EXISTS chk_corpus_uploads_trash_state;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_uploads_trash_state CHECK (
+    (is_trashed = false AND trashed_at IS NULL)
+    OR (is_trashed = true AND trashed_at IS NOT NULL)
+  );
 
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_200kb;
@@ -408,19 +428,28 @@ DROP INDEX IF EXISTS public.idx_corpus_uploads_published_seq;
 
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_batch_id
   ON public.corpus_uploads(batch_id);
-CREATE INDEX IF NOT EXISTS idx_corpus_uploads_uploaded_by_created_at
-  ON public.corpus_uploads(uploaded_by, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_uploaded_by_trash_created_at
+  ON public.corpus_uploads(uploaded_by, is_trashed, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_created_at ON public.corpus_uploads(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_created_at
+  ON public.corpus_uploads(created_at DESC)
+  WHERE is_trashed = false;
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_trashed_at
+  ON public.corpus_uploads(trashed_at DESC, created_at DESC)
+  WHERE is_trashed = true;
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_trashed_by
+  ON public.corpus_uploads(trashed_by)
+  WHERE trashed_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
   ON public.corpus_uploads(corpus_seq ASC, created_at ASC, id ASC)
-  WHERE corpus_seq IS NOT NULL AND status <> 'failed';
+  WHERE corpus_seq IS NOT NULL AND status <> 'failed' AND is_trashed = false;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_dataset_published_seq
   ON public.corpus_uploads(dataset_name, corpus_seq ASC)
-  WHERE corpus_seq IS NOT NULL AND status <> 'failed';
+  WHERE corpus_seq IS NOT NULL AND status <> 'failed' AND is_trashed = false;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_sha256
   ON public.corpus_uploads(sha256)
-  WHERE sha256 IS NOT NULL AND status <> 'failed';
+  WHERE sha256 IS NOT NULL AND status <> 'failed' AND is_trashed = false;
 
 -- Ensure least-privilege grants on corpus_uploads (RLS governs row access)
 REVOKE ALL ON public.corpus_uploads FROM PUBLIC, anon, authenticated;
@@ -469,7 +498,7 @@ CREATE POLICY "Contributors see own uploads and Admins see all"
     OR (select private.is_current_user_admin())
   );
 
--- Insert: Contributors can only insert uploads inside their own .zip storage path
+-- Insert: Contributors can only insert active uploads inside their own .zip storage path
 DROP POLICY IF EXISTS "Contributors can insert their own uploads" ON public.corpus_uploads;
 CREATE POLICY "Contributors can insert their own uploads"
   ON public.corpus_uploads
@@ -477,6 +506,8 @@ CREATE POLICY "Contributors can insert their own uploads"
   TO authenticated
   WITH CHECK (
     uploaded_by = (select auth.uid())
+    AND is_trashed = false
+    AND trashed_at IS NULL
     AND lower(split_part(storage_path, '/', 1)) = lower((select auth.uid())::text)
     AND storage_path !~ '(^|/)\.\.(/|$)'
     AND lower(storage_path) LIKE '%.zip'
@@ -1251,7 +1282,8 @@ BEGIN
 
   SELECT COUNT(*) INTO v_total_unindexed
   FROM public.corpus_uploads u
-  WHERE u.status <> 'failed'
+  WHERE u.is_trashed = false
+    AND u.status <> 'failed'
     AND u.corpus_seq IS NOT NULL
     AND u.corpus_seq >= 1
     AND NOT EXISTS (
@@ -1279,7 +1311,8 @@ BEGIN
       u.status,
       u.created_at
     FROM public.corpus_uploads u
-    WHERE u.status <> 'failed'
+    WHERE u.is_trashed = false
+      AND u.status <> 'failed'
       AND u.corpus_seq IS NOT NULL
       AND u.corpus_seq >= 1
       AND NOT EXISTS (
@@ -1446,18 +1479,24 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   WITH scoped AS (
-    SELECT corpus_seq, file_size_bytes, sha256, status
+    SELECT corpus_seq, file_size_bytes, sha256, status, is_trashed
     FROM public.corpus_uploads
     WHERE p_dataset_name IS NULL OR dataset_name = p_dataset_name
   ),
+  active_rows AS (
+    SELECT corpus_seq, file_size_bytes, sha256, status
+    FROM scoped
+    WHERE is_trashed = false
+  ),
   published AS (
     SELECT corpus_seq, file_size_bytes, sha256
-    FROM scoped
+    FROM active_rows
     WHERE status <> 'failed'
   )
   SELECT jsonb_build_object(
     'total_count', (SELECT COUNT(*)::BIGINT FROM published),
-    'failed_count', (SELECT COUNT(*)::BIGINT FROM scoped WHERE status = 'failed'),
+    'trashed_count', (SELECT COUNT(*)::BIGINT FROM scoped WHERE is_trashed = true),
+    'failed_count', (SELECT COUNT(*)::BIGINT FROM active_rows WHERE status = 'failed'),
     'indexed_seq_count', (SELECT COUNT(*)::BIGINT FROM published WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1),
     'duplicate_seq_count', COALESCE((
       SELECT SUM(cnt - 1)::BIGINT
@@ -1477,3 +1516,104 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_corpus_upload_stats(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_corpus_upload_stats(TEXT) TO service_role;
+
+-- Atomic batch Trash / Restore RPC (service_role only, invoked via corpus-upload Edge Function)
+CREATE OR REPLACE FUNCTION public.trash_corpus_uploads_batch(
+  p_upload_ids UUID[],
+  p_actor_id UUID DEFAULT NULL,
+  p_is_trashed BOOLEAN DEFAULT true
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_updated_ids UUID[] := ARRAY[]::UUID[];
+  v_updated_count INT := 0;
+  v_index_batches_updated INT := 0;
+BEGIN
+  IF p_upload_ids IS NULL OR COALESCE(array_length(p_upload_ids, 1), 0) = 0 THEN
+    RETURN jsonb_build_object(
+      'updated_ids', '[]'::jsonb,
+      'updated_count', 0,
+      'index_batches_updated_count', 0
+    );
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+
+  WITH updated_uploads AS (
+    UPDATE public.corpus_uploads u
+    SET
+      is_trashed = p_is_trashed,
+      trashed_at = CASE WHEN p_is_trashed THEN COALESCE(u.trashed_at, now()) ELSE NULL END,
+      trashed_by = CASE WHEN p_is_trashed THEN p_actor_id ELSE NULL END,
+      updated_at = now()
+    WHERE u.id = ANY(p_upload_ids)
+    RETURNING u.id, u.batch_id, u.corpus_seq, u.uploaded_by, u.storage_path
+  ),
+  updated_batches AS (
+    UPDATE public.corpus_index_batches b
+    SET indexed_active = NOT p_is_trashed
+    WHERE EXISTS (
+      SELECT 1
+      FROM updated_uploads u
+      WHERE (b.uploaded_by IS NULL OR b.uploaded_by = u.uploaded_by)
+        AND (
+          b.batch_id = u.batch_id::text
+          OR (u.corpus_seq IS NOT NULL AND b.published_corpus_seq = u.corpus_seq)
+          OR (
+            NULLIF(u.storage_path, '') IS NOT NULL
+            AND (
+              b.candidate_storage_path = u.storage_path
+              OR b.original_storage_path = u.storage_path
+            )
+          )
+        )
+    )
+    RETURNING b.batch_id
+  )
+  SELECT
+    COALESCE((SELECT array_agg(id) FROM updated_uploads), ARRAY[]::UUID[]),
+    (SELECT COUNT(*)::INT FROM updated_uploads),
+    (SELECT COUNT(*)::INT FROM updated_batches)
+  INTO v_updated_ids, v_updated_count, v_index_batches_updated;
+
+  IF v_index_batches_updated > 0 THEN
+    UPDATE public.corpus_reconciliation_state
+    SET
+      indexed_archives_count = (SELECT COUNT(*) FROM public.corpus_index_batches WHERE indexed_active = true),
+      last_reconciled_at = now()
+    WHERE id = 'primary';
+  END IF;
+
+  IF v_updated_count > 0 THEN
+    INSERT INTO public.corpus_intake_events (
+      batch_id,
+      event_type,
+      actor_id,
+      payload
+    )
+    VALUES (
+      NULL,
+      CASE WHEN p_is_trashed THEN 'uploads_trashed' ELSE 'uploads_restored' END,
+      p_actor_id,
+      jsonb_build_object(
+        'updated_count', v_updated_count,
+        'index_batches_updated_count', v_index_batches_updated,
+        'upload_ids', to_jsonb(v_updated_ids)
+      )
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'updated_ids', to_jsonb(v_updated_ids),
+    'updated_count', v_updated_count,
+    'index_batches_updated_count', v_index_batches_updated
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.trash_corpus_uploads_batch(UUID[], UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.trash_corpus_uploads_batch(UUID[], UUID, BOOLEAN) TO service_role;

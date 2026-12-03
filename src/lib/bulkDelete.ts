@@ -44,6 +44,18 @@ export interface UploadFilterCriteria {
   contributorIdFilter: string;
   statusFilter: string;
   datasetFilter: string;
+  trashView?: 'active' | 'trash';
+}
+
+export interface TrashBatchApiResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  isTrashed: boolean;
+  updatedIds: string[];
+  failedIds: string[];
+  updatedCount: number;
+  indexBatchesUpdatedCount?: number;
+  errors: { id: string; reason: string }[];
 }
 
 export interface DeleteBatchApiResponse {
@@ -82,8 +94,12 @@ export function filterUploadsForTable(
 ): CorpusUpload[] {
   const q = criteria.searchQuery.trim().toLowerCase();
   const normalizedQ = q.startsWith('#') ? q.slice(1) : q;
+  const wantTrashed = criteria.trashView === 'trash';
 
   return uploads.filter((u) => {
+    if (Boolean(u.is_trashed) !== wantTrashed) {
+      return false;
+    }
     if (criteria.contributorIdFilter !== 'all' && u.uploaded_by !== criteria.contributorIdFilter) {
       return false;
     }
@@ -236,24 +252,21 @@ export function toggleSelectAllVisible(
   return selectAllVisible(selectedIds, visibleIds);
 }
 
-export async function runChunkedDelete(
+async function executeChunkedLoop<
+  TBatch extends { failedIds?: string[]; errors?: { id: string; reason: string }[] }
+>(
   uploadIds: string[],
-  deleteBatchFn: (chunk: string[]) => Promise<DeleteBatchApiResponse>,
+  batchFn: (chunk: string[]) => Promise<TBatch>,
   options: {
     chunkSize?: number;
     signal?: AbortSignal;
-    onChunkComplete?: (chunkDeletedIds: string[], progress: ChunkedDeleteProgress) => void;
-  } = {}
-): Promise<DeleteBatchApiResponse> {
+    failureLabel: string;
+    onBatchProcessed: (res: TBatch, chunk: string[], state: { processed: number; total: number }) => void;
+    onBatchError: (chunk: string[], message: string, state: { processed: number; total: number }) => void;
+  }
+): Promise<{ cancelled: boolean }> {
   const chunks = chunkIds(uploadIds, options.chunkSize ?? DELETE_BATCH_SIZE);
   const total = chunks.reduce((sum, c) => sum + c.length, 0);
-
-  const deletedIds: string[] = [];
-  const failedIds: string[] = [];
-  const errors: { id: string; reason: string }[] = [];
-  let storageDeletedCount = 0;
-  let dbDeletedCount = 0;
-  let indexBatchesDeletedCount = 0;
   let processed = 0;
   let cancelled = false;
 
@@ -263,23 +276,9 @@ export async function runChunkedDelete(
       break;
     }
     try {
-      const res = await deleteBatchFn(chunk);
-      deletedIds.push(...(res.deletedIds || []));
-      failedIds.push(...(res.failedIds || []));
-      errors.push(...(res.errors || []));
-      storageDeletedCount += Number(res.storageDeletedCount || 0);
-      dbDeletedCount += Number(res.dbDeletedCount || 0);
-      indexBatchesDeletedCount += Number(res.indexBatchesDeletedCount || 0);
+      const res = await batchFn(chunk);
       processed += chunk.length;
-
-      options.onChunkComplete?.(res.deletedIds || [], {
-        processed,
-        total,
-        deletedCount: deletedIds.length,
-        failedCount: failedIds.length,
-        storageDeletedCount,
-        dbDeletedCount,
-      });
+      options.onBatchProcessed(res, chunk, { processed, total });
       if (options.signal?.aborted) {
         cancelled = true;
         break;
@@ -289,12 +288,121 @@ export async function runChunkedDelete(
         cancelled = true;
         break;
       }
-      const msg = err instanceof Error ? err.message : 'Batch delete request failed';
+      const msg = err instanceof Error ? err.message : options.failureLabel;
+      processed += chunk.length;
+      options.onBatchError(chunk, msg, { processed, total });
+    }
+  }
+
+  return { cancelled };
+}
+
+export async function runChunkedTrashAction(
+  uploadIds: string[],
+  trashBatchFn: (chunk: string[]) => Promise<TrashBatchApiResponse>,
+  options: {
+    isTrashed: boolean;
+    chunkSize?: number;
+    signal?: AbortSignal;
+    onChunkComplete?: (chunkUpdatedIds: string[], progress: ChunkedDeleteProgress) => void;
+  }
+): Promise<TrashBatchApiResponse> {
+  const updatedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: { id: string; reason: string }[] = [];
+  let updatedCount = 0;
+  let indexBatchesUpdatedCount = 0;
+
+  const { cancelled } = await executeChunkedLoop(uploadIds, trashBatchFn, {
+    chunkSize: options.chunkSize,
+    signal: options.signal,
+    failureLabel: 'Batch trash update request failed',
+    onBatchProcessed(res, _chunk, { processed, total }) {
+      const chunkUpdated = res.updatedIds || [];
+      updatedIds.push(...chunkUpdated);
+      failedIds.push(...(res.failedIds || []));
+      errors.push(...(res.errors || []));
+      updatedCount += Number(res.updatedCount || 0);
+      indexBatchesUpdatedCount += Number(res.indexBatchesUpdatedCount || 0);
+      options.onChunkComplete?.(chunkUpdated, {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+    onBatchError(chunk, msg, { processed, total }) {
       for (const id of chunk) {
         failedIds.push(id);
         errors.push({ id, reason: msg });
       }
-      processed += chunk.length;
+      options.onChunkComplete?.([], {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+  });
+
+  return {
+    ok: !cancelled && failedIds.length === 0,
+    cancelled,
+    isTrashed: options.isTrashed,
+    updatedIds,
+    failedIds,
+    updatedCount,
+    indexBatchesUpdatedCount,
+    errors,
+  };
+}
+
+export async function runChunkedDelete(
+  uploadIds: string[],
+  deleteBatchFn: (chunk: string[]) => Promise<DeleteBatchApiResponse>,
+  options: {
+    chunkSize?: number;
+    signal?: AbortSignal;
+    onChunkComplete?: (chunkDeletedIds: string[], progress: ChunkedDeleteProgress) => void;
+  } = {}
+): Promise<DeleteBatchApiResponse> {
+  const deletedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: { id: string; reason: string }[] = [];
+  let storageDeletedCount = 0;
+  let dbDeletedCount = 0;
+  let indexBatchesDeletedCount = 0;
+
+  const { cancelled } = await executeChunkedLoop(uploadIds, deleteBatchFn, {
+    chunkSize: options.chunkSize,
+    signal: options.signal,
+    failureLabel: 'Batch delete request failed',
+    onBatchProcessed(res, _chunk, { processed, total }) {
+      const chunkDeleted = res.deletedIds || [];
+      deletedIds.push(...chunkDeleted);
+      failedIds.push(...(res.failedIds || []));
+      errors.push(...(res.errors || []));
+      storageDeletedCount += Number(res.storageDeletedCount || 0);
+      dbDeletedCount += Number(res.dbDeletedCount || 0);
+      indexBatchesDeletedCount += Number(res.indexBatchesDeletedCount || 0);
+      options.onChunkComplete?.(chunkDeleted, {
+        processed,
+        total,
+        deletedCount: deletedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount,
+        dbDeletedCount,
+      });
+    },
+    onBatchError(chunk, msg, { processed, total }) {
+      for (const id of chunk) {
+        failedIds.push(id);
+        errors.push({ id, reason: msg });
+      }
       options.onChunkComplete?.([], {
         processed,
         total,
@@ -303,8 +411,8 @@ export async function runChunkedDelete(
         storageDeletedCount,
         dbDeletedCount,
       });
-    }
-  }
+    },
+  });
 
   return {
     ok: !cancelled && failedIds.length === 0,

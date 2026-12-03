@@ -26,6 +26,9 @@ export interface CorpusUpload {
   model_version: string;
   status: UploadStatus;
   error_message?: string | null;
+  is_trashed?: boolean;
+  trashed_at?: string | null;
+  trashed_by?: string | null;
   created_at: string;
   updated_at?: string;
   uploader_profile?: UserProfile | null;
@@ -87,6 +90,9 @@ export interface Database {
           model_version?: string;
           status?: UploadStatus;
           error_message?: string | null;
+          is_trashed?: boolean;
+          trashed_at?: string | null;
+          trashed_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -103,6 +109,9 @@ export interface Database {
           model_version?: string;
           status?: UploadStatus;
           error_message?: string | null;
+          is_trashed?: boolean;
+          trashed_at?: string | null;
+          trashed_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };

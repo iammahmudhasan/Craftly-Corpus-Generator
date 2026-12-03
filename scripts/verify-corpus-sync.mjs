@@ -2048,7 +2048,11 @@ async function runTests() {
       assert.equal(sqlDoc.includes('chk_corpus_uploads_storage_path_owner_zip'), true);
       assert.equal(sqlDoc.includes('get_corpus_upload_stats'), true);
       assert.equal(sqlDoc.includes('idx_corpus_uploads_batch_id'), true);
-      assert.equal(sqlDoc.includes('idx_corpus_uploads_uploaded_by_created_at'), true);
+      assert.equal(
+        sqlDoc.includes('idx_corpus_uploads_uploaded_by_trash_created_at') ||
+          sqlDoc.includes('idx_corpus_uploads_uploaded_by_created_at'),
+        true
+      );
       assert.equal(sqlDoc.includes('idx_corpus_uploads_dataset_published_seq'), true);
       assert.equal(sqlDoc.includes('idx_corpus_uploads_active_sha256'), true);
       assert.equal(sqlDoc.includes('idx_corpus_staging_uploaded_by'), true);
@@ -2091,6 +2095,143 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('handleCancelBulkDelete'), true);
     assert.equal(migrationSrc.includes('ADD COLUMN IF NOT EXISTS updated_at'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 22: Soft Delete (Trash), View Trash, Restore & Permanent Delete
+    // ------------------------------------------------------------------
+    const trashHandlerBundle = path.join(tempRoot, 'trash_handler.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/trash_handler.ts')],
+      outfile: trashHandlerBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const trashMod = await import(pathToFileURL(trashHandlerBundle).href);
+
+    const trashDbState = new Map([
+      [
+        'aaaa1111-1111-4111-8111-111111111101',
+        { id: 'aaaa1111-1111-4111-8111-111111111101', uploaded_by: contribA, storage_path: `${contribA}/a1.zip`, is_trashed: false },
+      ],
+      [
+        'bbbb2222-2222-4222-8222-222222222201',
+        { id: 'bbbb2222-2222-4222-8222-222222222201', uploaded_by: contribB, storage_path: `${contribB}/b1.zip`, is_trashed: false },
+      ],
+    ]);
+    let trashAdapterStorageRemoved = false;
+    const mockTrashAdapter = {
+      async fetchTargetUploads(ids) {
+        return ids.map((id) => trashDbState.get(id)).filter(Boolean);
+      },
+      async updateTrashState(ids, _actorId, isTrashed) {
+        for (const id of ids) {
+          const row = trashDbState.get(id);
+          if (row) row.is_trashed = isTrashed;
+        }
+        return { updatedIds: ids, updatedCount: ids.length, indexBatchesUpdatedCount: ids.length };
+      },
+    };
+
+    // Contributor A cannot trash Contributor B's archive
+    const forbiddenTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+      uploadIds: ['bbbb2222-2222-4222-8222-222222222201'],
+      callerUserId: contribA,
+      isAdmin: false,
+      isTrashed: true,
+    });
+    assert.equal(forbiddenTrash.httpStatus, 403);
+    assert.equal(trashDbState.get('bbbb2222-2222-4222-8222-222222222201').is_trashed, false);
+
+    // Contributor A moves own archive to Trash without touching Storage
+    const okTrash = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+      uploadIds: ['aaaa1111-1111-4111-8111-111111111101'],
+      callerUserId: contribA,
+      isAdmin: false,
+      isTrashed: true,
+    });
+    assert.equal(okTrash.httpStatus, 200);
+    assert.equal(okTrash.body.ok, true);
+    assert.equal(okTrash.body.isTrashed, true);
+    assert.equal(trashDbState.get('aaaa1111-1111-4111-8111-111111111101').is_trashed, true);
+    assert.equal(trashAdapterStorageRemoved, false);
+
+    // Admin can restore any user's archive back to active corpus
+    const adminRestore = await trashMod.runBatchTrashUploads(mockTrashAdapter, {
+      uploadIds: ['aaaa1111-1111-4111-8111-111111111101'],
+      callerUserId: contribB,
+      isAdmin: true,
+      isTrashed: false,
+    });
+    assert.equal(adminRestore.httpStatus, 200);
+    assert.equal(adminRestore.body.isTrashed, false);
+    assert.equal(trashDbState.get('aaaa1111-1111-4111-8111-111111111101').is_trashed, false);
+
+    // Frontend filtering cleanly separates Active vs Trash views & chunked trash supports cancellation
+    const mixedRecords = [
+      { ...syntheticUploads[0], is_trashed: false },
+      { ...syntheticUploads[1], is_trashed: true, trashed_at: '2026-12-03T12:00:00Z' },
+    ];
+    assert.equal(
+      bulkMod.filterUploadsForTable(mixedRecords, {
+        searchQuery: '',
+        contributorIdFilter: 'all',
+        statusFilter: 'all',
+        datasetFilter: 'all',
+        trashView: 'active',
+      }).length,
+      1
+    );
+    assert.equal(
+      bulkMod.filterUploadsForTable(mixedRecords, {
+        searchQuery: '',
+        contributorIdFilter: 'all',
+        statusFilter: 'all',
+        datasetFilter: 'all',
+        trashView: 'trash',
+      }).length,
+      1
+    );
+
+    const trashCancelCtl = new AbortController();
+    const trashChunkRes = await bulkMod.runChunkedTrashAction(
+      visibleIds.slice(0, 50),
+      async (chunk) => {
+        trashCancelCtl.abort();
+        return {
+          ok: true,
+          isTrashed: true,
+          updatedIds: chunk,
+          failedIds: [],
+          updatedCount: chunk.length,
+          indexBatchesUpdatedCount: chunk.length,
+          errors: [],
+        };
+      },
+      { isTrashed: true, chunkSize: 25, signal: trashCancelCtl.signal }
+    );
+    assert.equal(trashChunkRes.cancelled, true);
+    assert.equal(trashChunkRes.updatedIds.length, 25);
+
+    // Contract assertions across Trash migration, schema.sql, Edge Functions & UI
+    const trashMigrationSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261203220000_corpus_trash_workflow.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [schemaSrc, trashMigrationSrc]) {
+      assert.equal(sqlDoc.includes('is_trashed BOOLEAN NOT NULL DEFAULT false'), true);
+      assert.equal(sqlDoc.includes('trashed_at TIMESTAMPTZ NULL'), true);
+      assert.equal(sqlDoc.includes('chk_corpus_uploads_trash_state'), true);
+      assert.equal(sqlDoc.includes('trash_corpus_uploads_batch'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_trashed_at'), true);
+    }
+    assert.equal(corpusCliSrc.includes(".eq('is_trashed', false)"), true);
+    assert.equal(corpusApiSrc.includes('trashed_count'), true);
+    assert.equal(corpusUploadSrc.includes("action === 'trash' || action === 'restore'"), true);
+    assert.equal(uploadsTableSrc.includes('Move to Trash'), true);
+    assert.equal(uploadsTableSrc.includes('Restore ('), true);
+    assert.equal(uploadsTableSrc.includes('Delete Permanently'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2116,6 +2257,7 @@ async function runTests() {
           mobile_upload_memory_snapshot_verified: true,
           contributor_default_signup_and_password_reset_verified: true,
           security_and_query_hardening_verified: true,
+          trash_restore_and_permanent_delete_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -28,6 +28,10 @@ import {
   runBatchDeleteUploads,
 } from './delete_handler.ts';
 import {
+  runBatchTrashUploads,
+  type TrashHandlerAdapter,
+} from './trash_handler.ts';
+import {
   type CliKeyRecord,
   type CliKeysAdapter,
   copyOwnedCliKey,
@@ -239,9 +243,10 @@ async function inspectStorageAndUploads(
     storage_path: string;
     corpus_seq: number | null;
     status: string;
+    is_trashed?: boolean;
   }[]
 ) {
-  const publishedUploads = allUploads.filter((u) => u.status !== 'failed');
+  const publishedUploads = allUploads.filter((u) => u.status !== 'failed' && !u.is_trashed);
   const failedCount = allUploads.length - publishedUploads.length;
   const missingSeqCount = publishedUploads.filter(
     (u) => typeof u.corpus_seq !== 'number' || u.corpus_seq < 1
@@ -335,6 +340,7 @@ async function fetchUnindexedSlice(
     supabaseAdmin
       .from('corpus_uploads')
       .select('id', { count: 'exact', head: true })
+      .eq('is_trashed', false)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1),
@@ -359,6 +365,7 @@ async function fetchUnindexedSlice(
     let query = supabaseAdmin
       .from('corpus_uploads')
       .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status, created_at')
+      .eq('is_trashed', false)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1)
@@ -501,10 +508,10 @@ async function auditStorageAndIndexReadOnly(
   supabaseAdmin: any
 ): Promise<void> {
   const [allUploads, indexedBatches] = await Promise.all([
-    fetchAllRows<ReconcileUploadRow>((from, to) =>
+    fetchAllRows<ReconcileUploadRow & { is_trashed?: boolean }>((from, to) =>
       supabaseAdmin
         .from('corpus_uploads')
-        .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status, created_at')
+        .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status, is_trashed, created_at')
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
         .range(from, to)
@@ -523,7 +530,7 @@ async function auditStorageAndIndexReadOnly(
     ),
   ]);
 
-  const publishedUploads = allUploads.filter((u) => u.status !== 'failed');
+  const publishedUploads = allUploads.filter((u) => u.status !== 'failed' && !u.is_trashed);
   const storageAudit = await inspectStorageAndUploads(supabaseAdmin, allUploads);
 
   const indexedBySeq = new Set(
@@ -589,7 +596,11 @@ async function listContributorsSummary(
   const [profilesRes, uploadRows] = await Promise.all([
     supabaseAdmin.from('profiles').select('id, full_name, role, created_at'),
     fetchAllRows<{ uploaded_by: string | null; file_size_bytes: number | null }>((from, to) =>
-      supabaseAdmin.from('corpus_uploads').select('uploaded_by, file_size_bytes').range(from, to)
+      supabaseAdmin
+        .from('corpus_uploads')
+        .select('uploaded_by, file_size_bytes')
+        .eq('is_trashed', false)
+        .range(from, to)
     ),
   ]);
 
@@ -677,6 +688,44 @@ async function listContributorsSummary(
     if (b.upload_count !== a.upload_count) return b.upload_count - a.upload_count;
     return (a.full_name || a.email || a.id).localeCompare(b.full_name || b.email || b.id);
   });
+}
+
+function createSupabaseTrashAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): TrashHandlerAdapter {
+  return {
+    async fetchTargetUploads(uploadIds: string[]): Promise<DeleteTargetRow[]> {
+      const { data, error } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, uploaded_by, storage_path, original_filename')
+        .in('id', uploadIds);
+      if (error) {
+        throw new Error(error.message || 'Failed to query target uploads');
+      }
+      return (data ?? []) as DeleteTargetRow[];
+    },
+    async updateTrashState(uploadIds: string[], actorId: string, isTrashed: boolean) {
+      const { data, error } = await supabaseAdmin.rpc('trash_corpus_uploads_batch', {
+        p_upload_ids: uploadIds,
+        p_actor_id: actorId,
+        p_is_trashed: isTrashed,
+      });
+      if (error) {
+        throw new Error(error.message || 'Database trash update RPC failed');
+      }
+      const res = (data ?? {}) as {
+        updated_ids?: string[];
+        updated_count?: number;
+        index_batches_updated_count?: number;
+      };
+      return {
+        updatedIds: Array.isArray(res.updated_ids) ? res.updated_ids : [],
+        updatedCount: Number(res.updated_count || 0),
+        indexBatchesUpdatedCount: Number(res.index_batches_updated_count || 0),
+      };
+    },
+  };
 }
 
 function createSupabaseDeleteAdapter(
@@ -1091,6 +1140,36 @@ Deno.serve(async (req: Request): Promise<Response> => {
         keyId,
       });
       return jsonResponse(res.body, res.httpStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=trash|restore -> Move to Trash or Restore
+    // -------------------------------------------------------------------------
+    if (action === 'trash' || action === 'restore') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const uploadIds = bodyParams.uploadIds ?? bodyParams.upload_ids;
+      const result = await runBatchTrashUploads(createSupabaseTrashAdapter(supabaseAdmin), {
+        uploadIds,
+        callerUserId: caller.userId,
+        isAdmin: caller.isAdmin,
+        isTrashed: action === 'trash',
+      });
+      return jsonResponse(result.body, result.httpStatus);
     }
 
     // -------------------------------------------------------------------------

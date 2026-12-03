@@ -14,7 +14,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CORPUS_UPLOAD_SELECT_FIELDS =
-  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, created_at';
+  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, is_trashed, trashed_at, created_at';
 
 function isSafeStoragePath(storagePath: unknown): storagePath is string {
   if (typeof storagePath !== 'string') return false;
@@ -81,6 +81,8 @@ interface CorpusRow {
   file_size_bytes: number;
   sha256?: string | null;
   status: string;
+  is_trashed?: boolean;
+  trashed_at?: string | null;
   created_at: string;
 }
 
@@ -109,6 +111,8 @@ function serializeCorpusSummary(
     file_size_bytes: row.file_size_bytes,
     sha256: typeof row.sha256 === 'string' ? row.sha256 : null,
     status: row.status,
+    is_trashed: Boolean(row.is_trashed),
+    trashed_at: row.trashed_at ?? null,
     created_at: row.created_at,
   };
 }
@@ -481,6 +485,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Aggregate stats (prefer single-pass SQL RPC to avoid O(N) Edge JS row pagination)
     if (subPath === '/stats' || (!subPath && actionParam === 'stats')) {
       let totalCount = 0;
+      let trashedCount = 0;
       let indexedSeqCount = 0;
       let missingSha256Count = 0;
       let highestCorpusSeq: number | null = null;
@@ -497,6 +502,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!rpcStatsErr && rpcStats && typeof rpcStats === 'object') {
           const s = rpcStats as {
             total_count?: number;
+            trashed_count?: number;
             failed_count?: number;
             indexed_seq_count?: number;
             duplicate_seq_count?: number;
@@ -505,6 +511,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             total_size_bytes?: number;
           };
           totalCount = Number(s.total_count ?? 0);
+          trashedCount = Number(s.trashed_count ?? 0);
           failedCount = Number(s.failed_count ?? 0);
           indexedSeqCount = Number(s.indexed_seq_count ?? 0);
           duplicateSeqCount = Number(s.duplicate_seq_count ?? 0);
@@ -527,6 +534,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           let statsQuery = supabaseAdmin
             .from('corpus_uploads')
             .select('corpus_seq, file_size_bytes, sha256')
+            .eq('is_trashed', false)
             .neq('status', 'failed')
             .order('created_at', { ascending: true })
             .order('id', { ascending: true })
@@ -573,6 +581,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         let failedCountQuery = supabaseAdmin
           .from('corpus_uploads')
           .select('id', { count: 'exact', head: true })
+          .eq('is_trashed', false)
           .eq('status', 'failed');
         if (datasetName) {
           failedCountQuery = failedCountQuery.eq('dataset_name', datasetName);
@@ -636,6 +645,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       return jsonResponse({
         total_count: totalCount,
+        trashed_count: trashedCount,
         all_uploads_count: totalCount + failedCount,
         failed_count: failedCount,
         indexed_seq_count: indexedSeqCount,
@@ -649,7 +659,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    // List corpora
+    // List corpora (excludes trashed archives by default unless trashed=1 / include_trashed=1 is requested)
+    const trashedParam = url.searchParams.get('trashed')?.trim().toLowerCase() || '';
+    const includeTrashedParam = url.searchParams.get('include_trashed')?.trim().toLowerCase() || '';
+    const onlyTrashed = trashedParam === '1' || trashedParam === 'true';
+    const includeTrashed =
+      onlyTrashed || includeTrashedParam === '1' || includeTrashedParam === 'true';
+
     if (subPath === '/corpora' || (!subPath && actionParam === 'list')) {
       const contributorParam = url.searchParams.get('contributor')?.trim() || '';
       const orderParam = url.searchParams.get('order')?.trim().toLowerCase() || 'asc';
@@ -728,6 +744,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .order('corpus_seq', { ascending })
         .order('created_at', { ascending })
         .order('id', { ascending });
+
+      if (onlyTrashed) {
+        countQuery = countQuery.eq('is_trashed', true);
+        listQuery = listQuery.eq('is_trashed', true);
+      } else if (!includeTrashed) {
+        countQuery = countQuery.eq('is_trashed', false);
+        listQuery = listQuery.eq('is_trashed', false);
+      }
 
       if (datasetName) {
         countQuery = countQuery.eq('dataset_name', datasetName);
@@ -841,6 +865,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let targetQuery = supabaseAdmin
         .from('corpus_uploads')
         .select(CORPUS_UPLOAD_SELECT_FIELDS, { count: 'exact' })
+        .eq('is_trashed', false)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -862,6 +887,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let baselineQuery = supabaseAdmin
         .from('corpus_uploads')
         .select(CORPUS_UPLOAD_SELECT_FIELDS, { count: 'exact' })
+        .eq('is_trashed', false)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -966,6 +992,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1);
+
+    if (!includeTrashed) {
+      targetQuery = targetQuery.eq('is_trashed', false);
+    }
 
     if (subPath === '/corpora/latest' || (!subPath && actionParam === 'latest')) {
       if (datasetName) {

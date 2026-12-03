@@ -296,6 +296,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { count: unnumberedCount } = await supabaseAdmin
         .from('corpus_uploads')
         .select('id', { count: 'exact', head: true })
+        .eq('is_trashed', false)
         .neq('status', 'failed')
         .or('corpus_seq.is.null,corpus_seq.lt.1');
       if (typeof unnumberedCount === 'number' && unnumberedCount > 0) {
@@ -305,6 +306,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let countQuery = supabaseAdmin
         .from('corpus_uploads')
         .select('id', { count: 'exact', head: true })
+        .eq('is_trashed', false)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1);
@@ -323,6 +325,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
         .select(CORPUS_UPLOAD_SELECT_FIELDS)
+        .eq('is_trashed', false)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -404,6 +407,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let archiveQuery = supabaseAdmin
       .from('corpus_uploads')
       .select(CORPUS_UPLOAD_SELECT_FIELDS)
+      .eq('is_trashed', false)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1);

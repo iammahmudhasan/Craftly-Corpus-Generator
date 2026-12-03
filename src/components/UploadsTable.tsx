@@ -10,11 +10,13 @@ import {
   groupContributorsByRole,
   isAdminContributor,
   runChunkedDelete,
+  runChunkedTrashAction,
   toggleSelectAllVisible,
   toggleSingleSelection,
   type ChunkedDeleteProgress,
   type ContributorSummary,
   type DeleteBatchApiResponse,
+  type TrashBatchApiResponse,
 } from '../lib/bulkDelete';
 import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
 import { 
@@ -32,6 +34,7 @@ import {
   ArrowDown,
   X,
   Trash2,
+  RotateCcw,
   Users,
   ChevronDown,
   ShieldCheck
@@ -107,8 +110,11 @@ interface UploadTableRowProps {
   formattedSize: string;
   status: UploadStatus;
   isAdmin: boolean;
+  isTrashView: boolean;
   dateLabel: string;
   timeLabel: string;
+  trashedDateLabel: string | null;
+  trashedTimeLabel: string | null;
   isSelected: boolean;
   isCopied: boolean;
   isDownloading: boolean;
@@ -118,6 +124,9 @@ interface UploadTableRowProps {
   onCopyBatchId: (batchId: string, copyKey: string) => void;
   onUpdateStatus: (id: string, nextStatus: UploadStatus) => void;
   onDownload: (id: string, storagePath: string, originalFilename: string) => void;
+  onMoveToTrash: (id: string) => void;
+  onRestore: (id: string) => void;
+  onDeleteForeverSingle: (id: string) => void;
 }
 
 const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
@@ -135,8 +144,11 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   formattedSize,
   status,
   isAdmin,
+  isTrashView,
   dateLabel,
   timeLabel,
+  trashedDateLabel,
+  trashedTimeLabel,
   isSelected,
   isCopied,
   isDownloading,
@@ -146,6 +158,9 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   onCopyBatchId,
   onUpdateStatus,
   onDownload,
+  onMoveToTrash,
+  onRestore,
+  onDeleteForeverSingle,
 }) {
   return (
     <tr
@@ -280,31 +295,83 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
 
       {/* Timestamp */}
       <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
-        {dateLabel}{' '}
-        <span className="text-zinc-500">{timeLabel}</span>
+        {isTrashView && trashedDateLabel ? (
+          <div>
+            <div>
+              Trashed {trashedDateLabel}{' '}
+              <span className="text-zinc-500">{trashedTimeLabel}</span>
+            </div>
+            <div className="text-[10px] text-zinc-500">
+              Uploaded {dateLabel} {timeLabel}
+            </div>
+          </div>
+        ) : (
+          <>
+            {dateLabel}{' '}
+            <span className="text-zinc-500">{timeLabel}</span>
+          </>
+        )}
       </td>
 
-      {/* Actions: Download ZIP */}
+      {/* Actions: Download ZIP + Trash / Restore / Delete Forever */}
       <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
-        <button
-          type="button"
-          onClick={() => onDownload(id, storagePath, originalFilename)}
-          disabled={isDownloading}
-          className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-          title="Generate 60-second signed URL and download"
-        >
-          {isDownloading ? (
+        <div className="inline-flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => onDownload(id, storagePath, originalFilename)}
+            disabled={isDownloading}
+            className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            title="Generate 60-second signed URL and download"
+          >
+            {isDownloading ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin text-white" />
+                <span>Signing...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3 h-3 text-white" />
+                <span>Download ZIP</span>
+              </>
+            )}
+          </button>
+
+          {isTrashView ? (
             <>
-              <Loader2 className="w-3 h-3 animate-spin text-white" />
-              <span>Signing...</span>
+              <button
+                type="button"
+                onClick={() => onRestore(id)}
+                disabled={isDeleteDisabled}
+                className="inline-flex items-center space-x-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black disabled:opacity-50 transition-colors"
+                title="Restore archive back to active corpus"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Restore</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteForeverSingle(id)}
+                disabled={isDeleteDisabled}
+                className="p-1.5 rounded-lg border border-red-200 hover:border-red-500 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 disabled:opacity-50 transition-colors"
+                title="Delete permanently from Storage & Database"
+                aria-label={`Delete ${originalFilename} permanently`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </>
           ) : (
-            <>
-              <Download className="w-3 h-3 text-white" />
-              <span>Download ZIP</span>
-            </>
+            <button
+              type="button"
+              onClick={() => onMoveToTrash(id)}
+              disabled={isDeleteDisabled}
+              className="p-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-zinc-600 hover:text-black disabled:opacity-50 transition-colors"
+              title="Move archive to Trash"
+              aria-label={`Move ${originalFilename} to Trash`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           )}
-        </button>
+        </div>
       </td>
     </tr>
   );
@@ -331,7 +398,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
-  // Filtering & search states
+  // Filtering, view scope (active vs trash) & search states
+  const [viewScope, setViewScope] = useState<'active' | 'trash'>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [contributorFilter, setContributorFilter] = useState<string>('all');
@@ -340,10 +408,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [contributors, setContributors] = useState<ContributorSummary[]>([]);
   const [isContributorMenuOpen, setIsContributorMenuOpen] = useState(false);
 
-  // Bulk / selective delete states
+  // Bulk / selective trash, restore & permanent delete states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
+  const [pendingPermanentDeleteIds, setPendingPermanentDeleteIds] = useState<string[] | null>(null);
   const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
+  const [bulkActionMode, setBulkActionMode] = useState<'trash' | 'restore' | 'delete' | null>(null);
   const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -452,7 +521,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         let query = supabase
           .from('corpus_uploads')
           .select(
-            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, created_at'
+            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, created_at'
           )
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
@@ -858,6 +927,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         formattedSize: string;
         dateLabel: string;
         timeLabel: string;
+        trashedDateLabel: string | null;
+        trashedTimeLabel: string | null;
       }
     >();
     const chronological = [...uploads].sort(
@@ -871,15 +942,28 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         item.uploader_profile?.email ||
         `User ${item.uploaded_by.slice(0, 8)}`;
       const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
+      const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
       map.set(item.id, {
         serialNumber,
         uploaderName,
         formattedSize: formatBytes(item.file_size_bytes),
         dateLabel,
         timeLabel,
+        trashedDateLabel: trashedFmt?.dateLabel ?? null,
+        trashedTimeLabel: trashedFmt?.timeLabel ?? null,
       });
     });
     return map;
+  }, [uploads]);
+
+  const { activeCount, trashedCount } = useMemo(() => {
+    let active = 0;
+    let trashed = 0;
+    for (const u of uploads) {
+      if (u.is_trashed) trashed += 1;
+      else active += 1;
+    }
+    return { activeCount: active, trashedCount: trashed };
   }, [uploads]);
 
   const serialById = useMemo(() => {
@@ -890,23 +974,39 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return map;
   }, [uploadDisplayById]);
 
-  const filteredUploads = useMemo(
-    () =>
-      filterUploadsForTable(uploads, {
-        searchQuery: deferredSearchQuery,
-        contributorIdFilter: isAdmin && !adminFilterMineOnly ? contributorFilter : 'all',
-        statusFilter,
-        datasetFilter,
-      }),
-    [uploads, deferredSearchQuery, isAdmin, adminFilterMineOnly, contributorFilter, statusFilter, datasetFilter]
-  );
+  const filteredUploads = useMemo(() => {
+    const matched = filterUploadsForTable(uploads, {
+      searchQuery: deferredSearchQuery,
+      contributorIdFilter: isAdmin && !adminFilterMineOnly ? contributorFilter : 'all',
+      statusFilter,
+      datasetFilter,
+      trashView: viewScope,
+    });
+    if (viewScope === 'trash') {
+      return [...matched].sort((a, b) => {
+        const ta = a.trashed_at ? Date.parse(a.trashed_at) : Date.parse(a.created_at);
+        const tb = b.trashed_at ? Date.parse(b.trashed_at) : Date.parse(b.created_at);
+        return tb - ta;
+      });
+    }
+    return matched;
+  }, [
+    uploads,
+    deferredSearchQuery,
+    isAdmin,
+    adminFilterMineOnly,
+    contributorFilter,
+    statusFilter,
+    datasetFilter,
+    viewScope,
+  ]);
 
   useEffect(() => {
     if (tableContainerRef.current) {
       tableContainerRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly]);
+  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, viewScope]);
 
   const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
   const { visibleSelectedCount, allVisibleSelected } = useMemo(
@@ -921,12 +1021,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   }, [visibleSelectedCount, allVisibleSelected]);
 
-  // Only aggregate contributor breakdown when the delete confirmation dialog is open
+  // Only aggregate contributor breakdown when the permanent delete confirmation dialog is open
   const selectedContributorBreakdown = useMemo(() => {
-    if (!isConfirmDeleteOpen || selectedIds.size === 0) return [];
+    if (!pendingPermanentDeleteIds || pendingPermanentDeleteIds.length === 0) return [];
+    const targetSet = new Set(pendingPermanentDeleteIds);
     const counts = new Map<string, { label: string; count: number }>();
     for (const u of uploads) {
-      if (!selectedIds.has(u.id)) continue;
+      if (!targetSet.has(u.id)) continue;
       const label =
         uploadDisplayById.get(u.id)?.uploaderName || `User ${u.uploaded_by.slice(0, 8)}`;
       const prev = counts.get(u.uploaded_by) ?? { label, count: 0 };
@@ -934,7 +1035,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       counts.set(u.uploaded_by, prev);
     }
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
-  }, [isConfirmDeleteOpen, uploads, selectedIds, uploadDisplayById]);
+  }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
+
+  const handleSwitchViewScope = useCallback((nextScope: 'active' | 'trash') => {
+    setViewScope(nextScope);
+    setSelectedIds(new Set());
+  }, []);
 
   const handleToggleSelectAllVisible = useCallback(() => {
     setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
@@ -993,13 +1099,170 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     deleteAbortRef.current?.abort();
   };
 
+  const runTrashOrRestoreIds = useCallback(
+    async (targetIds: string[], isTrashed: boolean) => {
+      if (targetIds.length === 0 || deleteProgress) return;
+
+      const controller = new AbortController();
+      deleteAbortRef.current = controller;
+      setBulkActionMode(isTrashed ? 'trash' : 'restore');
+      setIsCancellingDelete(false);
+      setErrorMessage(null);
+      setDeleteSuccessMessage(null);
+      setDeleteProgress({
+        processed: 0,
+        total: targetIds.length,
+        deletedCount: 0,
+        failedCount: 0,
+        storageDeletedCount: 0,
+        dbDeletedCount: 0,
+      });
+
+      try {
+        if (!supabaseUrl) {
+          throw new Error('Supabase URL is not configured.');
+        }
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (sessionErr || !accessToken) {
+          throw new Error('Your session has expired. Please sign in again.');
+        }
+
+        const actionName = isTrashed ? 'trash' : 'restore';
+        const nowIso = new Date().toISOString();
+        const summary = await runChunkedTrashAction(
+          targetIds,
+          async (chunk) => {
+            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=${actionName}`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ uploadIds: chunk }),
+            });
+            const payload = (await res.json().catch(() => ({}))) as Partial<TrashBatchApiResponse> & {
+              error?: string;
+            };
+            if (!res.ok) {
+              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
+            }
+            return {
+              ok: Boolean(payload.ok),
+              isTrashed,
+              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
+              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
+              updatedCount: Number(payload.updatedCount || 0),
+              indexBatchesUpdatedCount: Number(payload.indexBatchesUpdatedCount || 0),
+              errors: Array.isArray(payload.errors) ? payload.errors : [],
+            };
+          },
+          {
+            isTrashed,
+            chunkSize: DELETE_BATCH_SIZE,
+            signal: controller.signal,
+            onChunkComplete: (chunkUpdatedIds, progress) => {
+              setDeleteProgress(progress);
+              if (chunkUpdatedIds.length > 0) {
+                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
+                setUploads((prev) =>
+                  prev.map((u) =>
+                    updatedSet.has(u.id.toLowerCase())
+                      ? {
+                          ...u,
+                          is_trashed: isTrashed,
+                          trashed_at: isTrashed ? nowIso : null,
+                          trashed_by: isTrashed ? user?.id ?? null : null,
+                        }
+                      : u
+                  )
+                );
+                setSelectedIds((prev) => {
+                  if (prev.size === 0) return prev;
+                  let next: Set<string> | null = null;
+                  for (const id of prev) {
+                    if (updatedSet.has(id.toLowerCase())) {
+                      if (!next) next = new Set(prev);
+                      next.delete(id);
+                    }
+                  }
+                  return next ?? prev;
+                });
+              }
+            },
+          }
+        );
+
+        const count = summary.updatedIds.length;
+        if (summary.cancelled) {
+          setDeleteSuccessMessage(
+            count > 0
+              ? `Cancelled after ${isTrashed ? 'moving' : 'restoring'} ${count} archive${count === 1 ? '' : 's'} ${isTrashed ? 'to Trash' : 'back to Active Corpus'}.`
+              : `${isTrashed ? 'Move to Trash' : 'Restore'} cancelled.`
+          );
+        } else if (count > 0) {
+          setDeleteSuccessMessage(
+            isTrashed
+              ? `Moved ${count} archive${count === 1 ? '' : 's'} to Trash. Storage .zip files remain preserved for review or restore.`
+              : `Restored ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
+          );
+        }
+        if (summary.failedIds.length > 0) {
+          const previewErrors = summary.errors
+            .slice(0, 3)
+            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
+            .join('; ');
+          setErrorMessage(
+            `Failed to ${isTrashed ? 'move to Trash' : 'restore'} ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
+          );
+        }
+
+        await fetchUploads();
+      } catch (err) {
+        console.error('Trash/Restore error:', err);
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : `Failed to ${isTrashed ? 'move to Trash' : 'restore'} archives.`
+        );
+      } finally {
+        if (deleteAbortRef.current === controller) {
+          deleteAbortRef.current = null;
+        }
+        setDeleteProgress(null);
+        setBulkActionMode(null);
+        setIsCancellingDelete(false);
+      }
+    },
+    [deleteProgress, fetchUploads, user]
+  );
+
+  const handleMoveSingleToTrash = useCallback(
+    (id: string) => {
+      void runTrashOrRestoreIds([id], true);
+    },
+    [runTrashOrRestoreIds]
+  );
+
+  const handleRestoreSingle = useCallback(
+    (id: string) => {
+      void runTrashOrRestoreIds([id], false);
+    },
+    [runTrashOrRestoreIds]
+  );
+
+  const handleDeleteForeverSingle = useCallback((id: string) => {
+    setPendingPermanentDeleteIds([id]);
+  }, []);
+
   const handleConfirmBulkDelete = async () => {
-    const targetIds = Array.from(selectedIds);
+    const targetIds = pendingPermanentDeleteIds ?? Array.from(selectedIds);
     if (targetIds.length === 0 || deleteProgress) return;
 
     const controller = new AbortController();
     deleteAbortRef.current = controller;
-    setIsConfirmDeleteOpen(false);
+    setPendingPermanentDeleteIds(null);
+    setBulkActionMode('delete');
     setIsCancellingDelete(false);
     setErrorMessage(null);
     setDeleteSuccessMessage(null);
@@ -1076,12 +1339,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       if (summary.cancelled) {
         setDeleteSuccessMessage(
           summary.deletedIds.length > 0
-            ? `Cancelled bulk delete after removing ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
-            : 'Bulk delete cancelled.'
+            ? `Cancelled permanent deletion after removing ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
+            : 'Permanent deletion cancelled.'
         );
       } else if (summary.deletedIds.length > 0) {
         setDeleteSuccessMessage(
-          `Deleted ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
+          `Permanently deleted ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
         );
       }
       if (summary.failedIds.length > 0) {
@@ -1103,6 +1366,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         deleteAbortRef.current = null;
       }
       setDeleteProgress(null);
+      setBulkActionMode(null);
       setIsCancellingDelete(false);
     }
   };
@@ -1116,14 +1380,45 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
-                {isAdmin && !adminFilterMineOnly ? 'Corpus Archives — Admin Oversight' : 'My Upload History'}
+                {viewScope === 'trash'
+                  ? 'Trash — Trashed Corpus Archives'
+                  : isAdmin && !adminFilterMineOnly
+                  ? 'Corpus Archives — Admin Oversight'
+                  : 'My Upload History'}
               </h2>
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
                 {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
               </span>
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-zinc-100 border border-zinc-200 ml-1">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchViewScope('active')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    viewScope === 'active'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  Active ({activeCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchViewScope('trash')}
+                  className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    viewScope === 'trash'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Trash ({trashedCount})</span>
+                </button>
+              </div>
             </div>
             <p className="text-xs text-zinc-600 mt-1">
-              {isAdmin && !adminFilterMineOnly
+              {viewScope === 'trash'
+                ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect or fix examples, Restore to active, or Delete Permanently.'
+                : isAdmin && !adminFilterMineOnly
                 ? 'Showing all team contributor uploads across the organization with signed download links.'
                 : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
             </p>
@@ -1450,26 +1745,51 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </>
             ) : (
               <span className="text-[11px] text-zinc-500">
-                Select individual archives or click Select All to bulk delete from Storage &amp; Database.
+                {viewScope === 'trash'
+                  ? 'Select archives to Restore back to active corpus or Delete Permanently.'
+                  : 'Select individual archives or click Select All to move archives to Trash.'}
               </span>
             )}
           </div>
 
           {selectedIds.size > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsConfirmDeleteOpen(true)}
-              disabled={Boolean(deleteProgress)}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-              <span>Delete Selected ({selectedIds.size})</span>
-            </button>
+            viewScope === 'trash' ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), false)}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
+                  <span>Restore ({selectedIds.size})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingPermanentDeleteIds(Array.from(selectedIds))}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Delete Permanently ({selectedIds.size})</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
+                disabled={Boolean(deleteProgress)}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+                <span>Move to Trash ({selectedIds.size})</span>
+              </button>
+            )
           )}
         </div>
       )}
 
-      {/* Bulk delete progress bar */}
+      {/* Bulk action progress bar (Move to Trash / Restore / Permanent Delete) */}
       {deleteProgress && (
         <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-700">
@@ -1478,12 +1798,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span>
                 {isCancellingDelete
                   ? `Cancelling after current batch (${deleteProgress.processed} / ${deleteProgress.total})...`
+                  : bulkActionMode === 'trash'
+                  ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
+                  : bulkActionMode === 'restore'
+                  ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
                   : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
               </span>
             </span>
             <div className="flex items-center gap-3">
               <span className="font-bold text-black">
-                Storage: {deleteProgress.storageDeletedCount} • DB: {deleteProgress.dbDeletedCount}
+                {bulkActionMode === 'delete'
+                  ? `Storage: ${deleteProgress.storageDeletedCount} • DB: ${deleteProgress.dbDeletedCount}`
+                  : `Updated: ${deleteProgress.dbDeletedCount}`}
                 {deleteProgress.failedCount > 0 ? ` • Failed: ${deleteProgress.failedCount}` : ''}
               </span>
               <button
@@ -1590,9 +1916,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="py-12 text-center text-zinc-500">
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
-                    <p className="font-medium text-zinc-700">No corpus archives found</p>
+                    <p className="font-medium text-zinc-700">
+                      {viewScope === 'trash' ? 'Trash is empty' : 'No corpus archives found'}
+                    </p>
                     <p className="text-[11px] text-zinc-500">
-                      Upload your first <code className="text-black font-mono bg-zinc-100 px-1 rounded">corpus.zip</code> using the zone above.
+                      {viewScope === 'trash' ? (
+                        'Trashed corpus .zip archives appear here until restored or deleted permanently.'
+                      ) : (
+                        <>
+                          Upload your first{' '}
+                          <code className="text-black font-mono bg-zinc-100 px-1 rounded">corpus.zip</code>{' '}
+                          using the zone above.
+                        </>
+                      )}
                     </p>
                   </div>
                 </td>
@@ -1628,8 +1964,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       formattedSize={display?.formattedSize || formatBytes(upload.file_size_bytes)}
                       status={upload.status}
                       isAdmin={isAdmin}
+                      isTrashView={viewScope === 'trash'}
                       dateLabel={display?.dateLabel || ''}
                       timeLabel={display?.timeLabel || ''}
+                      trashedDateLabel={display?.trashedDateLabel ?? null}
+                      trashedTimeLabel={display?.trashedTimeLabel ?? null}
                       isSelected={selectedIds.has(upload.id)}
                       isCopied={copiedId === `batch-${upload.id}`}
                       isDownloading={downloadingId === upload.id}
@@ -1639,6 +1978,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       onCopyBatchId={handleCopy}
                       onUpdateStatus={handleUpdateStatus}
                       onDownload={handleDownloadRow}
+                      onMoveToTrash={handleMoveSingleToTrash}
+                      onRestore={handleRestoreSingle}
+                      onDeleteForeverSingle={handleDeleteForeverSingle}
                     />
                   );
                 })}
@@ -1653,8 +1995,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </table>
       </div>
 
-      {/* Destructive Delete Confirmation Modal */}
-      {isConfirmDeleteOpen && (
+      {/* Destructive Permanent Delete Confirmation Modal */}
+      {pendingPermanentDeleteIds && pendingPermanentDeleteIds.length > 0 && (
         <div
           className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
           role="dialog"
@@ -1671,8 +2013,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   id="confirm-bulk-delete-title"
                   className="text-base font-bold text-black"
                 >
-                  Permanently Delete {selectedIds.size} Archive
-                  {selectedIds.size === 1 ? '' : 's'}?
+                  Permanently Delete {pendingPermanentDeleteIds.length} Archive
+                  {pendingPermanentDeleteIds.length === 1 ? '' : 's'}?
                 </h3>
                 <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
                   This will permanently remove the selected{' '}
@@ -1708,7 +2050,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200">
               <button
                 type="button"
-                onClick={() => setIsConfirmDeleteOpen(false)}
+                onClick={() => setPendingPermanentDeleteIds(null)}
                 className="px-3.5 py-2 rounded-lg border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
               >
                 Cancel
@@ -1720,7 +2062,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5 text-white" />
                 <span>
-                  Delete {selectedIds.size} Permanently
+                  Delete {pendingPermanentDeleteIds.length} Permanently
                 </span>
               </button>
             </div>

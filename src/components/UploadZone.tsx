@@ -237,6 +237,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               .from('corpus_uploads')
               .select('sha256')
               .in('sha256', hashChunk)
+              .eq('is_trashed', false)
               .neq('status', 'failed'),
             5000,
             'Preflight duplicate check timed out'
