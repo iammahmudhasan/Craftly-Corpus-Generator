@@ -1034,6 +1034,195 @@ async function runTests() {
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');
 
+    // 13. Verify contributor filtering, Select All / single selection, and 500-item chunked delete helper
+    const bulkDeleteBundle = path.join(tempRoot, 'bulkDelete.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/bulkDelete.ts')],
+      outfile: bulkDeleteBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const bulkMod = await import(pathToFileURL(bulkDeleteBundle).href);
+
+    const contribA = '11111111-1111-4111-8111-111111111111';
+    const contribB = '22222222-2222-4222-8222-222222222222';
+    const syntheticUploads = [
+      ...Array.from({ length: 500 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        corpus_seq: i + 1,
+        batch_id: `aaaaaaaa-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        uploaded_by: contribA,
+        original_filename: `corpus_${i + 1}.zip`,
+        storage_path: `${contribA}/corpus_${i + 1}.zip`,
+        file_size_bytes: 50000 + i,
+        sha256: `sha_a_${i + 1}`,
+        mime_type: 'application/zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'queued',
+        created_at: '2026-12-03T00:00:00Z',
+        uploader_profile: {
+          id: contribA,
+          email: 'mahin@example.com',
+          full_name: 'Mushfiqur Rahman',
+          role: 'contributor',
+        },
+      })),
+      {
+        id: '99999999-9999-4999-8999-999999999999',
+        corpus_seq: 501,
+        batch_id: 'bbbbbbbb-0000-4000-8000-000000000501',
+        uploaded_by: contribB,
+        original_filename: 'other_user.zip',
+        storage_path: `${contribB}/other_user.zip`,
+        file_size_bytes: 42000,
+        sha256: 'sha_b_1',
+        mime_type: 'application/zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'queued',
+        created_at: '2026-12-03T00:00:00Z',
+        uploader_profile: {
+          id: contribB,
+          email: 'other@example.com',
+          full_name: 'Other Contributor',
+          role: 'contributor',
+        },
+      },
+    ];
+
+    const byEmail = bulkMod.filterUploadsForTable(syntheticUploads, {
+      searchQuery: 'mahin@example.com',
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+    });
+    assert.equal(byEmail.length, 500);
+
+    const byUserId = bulkMod.filterUploadsForTable(syntheticUploads, {
+      searchQuery: contribB,
+      contributorIdFilter: 'all',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+    });
+    assert.equal(byUserId.length, 1);
+
+    const visibleIds = byEmail.map((u) => u.id);
+    let selected = bulkMod.toggleSelectAllVisible(new Set(), visibleIds);
+    assert.equal(selected.size, 500);
+    assert.equal(bulkMod.areAllVisibleSelected(selected, visibleIds), true);
+
+    selected = bulkMod.toggleSingleSelection(selected, visibleIds[0]);
+    assert.equal(selected.size, 499);
+    assert.equal(bulkMod.areAllVisibleSelected(selected, visibleIds), false);
+
+    selected = bulkMod.toggleSingleSelection(selected, visibleIds[0]);
+    assert.equal(selected.size, 500);
+
+    const chunks500 = bulkMod.chunkIds(Array.from(selected), 25);
+    assert.equal(chunks500.length, 20);
+    assert.equal(chunks500[0].length, 25);
+
+    const failTarget = visibleIds[17];
+    const progressSnapshots = [];
+    const chunkedSummary = await bulkMod.runChunkedDelete(
+      Array.from(selected),
+      async (chunk) => {
+        const failedIds = chunk.includes(failTarget) ? [failTarget] : [];
+        const deletedIds = chunk.filter((id) => id !== failTarget);
+        return {
+          ok: failedIds.length === 0,
+          deletedIds,
+          failedIds,
+          storageDeletedCount: deletedIds.length,
+          dbDeletedCount: deletedIds.length,
+          indexBatchesDeletedCount: deletedIds.length,
+          errors: failedIds.map((id) => ({ id, reason: 'Simulated storage error' })),
+        };
+      },
+      {
+        chunkSize: 25,
+        onChunkComplete: (_chunkDeleted, progress) => progressSnapshots.push(progress),
+      }
+    );
+    assert.equal(chunkedSummary.deletedIds.length, 499);
+    assert.deepEqual(chunkedSummary.failedIds, [failTarget]);
+    assert.equal(chunkedSummary.storageDeletedCount, 499);
+    assert.equal(chunkedSummary.dbDeletedCount, 499);
+    assert.equal(progressSnapshots.at(-1).processed, 500);
+
+    // 14. Verify Edge Function delete_handler.ts (auth, 404 tolerance, partial storage failure isolation)
+    const deleteHandlerBundle = path.join(tempRoot, 'delete_handler.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/delete_handler.ts')],
+      outfile: deleteHandlerBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const deleteMod = await import(pathToFileURL(deleteHandlerBundle).href);
+
+    const mockRows = [
+      { id: '11111111-1111-4111-8111-111111111101', uploaded_by: contribA, storage_path: `${contribA}/a1.zip` },
+      { id: '11111111-1111-4111-8111-111111111102', uploaded_by: contribA, storage_path: `${contribA}/missing404.zip` },
+      { id: '11111111-1111-4111-8111-111111111103', uploaded_by: contribA, storage_path: `${contribA}/boom.zip` },
+      { id: '22222222-2222-4222-8222-222222222201', uploaded_by: contribB, storage_path: `${contribB}/b1.zip` },
+    ];
+    let dbDeletedRecorded = [];
+    const mockAdapter = {
+      async fetchTargetUploads(ids) {
+        return mockRows.filter((r) => ids.includes(r.id));
+      },
+      async removeStorageObjects(paths) {
+        if (paths.length > 1 && paths.some((p) => p.endsWith('boom.zip'))) {
+          return { removedCount: 0, error: 'Batch storage failure' };
+        }
+        if (paths[0].endsWith('boom.zip')) {
+          return { removedCount: 0, error: 'Permission denied on object' };
+        }
+        if (paths[0].endsWith('missing404.zip')) {
+          return { removedCount: 0, error: 'Object not found (404)' };
+        }
+        return { removedCount: paths.length, error: null };
+      },
+      async deleteDbUploads(ids) {
+        dbDeletedRecorded = ids;
+        return { deletedIds: ids, dbDeletedCount: ids.length, indexBatchesDeletedCount: ids.length };
+      },
+    };
+
+    // Non-admin cannot delete another contributor's upload
+    const forbiddenDel = await deleteMod.runBatchDeleteUploads(mockAdapter, {
+      uploadIds: ['22222222-2222-4222-8222-222222222201'],
+      callerUserId: contribA,
+      isAdmin: false,
+    });
+    assert.equal(forbiddenDel.httpStatus, 403);
+    assert.equal(dbDeletedRecorded.length, 0);
+
+    // Admin batch delete isolates boom.zip, tolerates 404 on missing404.zip, and treats already-deleted ID idempotently
+    const adminDel = await deleteMod.runBatchDeleteUploads(mockAdapter, {
+      uploadIds: [
+        '11111111-1111-4111-8111-111111111101',
+        '11111111-1111-4111-8111-111111111102',
+        '11111111-1111-4111-8111-111111111103',
+        '33333333-3333-4333-8333-333333333333',
+      ],
+      callerUserId: contribB,
+      isAdmin: true,
+    });
+    assert.equal(adminDel.httpStatus, 200);
+    assert.equal(adminDel.body.ok, false);
+    assert.deepEqual(adminDel.body.failedIds, ['11111111-1111-4111-8111-111111111103']);
+    assert.equal(adminDel.body.dbDeletedCount, 2);
+    assert.equal(adminDel.body.storageDeletedCount, 1);
+    assert.equal(adminDel.body.deletedIds.includes('11111111-1111-4111-8111-111111111101'), true);
+    assert.equal(adminDel.body.deletedIds.includes('11111111-1111-4111-8111-111111111102'), true);
+    assert.equal(adminDel.body.deletedIds.includes('33333333-3333-4333-8333-333333333333'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -1049,6 +1238,8 @@ async function runTests() {
           reconcile_timed_out_early_processed: timedRes.processed_count,
           large_zip_inflate_bytes: bigPayload.length,
           content_hash_dedupe_verified: true,
+          bulk_delete_500_chunking_verified: true,
+          delete_handler_isolation_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

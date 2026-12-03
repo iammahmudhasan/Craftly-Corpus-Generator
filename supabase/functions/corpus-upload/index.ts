@@ -22,10 +22,16 @@ import {
   runBoundedReconcile,
 } from './reconcile.ts';
 
+import {
+  type DeleteHandlerAdapter,
+  type DeleteTargetRow,
+  runBatchDeleteUploads,
+} from './delete_handler.ts';
+
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-original-filename, x-dataset-name, x-model-version, x-allow-match-ids',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -563,14 +569,155 @@ async function auditStorageAndIndexReadOnly(
   await supabaseAdmin.from('corpus_reconciliation_state').update(patch).eq('id', 'primary');
 }
 
+async function listContributorsSummary(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+) {
+  const [profilesRes, uploadRows] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, full_name, role, created_at'),
+    fetchAllRows<{ uploaded_by: string | null; file_size_bytes: number | null }>((from, to) =>
+      supabaseAdmin.from('corpus_uploads').select('uploaded_by, file_size_bytes').range(from, to)
+    ),
+  ]);
+
+  if (profilesRes.error) {
+    throw new Error(profilesRes.error.message || 'Failed to load profiles');
+  }
+
+  const emailById = new Map<string, string>();
+  const metaNameById = new Map<string, string>();
+  let page = 1;
+  while (true) {
+    const { data: usersPage, error: usersErr } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    if (usersErr) {
+      throw new Error(usersErr.message || 'Failed to list auth users');
+    }
+    const users = usersPage?.users ?? [];
+    for (const u of users) {
+      if (u.email) emailById.set(u.id, u.email);
+      const metaName =
+        typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : '';
+      if (metaName) metaNameById.set(u.id, metaName);
+    }
+    if (users.length < 1000) break;
+    page += 1;
+  }
+
+  const statsByUser = new Map<string, { upload_count: number; total_size_bytes: number }>();
+  for (const row of uploadRows) {
+    if (!row.uploaded_by) continue;
+    const prev = statsByUser.get(row.uploaded_by) ?? { upload_count: 0, total_size_bytes: 0 };
+    prev.upload_count += 1;
+    prev.total_size_bytes += Number(row.file_size_bytes || 0);
+    statsByUser.set(row.uploaded_by, prev);
+  }
+
+  const contributorsById = new Map<
+    string,
+    {
+      id: string;
+      email: string | null;
+      full_name: string | null;
+      role: string;
+      upload_count: number;
+      total_size_bytes: number;
+    }
+  >();
+
+  for (const p of (profilesRes.data ?? []) as {
+    id: string;
+    full_name: string | null;
+    role: string;
+  }[]) {
+    const stats = statsByUser.get(p.id) ?? { upload_count: 0, total_size_bytes: 0 };
+    contributorsById.set(p.id, {
+      id: p.id,
+      email: emailById.get(p.id) ?? null,
+      full_name: p.full_name || metaNameById.get(p.id) || null,
+      role: String(p.role || 'contributor').trim().toLowerCase(),
+      upload_count: stats.upload_count,
+      total_size_bytes: stats.total_size_bytes,
+    });
+  }
+
+  for (const [uid, stats] of statsByUser.entries()) {
+    if (!contributorsById.has(uid)) {
+      contributorsById.set(uid, {
+        id: uid,
+        email: emailById.get(uid) ?? null,
+        full_name: metaNameById.get(uid) ?? null,
+        role: 'contributor',
+        upload_count: stats.upload_count,
+        total_size_bytes: stats.total_size_bytes,
+      });
+    }
+  }
+
+  return Array.from(contributorsById.values()).sort((a, b) => {
+    if (b.upload_count !== a.upload_count) return b.upload_count - a.upload_count;
+    return (a.full_name || a.email || a.id).localeCompare(b.full_name || b.email || b.id);
+  });
+}
+
+function createSupabaseDeleteAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): DeleteHandlerAdapter {
+  return {
+    async fetchTargetUploads(uploadIds: string[]): Promise<DeleteTargetRow[]> {
+      const { data, error } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, uploaded_by, storage_path, original_filename')
+        .in('id', uploadIds);
+      if (error) {
+        throw new Error(error.message || 'Failed to query target uploads');
+      }
+      return (data ?? []) as DeleteTargetRow[];
+    },
+    async removeStorageObjects(paths: string[]) {
+      if (paths.length === 0) return { removedCount: 0, error: null };
+      const { data, error } = await supabaseAdmin.storage.from('corpus-archives').remove(paths);
+      if (error) {
+        return { removedCount: 0, error: error.message || 'Storage remove failed' };
+      }
+      return {
+        removedCount: Array.isArray(data) ? data.length : paths.length,
+        error: null,
+      };
+    },
+    async deleteDbUploads(uploadIds: string[], actorId: string) {
+      const { data, error } = await supabaseAdmin.rpc('delete_corpus_uploads_batch', {
+        p_upload_ids: uploadIds,
+        p_actor_id: actorId,
+      });
+      if (error) {
+        throw new Error(error.message || 'Database batch delete RPC failed');
+      }
+      const res = (data ?? {}) as {
+        deleted_ids?: string[];
+        db_deleted_count?: number;
+        index_batches_deleted_count?: number;
+      };
+      return {
+        deletedIds: Array.isArray(res.deleted_ids) ? res.deleted_ids : [],
+        dbDeletedCount: Number(res.db_deleted_count || 0),
+        indexBatchesDeletedCount: Number(res.index_batches_deleted_count || 0),
+      };
+    },
+  };
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
   }
 
-  if (req.method !== 'GET' && req.method !== 'POST') {
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') {
     return jsonResponse(
-      { code: 'method_not_allowed', allow: ['GET', 'POST'], training_authorized: false },
+      { code: 'method_not_allowed', allow: ['GET', 'POST', 'DELETE'], training_authorized: false },
       405
     );
   }
@@ -592,6 +739,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const maxUploadBytes = Number(Deno.env.get('CRAFTLY_MAX_UPLOAD_BYTES') || MAX_CRAFTLY_UPLOAD_BYTES) || MAX_CRAFTLY_UPLOAD_BYTES;
     const action = url.searchParams.get('action')?.trim().toLowerCase() || '';
+
+    if (req.method === 'DELETE' && action !== 'delete') {
+      return jsonResponse(
+        { code: 'method_not_allowed', allow: ['GET', 'POST'], training_authorized: false },
+        405
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // GET /functions/v1/corpus-upload?action=contributors -> Admin contributor directory
+    // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action === 'contributors') {
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: contributor directory requires admin role.' }, 403);
+      }
+      const contributors = await listContributorsSummary(supabaseAdmin);
+      return jsonResponse({ contributors });
+    }
 
     // -------------------------------------------------------------------------
     // GET /functions/v1/corpus-upload -> Pre-generation Coverage & Readiness Plan
@@ -666,6 +831,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
             : 'Configured targets are met. Design a workflow with a distinct decision, source of authority, evidence conflict, or verification method.',
         variation_guidance: GENERATION_TIP,
       });
+    }
+
+    // -------------------------------------------------------------------------
+    // POST|DELETE /functions/v1/corpus-upload?action=delete -> Batch Storage + DB Delete
+    // -------------------------------------------------------------------------
+    if (action === 'delete') {
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const uploadIds = bodyParams.uploadIds ?? bodyParams.upload_ids;
+      const result = await runBatchDeleteUploads(createSupabaseDeleteAdapter(supabaseAdmin), {
+        uploadIds,
+        callerUserId: caller.userId,
+        isAdmin: caller.isAdmin,
+      });
+      return jsonResponse(result.body, result.httpStatus);
     }
 
     // -------------------------------------------------------------------------

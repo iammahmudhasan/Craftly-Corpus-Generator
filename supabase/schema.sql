@@ -1202,3 +1202,117 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT) TO service_role;
+
+-- Performance indexes for contributor/batch cleanup & cascade deletions
+CREATE INDEX IF NOT EXISTS idx_corpus_index_batches_published_seq
+  ON public.corpus_index_batches(published_corpus_seq)
+  WHERE published_corpus_seq IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_corpus_index_batches_uploaded_by
+  ON public.corpus_index_batches(uploaded_by)
+  WHERE uploaded_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_corpus_index_batches_candidate_path
+  ON public.corpus_index_batches(candidate_storage_path)
+  WHERE candidate_storage_path IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_corpus_role_targets_batch_id
+  ON public.corpus_role_targets(batch_id);
+CREATE INDEX IF NOT EXISTS idx_corpus_index_keys_cid
+  ON public.corpus_index_keys(cid);
+
+-- Atomic batch deletion RPC for corpus_uploads + linked index entries (service_role only)
+CREATE OR REPLACE FUNCTION public.delete_corpus_uploads_batch(
+  p_upload_ids UUID[],
+  p_actor_id UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_deleted_ids UUID[] := ARRAY[]::UUID[];
+  v_db_deleted_count INT := 0;
+  v_index_batches_deleted INT := 0;
+BEGIN
+  IF p_upload_ids IS NULL OR COALESCE(array_length(p_upload_ids, 1), 0) = 0 THEN
+    RETURN jsonb_build_object(
+      'deleted_ids', '[]'::jsonb,
+      'db_deleted_count', 0,
+      'index_batches_deleted_count', 0
+    );
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+
+  WITH target_uploads AS (
+    SELECT id, batch_id, corpus_seq, uploaded_by, storage_path, sha256
+    FROM public.corpus_uploads
+    WHERE id = ANY(p_upload_ids)
+  ),
+  deleted_batches AS (
+    DELETE FROM public.corpus_index_batches b
+    WHERE EXISTS (
+      SELECT 1
+      FROM target_uploads u
+      WHERE (b.uploaded_by IS NULL OR b.uploaded_by = u.uploaded_by)
+        AND (
+          b.batch_id = u.batch_id::text
+          OR (u.corpus_seq IS NOT NULL AND b.published_corpus_seq = u.corpus_seq)
+          OR (
+            NULLIF(u.storage_path, '') IS NOT NULL
+            AND (
+              b.candidate_storage_path = u.storage_path
+              OR b.original_storage_path = u.storage_path
+            )
+          )
+        )
+    )
+    RETURNING b.batch_id
+  ),
+  deleted_uploads AS (
+    DELETE FROM public.corpus_uploads u
+    WHERE u.id IN (SELECT id FROM target_uploads)
+    RETURNING u.id
+  )
+  SELECT
+    COALESCE((SELECT array_agg(id) FROM deleted_uploads), ARRAY[]::UUID[]),
+    (SELECT COUNT(*)::INT FROM deleted_uploads),
+    (SELECT COUNT(*)::INT FROM deleted_batches)
+  INTO v_deleted_ids, v_db_deleted_count, v_index_batches_deleted;
+
+  IF v_index_batches_deleted > 0 THEN
+    UPDATE public.corpus_reconciliation_state
+    SET
+      indexed_archives_count = (SELECT COUNT(*) FROM public.corpus_index_batches WHERE indexed_active = true),
+      last_reconciled_at = now()
+    WHERE id = 'primary';
+  END IF;
+
+  IF v_db_deleted_count > 0 THEN
+    INSERT INTO public.corpus_intake_events (
+      batch_id,
+      event_type,
+      actor_id,
+      payload
+    )
+    VALUES (
+      NULL,
+      'uploads_deleted',
+      p_actor_id,
+      jsonb_build_object(
+        'db_deleted_count', v_db_deleted_count,
+        'index_batches_deleted_count', v_index_batches_deleted,
+        'upload_ids', to_jsonb(v_deleted_ids)
+      )
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'deleted_ids', to_jsonb(v_deleted_ids),
+    'db_deleted_count', v_db_deleted_count,
+    'index_batches_deleted_count', v_index_batches_deleted
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_corpus_uploads_batch(UUID[], UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_corpus_uploads_batch(UUID[], UUID) TO service_role;

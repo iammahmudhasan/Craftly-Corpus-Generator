@@ -1,7 +1,19 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
+import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
+import {
+  areAllVisibleSelected,
+  countVisibleSelected,
+  DELETE_BATCH_SIZE,
+  filterUploadsForTable,
+  runChunkedDelete,
+  toggleSelectAllVisible,
+  toggleSingleSelection,
+  type ChunkedDeleteProgress,
+  type ContributorSummary,
+  type DeleteBatchApiResponse,
+} from '../lib/bulkDelete';
 import type { CorpusUpload, UploadStatus, UserProfile } from '../types/database';
 import { 
   Download, 
@@ -16,7 +28,9 @@ import {
   Check,
   ArrowUp,
   ArrowDown,
-  X
+  X,
+  Trash2,
+  Users
 } from 'lucide-react';
 
 interface UploadsTableProps {
@@ -38,14 +52,24 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [downloadAllProgress, setDownloadAllProgress] = useState<{ done: number; total: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
   // Filtering & search states
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [contributorFilter, setContributorFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
+  const [contributors, setContributors] = useState<ContributorSummary[]>([]);
+
+  // Bulk / selective delete states
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const downloadAllAbortRef = useRef<AbortController | null>(null);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -105,20 +129,77 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         from += PAGE_SIZE;
       }
 
-      if (isAdmin && uploadRows.length > 0) {
-        const uniqueUserIds = Array.from(new Set(uploadRows.map((r) => r.uploaded_by)));
+      if (isAdmin && !adminFilterMineOnly) {
         const profileMap = new Map<string, UserProfile>();
 
-        for (let i = 0; i < uniqueUserIds.length; i += 200) {
-          const idChunk = uniqueUserIds.slice(i, i + 200);
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('*')
-            .in('id', idChunk);
-
-          if (profilesData) {
-            (profilesData as UserProfile[]).forEach((p) => profileMap.set(p.id, p));
+        // 1. Try admin contributor directory from corpus-upload Edge Function (includes auth.users emails)
+        let loadedFromEdge = false;
+        if (supabaseUrl) {
+          try {
+            const { data: sessionData } = await supabase.auth.getSession();
+            const accessToken = sessionData?.session?.access_token;
+            if (accessToken) {
+              const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                },
+              });
+              if (res.ok) {
+                const payload = (await res.json()) as { contributors?: ContributorSummary[] };
+                const list = Array.isArray(payload.contributors) ? payload.contributors : [];
+                setContributors(list);
+                for (const c of list) {
+                  profileMap.set(c.id, {
+                    id: c.id,
+                    email: c.email,
+                    full_name: c.full_name,
+                    role: c.role === 'admin' ? 'admin' : 'contributor',
+                  });
+                }
+                loadedFromEdge = true;
+              }
+            }
+          } catch (dirErr) {
+            console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
           }
+        }
+
+        // 2. Fallback/supplement from public.profiles
+        if (!loadedFromEdge && uploadRows.length > 0) {
+          const uniqueUserIds = Array.from(new Set(uploadRows.map((r) => r.uploaded_by)));
+          for (let i = 0; i < uniqueUserIds.length; i += 200) {
+            const idChunk = uniqueUserIds.slice(i, i + 200);
+            const { data: profilesData } = await supabase
+              .from('profiles')
+              .select('*')
+              .in('id', idChunk);
+
+            if (profilesData) {
+              (profilesData as UserProfile[]).forEach((p) => profileMap.set(p.id, p));
+            }
+          }
+
+          const countsByUser = new Map<string, { count: number; bytes: number }>();
+          for (const row of uploadRows) {
+            const prev = countsByUser.get(row.uploaded_by) ?? { count: 0, bytes: 0 };
+            prev.count += 1;
+            prev.bytes += Number(row.file_size_bytes || 0);
+            countsByUser.set(row.uploaded_by, prev);
+          }
+          const fallbackContributors: ContributorSummary[] = Array.from(countsByUser.entries())
+            .map(([uid, stats]) => {
+              const p = profileMap.get(uid);
+              return {
+                id: uid,
+                email: p?.email ?? null,
+                full_name: p?.full_name ?? null,
+                role: p?.role ?? 'contributor',
+                upload_count: stats.count,
+                total_size_bytes: stats.bytes,
+              };
+            })
+            .sort((a, b) => b.upload_count - a.upload_count);
+          setContributors(fallbackContributors);
         }
 
         const enriched = uploadRows.map((upload) => ({
@@ -127,8 +208,21 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         }));
 
         setUploads(enriched);
+        setSelectedIds((prev) => {
+          if (prev.size === 0) return prev;
+          const valid = new Set(enriched.map((r) => r.id));
+          const next = new Set(Array.from(prev).filter((id) => valid.has(id)));
+          return next.size === prev.size ? prev : next;
+        });
       } else {
+        setContributors([]);
         setUploads(uploadRows);
+        setSelectedIds((prev) => {
+          if (prev.size === 0) return prev;
+          const valid = new Set(uploadRows.map((r) => r.id));
+          const next = new Set(Array.from(prev).filter((id) => valid.has(id)));
+          return next.size === prev.size ? prev : next;
+        });
       }
     } catch (err) {
       console.error('Error fetching corpus uploads:', err);
@@ -360,34 +454,178 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const uniqueDatasets = Array.from(new Set(uploads.map((u) => u.dataset_name)));
+  const uniqueDatasets = useMemo(
+    () => Array.from(new Set(uploads.map((u) => u.dataset_name))),
+    [uploads]
+  );
 
   // Compute sequential 1-based serial number per upload from corpus_seq or created_at order (never from filename)
-  const serialById = new Map<string, number>();
-  const chronological = [...uploads].sort(
-    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  const serialById = useMemo(() => {
+    const map = new Map<string, number>();
+    const chronological = [...uploads].sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+    chronological.forEach((item, idx) => {
+      const seq = typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
+      map.set(item.id, seq);
+    });
+    return map;
+  }, [uploads]);
+
+  const filteredUploads = useMemo(
+    () =>
+      filterUploadsForTable(uploads, {
+        searchQuery: deferredSearchQuery,
+        contributorIdFilter: isAdmin && !adminFilterMineOnly ? contributorFilter : 'all',
+        statusFilter,
+        datasetFilter,
+      }),
+    [uploads, deferredSearchQuery, isAdmin, adminFilterMineOnly, contributorFilter, statusFilter, datasetFilter]
   );
-  chronological.forEach((item, idx) => {
-    const seq = typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
-    serialById.set(item.id, seq);
-  });
 
-  const filteredUploads = uploads.filter((u) => {
-    const matchesSearch =
-      !searchQuery ||
-      u.original_filename.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.batch_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.dataset_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (u.uploader_profile?.email &&
-        u.uploader_profile.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (u.uploader_profile?.full_name &&
-        u.uploader_profile.full_name.toLowerCase().includes(searchQuery.toLowerCase()));
+  const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
+  const allVisibleSelected = useMemo(
+    () => areAllVisibleSelected(selectedIds, visibleIds),
+    [selectedIds, visibleIds]
+  );
+  const visibleSelectedCount = useMemo(
+    () => countVisibleSelected(selectedIds, visibleIds),
+    [selectedIds, visibleIds]
+  );
 
-    const matchesStatus = statusFilter === 'all' || u.status === statusFilter;
-    const matchesDataset = datasetFilter === 'all' || u.dataset_name === datasetFilter;
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate =
+        visibleSelectedCount > 0 && !allVisibleSelected;
+    }
+  }, [visibleSelectedCount, allVisibleSelected]);
 
-    return matchesSearch && matchesStatus && matchesDataset;
-  });
+  const selectedUploads = useMemo(
+    () => uploads.filter((u) => selectedIds.has(u.id)),
+    [uploads, selectedIds]
+  );
+
+  const selectedContributorBreakdown = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const u of selectedUploads) {
+      const label =
+        u.uploader_profile?.full_name ||
+        u.uploader_profile?.email ||
+        `User ${u.uploaded_by.slice(0, 8)}`;
+      const prev = counts.get(u.uploaded_by) ?? { label, count: 0 };
+      prev.count += 1;
+      counts.set(u.uploaded_by, prev);
+    }
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count);
+  }, [selectedUploads]);
+
+  const handleToggleSelectAllVisible = () => {
+    setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
+  };
+
+  const handleToggleRowSelection = (id: string) => {
+    setSelectedIds((prev) => toggleSingleSelection(prev, id));
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    const targetIds = Array.from(selectedIds);
+    if (targetIds.length === 0 || deleteProgress) return;
+
+    setIsConfirmDeleteOpen(false);
+    setErrorMessage(null);
+    setDeleteSuccessMessage(null);
+    setDeleteProgress({
+      processed: 0,
+      total: targetIds.length,
+      deletedCount: 0,
+      failedCount: 0,
+      storageDeletedCount: 0,
+      dbDeletedCount: 0,
+    });
+
+    try {
+      if (!supabaseUrl) {
+        throw new Error('Supabase URL is not configured.');
+      }
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+
+      const summary = await runChunkedDelete(
+        targetIds,
+        async (chunk) => {
+          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=delete`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ uploadIds: chunk }),
+          });
+          const payload = (await res.json().catch(() => ({}))) as Partial<DeleteBatchApiResponse> & {
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(payload.error || `Delete request failed with HTTP ${res.status}`);
+          }
+          return {
+            ok: Boolean(payload.ok),
+            deletedIds: Array.isArray(payload.deletedIds) ? payload.deletedIds : [],
+            failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
+            storageDeletedCount: Number(payload.storageDeletedCount || 0),
+            dbDeletedCount: Number(payload.dbDeletedCount || 0),
+            indexBatchesDeletedCount: Number(payload.indexBatchesDeletedCount || 0),
+            errors: Array.isArray(payload.errors) ? payload.errors : [],
+          };
+        },
+        {
+          chunkSize: DELETE_BATCH_SIZE,
+          onChunkComplete: (chunkDeletedIds, progress) => {
+            setDeleteProgress(progress);
+            if (chunkDeletedIds.length > 0) {
+              const removedSet = new Set(chunkDeletedIds.map((id) => id.toLowerCase()));
+              setUploads((prev) => prev.filter((u) => !removedSet.has(u.id.toLowerCase())));
+              setSelectedIds((prev) => {
+                const next = new Set(prev);
+                for (const id of prev) {
+                  if (removedSet.has(id.toLowerCase())) next.delete(id);
+                }
+                return next;
+              });
+            }
+          },
+        }
+      );
+
+      if (summary.deletedIds.length > 0) {
+        setDeleteSuccessMessage(
+          `Deleted ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
+        );
+      }
+      if (summary.failedIds.length > 0) {
+        const previewErrors = summary.errors
+          .slice(0, 3)
+          .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
+          .join('; ');
+        setErrorMessage(
+          `Failed to delete ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
+        );
+      }
+
+      await fetchUploads();
+    } catch (err) {
+      console.error('Bulk delete error:', err);
+      setErrorMessage(err instanceof Error ? err.message : 'Bulk delete failed.');
+    } finally {
+      setDeleteProgress(null);
+    }
+  };
 
   // Strict Monochrome Light-Mode Status Badges
   const getStatusBadge = (status: UploadStatus) => {
@@ -446,18 +684,55 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
 
         {/* Search & Actions Bar */}
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
-          {/* Search Box */}
-          <div className="relative min-w-[140px] flex-1 sm:flex-initial">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Search Box (Contributor name, email, user ID, filename, batch ID) */}
+          <div className="relative min-w-[190px] flex-1 sm:flex-initial">
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by name, ID..."
-              className="w-full sm:w-44 bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-3 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
+              placeholder="Search contributor, email, ID, file..."
+              aria-label="Search contributor, email, ID, or filename"
+              className="w-full sm:w-56 bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-2 text-zinc-400 hover:text-black transition-colors"
+                title="Clear search"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+
+          {/* Admin Contributor Picker */}
+          {isAdmin && !adminFilterMineOnly && contributors.length > 0 && (
+            <div className="relative flex items-center">
+              <Users className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+              <select
+                value={contributorFilter}
+                onChange={(e) => setContributorFilter(e.target.value)}
+                aria-label="Filter by contributor"
+                className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors max-w-[230px]"
+              >
+                <option value="all">All Contributors ({contributors.length})</option>
+                {contributors.map((c) => {
+                  const display = c.full_name || c.email || `User ${c.id.slice(0, 8)}`;
+                  const emailTag = c.email && c.full_name ? ` (${c.email})` : '';
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {display}
+                      {emailTag} — {c.upload_count}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
 
           {/* Status Filter */}
           <select
@@ -575,11 +850,116 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
       )}
 
+      {/* Bulk Selection & Delete Action Bar */}
+      {(filteredUploads.length > 0 || selectedIds.size > 0) && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={handleToggleSelectAllVisible}
+              disabled={filteredUploads.length === 0 || Boolean(deleteProgress)}
+              className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-zinc-800 hover:text-black font-medium transition-colors disabled:opacity-50"
+            >
+              <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
+              <span className="font-mono text-[11px] text-zinc-500">
+                ({filteredUploads.length})
+              </span>
+            </button>
+
+            {selectedIds.size > 0 ? (
+              <>
+                <span className="px-2.5 py-1 rounded-md bg-black text-white font-mono text-[11px] font-semibold">
+                  {selectedIds.size} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearSelection}
+                  disabled={Boolean(deleteProgress)}
+                  className="px-2 py-1 rounded-md text-xs text-zinc-600 hover:text-black hover:bg-zinc-200/60 transition-colors disabled:opacity-50"
+                >
+                  Clear Selection
+                </button>
+              </>
+            ) : (
+              <span className="text-[11px] text-zinc-500">
+                Select individual archives or click Select All to bulk delete from Storage &amp; Database.
+              </span>
+            )}
+          </div>
+
+          {selectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsConfirmDeleteOpen(true)}
+              disabled={Boolean(deleteProgress)}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>Delete Selected ({selectedIds.size})</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Bulk delete progress bar */}
+      {deleteProgress && (
+        <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-700">
+            <span className="flex items-center space-x-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
+              <span>
+                Deleting {deleteProgress.processed} / {deleteProgress.total} from Storage &amp; Database...
+              </span>
+            </span>
+            <span className="font-bold text-black">
+              Storage: {deleteProgress.storageDeletedCount} • DB: {deleteProgress.dbDeletedCount}
+              {deleteProgress.failedCount > 0 ? ` • Failed: ${deleteProgress.failedCount}` : ''}
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+            <div
+              className="h-full bg-black transition-all duration-150"
+              style={{
+                width: `${Math.round((deleteProgress.processed / Math.max(deleteProgress.total, 1)) * 100)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Delete success banner */}
+      {deleteSuccessMessage && (
+        <div className="mb-4 p-3 rounded-lg bg-zinc-50 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
+            <span>{deleteSuccessMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeleteSuccessMessage(null)}
+            className="text-zinc-500 hover:text-black"
+            aria-label="Dismiss delete summary"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Error alert */}
       {errorMessage && (
-        <div className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center space-x-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-black" />
-          <span>{errorMessage}</span>
+        <div className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-black" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="text-zinc-500 hover:text-black"
+            aria-label="Dismiss error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -591,6 +971,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
             <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+              <th className="py-3 pl-4 pr-2 w-10">
+                <input
+                  ref={selectAllCheckboxRef}
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={handleToggleSelectAllVisible}
+                  disabled={filteredUploads.length === 0 || Boolean(deleteProgress)}
+                  aria-label="Select all visible archives"
+                  className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
+                />
+              </th>
               <th className="py-3 px-4">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
                 <th className="py-3 px-4">Contributor</th>
@@ -605,7 +996,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <tbody className="divide-y divide-zinc-200 text-xs">
             {loading && uploads.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 7 : 6} className="py-12 text-center text-zinc-500">
+                <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="py-12 text-center text-zinc-500">
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <Loader2 className="w-5 h-5 text-black animate-spin" />
                     <span className="font-mono text-xs text-zinc-600">Loading archive records...</span>
@@ -614,7 +1005,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </tr>
             ) : filteredUploads.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 7 : 6} className="py-12 text-center text-zinc-500">
+                <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="py-12 text-center text-zinc-500">
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
                     <p className="font-medium text-zinc-700">No corpus archives found</p>
@@ -633,12 +1024,26 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
                 const isMine = upload.uploaded_by === user?.id;
                 const serialNumber = serialById.get(upload.id) ?? 1;
+                const isSelected = selectedIds.has(upload.id);
 
                 return (
                   <tr 
                     key={upload.id} 
-                    className="hover:bg-zinc-50 transition-colors"
+                    className={`transition-colors ${
+                      isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-zinc-50'
+                    }`}
                   >
+                    {/* Selection Checkbox */}
+                    <td className="py-3 pl-4 pr-2 align-top pt-3.5">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => handleToggleRowSelection(upload.id)}
+                        disabled={Boolean(deleteProgress)}
+                        aria-label={`Select ${upload.original_filename}`}
+                        className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
+                      />
+                    </td>
                     {/* Archive / Filename & Batch */}
                     <td className="py-3 px-4">
                       <div className="flex items-start space-x-2.5">
@@ -685,9 +1090,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                             {uploaderName.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-medium text-zinc-900 truncate max-w-[120px]">
+                            <div className="font-medium text-zinc-900 truncate max-w-[140px]">
                               {uploaderName}
                             </div>
+                            {upload.uploader_profile?.email &&
+                              upload.uploader_profile.email !== uploaderName && (
+                                <div
+                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[140px]"
+                                  title={upload.uploader_profile.email}
+                                >
+                                  {upload.uploader_profile.email}
+                                </div>
+                              )}
                             {isMine && (
                               <span className="text-[10px] text-zinc-500 font-mono">
                                 (You)
@@ -790,6 +1204,81 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <span className="text-zinc-700">Realtime Sync Active</span>
         </div>
       </div>
+
+      {/* Destructive Delete Confirmation Modal */}
+      {isConfirmDeleteOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-bulk-delete-title"
+        >
+          <div className="w-full max-w-md rounded-xl bg-white border border-zinc-300 shadow-xl p-6 space-y-4">
+            <div className="flex items-start space-x-3">
+              <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="confirm-bulk-delete-title"
+                  className="text-base font-bold text-black"
+                >
+                  Permanently Delete {selectedUploads.length} Archive
+                  {selectedUploads.length === 1 ? '' : 's'}?
+                </h3>
+                <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
+                  This will permanently remove the selected{' '}
+                  <code className="font-mono text-black bg-zinc-100 px-1 rounded">.zip</code>{' '}
+                  files from <strong className="text-black">Supabase Storage</strong> (
+                  <code className="font-mono text-black">{BUCKET_NAME}</code>) AND delete their rows from the{' '}
+                  <strong className="text-black">Database</strong> (including linked index batches and cases). This cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            {selectedContributorBreakdown.length > 0 && (
+              <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Selected Scope
+                </div>
+                <div className="space-y-1 max-h-28 overflow-y-auto">
+                  {selectedContributorBreakdown.map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between text-zinc-800"
+                    >
+                      <span className="truncate pr-2">{item.label}</span>
+                      <span className="font-mono font-semibold text-black shrink-0">
+                        {item.count} {item.count === 1 ? 'file' : 'files'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200">
+              <button
+                type="button"
+                onClick={() => setIsConfirmDeleteOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkDelete}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-white" />
+                <span>
+                  Delete {selectedUploads.length} Permanently
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
