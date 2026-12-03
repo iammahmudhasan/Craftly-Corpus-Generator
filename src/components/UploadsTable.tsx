@@ -37,8 +37,6 @@ import {
   FileArchive, 
   Copy, 
   Check,
-  ArrowUp,
-  ArrowDown,
   ArrowUpDown,
   X,
   Trash2,
@@ -684,21 +682,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     },
     []
   );
-
-  const handleScrollTop = () => {
-    tableContainerRef.current?.scrollTo({
-      top: 0,
-      behavior: 'smooth',
-    });
-  };
-
-  const handleScrollBottom = () => {
-    if (!tableContainerRef.current) return;
-    tableContainerRef.current.scrollTo({
-      top: tableContainerRef.current.scrollHeight,
-      behavior: 'smooth',
-    });
-  };
 
   const currentUserId = user?.id ?? null;
 
@@ -1901,43 +1884,77 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             </p>
           </div>
 
-          {/* Primary Actions: Refresh, Top, Bottom, Download All */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Primary Actions: Refresh, Admin Scope Tabs, Download All */}
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={fetchUploads}
               disabled={loading}
-              className="p-2 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
+              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
               title="Refresh uploads"
               aria-label="Refresh uploads"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
             </button>
-            <button
-              type="button"
-              onClick={handleScrollTop}
-              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap shrink-0"
-              title="Scroll to top (newest uploads)"
-            >
-              <ArrowUp className="w-3 h-3 text-black" />
-              <span>Top</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleScrollBottom}
-              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap shrink-0"
-              title="Scroll to bottom (oldest uploads)"
-            >
-              <ArrowDown className="w-3 h-3 text-black" />
-              <span>Bottom</span>
-            </button>
+
+            {isAdmin && (
+              <div
+                role="tablist"
+                aria-label="Corpus archive views"
+                className="inline-flex items-center h-8 p-0.5 rounded-lg bg-zinc-100 border border-zinc-200 shrink-0"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveViewScope === 'active'}
+                  onClick={() => handleSwitchViewScope('active')}
+                  className={`inline-flex items-center h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                    effectiveViewScope === 'active'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  Active ({activeCount})
+                </button>
+                {canManageTraining && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveViewScope === 'training'}
+                    onClick={() => handleSwitchViewScope('training')}
+                    className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                      effectiveViewScope === 'training'
+                        ? 'bg-black text-white shadow-xs'
+                        : 'text-zinc-600 hover:text-black'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>Training ({trainingCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveViewScope === 'trash'}
+                  onClick={() => handleSwitchViewScope('trash')}
+                  className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                    effectiveViewScope === 'trash'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Trash ({trashedCount})</span>
+                </button>
+              </div>
+            )}
 
             {downloadAllProgress ? (
               <>
                 <button
                   type="button"
                   disabled
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap shrink-0"
                 >
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                   <span>Download All</span>
@@ -1945,7 +1962,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 <button
                   type="button"
                   onClick={handleCancelDownloadAll}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center space-x-1 h-8 px-2.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0"
                   title="Cancel bulk download"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1957,7 +1974,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 type="button"
                 onClick={handleDownloadAll}
                 disabled={loading || filteredUploads.length === 0}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                 title="Bundle and download all listed corpus ZIPs in one .zip archive"
               >
                 <Download className="w-3.5 h-3.5 text-white shrink-0" />
@@ -1966,61 +1983,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             )}
           </div>
         </div>
-
-        {/* Fixed Admin Scope Tabs Row (zero horizontal shift across view changes) */}
-        {isAdmin && (
-          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Corpus archive views"
-              className="inline-flex items-center p-0.5 rounded-lg bg-zinc-100 border border-zinc-200"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveViewScope === 'active'}
-                onClick={() => handleSwitchViewScope('active')}
-                className={`px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                  effectiveViewScope === 'active'
-                    ? 'bg-black text-white shadow-xs'
-                    : 'text-zinc-600 hover:text-black'
-                }`}
-              >
-                Active ({activeCount})
-              </button>
-              {canManageTraining && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveViewScope === 'training'}
-                  onClick={() => handleSwitchViewScope('training')}
-                  className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                    effectiveViewScope === 'training'
-                      ? 'bg-black text-white shadow-xs'
-                      : 'text-zinc-600 hover:text-black'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>Training ({trainingCount})</span>
-                </button>
-              )}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveViewScope === 'trash'}
-                onClick={() => handleSwitchViewScope('trash')}
-                className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                  effectiveViewScope === 'trash'
-                    ? 'bg-black text-white shadow-xs'
-                    : 'text-zinc-600 hover:text-black'
-                }`}
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>Trash ({trashedCount})</span>
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Row 2: Dedicated Search & Filter Bar */}
         <div className="pt-3.5 border-t border-zinc-100 flex flex-wrap items-center gap-2.5">
