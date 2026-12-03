@@ -1,5 +1,76 @@
 export const MAX_UPLOAD_ZIP_BYTES = 512000; // 500 KB
 
+export const ALLOWED_BUCKET_ZIP_MIMES = new Set([
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/octet-stream',
+  'multipart/x-zip',
+]);
+
+/**
+ * Maps mobile/OS-specific MIME types (e.g. `application/x-zip`, empty string) to a MIME
+ * accepted by the `corpus-archives` Storage bucket so uploads never fail with 415.
+ */
+export function normalizeZipMimeType(mimeType: string | null | undefined): string {
+  const base = String(mimeType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (ALLOWED_BUCKET_ZIP_MIMES.has(base)) {
+    return base;
+  }
+  return 'application/zip';
+}
+
+export function isTransientNetworkUploadError(message: string | null | undefined): boolean {
+  const lower = String(message || '').toLowerCase();
+  return (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('fetch failed') ||
+    lower.includes('timed out')
+  );
+}
+
+/**
+ * Snapshots a browser `File` into an in-memory `File` backed by a `Uint8Array` alongside its
+ * SHA-256 hex digest. Prevents Android/mobile `content://` File descriptor errors
+ * (`ERR_UPLOAD_FILE_CHANGED` -> `Failed to fetch` after `OPTIONS 200`) once `<input>` resets
+ * or during retries.
+ */
+export async function snapshotZipFileToMemory(file: File): Promise<{
+  file: File;
+  sha256: string | null;
+  readError: string | null;
+}> {
+  try {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const sha256 = await computeBytesSha256Hex(bytes).catch(() => null);
+    const normalizedType = normalizeZipMimeType(file.type);
+    const memoryFile =
+      typeof File === 'function'
+        ? new File([bytes], file.name, {
+            type: normalizedType,
+            lastModified: file.lastModified || Date.now(),
+          })
+        : file;
+    return {
+      file: memoryFile,
+      sha256,
+      readError: null,
+    };
+  } catch (err) {
+    return {
+      file,
+      sha256: null,
+      readError: err instanceof Error ? err.message : 'Unable to read file from device storage',
+    };
+  }
+}
+
 export async function computeBytesSha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null;
   const bytes = buffer instanceof Uint8Array ? new Uint8Array(buffer) : new Uint8Array(buffer);
@@ -26,6 +97,7 @@ export interface IncomingHashCandidate<T = File> {
   size: number;
   type: string;
   sha256: string | null;
+  readError?: string | null;
 }
 
 export interface ClassifiedQueueCandidate<T = File> {
@@ -63,6 +135,15 @@ export function classifyIncomingFilesByHash<T>(
         file: cand.file,
         status: 'rejected_size',
         reason: 'Exceeds 500 KB limit',
+      };
+    }
+
+    if (cand.readError) {
+      return {
+        id: cand.id,
+        file: cand.file,
+        status: 'failed',
+        reason: `Could not read file (${cand.readError}). Save to Downloads and re-select.`,
       };
     }
 

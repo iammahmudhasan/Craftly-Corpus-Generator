@@ -1789,6 +1789,61 @@ async function runTests() {
       3
     );
 
+    // ------------------------------------------------------------------
+    // Scenario 19: Mobile In-Memory ZIP Snapshot & Transient Fetch Guard
+    // ------------------------------------------------------------------
+    assert.equal(dedupeMod.normalizeZipMimeType(''), 'application/zip');
+    assert.equal(dedupeMod.normalizeZipMimeType('application/x-zip'), 'application/zip');
+    assert.equal(
+      dedupeMod.normalizeZipMimeType('application/x-zip-compressed; charset=utf-8'),
+      'application/x-zip-compressed'
+    );
+    assert.equal(dedupeMod.normalizeZipMimeType('application/octet-stream'), 'application/octet-stream');
+
+    assert.equal(dedupeMod.isTransientNetworkUploadError('Failed to fetch'), true);
+    assert.equal(dedupeMod.isTransientNetworkUploadError('Storage upload timed out'), true);
+    assert.equal(dedupeMod.isTransientNetworkUploadError('Row-level security policy violation'), false);
+
+    const mockZipFile = new File([zip50a], 'corpus.zip', { type: 'application/x-zip' });
+    const snapped = await dedupeMod.snapshotZipFileToMemory(mockZipFile);
+    assert.equal(snapped.readError, null);
+    assert.equal(snapped.sha256, sha50a);
+    assert.equal(snapped.file.type, 'application/zip');
+    assert.equal(snapped.file.size, zip50a.length);
+
+    const unreadableSnap = await dedupeMod.snapshotZipFileToMemory({
+      name: 'cloud.zip',
+      type: 'application/zip',
+      arrayBuffer: async () => {
+        throw new Error('NotReadableError: The requested file could not be read');
+      },
+    });
+    assert.match(unreadableSnap.readError, /NotReadableError/);
+
+    const readErrClassified = dedupeMod.classifyIncomingFilesByHash(
+      [
+        {
+          id: 'r-err',
+          file: mockZipFile,
+          name: 'cloud.zip',
+          size: 1024,
+          type: 'application/zip',
+          sha256: null,
+          readError: unreadableSnap.readError,
+        },
+      ],
+      []
+    );
+    assert.equal(readErrClassified[0].status, 'failed');
+    assert.match(readErrClassified[0].reason, /Could not read file/);
+
+    const uploadZoneSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadZone.tsx'),
+      'utf8'
+    );
+    assert.equal(uploadZoneSrc.includes('await addFilesToQueue(files);'), true);
+    assert.equal(uploadZoneSrc.includes('snapshotZipFileToMemory'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -1811,6 +1866,7 @@ async function runTests() {
           large_selection_5k_select_ms: Number(tSelectMs.toFixed(3)),
           large_selection_5k_deselect_ms: Number(tDeselectMs.toFixed(3)),
           contributor_admin_grouping_verified: true,
+          mobile_upload_memory_snapshot_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

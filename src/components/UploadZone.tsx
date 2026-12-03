@@ -5,9 +5,11 @@ import {
   chunkArray,
   classifyIncomingFilesByHash,
   classifyUniqueViolationError,
-  computeBytesSha256Hex,
+  isTransientNetworkUploadError,
   isValidZipFileMeta,
   MAX_UPLOAD_ZIP_BYTES,
+  normalizeZipMimeType,
+  snapshotZipFileToMemory,
   type IncomingHashCandidate,
 } from '../lib/uploadDedupe';
 import {
@@ -98,17 +100,23 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     const candidates: IncomingHashCandidate<File>[] = await Promise.all(
       incoming.map(async (file) => {
         const id = crypto.randomUUID();
+        let snappedFile = file;
         let sha256: string | null = null;
+        let readError: string | null = null;
         if (isValidZipFileMeta(file.name, file.type) && file.size <= MAX_FILE_SIZE_BYTES) {
-          sha256 = await computeBytesSha256Hex(await file.arrayBuffer()).catch(() => null);
+          const snap = await snapshotZipFileToMemory(file);
+          snappedFile = snap.file;
+          sha256 = snap.sha256;
+          readError = snap.readError;
         }
         return {
           id,
-          file,
+          file: snappedFile,
           name: file.name,
           size: file.size,
           type: file.type,
           sha256,
+          readError,
         };
       })
     );
@@ -155,11 +163,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     [addFilesToQueue]
   );
 
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      addFilesToQueue(e.target.files);
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) {
+      await addFilesToQueue(files);
     }
-    e.target.value = '';
+    inputEl.value = '';
   };
 
   const handleCreateMockZip = () => {
@@ -213,15 +223,21 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     try {
       const userId = user.id;
 
-      // Resolve SHA-256 hashes for all items in this batch (reusing precomputed hashes from queue)
+      // Ensure all queued files are memory-backed and have resolved SHA-256 hashes
       const resolvedHashes = new Map<string, string>();
+      const memoryFiles = new Map<string, File>();
       await Promise.all(
         itemsToRun.map(async (item) => {
           if (item.file.size > MAX_FILE_SIZE_BYTES) return;
-          const hash =
-            item.sha256 || (await computeBytesSha256Hex(await item.file.arrayBuffer()).catch(() => null));
-          if (hash) {
-            resolvedHashes.set(item.id, hash);
+          if (item.sha256) {
+            resolvedHashes.set(item.id, item.sha256);
+            memoryFiles.set(item.id, item.file);
+            return;
+          }
+          const snap = await snapshotZipFileToMemory(item.file);
+          memoryFiles.set(item.id, snap.file);
+          if (snap.sha256) {
+            resolvedHashes.set(item.id, snap.sha256);
           }
         })
       );
@@ -288,20 +304,28 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         let dbCommitted = false;
 
         try {
-          const sanitizedName = item.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const uploadFile = memoryFiles.get(item.id) ?? item.file;
+          const safeMimeType = normalizeZipMimeType(uploadFile.type);
+          const sanitizedName = uploadFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
           let storagePath = `${userId}/${Date.now()}_${sanitizedName}`;
 
-          let { error: storageError } = await withTimeout(
-            supabase.storage
-              .from(BUCKET_NAME)
-              .upload(storagePath, item.file, {
-                cacheControl: '3600',
-                upsert: false,
-                contentType: item.file.type || 'application/zip',
-              }),
-            30000,
-            'Storage upload timed out'
-          );
+          const attemptStorageUpload = async (targetPath: string) => {
+            const bytes = await uploadFile.arrayBuffer();
+            const bodyBlob = new Blob([bytes], { type: safeMimeType });
+            return await withTimeout(
+              supabase.storage
+                .from(BUCKET_NAME)
+                .upload(targetPath, bodyBlob, {
+                  cacheControl: '3600',
+                  upsert: false,
+                  contentType: safeMimeType,
+                }),
+              30000,
+              'Storage upload timed out'
+            );
+          };
+
+          let { error: storageError } = await attemptStorageUpload(storagePath);
 
           // If two different requests hit same timestamp key, retry with incremented timestamp
           if (
@@ -310,18 +334,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               (storageError as { statusCode?: string }).statusCode === '409')
           ) {
             storagePath = `${userId}/${Date.now() + 1}_${item.id.slice(0, 6)}_${sanitizedName}`;
-            const retryRes = await withTimeout(
-              supabase.storage
-                .from(BUCKET_NAME)
-                .upload(storagePath, item.file, {
-                  cacheControl: '3600',
-                  upsert: false,
-                  contentType: item.file.type || 'application/zip',
-                }),
-              30000,
-              'Storage upload retry timed out'
-            );
+            const retryRes = await attemptStorageUpload(storagePath);
             storageError = retryRes.error;
+          }
+
+          // Retry once after short backoff on transient mobile/network fetch interruptions
+          if (storageError && isTransientNetworkUploadError(storageError.message)) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const retryNetworkRes = await attemptStorageUpload(storagePath);
+            storageError = retryNetworkRes.error;
           }
 
           if (storageError) {
@@ -329,6 +350,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             const rawMsg = storageError.message || 'Storage upload failed';
             const reason = rawMsg.toLowerCase().includes('row-level security')
               ? `Storage RLS rejected upload (${rawMsg})`
+              : isTransientNetworkUploadError(rawMsg)
+              ? `${rawMsg} — check network/VPN connection or re-select the .zip from local Downloads and retry`
               : rawMsg;
             updateItem(item.id, {
               status: 'failed',
@@ -344,11 +367,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           const uploadRecord = {
             batch_id: batchId,
             uploaded_by: userId,
-            original_filename: item.file.name,
+            original_filename: uploadFile.name,
             storage_path: storagePath,
-            file_size_bytes: item.file.size,
+            file_size_bytes: uploadFile.size,
             sha256: fileSha256,
-            mime_type: item.file.type || 'application/zip',
+            mime_type: safeMimeType,
             dataset_name: targetDataset,
             model_version: targetVersion,
             status: 'queued' as const,
