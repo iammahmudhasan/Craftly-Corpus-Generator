@@ -10,11 +10,16 @@ import zlib from 'node:zlib';
 import { build as esbuild } from 'esbuild';
 
 import {
+  compareContributorArchives,
   formatSerialFilename,
   sha256BufferHex,
   syncCorpus,
   verifyZipBuffer,
 } from './craftly-corpus.mjs';
+import {
+  compareArchiveGroups,
+  inspectArchiveBytes,
+} from '../supabase/functions/corpus-api/audit_metrics.mjs';
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -1425,6 +1430,210 @@ async function runTests() {
     assert.equal(storedKeys.some((k) => k.id === createdA.body.key.id), false);
     assert.equal(storedSecrets.has(createdA.body.key.id), false);
 
+    // ------------------------------------------------------------------
+    // Scenario 16: Quality & Augmentation Audit + UploadsTable UI checks
+    // ------------------------------------------------------------------
+    const uiTableSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
+      'utf8'
+    );
+    assert.equal(uiTableSrc.includes('60-second cryptographic signed URLs'), false);
+    assert.equal(uiTableSrc.includes('Realtime Sync Active'), false);
+    assert.equal(uiTableSrc.includes('Dataset / Model'), true);
+    assert.equal(uiTableSrc.includes('lg:overflow-x-visible'), true);
+
+    const makeRecord = (prompt, codeText) =>
+      JSON.stringify({
+        schema_version: 'v21',
+        messages: [
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: codeText },
+        ],
+        target_file: 'src/App.tsx',
+        metadata: { category: 'react' },
+      });
+
+    const baselineZip1 = buildValidZipBuffer(
+      'train.jsonl',
+      [
+        makeRecord('Build a debounce hook in TypeScript', 'export function useDebounce(v: string) { return v; }'),
+        makeRecord('Parse ISO dates safely in utility helper', 'export const toDate = (s: string) => new Date(s);'),
+        makeRecord('Create retry wrapper with exponential backoff', 'export async function withRetry(fn: () => Promise<void>) { await fn(); }'),
+      ].join('\n')
+    );
+    const baselineZip2 = buildValidZipBuffer(
+      'train.jsonl',
+      [
+        makeRecord('Implement LRU cache class for bounded keys', 'export class LruCache { private map = new Map(); }'),
+        makeRecord('Format file byte counts cleanly', 'export const fmtBytes = (n: number) => `${n} B`;'),
+        makeRecord('Validate SHA-256 hex digest strings', 'export const isSha = (h: string) => /^[a-f0-9]{64}$/.test(h);'),
+      ].join('\n')
+    );
+
+    const paddedExplanation = 'Additionally remember to handle edge cases cleanly. '.repeat(28);
+    const sharedBoilerplate =
+      'Here is the complete production implementation using modern React patterns: ' + paddedExplanation;
+    const repeatedOverlapRecord = makeRecord(
+      'Build a debounce hook in TypeScript',
+      'export function useDebounce(v: string) { return v; }'
+    );
+    const bloatedLine1 = makeRecord(
+      'Create a modal dialog component with trap focus',
+      `${sharedBoilerplate}export function ModalA() { return <div>ModalA</div>; }`
+    );
+    const bloatedLine2 = makeRecord(
+      'Create a drawer panel component with keyboard escape',
+      `${sharedBoilerplate}export function DrawerB() { return <div>DrawerB</div>; }`
+    );
+    const bloatedLine3 = makeRecord(
+      'Create a popover menu component with portal support',
+      `${sharedBoilerplate}export function PopoverC() { return <div>PopoverC</div>; }`
+    );
+    const bloatedLine4 = makeRecord(
+      'Create a toast banner component with queue timing',
+      `${sharedBoilerplate}export function ToastD() { return <div>ToastD</div>; }`
+    );
+    const targetZip1 = buildValidZipBuffer(
+      'train.jsonl',
+      [repeatedOverlapRecord, bloatedLine1, bloatedLine2, bloatedLine3, bloatedLine1].join('\n')
+    );
+    const targetZip2 = buildValidZipBuffer(
+      'train.jsonl',
+      [repeatedOverlapRecord, bloatedLine2, bloatedLine3, bloatedLine4, bloatedLine4].join('\n')
+    );
+
+    const baseInspected = await Promise.all([
+      inspectArchiveBytes(baselineZip1, { corpus_seq: 10, original_filename: 'base1.zip', contributor_name: 'Mahmud Hasan' }),
+      inspectArchiveBytes(baselineZip2, { corpus_seq: 11, original_filename: 'base2.zip', contributor_name: 'Mahmud Hasan' }),
+    ]);
+    const targetInspected = await Promise.all([
+      inspectArchiveBytes(targetZip1, { corpus_seq: 901, original_filename: 'target1.zip', contributor_name: 'Mushfiqur' }),
+      inspectArchiveBytes(targetZip2, { corpus_seq: 902, original_filename: 'target2.zip', contributor_name: 'Mushfiqur' }),
+    ]);
+
+    const directCompare = compareArchiveGroups(targetInspected, baseInspected, { sampleLimit: 3 });
+    assert.equal(directCompare.baseline_summary.archives_inspected, 2);
+    assert.equal(directCompare.target_summary.archives_inspected, 2);
+    assert.equal(directCompare.target_summary.total_records > 0, true);
+    assert.equal(directCompare.target_summary.exact_duplicate_rate > 0.2, true);
+    assert.equal(directCompare.comparison.cross_exact_overlap_count > 0, true);
+    assert.equal(directCompare.triggered_signals_count > 0, true);
+    assert.equal(directCompare.risk_level, 'high');
+    assert.equal(directCompare.sample_comparison.baseline_samples.length > 0, true);
+    assert.equal(directCompare.sample_comparison.target_samples.length > 0, true);
+
+    const auditBuffers = new Map([
+      ['/dl/base1.zip', baselineZip1],
+      ['/dl/base2.zip', baselineZip2],
+      ['/dl/target1.zip', targetZip1],
+      ['/dl/target2.zip', targetZip2],
+    ]);
+    const auditServer = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      if (auditBuffers.has(reqUrl.pathname)) {
+        const buf = auditBuffers.get(reqUrl.pathname);
+        res.writeHead(200, { 'Content-Type': 'application/zip' });
+        res.end(buf);
+        return;
+      }
+      if (req.headers.authorization !== 'Bearer cfk_live_test_audit_key') {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+      const contrib = (reqUrl.searchParams.get('contributor') || '').toLowerCase();
+      const baseOrigin = `http://127.0.0.1:${auditServer.address().port}`;
+      const allItems = [
+        {
+          batch_id: 'b-10',
+          corpus_seq: 10,
+          filename: 'corpus_000010.zip',
+          original_filename: 'base1.zip',
+          uploaded_by: 'uid-mahmud',
+          contributor_name: 'Mahmud Hasan',
+          contributor_email: 'mahmud@example.com',
+          dataset_name: 'default-corpus',
+          model_version: 'v1.0',
+          file_size_bytes: baselineZip1.length,
+          sha256: sha256BufferHex(baselineZip1),
+          download_url: `${baseOrigin}/dl/base1.zip`,
+        },
+        {
+          batch_id: 'b-11',
+          corpus_seq: 11,
+          filename: 'corpus_000011.zip',
+          original_filename: 'base2.zip',
+          uploaded_by: 'uid-mahmud',
+          contributor_name: 'Mahmud Hasan',
+          contributor_email: 'mahmud@example.com',
+          dataset_name: 'default-corpus',
+          model_version: 'v1.0',
+          file_size_bytes: baselineZip2.length,
+          sha256: sha256BufferHex(baselineZip2),
+          download_url: `${baseOrigin}/dl/base2.zip`,
+        },
+        {
+          batch_id: 'b-901',
+          corpus_seq: 901,
+          filename: 'corpus_000901.zip',
+          original_filename: 'target1.zip',
+          uploaded_by: 'uid-mushfiq',
+          contributor_name: 'Mushfiqur',
+          contributor_email: 'mushfiq@example.com',
+          dataset_name: 'default-corpus',
+          model_version: 'v1.0',
+          file_size_bytes: targetZip1.length,
+          sha256: sha256BufferHex(targetZip1),
+          download_url: `${baseOrigin}/dl/target1.zip`,
+        },
+        {
+          batch_id: 'b-902',
+          corpus_seq: 902,
+          filename: 'corpus_000902.zip',
+          original_filename: 'target2.zip',
+          uploaded_by: 'uid-mushfiq',
+          contributor_name: 'Mushfiqur',
+          contributor_email: 'mushfiq@example.com',
+          dataset_name: 'default-corpus',
+          model_version: 'v1.0',
+          file_size_bytes: targetZip2.length,
+          sha256: sha256BufferHex(targetZip2),
+          download_url: `${baseOrigin}/dl/target2.zip`,
+        },
+      ];
+      const filtered = contrib
+        ? allItems.filter(
+            (x) =>
+              x.contributor_name.toLowerCase().includes(contrib) ||
+              x.contributor_email.toLowerCase().includes(contrib) ||
+              x.uploaded_by.toLowerCase().includes(contrib)
+          )
+        : allItems;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: filtered, has_more: false }));
+    });
+    await new Promise((resolve) => auditServer.listen(0, '127.0.0.1', resolve));
+    const auditReportPath = path.join(tempRoot, 'cli-audit-report.json');
+    try {
+      const cliAudit = await compareContributorArchives({
+        apiUrl: `http://127.0.0.1:${auditServer.address().port}`,
+        apiKey: 'cfk_live_test_audit_key',
+        target: 'Mushfiqur',
+        baseline: 'Mahmud Hasan',
+        targetLimit: 2,
+        baselineLimit: 2,
+        sampleLimit: 3,
+        outJsonPath: auditReportPath,
+      });
+      assert.equal(cliAudit.mode, 'local_cli_storage_audit');
+      assert.equal(cliAudit.risk_level, 'high');
+      assert.equal(cliAudit.baseline_summary.archives_inspected, 2);
+      assert.equal(cliAudit.target_summary.archives_inspected, 2);
+      assert.equal(fs.existsSync(auditReportPath), true);
+    } finally {
+      auditServer.close();
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -1443,6 +1652,7 @@ async function runTests() {
           bulk_delete_500_chunking_verified: true,
           delete_handler_isolation_verified: true,
           owner_recopy_cli_key_isolation_verified: true,
+          corpus_quality_audit_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

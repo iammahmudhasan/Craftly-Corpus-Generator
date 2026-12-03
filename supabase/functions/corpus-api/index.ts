@@ -1,4 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  compareArchiveGroups,
+  inspectArchiveBytes,
+} from './audit_metrics.mjs';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -56,6 +60,7 @@ function extractSubPath(pathname: string): string {
 interface CorpusRow {
   id: string;
   batch_id: string;
+  uploaded_by?: string;
   corpus_seq: number | null;
   original_filename: string;
   storage_path: string;
@@ -67,11 +72,23 @@ interface CorpusRow {
   created_at: string;
 }
 
-function serializeCorpusSummary(row: CorpusRow) {
+interface ContributorInfo {
+  full_name: string | null;
+  email: string | null;
+}
+
+function serializeCorpusSummary(
+  row: CorpusRow,
+  contributorLookup?: Map<string, ContributorInfo>
+) {
   const seq = typeof row.corpus_seq === 'number' ? row.corpus_seq : null;
+  const contributor = row.uploaded_by ? contributorLookup?.get(row.uploaded_by) : undefined;
   return {
     id: row.id,
     batch_id: row.batch_id,
+    uploaded_by: row.uploaded_by ?? null,
+    contributor_name: contributor?.full_name ?? null,
+    contributor_email: contributor?.email ?? null,
     corpus_seq: seq,
     filename: formatSerialFilename(seq),
     original_filename: row.original_filename,
@@ -82,6 +99,67 @@ function serializeCorpusSummary(row: CorpusRow) {
     status: row.status,
     created_at: row.created_at,
   };
+}
+
+async function loadContributorDirectory(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): Promise<Map<string, ContributorInfo>> {
+  const lookup = new Map<string, ContributorInfo>();
+  const { data: profilesData } = await supabaseAdmin
+    .from('profiles')
+    .select('id, full_name');
+
+  for (const p of (profilesData ?? []) as { id: string; full_name: string | null }[]) {
+    lookup.set(p.id, { full_name: p.full_name ?? null, email: null });
+  }
+
+  let page = 1;
+  while (true) {
+    const { data: usersPage, error: usersErr } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    if (usersErr) break;
+    const users = usersPage?.users ?? [];
+    for (const u of users) {
+      const existing = lookup.get(u.id);
+      const metaName =
+        typeof u.user_metadata?.full_name === 'string' && u.user_metadata.full_name.trim()
+          ? u.user_metadata.full_name.trim()
+          : null;
+      lookup.set(u.id, {
+        full_name: existing?.full_name || metaName || null,
+        email: u.email ?? null,
+      });
+    }
+    if (users.length < 1000) break;
+    page += 1;
+  }
+
+  return lookup;
+}
+
+function matchContributorIds(
+  lookup: Map<string, ContributorInfo>,
+  rawFilter: string
+): string[] {
+  const q = rawFilter.trim().toLowerCase();
+  if (!q) return [];
+  if (UUID_REGEX.test(q)) {
+    return [q];
+  }
+  const matched: string[] = [];
+  for (const [id, info] of lookup.entries()) {
+    if (
+      id.toLowerCase() === q ||
+      (info.full_name && info.full_name.toLowerCase().includes(q)) ||
+      (info.email && info.email.toLowerCase().includes(q))
+    ) {
+      matched.push(id);
+    }
+  }
+  return matched;
 }
 
 interface DecodedCursor {
@@ -526,6 +604,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     // List corpora
     if (subPath === '/corpora' || (!subPath && actionParam === 'list')) {
+      const contributorParam = url.searchParams.get('contributor')?.trim() || '';
+      const orderParam = url.searchParams.get('order')?.trim().toLowerCase() || 'asc';
+      const ascending = orderParam !== 'desc';
       const limitRaw = parseNonNegativeInt(url.searchParams.get('limit'), 50);
       if (limitRaw === null || limitRaw < 1) {
         return jsonResponse({ error: 'Invalid limit parameter. Must be a positive integer.' }, 400);
@@ -555,6 +636,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
+      const contributorLookup = await loadContributorDirectory(supabaseAdmin);
+      let contributorIds: string[] | null = null;
+      if (contributorParam) {
+        contributorIds = matchContributorIds(contributorLookup, contributorParam);
+        if (contributorIds.length === 0) {
+          return jsonResponse({
+            count: 0,
+            total_count: 0,
+            limit,
+            offset: decodedCursor !== null ? null : offset,
+            has_more: false,
+            next_offset: null,
+            next_cursor: null,
+            end_cursor: null,
+            corpora: [],
+          });
+        }
+      }
+
       // Ensure any non-failed rows missing a valid corpus_seq are assigned sequentially before listing
       const { count: unnumberedCount } = await supabaseAdmin
         .from('corpus_uploads')
@@ -578,13 +678,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
-        .order('corpus_seq', { ascending: true })
-        .order('created_at', { ascending: true })
-        .order('id', { ascending: true });
+        .order('corpus_seq', { ascending })
+        .order('created_at', { ascending })
+        .order('id', { ascending });
 
       if (datasetName) {
         countQuery = countQuery.eq('dataset_name', datasetName);
         listQuery = listQuery.eq('dataset_name', datasetName);
+      }
+      if (contributorIds) {
+        countQuery = countQuery.in('uploaded_by', contributorIds);
+        listQuery = listQuery.in('uploaded_by', contributorIds);
       }
       if (afterSeq !== null) {
         countQuery = countQuery.gt('corpus_seq', afterSeq);
@@ -624,7 +728,186 @@ Deno.serve(async (req: Request): Promise<Response> => {
         next_offset: decodedCursor === null && hasMore ? offset + pageRows.length : null,
         next_cursor: hasMore ? endCursor : null,
         end_cursor: endCursor,
-        corpora: pageRows.map(serializeCorpusSummary),
+        corpora: pageRows.map((r) => serializeCorpusSummary(r, contributorLookup)),
+      });
+    }
+
+    // Quality & Augmentation Audit Comparison (CLI key authenticated)
+    if (
+      subPath === '/audit' ||
+      subPath === '/corpora/audit' ||
+      (!subPath && (actionParam === 'audit' || actionParam === 'compare'))
+    ) {
+      const targetParam = url.searchParams.get('target')?.trim() || '';
+      const baselineParam = url.searchParams.get('baseline')?.trim() || '';
+      const targetIdsRaw = url.searchParams.get('target_ids')?.trim() || '';
+      const baselineIdsRaw = url.searchParams.get('baseline_ids')?.trim() || '';
+      const targetSeqsRaw = url.searchParams.get('target_seqs')?.trim() || '';
+      const baselineSeqsRaw = url.searchParams.get('baseline_seqs')?.trim() || '';
+
+      if (!targetParam && !targetIdsRaw && !targetSeqsRaw) {
+        return jsonResponse(
+          { error: 'Provide target (contributor name/email/UUID), target_ids, or target_seqs.' },
+          400
+        );
+      }
+
+      const targetLimit = Math.min(
+        Math.max(parseNonNegativeInt(url.searchParams.get('limit') ?? url.searchParams.get('target_limit'), 5) || 5, 1),
+        15
+      );
+      const baselineLimit = Math.min(
+        Math.max(parseNonNegativeInt(url.searchParams.get('baseline_limit'), 5) || 5, 1),
+        15
+      );
+      const offset = parseNonNegativeInt(url.searchParams.get('offset') ?? url.searchParams.get('target_offset'), 0) ?? 0;
+      const samples = Math.min(
+        Math.max(parseNonNegativeInt(url.searchParams.get('samples'), 5) || 5, 1),
+        20
+      );
+
+      const contributorLookup = await loadContributorDirectory(supabaseAdmin);
+
+      const parseCsv = (raw: string) =>
+        raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+      let targetMatchedIds: string[] | null = null;
+      if (targetParam) {
+        targetMatchedIds = matchContributorIds(contributorLookup, targetParam);
+        if (targetMatchedIds.length === 0) {
+          return jsonResponse({ error: `No contributor matched target="${targetParam}".` }, 404);
+        }
+      }
+
+      let baselineMatchedIds: string[] | null = null;
+      if (baselineParam) {
+        baselineMatchedIds = matchContributorIds(contributorLookup, baselineParam);
+        if (baselineMatchedIds.length === 0) {
+          return jsonResponse({ error: `No contributor matched baseline="${baselineParam}".` }, 404);
+        }
+      }
+
+      let targetQuery = supabaseAdmin
+        .from('corpus_uploads')
+        .select('*', { count: 'exact' })
+        .neq('status', 'failed')
+        .not('corpus_seq', 'is', null)
+        .gte('corpus_seq', 1)
+        .order('corpus_seq', { ascending: false })
+        .range(offset, offset + targetLimit - 1);
+
+      if (targetMatchedIds) targetQuery = targetQuery.in('uploaded_by', targetMatchedIds);
+      if (targetIdsRaw) {
+        const uuids = parseCsv(targetIdsRaw).filter((s) => UUID_REGEX.test(s));
+        if (uuids.length > 0) targetQuery = targetQuery.in('id', uuids);
+      }
+      if (targetSeqsRaw) {
+        const seqs = parseCsv(targetSeqsRaw)
+          .map((s) => Number(s))
+          .filter((n) => Number.isInteger(n) && n >= 1);
+        if (seqs.length > 0) targetQuery = targetQuery.in('corpus_seq', seqs);
+      }
+
+      let baselineQuery = supabaseAdmin
+        .from('corpus_uploads')
+        .select('*', { count: 'exact' })
+        .neq('status', 'failed')
+        .not('corpus_seq', 'is', null)
+        .gte('corpus_seq', 1)
+        .order('corpus_seq', { ascending: true })
+        .range(0, baselineLimit - 1);
+
+      if (baselineMatchedIds) {
+        baselineQuery = baselineQuery.in('uploaded_by', baselineMatchedIds);
+      } else if (!baselineIdsRaw && !baselineSeqsRaw && targetMatchedIds) {
+        // Default baseline: earliest published archives from other contributors
+        for (const tid of targetMatchedIds) {
+          baselineQuery = baselineQuery.neq('uploaded_by', tid);
+        }
+      }
+      if (baselineIdsRaw) {
+        const uuids = parseCsv(baselineIdsRaw).filter((s) => UUID_REGEX.test(s));
+        if (uuids.length > 0) baselineQuery = baselineQuery.in('id', uuids);
+      }
+      if (baselineSeqsRaw) {
+        const seqs = parseCsv(baselineSeqsRaw)
+          .map((s) => Number(s))
+          .filter((n) => Number.isInteger(n) && n >= 1);
+        if (seqs.length > 0) baselineQuery = baselineQuery.in('corpus_seq', seqs);
+      }
+
+      const [
+        { data: targetRowsData, count: targetTotalCount, error: targetErr },
+        { data: baselineRowsData, count: baselineTotalCount, error: baselineErr },
+      ] = await Promise.all([targetQuery, baselineQuery]);
+
+      if (targetErr) return jsonResponse({ error: targetErr.message }, 500);
+      if (baselineErr) return jsonResponse({ error: baselineErr.message }, 500);
+
+      const targetRows = (targetRowsData ?? []) as CorpusRow[];
+      const baselineRows = (baselineRowsData ?? []) as CorpusRow[];
+
+      const downloadAndInspectList = async (rows: CorpusRow[]) => {
+        const out = [];
+        for (let i = 0; i < rows.length; i += 5) {
+          const slice = rows.slice(i, i + 5);
+          const batchResults = await Promise.all(
+            slice.map(async (row) => {
+              const contrib = row.uploaded_by ? contributorLookup.get(row.uploaded_by) : undefined;
+              const meta = {
+                id: row.id,
+                corpus_seq: row.corpus_seq,
+                batch_id: row.batch_id,
+                original_filename: row.original_filename,
+                contributor_name: contrib?.full_name ?? null,
+                contributor_email: contrib?.email ?? null,
+                uploaded_by: row.uploaded_by ?? null,
+                file_size_bytes: row.file_size_bytes,
+                created_at: row.created_at,
+              };
+              const { data: blobData, error: dlErr } = await supabaseAdmin.storage
+                .from('corpus-archives')
+                .download(row.storage_path);
+              if (dlErr || !blobData) {
+                return inspectArchiveBytes(new Uint8Array(0), meta, { sampleLimit: 3 }).then((r) => ({
+                  ...r,
+                  ok: false,
+                  error: dlErr?.message || 'Storage archive object not found',
+                }));
+              }
+              const bytes = new Uint8Array(await blobData.arrayBuffer());
+              return inspectArchiveBytes(bytes, meta, { sampleLimit: 3 });
+            })
+          );
+          out.push(...batchResults);
+        }
+        return out;
+      };
+
+      const [targetInspected, baselineInspected] = await Promise.all([
+        downloadAndInspectList(targetRows),
+        downloadAndInspectList(baselineRows),
+      ]);
+
+      const report = compareArchiveGroups(targetInspected, baselineInspected, {
+        sampleLimit: samples,
+      });
+
+      const totalT = typeof targetTotalCount === 'number' ? targetTotalCount : targetRows.length;
+      return jsonResponse({
+        target_filter: targetParam || targetIdsRaw || targetSeqsRaw,
+        baseline_filter: baselineParam || baselineIdsRaw || baselineSeqsRaw || 'earliest_other_contributors',
+        target_total_count: totalT,
+        baseline_total_count:
+          typeof baselineTotalCount === 'number' ? baselineTotalCount : baselineRows.length,
+        offset,
+        limit: targetLimit,
+        has_more: offset + targetRows.length < totalT,
+        next_offset: offset + targetRows.length < totalT ? offset + targetRows.length : null,
+        ...report,
       });
     }
 

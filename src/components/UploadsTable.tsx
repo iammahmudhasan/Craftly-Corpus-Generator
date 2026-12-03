@@ -968,12 +968,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       {/* Scrollable Table Container with Sticky Header */}
       <div
         ref={tableContainerRef}
-        className="max-h-[500px] overflow-y-auto overflow-x-auto rounded-lg border border-zinc-200 bg-white"
+        className="max-h-[500px] overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-lg border border-zinc-200 bg-white"
       >
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
             <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-              <th className="py-3 pl-3.5 pr-2 w-9">
+              <th className="py-3 pl-3 pr-1.5 w-8">
                 <input
                   ref={selectAllCheckboxRef}
                   type="checkbox"
@@ -984,15 +984,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
                 />
               </th>
-              <th className="py-3 px-3 whitespace-nowrap">Archive / Filename</th>
+              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
-                <th className="py-3 px-3 whitespace-nowrap">Contributor</th>
+                <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Contributor</th>
               )}
-              <th className="py-3 px-3 whitespace-nowrap">Dataset &amp; Ver</th>
-              <th className="py-3 px-3 whitespace-nowrap">Size</th>
-              <th className="py-3 px-3 whitespace-nowrap">Status</th>
-              <th className="py-3 px-3 whitespace-nowrap">Timestamp</th>
-              <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap w-[1%]">Action</th>
+              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Dataset / Model</th>
+              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Size</th>
+              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Status</th>
+              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Timestamp</th>
+              <th className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-200 text-xs">
@@ -1036,7 +1036,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     }`}
                   >
                     {/* Selection Checkbox */}
-                    <td className="py-3 pl-3.5 pr-2 align-top pt-3.5 w-9">
+                    <td className="py-3 pl-3 pr-1.5 align-top pt-3.5 w-8">
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -1047,9 +1047,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       />
                     </td>
                     {/* Archive / Filename & Batch */}
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-2.5 xl:px-3">
                       <div className="flex items-start space-x-2">
-                        <div className="hidden xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
+                        <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
                           <FileArchive className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0">
@@ -1057,13 +1057,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
                               #{serialNumber}
                             </span>
-                            <span className="font-semibold text-black font-mono truncate max-w-[140px] xl:max-w-[180px]" title={upload.original_filename}>
+                            <span className="font-semibold text-black font-mono truncate max-w-[125px] xl:max-w-[165px]" title={upload.original_filename}>
                               {upload.original_filename}
                             </span>
                           </div>
                           <div className="flex items-center space-x-1.5 mt-0.5">
                             <span 
-                              className="text-[10px] font-mono text-zinc-500 truncate max-w-[120px]"
+                              className="text-[10px] font-mono text-zinc-500 truncate max-w-[110px]"
                               title={upload.batch_id}
                             >
                               id: {upload.batch_id.slice(0, 8)}...
@@ -1086,19 +1086,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
                     {/* Contributor (Admin view only) */}
                     {isAdmin && !adminFilterMineOnly && (
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-2.5 xl:px-3">
                         <div className="flex items-center space-x-2">
                           <div className="w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 flex items-center justify-center text-[10px] font-bold shrink-0">
                             {uploaderName.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-medium text-zinc-900 truncate max-w-[130px] xl:max-w-[175px]" title={uploaderName}>
+                            <div className="font-medium text-zinc-900 truncate max-w-[120px] xl:max-w-[155px]" title={uploaderName}>
                               {uploaderName}
                             </div>
                             {upload.uploader_profile?.email &&
                               upload.uploader_profile.email !== uploaderName && (
                                 <div
-                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[130px] xl:max-w-[175px]"
+                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[120px] xl:max-w-[155px]"
                                   title={upload.uploader_profile.email}
                                 >
                                   {upload.uploader_profile.email}
@@ -1114,25 +1114,25 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       </td>
                     )}
 
-                    {/* Dataset & Version */}
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    {/* Dataset & Model Version */}
+                    <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
                       <div className="space-y-0.5 font-mono">
                         <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap">
-                          {upload.dataset_name}
+                          {upload.dataset_name || '—'}
                         </span>
                         <div className="text-[10px] text-zinc-500">
-                          ver: {upload.model_version}
+                          {upload.model_version ? `model: ${upload.model_version}` : '—'}
                         </div>
                       </div>
                     </td>
 
                     {/* Size */}
-                    <td className="py-3 px-3 font-mono text-zinc-800 whitespace-nowrap">
+                    <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-800 whitespace-nowrap">
                       {formatBytes(upload.file_size_bytes)}
                     </td>
 
                     {/* Status */}
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
                       {getStatusBadge(upload.status)}
 
                       {/* Admin Quick Status Toggle */}
@@ -1154,7 +1154,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     </td>
 
                     {/* Timestamp */}
-                    <td className="py-3 px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
+                    <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
                       {new Date(upload.created_at).toLocaleDateString(undefined, {
                         month: 'short',
                         day: 'numeric',
@@ -1168,7 +1168,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     </td>
 
                     {/* Actions: Download ZIP */}
-                    <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap shrink-0">
+                    <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
                       <button
                         onClick={() => handleDownload(upload)}
                         disabled={downloadingId === upload.id}
@@ -1194,17 +1194,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             )}
           </tbody>
         </table>
-      </div>
-
-      {/* Footer Info */}
-      <div className="mt-4 flex flex-col sm:flex-row items-center justify-between text-[11px] text-zinc-500 font-mono gap-2">
-        <span>
-          60-second cryptographic signed URLs for all archive downloads.
-        </span>
-        <div className="flex items-center space-x-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-black" />
-          <span className="text-zinc-700">Realtime Sync Active</span>
-        </div>
       </div>
 
       {/* Destructive Delete Confirmation Modal */}

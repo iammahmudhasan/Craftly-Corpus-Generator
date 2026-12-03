@@ -4,6 +4,10 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import {
+  compareArchiveGroups,
+  inspectArchiveBytes,
+} from '../supabase/functions/corpus-api/audit_metrics.mjs';
 
 // Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
 const CRC32_TABLE = (() => {
@@ -281,7 +285,7 @@ function isBatchAlreadyVerifiedOnDisk(item, targetPath, state) {
   return actualDiskSha === rec.sha256;
 }
 
-async function downloadAndVerifyArchive(meta, targetPath) {
+async function fetchVerifiedArchiveBuffer(meta) {
   if (!meta.download_url) {
     throw new Error(`Missing download_url for batch ${meta.batch_id || 'unknown'}`);
   }
@@ -310,11 +314,16 @@ async function downloadAndVerifyArchive(meta, targetPath) {
   }
 
   verifyZipBuffer(buffer);
+  return { buffer, sha256: actualSha256 };
+}
+
+async function downloadAndVerifyArchive(meta, targetPath) {
+  const { buffer, sha256 } = await fetchVerifiedArchiveBuffer(meta);
   writeFileAtomic(targetPath, buffer);
 
   return {
     bytes: buffer.length,
-    sha256: actualSha256,
+    sha256,
   };
 }
 
@@ -540,20 +549,202 @@ export async function fetchLatestCorpus({
   };
 }
 
+function getCliArgValue(argv, flag) {
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === flag && i + 1 < argv.length) {
+      return argv[i + 1];
+    }
+    if (token.startsWith(`${flag}=`)) {
+      return token.slice(flag.length + 1);
+    }
+  }
+  return '';
+}
+
+async function mapWithConcurrency(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length || 1));
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        results[index] = await fn(items[index], index);
+      }
+    })
+  );
+
+  return results;
+}
+
+async function collectContributorItems({
+  baseApiUrl,
+  apiKey,
+  contributor,
+  dataset,
+  order,
+  limit,
+  offset = 0,
+  excludeUserIds,
+}) {
+  const collected = [];
+  let currentOffset = Math.max(0, offset);
+  const pageSize = Math.min(Math.max(limit, 1), 200);
+
+  while (collected.length < limit) {
+    const query = new URLSearchParams({
+      action: 'list',
+      order,
+      limit: String(pageSize),
+      offset: String(currentOffset),
+    });
+    if (dataset) query.set('dataset', dataset);
+    if (contributor) query.set('contributor', contributor);
+
+    const page = await fetchCliJson(baseApiUrl, apiKey, query);
+    const items = Array.isArray(page.items) ? page.items : [];
+    for (const item of items) {
+      if (excludeUserIds && item.uploaded_by && excludeUserIds.has(item.uploaded_by)) {
+        continue;
+      }
+      collected.push(item);
+      if (collected.length >= limit) break;
+    }
+
+    if (!page.has_more || items.length === 0) break;
+    currentOffset += items.length;
+  }
+
+  return collected;
+}
+
+export async function compareContributorArchives({
+  apiUrl,
+  apiKey,
+  target = '',
+  baseline = '',
+  dataset,
+  targetLimit = 10,
+  baselineLimit = 10,
+  offset = 0,
+  sampleLimit = 5,
+  remote = false,
+  outJsonPath = '',
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const boundedTargetLimit = Math.min(Math.max(Number(targetLimit) || 10, 1), 200);
+  const boundedBaselineLimit = Math.min(Math.max(Number(baselineLimit) || 10, 1), 200);
+  const boundedOffset = Math.max(Number(offset) || 0, 0);
+  const boundedSampleLimit = Math.min(Math.max(Number(sampleLimit) || 5, 1), 20);
+
+  let report;
+
+  if (remote) {
+    const query = new URLSearchParams({
+      action: 'audit',
+      target_limit: String(boundedTargetLimit),
+      baseline_limit: String(boundedBaselineLimit),
+      offset: String(boundedOffset),
+      sample_limit: String(boundedSampleLimit),
+    });
+    if (target) query.set('target', target);
+    if (baseline) query.set('baseline', baseline);
+    if (dataset) query.set('dataset', dataset);
+    report = await fetchCliJson(baseApiUrl, apiKey, query);
+  } else {
+    const targetItems = await collectContributorItems({
+      baseApiUrl,
+      apiKey,
+      contributor: target,
+      dataset,
+      order: 'desc',
+      limit: boundedTargetLimit,
+      offset: boundedOffset,
+    });
+
+    if (targetItems.length === 0) {
+      throw new Error(
+        target
+          ? `No target corpus archives matched contributor filter "${target}".`
+          : 'No target corpus archives found.'
+      );
+    }
+
+    const useExplicitBaseline =
+      Boolean(baseline) && baseline.toLowerCase() !== 'earliest';
+    const targetUserIds = new Set(
+      targetItems.map((item) => item.uploaded_by).filter((id) => typeof id === 'string' && id)
+    );
+
+    const baselineItems = await collectContributorItems({
+      baseApiUrl,
+      apiKey,
+      contributor: useExplicitBaseline ? baseline : '',
+      dataset,
+      order: 'asc',
+      limit: boundedBaselineLimit,
+      offset: 0,
+      excludeUserIds: !useExplicitBaseline && targetUserIds.size > 0 ? targetUserIds : undefined,
+    });
+
+    const targetInspected = await mapWithConcurrency(targetItems, 4, async (item) => {
+      const { buffer } = await fetchVerifiedArchiveBuffer(item);
+      return inspectArchiveBytes(buffer, item, { sampleLimit: boundedSampleLimit });
+    });
+
+    const baselineInspected = await mapWithConcurrency(baselineItems, 4, async (item) => {
+      const { buffer } = await fetchVerifiedArchiveBuffer(item);
+      return inspectArchiveBytes(buffer, item, { sampleLimit: boundedSampleLimit });
+    });
+
+    const analysis = compareArchiveGroups(targetInspected, baselineInspected, {
+      sampleLimit: boundedSampleLimit,
+    });
+
+    report = {
+      mode: 'local_cli_storage_audit',
+      audited_at: new Date().toISOString(),
+      filters: {
+        target: target || null,
+        baseline: baseline || 'earliest_non_target',
+        dataset: dataset || null,
+        target_limit: boundedTargetLimit,
+        baseline_limit: boundedBaselineLimit,
+        offset: boundedOffset,
+        sample_limit: boundedSampleLimit,
+      },
+      ...analysis,
+    };
+  }
+
+  if (outJsonPath) {
+    const resolvedOutPath = path.resolve(outJsonPath);
+    writeFileAtomic(resolvedOutPath, JSON.stringify(report, null, 2));
+    report.saved_report_to = resolvedOutPath;
+  }
+
+  return report;
+}
+
 async function runFromCli() {
   loadEnvFile();
 
+  const args = process.argv.slice(2);
   const derivedUrl = process.env.VITE_SUPABASE_URL
     ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-api`
     : '';
-  const apiUrl = process.env.CRAFTLY_CORPUS_URL || derivedUrl;
+  const apiUrl = getCliArgValue(args, '--url') || process.env.CRAFTLY_CORPUS_URL || derivedUrl;
   const apiKey = process.env.CRAFTLY_CLI_KEY;
   const outZip = process.env.CRAFTLY_OUT_ZIP || '';
   const outDir = process.env.CRAFTLY_OUT_DIR || (outZip ? path.dirname(path.resolve(outZip)) : './');
   const extractDir = process.env.CRAFTLY_EXTRACT_DIR || './corpus_data';
-  const dataset = process.env.CRAFTLY_DATASET?.trim();
+  const dataset = (getCliArgValue(args, '--dataset') || process.env.CRAFTLY_DATASET || '').trim() || undefined;
   const limit = Math.min(Math.max(Number(process.env.CRAFTLY_LIMIT || '100') || 100, 1), 500);
-  const syncMode = process.argv.includes('--sync') || process.env.CRAFTLY_SYNC === '1';
+  const compareMode =
+    args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
+  const syncMode = args.includes('--sync') || process.env.CRAFTLY_SYNC === '1';
   const stateFile = process.env.CRAFTLY_STATE_FILE || path.join(outDir, '.craftly-synced.json');
 
   if (!apiUrl || !apiKey) {
@@ -563,8 +754,38 @@ async function runFromCli() {
     process.exit(1);
   }
 
-  if (syncMode) {
-    const extract = process.argv.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1';
+  if (compareMode) {
+    const target = getCliArgValue(args, '--target') || process.env.CRAFTLY_TARGET || '';
+    const baseline = getCliArgValue(args, '--baseline') || process.env.CRAFTLY_BASELINE || '';
+    const targetLimit = Number(
+      getCliArgValue(args, '--target-limit') || process.env.CRAFTLY_TARGET_LIMIT || '10'
+    );
+    const baselineLimit = Number(
+      getCliArgValue(args, '--baseline-limit') || process.env.CRAFTLY_BASELINE_LIMIT || '10'
+    );
+    const offset = Number(getCliArgValue(args, '--offset') || process.env.CRAFTLY_OFFSET || '0');
+    const sampleLimit = Number(
+      getCliArgValue(args, '--samples') || process.env.CRAFTLY_SAMPLE_LIMIT || '5'
+    );
+    const outJsonPath = getCliArgValue(args, '--out') || process.env.CRAFTLY_OUT_JSON || '';
+    const remote = args.includes('--remote') || process.env.CRAFTLY_REMOTE === '1';
+
+    const report = await compareContributorArchives({
+      apiUrl,
+      apiKey,
+      target,
+      baseline,
+      dataset,
+      targetLimit,
+      baselineLimit,
+      offset,
+      sampleLimit,
+      remote,
+      outJsonPath,
+    });
+    console.log(JSON.stringify(report, null, 2));
+  } else if (syncMode) {
+    const extract = args.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1';
     const summary = await syncCorpus({
       apiUrl,
       apiKey,

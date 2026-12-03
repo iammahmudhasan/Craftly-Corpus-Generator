@@ -93,6 +93,14 @@ export const CliAccessCard: React.FC = () => {
       description: 'Retrieve metadata and a fresh signed download_url for the newest corpus.',
       code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=latest"`,
     },
+    {
+      id: 'api-5',
+      num: '5',
+      title: 'API 5 — Contributor Quality & Augmentation Audit (?action=audit)',
+      description:
+        'Download & inspect live ZIP archives from Storage comparing a contributor against baseline uploads (V21 schema compliance, duplicate/near-duplicate rates, prefix templating, line/size bloat).',
+      code: `curl -s -G -H "Authorization: Bearer $CLI_KEY" \\\n  --data-urlencode "action=audit" \\\n  --data-urlencode "target=Mushfiqur" \\\n  --data-urlencode "baseline=Mahmud Hasan" \\\n  --data-urlencode "target_limit=10" \\\n  --data-urlencode "baseline_limit=10" \\\n  "$API_URL"`,
+    },
   ];
 
   const referenceSteps = [
@@ -127,6 +135,14 @@ export const CliAccessCard: React.FC = () => {
       description:
         'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the ZIP (max 500 KB) to private staging, runs static repairs/diversity screening, and returns receipt + updated coverage.',
       code: `# 1) GET coverage & target gaps before generation\ncurl -s -H "Authorization: Bearer $CLI_KEY" "${uploadBaseUrl}"\n\n# 2) POST ZIP archive for static screening & publication\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus_new.zip" \\\n  --data-binary @corpus_new.zip \\\n  "${uploadBaseUrl}"`,
+    },
+    {
+      id: 'ref-audit-compare',
+      num: '5',
+      title: 'CLI Storage Audit & Augmentation Comparison (Node / Remote)',
+      description:
+        'Verify ZIP archives with your own cfk_live_... key and compare a contributor against baseline uploads locally (--compare) or via the edge endpoint (--remote).',
+      code: `CRAFTLY_CORPUS_URL="${apiBaseUrl}" \\\nCRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --compare \\\n  --target "Mushfiqur" \\\n  --baseline "Mahmud Hasan" \\\n  --target-limit 15 \\\n  --baseline-limit 15 \\\n  --out ./audit-report.json`,
     },
   ];
 
