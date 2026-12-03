@@ -552,19 +552,14 @@ print("Synced verified batches:", len(state["batches"]))`;
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
-        <div>
-          <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
-            <Terminal className="w-4 h-4 text-black shrink-0" />
-            <span>CLI &amp; Agent Access</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-black text-white uppercase shrink-0 whitespace-nowrap">
-              ADMIN ONLY
-            </span>
-          </h2>
-          <p className="text-xs text-zinc-600 mt-1">
-            Generate SHA-256 hashed API keys (<code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1 py-0.5 rounded">cfk_live_...</code>) for automated agents and training scripts.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-zinc-200/80">
+        <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
+          <Terminal className="w-4 h-4 text-black shrink-0" />
+          <span>CLI &amp; Agent Access</span>
+          <span className="inline-flex items-center px-2 py-1 rounded-md text-[10px] leading-none font-mono font-semibold tracking-wider bg-zinc-900 text-white border border-zinc-900 uppercase shrink-0 whitespace-nowrap">
+            ADMIN ONLY
+          </span>
+        </h2>
 
         <button
           type="button"

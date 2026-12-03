@@ -1862,6 +1862,14 @@ async function runTests() {
     assert.equal(appSrc.includes('Ingest Target'), false);
     assert.equal(appSrc.includes('Your Role'), false);
 
+    const cliAccessSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
+      'utf8'
+    );
+    assert.equal(cliAccessSrc.includes('Generate SHA-256 hashed API keys'), false);
+    assert.equal(cliAccessSrc.includes('leading-none'), true);
+    assert.equal(uploadZoneSrc.includes('leading-none'), true);
+
     console.log(
       JSON.stringify(
         {
