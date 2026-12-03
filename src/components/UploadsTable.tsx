@@ -606,9 +606,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     });
   };
 
+  const currentUserId = user?.id ?? null;
+
   // Fetch all uploads cleanly in paginated batches & enrich profile information
   const fetchUploads = useCallback(async () => {
-    if (!user || isResolvingProfile) return;
+    if (!currentUserId || isResolvingProfile) return;
     setLoading(true);
     setErrorMessage(null);
 
@@ -627,7 +629,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           .range(from, from + PAGE_SIZE - 1);
 
         if (!isAdmin || adminFilterMineOnly) {
-          query = query.eq('uploaded_by', user.id);
+          query = query.eq('uploaded_by', currentUserId);
         }
 
         const { data, error } = await query;
@@ -754,7 +756,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [user, isAdmin, isResolvingProfile, adminFilterMineOnly]);
+  }, [currentUserId, isAdmin, isResolvingProfile, adminFilterMineOnly]);
 
   useEffect(() => {
     fetchUploads();

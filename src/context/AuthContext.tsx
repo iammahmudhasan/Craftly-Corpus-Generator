@@ -294,16 +294,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        if (
+          event === 'TOKEN_REFRESHED' &&
+          newSession?.user &&
+          activeUserIdRef.current === newSession.user.id
+        ) {
+          setSession(newSession);
+          setLoading(false);
+          return;
+        }
+
         if (newSession?.user) {
           const sessionUser = newSession.user;
+          const isSameUser = activeUserIdRef.current === sessionUser.id;
           hydrateSessionUser(sessionUser, newSession);
           setLoading(false);
-          // Schedule profile query in next macrotask so Supabase auth lock is never deadlocked
-          setTimeout(() => {
-            if (isMounted.current) {
-              void fetchProfileSafely(sessionUser);
-            }
-          }, 0);
+          if (!isSameUser || !profileRef.current || profileRef.current.id !== sessionUser.id) {
+            // Schedule profile query in next macrotask so Supabase auth lock is never deadlocked
+            setTimeout(() => {
+              if (isMounted.current) {
+                void fetchProfileSafely(sessionUser);
+              }
+            }, 0);
+          }
         } else {
           setLoading(false);
         }

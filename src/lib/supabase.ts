@@ -1,4 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  createClockAwareAuthStorage,
+  createClockCalibratedFetch,
+  readStoredClockOffsetSec,
+  writeStoredClockOffsetSec,
+} from './sessionClock';
 
 // Read from import.meta.env with fallback check
 const envUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -19,11 +25,33 @@ const fallbackKey = isSupabaseConfigured ? envAnonKey : 'placeholder-key';
 
 export const supabaseUrl = envUrl || '';
 
+const browserStorage =
+  typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+    ? window.localStorage
+    : null;
+
+let cachedClockOffsetSec: number | null = readStoredClockOffsetSec(browserStorage);
+
+const clockAwareStorage = browserStorage
+  ? createClockAwareAuthStorage(browserStorage, () => cachedClockOffsetSec)
+  : undefined;
+
+const baseFetch: typeof fetch = (...args) => globalThis.fetch(...args);
+
+const clockCalibratedFetch = createClockCalibratedFetch(baseFetch, (offsetSec) => {
+  cachedClockOffsetSec = offsetSec;
+  writeStoredClockOffsetSec(browserStorage, offsetSec);
+});
+
 export const supabase = createClient(fallbackUrl, fallbackKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    ...(clockAwareStorage ? { storage: clockAwareStorage } : {}),
+  },
+  global: {
+    fetch: clockCalibratedFetch,
   },
 });
 

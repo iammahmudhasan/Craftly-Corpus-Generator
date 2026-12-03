@@ -2735,6 +2735,106 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
     assert.equal(uploadsTableSrc.includes('Return to Active'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 26: Clock-Skew Session Calibration & Upload Preflight Session Guard
+    // ------------------------------------------------------------------
+    const clockOut = path.join(tempRoot, 'sessionClock.mjs');
+    await esbuild({
+      entryPoints: [path.resolve(process.cwd(), 'src/lib/sessionClock.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: clockOut,
+    });
+    const clockMod = await import(pathToFileURL(clockOut).href);
+
+    const serverIat = 1796315528;
+    const serverExp = serverIat + 3600;
+    const clientSkewSec = 10692; // +178.2m ahead (Windows clock skew observed in Storage 403/429 incident)
+    const skewedLocalNowSec = serverIat + clientSkewSec;
+    const b64Url = (obj) =>
+      Buffer.from(JSON.stringify(obj))
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, '');
+    const fakeJwt = `${b64Url({ alg: 'ES256', typ: 'JWT' })}.${b64Url({
+      sub: '6aede8af-2a33-4604-a09d-63ed8e8d71d6',
+      role: 'authenticated',
+      iat: serverIat,
+      exp: serverExp,
+    })}.sig`;
+
+    let capturedOffset = null;
+    const memMap = new Map();
+    const memStorage = {
+      getItem: (k) => (memMap.has(k) ? memMap.get(k) : null),
+      setItem: (k, v) => memMap.set(k, v),
+      removeItem: (k) => memMap.delete(k),
+    };
+    const wrappedFetch = clockMod.createClockCalibratedFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: fakeJwt,
+            refresh_token: 'rt-1',
+            expires_in: 3600,
+            expires_at: serverExp,
+            token_type: 'bearer',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        ),
+      (offset) => {
+        capturedOffset = offset;
+      },
+      () => skewedLocalNowSec * 1000
+    );
+
+    const authResp = await wrappedFetch(
+      'https://vtvxsofkpbtreuzprfxg.supabase.co/auth/v1/token?grant_type=refresh_token',
+      { method: 'POST' }
+    );
+    const calibratedJson = await authResp.json();
+    assert.equal(capturedOffset, clientSkewSec);
+    assert.equal(calibratedJson.access_token, fakeJwt);
+    assert.equal(calibratedJson.expires_at, skewedLocalNowSec + 3600);
+    assert.equal(calibratedJson.expires_at > skewedLocalNowSec, true);
+
+    // Storage adapter repairs previously-saved uncalibrated session on read while leaving genuinely expired tokens expired
+    memStorage.setItem(
+      'sb-vtvxsofkpbtreuzprfxg-auth-token',
+      JSON.stringify({ access_token: fakeJwt, expires_at: serverExp })
+    );
+    const clockStorage = clockMod.createClockAwareAuthStorage(memStorage, () => capturedOffset);
+    const reloadedSession = JSON.parse(clockStorage.getItem('sb-vtvxsofkpbtreuzprfxg-auth-token'));
+    assert.equal(reloadedSession.expires_at, serverExp + clientSkewSec);
+    assert.equal(reloadedSession.access_token, fakeJwt);
+
+    const oldJwt = `${b64Url({ alg: 'ES256', typ: 'JWT' })}.${b64Url({
+      sub: '6aede8af-2a33-4604-a09d-63ed8e8d71d6',
+      iat: serverIat - 10800,
+      exp: serverIat - 7200,
+    })}.sig`;
+    memStorage.setItem(
+      'sb-vtvxsofkpbtreuzprfxg-auth-token',
+      JSON.stringify({ access_token: oldJwt, expires_at: serverIat - 7200 })
+    );
+    const reloadedExpired = JSON.parse(clockStorage.getItem('sb-vtvxsofkpbtreuzprfxg-auth-token'));
+    assert.equal(reloadedExpired.expires_at < skewedLocalNowSec, true);
+
+    const supabaseClientSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/supabase.ts'),
+      'utf8'
+    );
+    const uploadZoneSrcForSession = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadZone.tsx'),
+      'utf8'
+    );
+    assert.equal(supabaseClientSrc.includes('createClockCalibratedFetch'), true);
+    assert.equal(supabaseClientSrc.includes('createClockAwareAuthStorage'), true);
+    assert.equal(uploadZoneSrcForSession.includes('supabase.auth.getSession()'), true);
+    assert.equal(uploadZoneSrcForSession.includes('supabase.auth.refreshSession()'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2764,6 +2864,7 @@ async function runTests() {
           sequential_display_numbering_verified: true,
           training_queue_and_all_batches_commands_verified: true,
           explicit_training_tab_and_queue_workflow_verified: true,
+          clock_skew_session_calibration_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

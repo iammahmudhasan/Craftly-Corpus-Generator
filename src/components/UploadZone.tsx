@@ -206,7 +206,22 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     setGlobalError(null);
 
     try {
-      const userId = user.id;
+      let { data: sessionCheck, error: sessionCheckErr } = await supabase.auth.getSession();
+      if (sessionCheckErr || !sessionCheck?.session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        if (refreshed?.data?.session?.access_token) {
+          sessionCheck = { session: refreshed.data.session };
+          sessionCheckErr = null;
+        }
+      }
+      if (sessionCheckErr || !sessionCheck?.session?.access_token) {
+        setGlobalError(
+          'Your login session expired or could not be refreshed. Please sign out and sign back in (if your device clock is ahead/behind, enable automatic time), then retry.'
+        );
+        return;
+      }
+
+      const userId = sessionCheck.session.user?.id || user.id;
 
       // Ensure all queued files are memory-backed and have resolved SHA-256 hashes
       const resolvedHashes = new Map<string, string>();
@@ -339,11 +354,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           if (storageError) {
             if (fileSha256) existingHashes.delete(fileSha256);
             const rawMsg = storageError.message || 'Storage upload failed';
-            const reason = rawMsg.toLowerCase().includes('row-level security')
-              ? `Storage RLS rejected upload (${rawMsg})`
-              : isTransientNetworkUploadError(rawMsg)
+            let reason = isTransientNetworkUploadError(rawMsg)
               ? `${rawMsg} — check network/VPN connection or re-select the .zip from local Downloads and retry`
               : rawMsg;
+            if (rawMsg.toLowerCase().includes('row-level security')) {
+              const { data: latestSession } = await supabase.auth.getSession().catch(() => ({
+                data: { session: null },
+              }));
+              reason = !latestSession?.session?.access_token
+                ? `Session expired or missing auth token (${rawMsg}) — please sign out, sign in again, and click Retry Failed`
+                : `Storage RLS rejected upload (${rawMsg})`;
+            }
             updateItem(item.id, {
               status: 'failed',
               reason,
