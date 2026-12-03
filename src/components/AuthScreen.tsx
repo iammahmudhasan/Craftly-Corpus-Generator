@@ -407,13 +407,6 @@ export const AuthScreen: React.FC = () => {
             )}
           </form>
         </div>
-
-        {/* Footer info */}
-        <div className="mt-4 text-center">
-          <p className="text-[11px] text-zinc-500 font-mono">
-            Encrypted session via Supabase Auth & RLS
-          </p>
-        </div>
       </div>
     </div>
   );

@@ -1962,6 +1962,7 @@ async function runTests() {
     assert.equal(appSrc.includes('{!user || isPasswordRecovery ? ('), true);
     assert.equal(appSrc.includes("isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'"), true);
     assert.equal(authScreenSrc.includes('min-h-[calc(100vh-5rem)]'), false);
+    assert.equal(authScreenSrc.includes('Encrypted session via Supabase Auth & RLS'), false);
 
     const schemaSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/schema.sql'),
