@@ -10,7 +10,6 @@ import {
   getVisibleSelectionStats,
   groupContributorsByRole,
   isAdminContributor,
-  matchesUploadViewScope,
   runChunkedDelete,
   runChunkedTrainingAction,
   runChunkedTrashAction,
@@ -1121,30 +1120,59 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   }, [isAdmin, canManageTraining, viewScope]);
 
-  const { activeCount, trainingCount, trashedCount } = useMemo(() => {
-    let active = 0;
-    let training = 0;
-    let trashed = 0;
-    for (const u of uploads) {
-      if (u.is_trashed) trashed += 1;
-      else if (canManageTraining && u.training_status === 'in_training') training += 1;
-      else active += 1;
-    }
-    return { activeCount: active, trainingCount: training, trashedCount: trashed };
-  }, [uploads, canManageTraining]);
+  const scopedBuckets = useMemo(() => {
+    const activeRaw: CorpusUpload[] = [];
+    const trainingRaw: CorpusUpload[] = [];
+    const trashRaw: CorpusUpload[] = [];
 
-  const baseScopeSerialById = useMemo(() => {
-    const inScope = uploads.filter((u) =>
-      matchesUploadViewScope(u, effectiveViewScope, {
-        includeTrainingInActive: !canManageTraining,
-      })
-    );
-    const sorted = sortUploadsForDisplay(inScope, { sortOrder, trashView: effectiveViewScope });
-    return computeSequentialSerialMap(sorted, sortOrder);
-  }, [uploads, effectiveViewScope, canManageTraining, sortOrder]);
+    for (const u of uploads) {
+      if (u.is_trashed) {
+        trashRaw.push(u);
+      } else if (canManageTraining && u.training_status === 'in_training') {
+        trainingRaw.push(u);
+      } else {
+        activeRaw.push(u);
+      }
+    }
+
+    const activeItems = sortUploadsForDisplay(activeRaw, { sortOrder, trashView: 'active' });
+    const trainingItems = sortUploadsForDisplay(trainingRaw, { sortOrder, trashView: 'training' });
+    const trashItems = sortUploadsForDisplay(trashRaw, { sortOrder, trashView: 'trash' });
+
+    return {
+      active: {
+        items: activeItems,
+        serialById: computeSequentialSerialMap(activeItems, sortOrder),
+      },
+      training: {
+        items: trainingItems,
+        serialById: computeSequentialSerialMap(trainingItems, sortOrder),
+      },
+      trash: {
+        items: trashItems,
+        serialById: computeSequentialSerialMap(trashItems, sortOrder),
+      },
+    };
+  }, [uploads, canManageTraining, sortOrder]);
+
+  const activeCount = scopedBuckets.active.items.length;
+  const trainingCount = scopedBuckets.training.items.length;
+  const trashedCount = scopedBuckets.trash.items.length;
+
+  const activeBucket = scopedBuckets[effectiveViewScope];
+  const baseScopeSerialById = activeBucket.serialById;
+  const hasSecondaryFilters = Boolean(
+    deferredSearchQuery.trim() ||
+      (canManageTraining && contributorFilter !== 'all') ||
+      statusFilter !== 'all' ||
+      datasetFilter !== 'all'
+  );
 
   const filteredUploads = useMemo(() => {
-    const matched = filterUploadsForTable(uploads, {
+    if (!hasSecondaryFilters) {
+      return activeBucket.items;
+    }
+    return filterUploadsForTable(activeBucket.items, {
       searchQuery: deferredSearchQuery,
       contributorIdFilter: canManageTraining ? contributorFilter : 'all',
       statusFilter,
@@ -1153,22 +1181,24 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       includeTrainingInActive: !canManageTraining,
       serialById: baseScopeSerialById,
     });
-    return sortUploadsForDisplay(matched, { sortOrder, trashView: effectiveViewScope });
   }, [
-    uploads,
+    hasSecondaryFilters,
+    activeBucket.items,
     deferredSearchQuery,
     canManageTraining,
     contributorFilter,
     statusFilter,
     datasetFilter,
     effectiveViewScope,
-    sortOrder,
     baseScopeSerialById,
   ]);
 
   const serialById = useMemo(
-    () => computeSequentialSerialMap(filteredUploads, sortOrder),
-    [filteredUploads, sortOrder]
+    () =>
+      hasSecondaryFilters
+        ? computeSequentialSerialMap(filteredUploads, sortOrder)
+        : activeBucket.serialById,
+    [hasSecondaryFilters, filteredUploads, sortOrder, activeBucket.serialById]
   );
 
   useEffect(() => {
@@ -1176,7 +1206,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       tableContainerRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, viewScope, sortOrder]);
+  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, sortOrder]);
 
   const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
   const { visibleSelectedCount, allVisibleSelected } = useMemo(
@@ -1211,6 +1241,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     (nextScope: UploadViewScope) => {
       if (!isAdmin) return;
       if (nextScope === 'training' && !canManageTraining) return;
+      if (tableContainerRef.current) {
+        tableContainerRef.current.scrollTop = 0;
+      }
+      setScrollTop(0);
       setViewScope(nextScope);
       setSelectedIds(new Set());
     },
@@ -1757,54 +1791,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       ? 'Corpus Archives — Admin Oversight'
                       : 'My Upload History'}
               </h2>
-              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
+              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold tabular-nums bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
                 {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
               </span>
-              {isAdmin && (
-                <div className="inline-flex items-center p-0.5 rounded-lg bg-zinc-100 border border-zinc-200 ml-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchViewScope('active')}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                      effectiveViewScope === 'active'
-                        ? 'bg-black text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-black'
-                    }`}
-                  >
-                    Active ({activeCount})
-                  </button>
-                  {canManageTraining && (
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchViewScope('training')}
-                      className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                        effectiveViewScope === 'training'
-                          ? 'bg-black text-white shadow-xs'
-                          : 'text-zinc-600 hover:text-black'
-                      }`}
-                    >
-                      <Layers className="w-3 h-3" />
-                      <span>Training ({trainingCount})</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchViewScope('trash')}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                      effectiveViewScope === 'trash'
-                        ? 'bg-black text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-black'
-                    }`}
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Trash ({trashedCount})</span>
-                  </button>
-                </div>
-              )}
             </div>
-            <p className="text-xs text-zinc-600 mt-1">
+            <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">
               {effectiveViewScope === 'trash'
-                ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect or fix examples, Restore to active, or Delete Permanently.'
+                ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
                 : canManageTraining && effectiveViewScope === 'training'
                   ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
                   : canManageTraining
@@ -1878,6 +1871,61 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             )}
           </div>
         </div>
+
+        {/* Fixed Admin Scope Tabs Row (zero horizontal shift across view changes) */}
+        {isAdmin && (
+          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Corpus archive views"
+              className="inline-flex items-center p-0.5 rounded-lg bg-zinc-100 border border-zinc-200"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveViewScope === 'active'}
+                onClick={() => handleSwitchViewScope('active')}
+                className={`px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                  effectiveViewScope === 'active'
+                    ? 'bg-black text-white shadow-xs'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                Active ({activeCount})
+              </button>
+              {canManageTraining && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveViewScope === 'training'}
+                  onClick={() => handleSwitchViewScope('training')}
+                  className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                    effectiveViewScope === 'training'
+                      ? 'bg-black text-white shadow-xs'
+                      : 'text-zinc-600 hover:text-black'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>Training ({trainingCount})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveViewScope === 'trash'}
+                onClick={() => handleSwitchViewScope('trash')}
+                className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                  effectiveViewScope === 'trash'
+                    ? 'bg-black text-white shadow-xs'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Trash ({trashedCount})</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Row 2: Dedicated Search & Filter Bar */}
         <div className="pt-3.5 border-t border-zinc-100 flex flex-wrap items-center gap-2.5">
@@ -2117,8 +2165,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
       )}
 
-      {/* Bulk Selection & Delete Action Bar (Admin only) */}
-      {isAdmin && (filteredUploads.length > 0 || selectedIds.size > 0) && (
+      {/* Bulk Selection & Delete Action Bar (Admin only; kept mounted when uploads exist for zero vertical shift) */}
+      {isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && (
         <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
@@ -2327,11 +2375,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
       )}
 
-      {/* Scrollable Table Container with Sticky Header */}
+      {/* Scrollable Table Container with Sticky Header (steady height prevents page jump across tabs) */}
       <div
         ref={tableContainerRef}
         onScroll={handleTableScroll}
-        className="max-h-[500px] overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-lg border border-zinc-200 bg-white"
+        className={`${
+          isAdmin ? 'h-[460px]' : 'max-h-[500px]'
+        } overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-lg border border-zinc-200 bg-white`}
       >
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
@@ -2372,7 +2422,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               </tr>
             ) : filteredUploads.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6} className="py-12 text-center text-zinc-500">
+                <td
+                  colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6}
+                  className={`${isAdmin ? 'h-[390px] align-middle' : 'py-12'} text-center text-zinc-500`}
+                >
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
                     <p className="font-medium text-zinc-700">

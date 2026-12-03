@@ -2779,7 +2779,7 @@ async function runTests() {
     assert.equal(schemaSrc.includes('REVOKE ALL ON FUNCTION public.set_corpus_training_status_batch'), true);
     assert.equal(uploadsTableSrc.includes('const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly)'), true);
     assert.equal(uploadsTableSrc.includes('{canManageTraining && ('), true);
-    assert.equal(uploadsTableSrc.includes('{isAdmin && (filteredUploads.length > 0 || selectedIds.size > 0) && ('), true);
+    assert.equal(uploadsTableSrc.includes('{isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && ('), true);
     assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
     assert.equal(uploadsTableSrc.includes('Send to Training'), true);
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
