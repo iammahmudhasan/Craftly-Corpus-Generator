@@ -342,6 +342,7 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
   ON public.corpus_uploads(corpus_seq ASC)
   WHERE corpus_seq IS NOT NULL AND status <> 'failed';
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
+DROP INDEX IF EXISTS public.uq_corpus_uploads_original_filename_ci;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_sha256
   ON public.corpus_uploads(sha256)
   WHERE sha256 IS NOT NULL;
