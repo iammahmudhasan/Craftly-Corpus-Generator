@@ -1861,7 +1861,7 @@ async function runTests() {
     assert.equal(appSrc.includes('Bucket Policy'), false);
     assert.equal(appSrc.includes('Ingest Target'), false);
     assert.equal(appSrc.includes('Your Role'), false);
-    assert.equal(appSrc.includes('{user && (\n        <footer'), true);
+    assert.equal(appSrc.includes('{user && !isPasswordRecovery && (\n        <footer'), true);
 
     const cliAccessSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
@@ -1870,6 +1870,104 @@ async function runTests() {
     assert.equal(cliAccessSrc.includes('Generate SHA-256 hashed API keys'), false);
     assert.equal(cliAccessSrc.includes('leading-none'), true);
     assert.equal(uploadZoneSrc.includes('leading-none'), true);
+
+    // ------------------------------------------------------------------
+    // Scenario 20: Contributor-only Signup & End-to-End Password Reset
+    // ------------------------------------------------------------------
+    const authHelpersBundle = path.join(tempRoot, 'authHelpers.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/authHelpers.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: authHelpersBundle,
+    });
+    const authHelpers = await import(pathToFileURL(authHelpersBundle).href);
+
+    const signupPayload = authHelpers.buildContributorSignupPayload(
+      '  alice@example.com ',
+      '  Alice Rivera '
+    );
+    assert.equal(signupPayload.email, 'alice@example.com');
+    assert.equal(signupPayload.fullName, 'Alice Rivera');
+    assert.equal('role' in signupPayload.metadata, false);
+
+    const fallbackNamePayload = authHelpers.buildContributorSignupPayload('bob@example.com', '   ');
+    assert.equal(fallbackNamePayload.fullName, 'bob');
+    assert.equal('role' in fallbackNamePayload.metadata, false);
+
+    assert.equal(
+      authHelpers.isRecoveryCallbackUrl('https://example.com/#access_token=tok&type=recovery'),
+      true
+    );
+    assert.equal(
+      authHelpers.isRecoveryCallbackUrl('https://example.com/?code=abc&type=recovery'),
+      true
+    );
+    assert.equal(
+      authHelpers.isRecoveryCallbackUrl('https://example.com/#access_token=tok&type=signup'),
+      false
+    );
+    assert.equal(authHelpers.isRecoveryCallbackUrl(''), false);
+
+    assert.equal(
+      authHelpers.validateNewPasswordPair('', ''),
+      'Please enter a new password.'
+    );
+    assert.equal(
+      authHelpers.validateNewPasswordPair('12345', '12345'),
+      'Password must be at least 6 characters.'
+    );
+    assert.equal(
+      authHelpers.validateNewPasswordPair('secret12', 'secret13'),
+      'Passwords do not match. Please re-enter them.'
+    );
+    assert.equal(authHelpers.validateNewPasswordPair('secret12', 'secret12'), null);
+
+    assert.equal(
+      authHelpers.resolveAuthScreenMode({ isPasswordRecovery: true, requestedMode: 'signin' }),
+      'update_password'
+    );
+    assert.equal(
+      authHelpers.resolveAuthScreenMode({
+        isPasswordRecovery: false,
+        requestedMode: 'forgot_password',
+      }),
+      'forgot_password'
+    );
+
+    const authScreenSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AuthScreen.tsx'),
+      'utf8'
+    );
+    assert.equal(authScreenSrc.includes('Account Role'), false);
+    assert.equal(authScreenSrc.includes('Create Admin Account'), false);
+    assert.equal(authScreenSrc.includes('setSelectedRole'), false);
+    assert.equal(authScreenSrc.includes('Forgot password?'), true);
+    assert.equal(authScreenSrc.includes('Reset Your Password'), true);
+    assert.equal(authScreenSrc.includes('Send Reset Link'), true);
+    assert.equal(authScreenSrc.includes('Set New Password'), true);
+    assert.equal(authScreenSrc.includes('Save New Password'), true);
+    assert.equal(authScreenSrc.includes('Back to Sign In'), true);
+
+    const authContextSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+      'utf8'
+    );
+    assert.equal(authContextSrc.includes('resetPasswordForEmail'), true);
+    assert.equal(authContextSrc.includes('updateUser'), true);
+    assert.equal(authContextSrc.includes('PASSWORD_RECOVERY'), true);
+    assert.equal(authContextSrc.includes('role: selectedRole'), false);
+
+    assert.equal(appSrc.includes('{!user || isPasswordRecovery ? ('), true);
+
+    const schemaSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/schema.sql'),
+      'utf8'
+    );
+    assert.equal(schemaSrc.includes("raw_user_meta_data->>'role'"), false);
+    assert.equal(schemaSrc.includes('is_current_user_admin'), true);
+    assert.equal(schemaSrc.includes('role = public.profiles.role'), true);
 
     console.log(
       JSON.stringify(
@@ -1894,6 +1992,7 @@ async function runTests() {
           large_selection_5k_deselect_ms: Number(tDeselectMs.toFixed(3)),
           contributor_admin_grouping_verified: true,
           mobile_upload_memory_snapshot_verified: true,
+          contributor_default_signup_and_password_reset_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

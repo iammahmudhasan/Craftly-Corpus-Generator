@@ -17,6 +17,22 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 -- Enable RLS on profiles
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
+-- Helper to check admin role cleanly without RLS recursion
+CREATE OR REPLACE FUNCTION public.is_current_user_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND lower(trim(role)) = 'admin'
+  );
+$$;
+
 -- Profiles Policies
 DROP POLICY IF EXISTS "Authenticated users can read profiles" ON public.profiles;
 CREATE POLICY "Authenticated users can read profiles"
@@ -26,27 +42,35 @@ CREATE POLICY "Authenticated users can read profiles"
   USING (true);
 
 DROP POLICY IF EXISTS "Users can update own profile or admins can update any" ON public.profiles;
-CREATE POLICY "Users can update own profile or admins can update any"
+DROP POLICY IF EXISTS "Users can update own non-role profile" ON public.profiles;
+CREATE POLICY "Users can update own non-role profile"
   ON public.profiles
   FOR UPDATE
   TO authenticated
-  USING (
-    auth.uid() = id 
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
-  )
+  USING (auth.uid() = id)
   WITH CHECK (
-    auth.uid() = id 
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    auth.uid() = id
+    AND role = (SELECT p.role FROM public.profiles p WHERE p.id = auth.uid())
   );
 
+DROP POLICY IF EXISTS "Admins can update any profile" ON public.profiles;
+CREATE POLICY "Admins can update any profile"
+  ON public.profiles
+  FOR UPDATE
+  TO authenticated
+  USING (public.is_current_user_admin())
+  WITH CHECK (public.is_current_user_admin());
+
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
-CREATE POLICY "Users can insert own profile"
+DROP POLICY IF EXISTS "Users can insert own contributor profile" ON public.profiles;
+CREATE POLICY "Users can insert own contributor profile"
   ON public.profiles
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() = id);
+  WITH CHECK (auth.uid() = id AND role = 'contributor');
 
--- Trigger to automatically create a profile record when a new user signs up
+-- Trigger to automatically create a contributor profile record when a new user signs up
+-- Self-service signups are strictly assigned 'contributor'; admins are promoted manually in DB.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -54,16 +78,18 @@ BEGIN
   VALUES (
     NEW.id,
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'contributor')
+    COALESCE(NULLIF(trim(NEW.raw_user_meta_data->>'full_name'), ''), split_part(NEW.email, '@', 1)),
+    'contributor'
   )
   ON CONFLICT (id) DO UPDATE
   SET 
-    email = EXCLUDED.email,
-    full_name = COALESCE(EXCLUDED.full_name, public.profiles.full_name);
+    email = COALESCE(EXCLUDED.email, public.profiles.email),
+    full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
+    role = public.profiles.role,
+    updated_at = now();
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created

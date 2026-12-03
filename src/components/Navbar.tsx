@@ -11,7 +11,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   adminViewMode = 'all',
   onAdminViewModeChange,
 }) => {
-  const { user, profile, isProfileLoading, signOut } = useAuth();
+  const { user, profile, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
 
   const isResolvingProfile = isProfileLoading && !profile;
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Member';
@@ -31,7 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Right side controls */}
         <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
           {/* Admin toggle between All vs My Uploads */}
-          {isAdmin && onAdminViewModeChange && (
+          {!isPasswordRecovery && isAdmin && onAdminViewModeChange && (
             <div className="hidden sm:flex items-center p-0.5 bg-zinc-100 rounded-lg border border-zinc-200 text-xs shrink-0">
               <button
                 onClick={() => onAdminViewModeChange('all')}
@@ -57,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* User profile & Role Badge with generous spacing */}
-          {user && (
+          {!isPasswordRecovery && user && (
             <div className={`flex items-center space-x-3 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3 sm:border-l sm:border-zinc-200' : ''}`}>
               <div className="flex items-center space-x-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-300 flex items-center justify-center text-xs font-bold text-black shrink-0">

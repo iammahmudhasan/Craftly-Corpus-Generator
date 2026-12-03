@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { user, profile, loading, isProfileLoading } = useAuth();
+  const { user, profile, loading, isProfileLoading, isPasswordRecovery } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
   
@@ -46,7 +46,7 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {!user ? (
+        {!user || isPasswordRecovery ? (
           <AuthScreen />
         ) : (
           <div className="space-y-7 animate-in fade-in duration-200">
@@ -119,8 +119,8 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Footer (Dashboard only — hidden on login page) */}
-      {user && (
+      {/* Footer (Dashboard only — hidden on login/recovery page) */}
+      {user && !isPasswordRecovery && (
         <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-500">
           <p className="flex items-center justify-center space-x-1.5">
             <span className="font-pacifico text-black text-sm select-none">Craftly</span>

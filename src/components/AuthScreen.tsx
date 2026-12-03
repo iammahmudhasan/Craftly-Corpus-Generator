@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import type { UserRole } from '../types/database';
-import { Lock, Mail, User, Shield, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
+import {
+  resolveAuthScreenMode,
+  validateNewPasswordPair,
+} from '../lib/authHelpers';
+import { Lock, Mail, User, ArrowLeft, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
 
 function formatAuthError(err: unknown, fallback: string): string {
   const raw =
@@ -24,23 +27,96 @@ function formatAuthError(err: unknown, fallback: string): string {
 }
 
 export const AuthScreen: React.FC = () => {
-  const { signIn, signUp, isConfigured } = useAuth();
-  
-  const [isSignUp, setIsSignUp] = useState(false);
+  const {
+    signIn,
+    signUp,
+    requestPasswordReset,
+    completePasswordReset,
+    cancelPasswordReset,
+    isPasswordRecovery,
+    isConfigured,
+  } = useAuth();
+
+  const [requestedMode, setRequestedMode] = useState<'signin' | 'signup' | 'forgot_password'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('contributor');
   const [showPassword, setShowPassword] = useState(false);
-  
+
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const mode = resolveAuthScreenMode({ isPasswordRecovery, requestedMode });
+  const isSignUp = mode === 'signup';
+  const isForgotPassword = mode === 'forgot_password';
+  const isUpdatePassword = mode === 'update_password';
+
+  const switchMode = (nextMode: 'signin' | 'signup' | 'forgot_password') => {
+    setRequestedMode(nextMode);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (isUpdatePassword) {
+      const validationErr = validateNewPasswordPair(password, confirmPassword);
+      if (validationErr) {
+        setErrorMessage(validationErr);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const { error } = await completePasswordReset(password);
+        if (error) {
+          setErrorMessage(formatAuthError(error, 'Failed to update password. Please request a new reset link.'));
+        } else {
+          setRequestedMode('signin');
+          setPassword('');
+          setConfirmPassword('');
+          setShowPassword(false);
+          setSuccessMessage('Password updated successfully! Please sign in with your new password.');
+        }
+      } catch (err) {
+        setErrorMessage(formatAuthError(err, 'Failed to update password.'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (isForgotPassword) {
+      if (!email.trim()) {
+        setErrorMessage('Please enter your email address.');
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const { error } = await requestPasswordReset(email.trim());
+        if (error) {
+          setErrorMessage(formatAuthError(error, 'Could not send password reset email.'));
+        } else {
+          setSuccessMessage(
+            `Password reset link sent to ${email.trim()}. Check your inbox and open the link to set a new password.`
+          );
+        }
+      } catch (err) {
+        setErrorMessage(formatAuthError(err, 'Failed to send password reset email.'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     if (!email || !password) {
       setErrorMessage('Please enter both your email and password.');
@@ -56,7 +132,7 @@ export const AuthScreen: React.FC = () => {
 
     try {
       if (isSignUp) {
-        const { error, user } = await signUp(email.trim(), password, fullName.trim(), selectedRole);
+        const { error, user } = await signUp(email.trim(), password, fullName.trim());
         if (error) {
           setErrorMessage(formatAuthError(error, 'Failed to create account.'));
         } else {
@@ -65,7 +141,7 @@ export const AuthScreen: React.FC = () => {
               ? 'Account created successfully! You are now signed in.'
               : 'Account created! If email confirmation is required, please check your inbox, or sign in.'
           );
-          setIsSignUp(false);
+          setRequestedMode('signin');
         }
       } else {
         const { error } = await signIn(email.trim(), password);
@@ -108,49 +184,49 @@ export const AuthScreen: React.FC = () => {
         {/* Auth Card */}
         <div className="bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
           {/* Tab Selector: Sign In vs Create Account */}
-          <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg border border-zinc-200 mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp(false);
-                setErrorMessage(null);
-                setSuccessMessage(null);
-              }}
-              className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                !isSignUp
-                  ? 'bg-black text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-black'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp(true);
-                setErrorMessage(null);
-                setSuccessMessage(null);
-              }}
-              className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                isSignUp
-                  ? 'bg-black text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-black'
-              }`}
-            >
-              Create Account
-            </button>
-          </div>
+          {!isForgotPassword && !isUpdatePassword && (
+            <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg border border-zinc-200 mb-6">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
+                  !isSignUp
+                    ? 'bg-black text-white shadow-sm'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
+                  isSignUp
+                    ? 'bg-black text-white shadow-sm'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
 
           <div className="mb-5 pb-3 border-b border-zinc-200">
             <h2 className="text-sm font-bold text-black tracking-tight">
-              {isSignUp
-                ? selectedRole === 'admin'
-                  ? 'Create Admin Account'
-                  : 'Create Contributor Account'
+              {isUpdatePassword
+                ? 'Set New Password'
+                : isForgotPassword
+                ? 'Reset Your Password'
+                : isSignUp
+                ? 'Create Contributor Account'
                 : 'Sign In to Workspace'}
             </h2>
             <p className="text-xs text-zinc-600 mt-1">
-              {isSignUp
+              {isUpdatePassword
+                ? 'Enter and confirm a new password for your account.'
+                : isForgotPassword
+                ? "Enter your email address and we'll send you a password reset link."
+                : isSignUp
                 ? 'Register your account to begin uploading corpus archives.'
                 : 'Enter your credentials to access the corpus upload pipeline.'}
             </p>
@@ -191,96 +267,90 @@ export const AuthScreen: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-zinc-800 mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                <input
-                  type="email"
-                  required
-                  autoFocus={!isSignUp}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@craftly.internal"
-                  className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-zinc-800 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                />
-                {/* Password Show / Hide Toggle Button */}
-                <button
-                  type="button"
-                  aria-label="Toggle password visibility"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-black transition-colors rounded focus:outline-none focus:ring-1 focus:ring-black"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Account Role Selector (Create Account tab only) */}
-            {isSignUp && (
+            {!isUpdatePassword && (
               <div>
                 <label className="block text-xs font-medium text-zinc-800 mb-1.5">
-                  Account Role
+                  Email Address
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRole('contributor')}
-                    className={`p-3 rounded-lg text-left flex flex-col space-y-1 transition-all ${
-                      selectedRole === 'contributor'
-                        ? 'border-2 border-black bg-zinc-50'
-                        : 'border border-zinc-200 bg-white hover:border-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-1.5 font-bold text-xs text-black">
-                      <User className="w-3.5 h-3.5 text-black shrink-0" />
-                      <span>Contributor</span>
-                    </div>
-                    <span className="text-[10px] text-zinc-600 leading-tight">
-                      Uploads corpus.zip &amp; views own datasets
-                    </span>
-                  </button>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                  <input
+                    type="email"
+                    required
+                    autoFocus={!isSignUp}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@craftly.internal"
+                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                  />
+                </div>
+              </div>
+            )}
 
+            {!isForgotPassword && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-zinc-800">
+                    {isUpdatePassword ? 'New Password' : 'Password'}
+                  </label>
+                  {mode === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequestedMode('forgot_password');
+                        setErrorMessage(null);
+                        setSuccessMessage(null);
+                        setPassword('');
+                      }}
+                      className="text-[11px] font-medium text-zinc-600 hover:text-black underline underline-offset-2 transition-colors"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoFocus={isUpdatePassword}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                  />
+                  {/* Password Show / Hide Toggle Button */}
                   <button
                     type="button"
-                    onClick={() => setSelectedRole('admin')}
-                    className={`p-3 rounded-lg text-left flex flex-col space-y-1 transition-all ${
-                      selectedRole === 'admin'
-                        ? 'border-2 border-black bg-zinc-50'
-                        : 'border border-zinc-200 bg-white hover:border-zinc-300'
-                    }`}
+                    aria-label="Toggle password visibility"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-black transition-colors rounded focus:outline-none focus:ring-1 focus:ring-black"
                   >
-                    <div className="flex items-center space-x-1.5 font-bold text-xs text-black">
-                      <Shield className="w-3.5 h-3.5 text-black shrink-0" />
-                      <span>Admin</span>
-                    </div>
-                    <span className="text-[10px] text-zinc-600 leading-tight">
-                      Full access across all contributor uploads
-                    </span>
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
                   </button>
+                </div>
+              </div>
+            )}
+
+            {isUpdatePassword && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+                  Confirm New Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                  />
                 </div>
               </div>
             )}
@@ -293,15 +363,48 @@ export const AuthScreen: React.FC = () => {
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-white" />
-                  <span>{isSignUp ? 'Creating Account...' : 'Verifying Credentials...'}</span>
+                  <span>
+                    {isUpdatePassword
+                      ? 'Updating Password...'
+                      : isForgotPassword
+                      ? 'Sending Reset Link...'
+                      : isSignUp
+                      ? 'Creating Account...'
+                      : 'Verifying Credentials...'}
+                  </span>
                 </>
               ) : (
                 <>
-                  <span>{isSignUp ? 'Create Account' : 'Sign In'}</span>
+                  <span>
+                    {isUpdatePassword
+                      ? 'Save New Password'
+                      : isForgotPassword
+                      ? 'Send Reset Link'
+                      : isSignUp
+                      ? 'Create Account'
+                      : 'Sign In'}
+                  </span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </>
               )}
             </button>
+
+            {(isForgotPassword || isUpdatePassword) && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={async () => {
+                  if (isUpdatePassword) {
+                    await cancelPasswordReset();
+                  }
+                  switchMode('signin');
+                }}
+                className="w-full py-2 px-4 rounded-lg font-medium text-xs text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-200 flex items-center justify-center space-x-1.5 transition-colors disabled:opacity-50"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Sign In</span>
+              </button>
+            )}
           </form>
         </div>
 

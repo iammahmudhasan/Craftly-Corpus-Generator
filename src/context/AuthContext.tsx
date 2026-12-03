@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  buildContributorSignupPayload,
+  isRecoveryCallbackUrl,
+} from '../lib/authHelpers';
 import type { UserProfile, UserRole } from '../types/database';
 
 interface AuthContextType {
@@ -9,10 +13,14 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   isProfileLoading: boolean;
+  isPasswordRecovery: boolean;
   role: UserRole;
   isConfigured: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string, fullName: string, role?: UserRole) => Promise<{ error: Error | null; user?: User | null }>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ error: Error | null; user?: User | null }>;
+  requestPasswordReset: (email: string) => Promise<{ error: Error | null }>;
+  completePasswordReset: (newPassword: string) => Promise<{ error: Error | null }>;
+  cancelPasswordReset: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -90,6 +98,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isRecoveryCallbackUrl(window.location.href) : false
+  );
+
+  const clearRecoveryUrlParams = () => {
+    if (typeof window === 'undefined') return;
+    if (isRecoveryCallbackUrl(window.location.href) || window.location.hash || window.location.search.includes('code=')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
 
   const isMounted = useRef(true);
   const isSigningInRef = useRef(false);
@@ -229,6 +247,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { data } = supabase.auth.onAuthStateChange((event, newSession) => {
         if (!isMounted.current) return;
 
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        }
+
         if (event === 'SIGNED_OUT') {
           if (isSigningInRef.current) {
             return;
@@ -330,21 +352,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signUp = async (
     email: string,
     password: string,
-    fullName: string,
-    selectedRole: UserRole = 'contributor'
+    fullName: string
   ) => {
     isSigningInRef.current = true;
     isExplicitSignOutRef.current = false;
     try {
-      const trimmedName = fullName.trim() || email.split('@')[0] || 'Contributor';
+      const payload = buildContributorSignupPayload(email, fullName);
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: payload.email,
         password,
         options: {
-          data: {
-            full_name: trimmedName,
-            role: selectedRole,
-          },
+          data: payload.metadata,
         },
       });
 
@@ -360,13 +378,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateProfileState(null);
 
         try {
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            full_name: trimmedName,
-            role: selectedRole,
-          });
+          await supabase
+            .from('profiles')
+            .upsert(
+              {
+                id: data.user.id,
+                full_name: payload.fullName,
+                role: 'contributor',
+              },
+              { onConflict: 'id', ignoreDuplicates: true }
+            );
         } catch (profileErr) {
-          console.error('Profile upsert error:', profileErr);
+          console.error('Profile sync error:', profileErr);
         }
 
         await fetchProfileSafely(data.user);
@@ -379,6 +402,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTimeout(() => {
         isSigningInRef.current = false;
       }, 500);
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const redirectTo =
+        typeof window !== 'undefined' ? window.location.origin : undefined;
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo,
+      });
+      if (error) {
+        return { error };
+      }
+      return { error: null };
+    } catch (err) {
+      return { error: err as Error };
+    }
+  };
+
+  const completePasswordReset = async (newPassword: string) => {
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (error) {
+        return { error };
+      }
+      clearRecoveryUrlParams();
+      await signOut();
+      return { error: null };
+    } catch (err) {
+      return { error: err as Error };
+    }
+  };
+
+  const cancelPasswordReset = async () => {
+    clearRecoveryUrlParams();
+    if (session || user) {
+      await signOut();
+    } else {
+      setIsPasswordRecovery(false);
     }
   };
 
@@ -396,6 +460,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateProfileState(null);
       setSession(null);
       setIsProfileLoading(false);
+      setIsPasswordRecovery(false);
     }
   };
 
@@ -416,10 +481,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         loading,
         isProfileLoading,
+        isPasswordRecovery,
         role,
         isConfigured: isSupabaseConfigured,
         signIn,
         signUp,
+        requestPasswordReset,
+        completePasswordReset,
+        cancelPasswordReset,
         signOut,
         refreshProfile,
       }}
