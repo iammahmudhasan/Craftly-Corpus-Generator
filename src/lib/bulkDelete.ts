@@ -48,6 +48,7 @@ export interface UploadFilterCriteria {
 
 export interface DeleteBatchApiResponse {
   ok: boolean;
+  cancelled?: boolean;
   deletedIds: string[];
   failedIds: string[];
   storageDeletedCount: number;
@@ -240,6 +241,7 @@ export async function runChunkedDelete(
   deleteBatchFn: (chunk: string[]) => Promise<DeleteBatchApiResponse>,
   options: {
     chunkSize?: number;
+    signal?: AbortSignal;
     onChunkComplete?: (chunkDeletedIds: string[], progress: ChunkedDeleteProgress) => void;
   } = {}
 ): Promise<DeleteBatchApiResponse> {
@@ -253,8 +255,13 @@ export async function runChunkedDelete(
   let dbDeletedCount = 0;
   let indexBatchesDeletedCount = 0;
   let processed = 0;
+  let cancelled = false;
 
   for (const chunk of chunks) {
+    if (options.signal?.aborted) {
+      cancelled = true;
+      break;
+    }
     try {
       const res = await deleteBatchFn(chunk);
       deletedIds.push(...(res.deletedIds || []));
@@ -273,7 +280,15 @@ export async function runChunkedDelete(
         storageDeletedCount,
         dbDeletedCount,
       });
+      if (options.signal?.aborted) {
+        cancelled = true;
+        break;
+      }
     } catch (err) {
+      if (options.signal?.aborted) {
+        cancelled = true;
+        break;
+      }
       const msg = err instanceof Error ? err.message : 'Batch delete request failed';
       for (const id of chunk) {
         failedIds.push(id);
@@ -292,7 +307,8 @@ export async function runChunkedDelete(
   }
 
   return {
-    ok: failedIds.length === 0,
+    ok: !cancelled && failedIds.length === 0,
+    cancelled,
     deletedIds,
     failedIds,
     storageDeletedCount,

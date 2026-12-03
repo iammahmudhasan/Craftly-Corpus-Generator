@@ -344,11 +344,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
+  const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const contributorDropdownRef = useRef<HTMLDivElement>(null);
   const measureRowRef = useRef<HTMLTableRowElement>(null);
   const downloadAllAbortRef = useRef<AbortController | null>(null);
+  const deleteAbortRef = useRef<AbortController | null>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -360,6 +362,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   useEffect(() => {
     return () => {
       downloadAllAbortRef.current?.abort();
+      deleteAbortRef.current?.abort();
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
       }
@@ -984,11 +987,20 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   }, [isAdmin, adminFilterMineOnly, renderedUploads.length, measuredRowHeight]);
 
+  const handleCancelBulkDelete = () => {
+    if (!deleteProgress || isCancellingDelete) return;
+    setIsCancellingDelete(true);
+    deleteAbortRef.current?.abort();
+  };
+
   const handleConfirmBulkDelete = async () => {
     const targetIds = Array.from(selectedIds);
     if (targetIds.length === 0 || deleteProgress) return;
 
+    const controller = new AbortController();
+    deleteAbortRef.current = controller;
     setIsConfirmDeleteOpen(false);
+    setIsCancellingDelete(false);
     setErrorMessage(null);
     setDeleteSuccessMessage(null);
     setDeleteProgress({
@@ -1039,6 +1051,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         },
         {
           chunkSize: DELETE_BATCH_SIZE,
+          signal: controller.signal,
           onChunkComplete: (chunkDeletedIds, progress) => {
             setDeleteProgress(progress);
             if (chunkDeletedIds.length > 0) {
@@ -1060,7 +1073,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         }
       );
 
-      if (summary.deletedIds.length > 0) {
+      if (summary.cancelled) {
+        setDeleteSuccessMessage(
+          summary.deletedIds.length > 0
+            ? `Cancelled bulk delete after removing ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
+            : 'Bulk delete cancelled.'
+        );
+      } else if (summary.deletedIds.length > 0) {
         setDeleteSuccessMessage(
           `Deleted ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
         );
@@ -1080,7 +1099,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       console.error('Bulk delete error:', err);
       setErrorMessage(err instanceof Error ? err.message : 'Bulk delete failed.');
     } finally {
+      if (deleteAbortRef.current === controller) {
+        deleteAbortRef.current = null;
+      }
       setDeleteProgress(null);
+      setIsCancellingDelete(false);
     }
   };
 
@@ -1453,13 +1476,26 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <span className="flex items-center space-x-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
               <span>
-                Deleting {deleteProgress.processed} / {deleteProgress.total} from Storage &amp; Database...
+                {isCancellingDelete
+                  ? `Cancelling after current batch (${deleteProgress.processed} / ${deleteProgress.total})...`
+                  : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
               </span>
             </span>
-            <span className="font-bold text-black">
-              Storage: {deleteProgress.storageDeletedCount} • DB: {deleteProgress.dbDeletedCount}
-              {deleteProgress.failedCount > 0 ? ` • Failed: ${deleteProgress.failedCount}` : ''}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="font-bold text-black">
+                Storage: {deleteProgress.storageDeletedCount} • DB: {deleteProgress.dbDeletedCount}
+                {deleteProgress.failedCount > 0 ? ` • Failed: ${deleteProgress.failedCount}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={handleCancelBulkDelete}
+                disabled={isCancellingDelete}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-xs font-sans font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-50"
+              >
+                <X className="w-3 h-3" />
+                <span>{isCancellingDelete ? 'Cancelling...' : 'Cancel'}</span>
+              </button>
+            </div>
           </div>
           <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
             <div

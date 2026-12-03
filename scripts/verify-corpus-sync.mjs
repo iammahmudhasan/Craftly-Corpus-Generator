@@ -1158,6 +1158,34 @@ async function runTests() {
     assert.equal(chunkedSummary.dbDeletedCount, 499);
     assert.equal(progressSnapshots.at(-1).processed, 500);
 
+    // Verify runChunkedDelete supports AbortSignal cancellation cleanly without failing remaining chunks
+    const cancelController = new AbortController();
+    let cancelBatchCalls = 0;
+    const cancelSummary = await bulkMod.runChunkedDelete(
+      Array.from(selected).slice(0, 75),
+      async (chunk) => {
+        cancelBatchCalls += 1;
+        if (cancelBatchCalls === 1) {
+          cancelController.abort();
+        }
+        return {
+          ok: true,
+          deletedIds: chunk,
+          failedIds: [],
+          storageDeletedCount: chunk.length,
+          dbDeletedCount: chunk.length,
+          indexBatchesDeletedCount: chunk.length,
+          errors: [],
+        };
+      },
+      { chunkSize: 25, signal: cancelController.signal }
+    );
+    assert.equal(cancelSummary.cancelled, true);
+    assert.equal(cancelSummary.ok, false);
+    assert.equal(cancelBatchCalls, 1);
+    assert.equal(cancelSummary.deletedIds.length, 25);
+    assert.equal(cancelSummary.failedIds.length, 0);
+
     // 14. Verify Edge Function delete_handler.ts (auth, 404 tolerance, partial storage failure isolation)
     const deleteHandlerBundle = path.join(tempRoot, 'delete_handler.mjs');
     await esbuild({
@@ -2060,6 +2088,7 @@ async function runTests() {
       uploadsTableSrc.includes('status, error_message, created_at, updated_at'),
       false
     );
+    assert.equal(uploadsTableSrc.includes('handleCancelBulkDelete'), true);
     assert.equal(migrationSrc.includes('ADD COLUMN IF NOT EXISTS updated_at'), true);
 
     console.log(
