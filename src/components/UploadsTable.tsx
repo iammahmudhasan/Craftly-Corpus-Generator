@@ -3,10 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
 import {
-  areAllVisibleSelected,
-  countVisibleSelected,
+  clearSelection,
   DELETE_BATCH_SIZE,
   filterUploadsForTable,
+  getVisibleSelectionStats,
   runChunkedDelete,
   toggleSelectAllVisible,
   toggleSingleSelection,
@@ -32,6 +32,279 @@ import {
   Trash2,
   Users
 } from 'lucide-react';
+
+const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+});
+const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const VIRTUALIZE_THRESHOLD = 60;
+const ROW_OVERSCAN = 8;
+
+function formatUploadTimestamp(iso: string): { dateLabel: string; timeLabel: string } {
+  const d = new Date(iso);
+  return {
+    dateLabel: DATE_FORMATTER.format(d),
+    timeLabel: TIME_FORMATTER.format(d),
+  };
+}
+
+// Strict Monochrome Light-Mode Status Badges (module-level so rows never recreate it)
+function renderStatusBadge(status: UploadStatus) {
+  switch (status) {
+    case 'queued':
+      return (
+        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-100 text-zinc-800 border border-zinc-300 whitespace-nowrap shrink-0">
+          <Clock className="w-3 h-3 text-zinc-600" />
+          <span>Queued</span>
+        </span>
+      );
+    case 'processing':
+      return (
+        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-200 text-black border border-zinc-400 animate-pulse whitespace-nowrap shrink-0">
+          <Loader2 className="w-3 h-3 text-black animate-spin" />
+          <span>Processing</span>
+        </span>
+      );
+    case 'completed':
+      return (
+        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
+          <CheckCircle2 className="w-3 h-3 text-white" />
+          <span>Completed</span>
+        </span>
+      );
+    case 'failed':
+      return (
+        <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-300 line-through whitespace-nowrap shrink-0">
+          <AlertCircle className="w-3 h-3 text-zinc-500" />
+          <span>Failed</span>
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+interface UploadTableRowProps {
+  id: string;
+  serialNumber: number;
+  originalFilename: string;
+  batchId: string;
+  storagePath: string;
+  uploaderName: string;
+  uploaderEmail: string | null;
+  isMine: boolean;
+  showContributorColumn: boolean;
+  datasetName: string;
+  modelVersion: string | null;
+  formattedSize: string;
+  status: UploadStatus;
+  isAdmin: boolean;
+  dateLabel: string;
+  timeLabel: string;
+  isSelected: boolean;
+  isCopied: boolean;
+  isDownloading: boolean;
+  isDeleteDisabled: boolean;
+  measureRowRef?: React.Ref<HTMLTableRowElement>;
+  onToggleSelect: (id: string) => void;
+  onCopyBatchId: (batchId: string, copyKey: string) => void;
+  onUpdateStatus: (id: string, nextStatus: UploadStatus) => void;
+  onDownload: (id: string, storagePath: string, originalFilename: string) => void;
+}
+
+const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
+  id,
+  serialNumber,
+  originalFilename,
+  batchId,
+  storagePath,
+  uploaderName,
+  uploaderEmail,
+  isMine,
+  showContributorColumn,
+  datasetName,
+  modelVersion,
+  formattedSize,
+  status,
+  isAdmin,
+  dateLabel,
+  timeLabel,
+  isSelected,
+  isCopied,
+  isDownloading,
+  isDeleteDisabled,
+  measureRowRef,
+  onToggleSelect,
+  onCopyBatchId,
+  onUpdateStatus,
+  onDownload,
+}) {
+  return (
+    <tr
+      ref={measureRowRef}
+      className={`border-b border-zinc-200 ${
+        isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-zinc-50'
+      }`}
+    >
+      {/* Selection Checkbox */}
+      <td className="py-3 pl-3 pr-1.5 align-top pt-3.5 w-8">
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={() => onToggleSelect(id)}
+          disabled={isDeleteDisabled}
+          aria-label={`Select ${originalFilename}`}
+          className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
+        />
+      </td>
+      {/* Archive / Filename & Batch */}
+      <td className="py-3 px-2.5 xl:px-3">
+        <div className="flex items-start space-x-2">
+          <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
+            <FileArchive className="w-3.5 h-3.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
+                #{serialNumber}
+              </span>
+              <span
+                className="font-semibold text-black font-mono truncate max-w-[125px] xl:max-w-[165px]"
+                title={originalFilename}
+              >
+                {originalFilename}
+              </span>
+            </div>
+            <div className="flex items-center space-x-1.5 mt-0.5">
+              <span
+                className="text-[10px] font-mono text-zinc-500 truncate max-w-[110px]"
+                title={batchId}
+              >
+                id: {batchId.slice(0, 8)}...
+              </span>
+              <button
+                type="button"
+                onClick={() => onCopyBatchId(batchId, `batch-${id}`)}
+                className="text-zinc-400 hover:text-black"
+                title="Copy batch ID"
+              >
+                {isCopied ? (
+                  <Check className="w-3 h-3 text-black" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </td>
+
+      {/* Contributor (Admin view only) */}
+      {showContributorColumn && (
+        <td className="py-3 px-2.5 xl:px-3">
+          <div className="flex items-center space-x-2">
+            <div className="w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+              {uploaderName.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div
+                className="font-medium text-zinc-900 truncate max-w-[120px] xl:max-w-[155px]"
+                title={uploaderName}
+              >
+                {uploaderName}
+                {isMine && (
+                  <span className="ml-1 text-[10px] text-zinc-500 font-mono">
+                    (You)
+                  </span>
+                )}
+              </div>
+              {uploaderEmail && uploaderEmail !== uploaderName && (
+                <div
+                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[120px] xl:max-w-[155px]"
+                  title={uploaderEmail}
+                >
+                  {uploaderEmail}
+                </div>
+              )}
+            </div>
+          </div>
+        </td>
+      )}
+
+      {/* Dataset & Model Version */}
+      <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
+        <div className="space-y-0.5 font-mono">
+          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap">
+            {datasetName || '—'}
+          </span>
+          <div className="text-[10px] text-zinc-500">
+            {modelVersion ? `model: ${modelVersion}` : '—'}
+          </div>
+        </div>
+      </td>
+
+      {/* Size */}
+      <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-800 whitespace-nowrap">
+        {formattedSize}
+      </td>
+
+      {/* Status */}
+      <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
+        {renderStatusBadge(status)}
+
+        {/* Admin Quick Status Toggle */}
+        {isAdmin && (
+          <div className="mt-1">
+            <select
+              value={status}
+              onChange={(e) => onUpdateStatus(id, e.target.value as UploadStatus)}
+              className="bg-white border border-zinc-300 text-[10px] text-zinc-700 rounded px-1.5 py-0.5 hover:border-zinc-500 focus:outline-none"
+              title="Admin: override pipeline status"
+            >
+              <option value="queued">Set: Queued</option>
+              <option value="processing">Set: Processing</option>
+              <option value="completed">Set: Completed</option>
+              <option value="failed">Set: Failed</option>
+            </select>
+          </div>
+        )}
+      </td>
+
+      {/* Timestamp */}
+      <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
+        {dateLabel}{' '}
+        <span className="text-zinc-500">{timeLabel}</span>
+      </td>
+
+      {/* Actions: Download ZIP */}
+      <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
+        <button
+          type="button"
+          onClick={() => onDownload(id, storagePath, originalFilename)}
+          disabled={isDownloading}
+          className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+          title="Generate 60-second signed URL and download"
+        >
+          {isDownloading ? (
+            <>
+              <Loader2 className="w-3 h-3 animate-spin text-white" />
+              <span>Signing...</span>
+            </>
+          ) : (
+            <>
+              <Download className="w-3 h-3 text-white" />
+              <span>Download ZIP</span>
+            </>
+          )}
+        </button>
+      </td>
+    </tr>
+  );
+});
 
 interface UploadsTableProps {
   adminFilterMineOnly?: boolean;
@@ -68,13 +341,50 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
+  const measureRowRef = useRef<HTMLTableRowElement>(null);
   const downloadAllAbortRef = useRef<AbortController | null>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(500);
+  const [measuredRowHeight, setMeasuredRowHeight] = useState<number>(isAdmin ? 75 : 58);
 
   useEffect(() => {
     return () => {
       downloadAllAbortRef.current?.abort();
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
     };
+  }, []);
+
+  useEffect(() => {
+    const el = tableContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const updateHeight = () => {
+      const h = el.clientHeight;
+      if (h > 0) setViewportHeight(h);
+    };
+    updateHeight();
+
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      setScrollTop(el.scrollTop);
+    });
   }, []);
 
   const handleScrollTop = () => {
@@ -268,36 +578,39 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   };
 
   // Download ZIP using Supabase createSignedUrl(storage_path, 60)
-  const handleDownload = async (upload: CorpusUpload) => {
-    setDownloadingId(upload.id);
-    setErrorMessage(null);
+  const handleDownloadRow = useCallback(
+    async (uploadId: string, storagePath: string, originalFilename: string) => {
+      setDownloadingId(uploadId);
+      setErrorMessage(null);
 
-    try {
-      const { data, error } = await supabase.storage
-        .from(BUCKET_NAME)
-        .createSignedUrl(upload.storage_path, 60);
+      try {
+        const { data, error } = await supabase.storage
+          .from(BUCKET_NAME)
+          .createSignedUrl(storagePath, 60);
 
-      if (error || !data?.signedUrl) {
-        throw new Error(error?.message || 'Failed to generate signed download URL');
+        if (error || !data?.signedUrl) {
+          throw new Error(error?.message || 'Failed to generate signed download URL');
+        }
+
+        const response = await fetch(data.signedUrl);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} while downloading archive`);
+        }
+        const blob = await response.blob();
+        triggerBlobDownload(blob, originalFilename);
+      } catch (err) {
+        console.error('Download error:', err);
+        setErrorMessage(
+          err instanceof Error
+            ? `Download failed: ${err.message}`
+            : 'Failed to download corpus archive.'
+        );
+      } finally {
+        setDownloadingId(null);
       }
-
-      const response = await fetch(data.signedUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} while downloading archive`);
-      }
-      const blob = await response.blob();
-      triggerBlobDownload(blob, upload.original_filename);
-    } catch (err) {
-      console.error('Download error:', err);
-      setErrorMessage(
-        err instanceof Error
-          ? `Download failed: ${err.message}`
-          : 'Failed to download corpus archive.'
-      );
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+    },
+    []
+  );
 
   const handleCancelDownloadAll = () => {
     downloadAllAbortRef.current?.abort();
@@ -433,44 +746,77 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   };
 
-  const handleUpdateStatus = async (uploadId: string, newStatus: UploadStatus) => {
-    try {
-      const { error } = await supabase
-        .from('corpus_uploads')
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', uploadId);
+  const handleUpdateStatus = useCallback(
+    async (uploadId: string, newStatus: UploadStatus) => {
+      try {
+        const { error } = await supabase
+          .from('corpus_uploads')
+          .update({ status: newStatus, updated_at: new Date().toISOString() })
+          .eq('id', uploadId);
 
-      if (error) throw error;
-      fetchUploads();
-    } catch (err) {
-      console.error('Status update error:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Could not update status');
-    }
-  };
+        if (error) throw error;
+        fetchUploads();
+      } catch (err) {
+        console.error('Status update error:', err);
+        setErrorMessage(err instanceof Error ? err.message : 'Could not update status');
+      }
+    },
+    [fetchUploads]
+  );
 
-  const handleCopy = (text: string, id: string) => {
+  const handleCopy = useCallback((text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
+  }, []);
 
   const uniqueDatasets = useMemo(
     () => Array.from(new Set(uploads.map((u) => u.dataset_name))),
     [uploads]
   );
 
-  // Compute sequential 1-based serial number per upload from corpus_seq or created_at order (never from filename)
-  const serialById = useMemo(() => {
-    const map = new Map<string, number>();
+  // Precompute display labels once per uploads fetch so selection toggles never re-run Date/Intl formatters
+  const uploadDisplayById = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        serialNumber: number;
+        uploaderName: string;
+        formattedSize: string;
+        dateLabel: string;
+        timeLabel: string;
+      }
+    >();
     const chronological = [...uploads].sort(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
     chronological.forEach((item, idx) => {
-      const seq = typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
-      map.set(item.id, seq);
+      const serialNumber =
+        typeof item.corpus_seq === 'number' && item.corpus_seq > 0 ? item.corpus_seq : idx + 1;
+      const uploaderName =
+        item.uploader_profile?.full_name ||
+        item.uploader_profile?.email ||
+        `User ${item.uploaded_by.slice(0, 8)}`;
+      const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
+      map.set(item.id, {
+        serialNumber,
+        uploaderName,
+        formattedSize: formatBytes(item.file_size_bytes),
+        dateLabel,
+        timeLabel,
+      });
     });
     return map;
   }, [uploads]);
+
+  const serialById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [id, info] of uploadDisplayById.entries()) {
+      map.set(id, info.serialNumber);
+    }
+    return map;
+  }, [uploadDisplayById]);
 
   const filteredUploads = useMemo(
     () =>
@@ -483,13 +829,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     [uploads, deferredSearchQuery, isAdmin, adminFilterMineOnly, contributorFilter, statusFilter, datasetFilter]
   );
 
+  useEffect(() => {
+    if (tableContainerRef.current) {
+      tableContainerRef.current.scrollTop = 0;
+    }
+    setScrollTop(0);
+  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly]);
+
   const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
-  const allVisibleSelected = useMemo(
-    () => areAllVisibleSelected(selectedIds, visibleIds),
-    [selectedIds, visibleIds]
-  );
-  const visibleSelectedCount = useMemo(
-    () => countVisibleSelected(selectedIds, visibleIds),
+  const { visibleSelectedCount, allVisibleSelected } = useMemo(
+    () => getVisibleSelectionStats(selectedIds, visibleIds),
     [selectedIds, visibleIds]
   );
 
@@ -500,36 +849,71 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   }, [visibleSelectedCount, allVisibleSelected]);
 
-  const selectedUploads = useMemo(
-    () => uploads.filter((u) => selectedIds.has(u.id)),
-    [uploads, selectedIds]
-  );
-
+  // Only aggregate contributor breakdown when the delete confirmation dialog is open
   const selectedContributorBreakdown = useMemo(() => {
+    if (!isConfirmDeleteOpen || selectedIds.size === 0) return [];
     const counts = new Map<string, { label: string; count: number }>();
-    for (const u of selectedUploads) {
+    for (const u of uploads) {
+      if (!selectedIds.has(u.id)) continue;
       const label =
-        u.uploader_profile?.full_name ||
-        u.uploader_profile?.email ||
-        `User ${u.uploaded_by.slice(0, 8)}`;
+        uploadDisplayById.get(u.id)?.uploaderName || `User ${u.uploaded_by.slice(0, 8)}`;
       const prev = counts.get(u.uploaded_by) ?? { label, count: 0 };
       prev.count += 1;
       counts.set(u.uploaded_by, prev);
     }
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
-  }, [selectedUploads]);
+  }, [isConfirmDeleteOpen, uploads, selectedIds, uploadDisplayById]);
 
-  const handleToggleSelectAllVisible = () => {
+  const handleToggleSelectAllVisible = useCallback(() => {
     setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
-  };
+  }, [visibleIds]);
 
-  const handleToggleRowSelection = (id: string) => {
+  const handleToggleRowSelection = useCallback((id: string) => {
     setSelectedIds((prev) => toggleSingleSelection(prev, id));
-  };
+  }, []);
 
-  const handleClearSelection = () => {
-    setSelectedIds(new Set());
-  };
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds((prev) => clearSelection(prev));
+  }, []);
+
+  // Viewport windowing keeps DOM size constant (~20-25 rows) for 1,500-5,000+ archives
+  const shouldVirtualize = filteredUploads.length > VIRTUALIZE_THRESHOLD;
+  const rowHeight = measuredRowHeight > 30 ? measuredRowHeight : isAdmin ? 75 : 58;
+  const visibleCapacity = Math.max(1, Math.ceil(viewportHeight / rowHeight));
+
+  let windowStartIndex = 0;
+  let windowEndIndex = filteredUploads.length;
+  let topSpacerHeight = 0;
+  let bottomSpacerHeight = 0;
+
+  if (shouldVirtualize) {
+    const rawStart = Math.max(0, Math.floor(scrollTop / rowHeight) - ROW_OVERSCAN);
+    const maxStart = Math.max(0, filteredUploads.length - visibleCapacity - ROW_OVERSCAN);
+    windowStartIndex = Math.min(rawStart, maxStart);
+    windowEndIndex = Math.min(
+      filteredUploads.length,
+      Math.max(windowStartIndex + visibleCapacity + ROW_OVERSCAN * 2, visibleCapacity + ROW_OVERSCAN)
+    );
+    topSpacerHeight = windowStartIndex * rowHeight;
+    bottomSpacerHeight = Math.max(0, (filteredUploads.length - windowEndIndex) * rowHeight);
+  }
+
+  const renderedUploads = useMemo(
+    () =>
+      shouldVirtualize
+        ? filteredUploads.slice(windowStartIndex, windowEndIndex)
+        : filteredUploads,
+    [shouldVirtualize, filteredUploads, windowStartIndex, windowEndIndex]
+  );
+
+  useEffect(() => {
+    const firstRow = measureRowRef.current;
+    if (!firstRow) return;
+    const h = Math.round(firstRow.getBoundingClientRect().height);
+    if (h > 30 && Math.abs(h - measuredRowHeight) >= 2) {
+      setMeasuredRowHeight(h);
+    }
+  }, [isAdmin, adminFilterMineOnly, renderedUploads.length, measuredRowHeight]);
 
   const handleConfirmBulkDelete = async () => {
     const targetIds = Array.from(selectedIds);
@@ -592,11 +976,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               const removedSet = new Set(chunkDeletedIds.map((id) => id.toLowerCase()));
               setUploads((prev) => prev.filter((u) => !removedSet.has(u.id.toLowerCase())));
               setSelectedIds((prev) => {
-                const next = new Set(prev);
+                if (prev.size === 0) return prev;
+                let next: Set<string> | null = null;
                 for (const id of prev) {
-                  if (removedSet.has(id.toLowerCase())) next.delete(id);
+                  if (removedSet.has(id.toLowerCase())) {
+                    if (!next) next = new Set(prev);
+                    next.delete(id);
+                  }
                 }
-                return next;
+                return next ?? prev;
               });
             }
           },
@@ -624,42 +1012,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       setErrorMessage(err instanceof Error ? err.message : 'Bulk delete failed.');
     } finally {
       setDeleteProgress(null);
-    }
-  };
-
-  // Strict Monochrome Light-Mode Status Badges
-  const getStatusBadge = (status: UploadStatus) => {
-    switch (status) {
-      case 'queued':
-        return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-100 text-zinc-800 border border-zinc-300 whitespace-nowrap shrink-0">
-            <Clock className="w-3 h-3 text-zinc-600" />
-            <span>Queued</span>
-          </span>
-        );
-      case 'processing':
-        return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-200 text-black border border-zinc-400 animate-pulse whitespace-nowrap shrink-0">
-            <Loader2 className="w-3 h-3 text-black animate-spin" />
-            <span>Processing</span>
-          </span>
-        );
-      case 'completed':
-        return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
-            <CheckCircle2 className="w-3 h-3 text-white" />
-            <span>Completed</span>
-          </span>
-        );
-      case 'failed':
-        return (
-          <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-300 line-through whitespace-nowrap shrink-0">
-            <AlertCircle className="w-3 h-3 text-zinc-500" />
-            <span>Failed</span>
-          </span>
-        );
-      default:
-        return null;
     }
   };
 
@@ -968,6 +1320,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       {/* Scrollable Table Container with Sticky Header */}
       <div
         ref={tableContainerRef}
+        onScroll={handleTableScroll}
         className="max-h-[500px] overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-lg border border-zinc-200 bg-white"
       >
         <table className="w-full text-left border-collapse">
@@ -995,7 +1348,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <th className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200 text-xs">
+          <tbody className="text-xs">
             {loading && uploads.length === 0 ? (
               <tr>
                 <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="py-12 text-center text-zinc-500">
@@ -1018,179 +1371,56 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 </td>
               </tr>
             ) : (
-              filteredUploads.map((upload) => {
-                const uploaderName =
-                  upload.uploader_profile?.full_name ||
-                  upload.uploader_profile?.email ||
-                  `User ${upload.uploaded_by.slice(0, 8)}`;
-
-                const isMine = upload.uploaded_by === user?.id;
-                const serialNumber = serialById.get(upload.id) ?? 1;
-                const isSelected = selectedIds.has(upload.id);
-
-                return (
-                  <tr 
-                    key={upload.id} 
-                    className={`transition-colors ${
-                      isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-zinc-50'
-                    }`}
-                  >
-                    {/* Selection Checkbox */}
-                    <td className="py-3 pl-3 pr-1.5 align-top pt-3.5 w-8">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleRowSelection(upload.id)}
-                        disabled={Boolean(deleteProgress)}
-                        aria-label={`Select ${upload.original_filename}`}
-                        className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
-                      />
-                    </td>
-                    {/* Archive / Filename & Batch */}
-                    <td className="py-3 px-2.5 xl:px-3">
-                      <div className="flex items-start space-x-2">
-                        <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
-                          <FileArchive className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
-                              #{serialNumber}
-                            </span>
-                            <span className="font-semibold text-black font-mono truncate max-w-[125px] xl:max-w-[165px]" title={upload.original_filename}>
-                              {upload.original_filename}
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-1.5 mt-0.5">
-                            <span 
-                              className="text-[10px] font-mono text-zinc-500 truncate max-w-[110px]"
-                              title={upload.batch_id}
-                            >
-                              id: {upload.batch_id.slice(0, 8)}...
-                            </span>
-                            <button
-                              onClick={() => handleCopy(upload.batch_id, `batch-${upload.id}`)}
-                              className="text-zinc-400 hover:text-black transition-colors"
-                              title="Copy batch ID"
-                            >
-                              {copiedId === `batch-${upload.id}` ? (
-                                <Check className="w-3 h-3 text-black" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Contributor (Admin view only) */}
-                    {isAdmin && !adminFilterMineOnly && (
-                      <td className="py-3 px-2.5 xl:px-3">
-                        <div className="flex items-center space-x-2">
-                          <div className="w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 flex items-center justify-center text-[10px] font-bold shrink-0">
-                            {uploaderName.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-medium text-zinc-900 truncate max-w-[120px] xl:max-w-[155px]" title={uploaderName}>
-                              {uploaderName}
-                            </div>
-                            {upload.uploader_profile?.email &&
-                              upload.uploader_profile.email !== uploaderName && (
-                                <div
-                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[120px] xl:max-w-[155px]"
-                                  title={upload.uploader_profile.email}
-                                >
-                                  {upload.uploader_profile.email}
-                                </div>
-                              )}
-                            {isMine && (
-                              <span className="text-[10px] text-zinc-500 font-mono">
-                                (You)
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                    )}
-
-                    {/* Dataset & Model Version */}
-                    <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
-                      <div className="space-y-0.5 font-mono">
-                        <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap">
-                          {upload.dataset_name || '—'}
-                        </span>
-                        <div className="text-[10px] text-zinc-500">
-                          {upload.model_version ? `model: ${upload.model_version}` : '—'}
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Size */}
-                    <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-800 whitespace-nowrap">
-                      {formatBytes(upload.file_size_bytes)}
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
-                      {getStatusBadge(upload.status)}
-
-                      {/* Admin Quick Status Toggle */}
-                      {isAdmin && (
-                        <div className="mt-1">
-                          <select
-                            value={upload.status}
-                            onChange={(e) => handleUpdateStatus(upload.id, e.target.value as UploadStatus)}
-                            className="bg-white border border-zinc-300 text-[10px] text-zinc-700 rounded px-1.5 py-0.5 hover:border-zinc-500 focus:outline-none"
-                            title="Admin: override pipeline status"
-                          >
-                            <option value="queued">Set: Queued</option>
-                            <option value="processing">Set: Processing</option>
-                            <option value="completed">Set: Completed</option>
-                            <option value="failed">Set: Failed</option>
-                          </select>
-                        </div>
-                      )}
-                    </td>
-
-                    {/* Timestamp */}
-                    <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
-                      {new Date(upload.created_at).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                      })}{' '}
-                      <span className="text-zinc-500">
-                        {new Date(upload.created_at).toLocaleTimeString(undefined, {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </td>
-
-                    {/* Actions: Download ZIP */}
-                    <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
-                      <button
-                        onClick={() => handleDownload(upload)}
-                        disabled={downloadingId === upload.id}
-                        className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
-                        title="Generate 60-second signed URL and download"
-                      >
-                        {downloadingId === upload.id ? (
-                          <>
-                            <Loader2 className="w-3 h-3 animate-spin text-white" />
-                            <span>Signing...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Download className="w-3 h-3 text-white" />
-                            <span>Download ZIP</span>
-                          </>
-                        )}
-                      </button>
-                    </td>
+              <>
+                {topSpacerHeight > 0 && (
+                  <tr aria-hidden="true" style={{ height: `${topSpacerHeight}px` }}>
+                    <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="p-0 border-0" />
                   </tr>
-                );
-              })
+                )}
+                {renderedUploads.map((upload, idx) => {
+                  const display = uploadDisplayById.get(upload.id);
+                  const isMine = upload.uploaded_by === user?.id;
+                  const showContributorColumn = Boolean(isAdmin && !adminFilterMineOnly);
+
+                  return (
+                    <UploadTableRow
+                      key={upload.id}
+                      id={upload.id}
+                      serialNumber={display?.serialNumber ?? 1}
+                      originalFilename={upload.original_filename}
+                      batchId={upload.batch_id}
+                      storagePath={upload.storage_path}
+                      uploaderName={
+                        display?.uploaderName || `User ${upload.uploaded_by.slice(0, 8)}`
+                      }
+                      uploaderEmail={upload.uploader_profile?.email ?? null}
+                      isMine={isMine}
+                      showContributorColumn={showContributorColumn}
+                      datasetName={upload.dataset_name}
+                      modelVersion={upload.model_version ?? null}
+                      formattedSize={display?.formattedSize || formatBytes(upload.file_size_bytes)}
+                      status={upload.status}
+                      isAdmin={isAdmin}
+                      dateLabel={display?.dateLabel || ''}
+                      timeLabel={display?.timeLabel || ''}
+                      isSelected={selectedIds.has(upload.id)}
+                      isCopied={copiedId === `batch-${upload.id}`}
+                      isDownloading={downloadingId === upload.id}
+                      isDeleteDisabled={Boolean(deleteProgress)}
+                      measureRowRef={idx === 0 ? measureRowRef : undefined}
+                      onToggleSelect={handleToggleRowSelection}
+                      onCopyBatchId={handleCopy}
+                      onUpdateStatus={handleUpdateStatus}
+                      onDownload={handleDownloadRow}
+                    />
+                  );
+                })}
+                {bottomSpacerHeight > 0 && (
+                  <tr aria-hidden="true" style={{ height: `${bottomSpacerHeight}px` }}>
+                    <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : 7} className="p-0 border-0" />
+                  </tr>
+                )}
+              </>
             )}
           </tbody>
         </table>
@@ -1214,8 +1444,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   id="confirm-bulk-delete-title"
                   className="text-base font-bold text-black"
                 >
-                  Permanently Delete {selectedUploads.length} Archive
-                  {selectedUploads.length === 1 ? '' : 's'}?
+                  Permanently Delete {selectedIds.size} Archive
+                  {selectedIds.size === 1 ? '' : 's'}?
                 </h3>
                 <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
                   This will permanently remove the selected{' '}
@@ -1263,7 +1493,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5 text-white" />
                 <span>
-                  Delete {selectedUploads.length} Permanently
+                  Delete {selectedIds.size} Permanently
                 </span>
               </button>
             </div>

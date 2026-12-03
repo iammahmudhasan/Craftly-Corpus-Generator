@@ -1634,6 +1634,99 @@ async function runTests() {
       auditServer.close();
     }
 
+    // ------------------------------------------------------------------
+    // Scenario 17: High-scale (5,000-row) Selection Performance & UI Memoization
+    // ------------------------------------------------------------------
+    assert.equal(uiTableSrc.includes('React.memo'), true);
+    assert.equal(uiTableSrc.includes('UploadTableRow'), true);
+    assert.equal(uiTableSrc.includes('VIRTUALIZE_THRESHOLD'), true);
+    assert.equal(uiTableSrc.includes('getVisibleSelectionStats'), true);
+    assert.equal(uiTableSrc.includes('clearSelection'), true);
+
+    const largeUploads = Array.from({ length: 5000 }, (_, i) => {
+      const uid = i < 1503 ? 'uid-a' : i < 3503 ? 'uid-b' : 'uid-c';
+      return {
+        id: `up-${i + 1}`,
+        corpus_seq: i + 1,
+        batch_id: `batch-${i + 1}`,
+        uploaded_by: uid,
+        original_filename: `corpus-${i + 1}.zip`,
+        storage_path: `${uid}/corpus-${i + 1}.zip`,
+        file_size_bytes: 120000,
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'queued',
+        created_at: '2026-12-03T05:00:00Z',
+        updated_at: '2026-12-03T05:00:00Z',
+        uploader_profile: {
+          id: uid,
+          email: `${uid}@example.com`,
+          full_name: uid.toUpperCase(),
+          role: 'contributor',
+        },
+      };
+    });
+    const all5kIds = largeUploads.map((u) => u.id);
+
+    const emptySel = new Set();
+    assert.equal(bulkMod.clearSelection(emptySel), emptySel);
+    assert.equal(bulkMod.deselectAllVisible(emptySel, all5kIds), emptySel);
+
+    const tSelectStart = performance.now();
+    const selAll5k = bulkMod.selectAllVisible(emptySel, all5kIds);
+    const tSelectMs = performance.now() - tSelectStart;
+    assert.equal(selAll5k.size, 5000);
+    assert.equal(tSelectMs < 100, true, `Expected selectAllVisible(5000) < 100ms, got ${tSelectMs}`);
+
+    // Re-selecting already-selected IDs must preserve Set identity (no wasted re-render)
+    assert.equal(bulkMod.selectAllVisible(selAll5k, all5kIds), selAll5k);
+
+    const statsAll5k = bulkMod.getVisibleSelectionStats(selAll5k, all5kIds);
+    assert.deepEqual(statsAll5k, { visibleSelectedCount: 5000, allVisibleSelected: true });
+
+    const tDeselectStart = performance.now();
+    const deselAll5k = bulkMod.deselectAllVisible(selAll5k, all5kIds);
+    const tDeselectMs = performance.now() - tDeselectStart;
+    assert.equal(deselAll5k.size, 0);
+    assert.equal(
+      tDeselectMs < 100,
+      true,
+      `Expected deselectAllVisible(5000) < 100ms, got ${tDeselectMs}`
+    );
+
+    // Contributor-filtered selection (1,503 rows) + partial cross-contributor preservation
+    const uidAUploads = bulkMod.filterUploadsForTable(largeUploads, {
+      searchQuery: '',
+      contributorIdFilter: 'uid-a',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+    });
+    const uidAIds = uidAUploads.map((u) => u.id);
+    assert.equal(uidAIds.length, 1503);
+
+    const selUidA = bulkMod.toggleSelectAllVisible(emptySel, uidAIds);
+    assert.equal(selUidA.size, 1503);
+    assert.deepEqual(bulkMod.getVisibleSelectionStats(selUidA, uidAIds), {
+      visibleSelectedCount: 1503,
+      allVisibleSelected: true,
+    });
+
+    const minusOne = bulkMod.toggleSingleSelection(selUidA, uidAIds[0]);
+    assert.deepEqual(bulkMod.getVisibleSelectionStats(minusOne, uidAIds), {
+      visibleSelectedCount: 1502,
+      allVisibleSelected: false,
+    });
+    const restoredUidA = bulkMod.toggleSingleSelection(minusOne, uidAIds[0]);
+    assert.equal(restoredUidA.size, 1503);
+
+    // Adding an item from uid-b and deselecting uid-a must preserve uid-b's selection
+    const withUidB = bulkMod.toggleSingleSelection(restoredUidA, 'up-1600');
+    assert.equal(withUidB.size, 1504);
+    const afterUidADeselect = bulkMod.toggleSelectAllVisible(withUidB, uidAIds);
+    assert.equal(afterUidADeselect.size, 1);
+    assert.equal(afterUidADeselect.has('up-1600'), true);
+    assert.equal(bulkMod.clearSelection(afterUidADeselect).size, 0);
+
     console.log(
       JSON.stringify(
         {
@@ -1653,6 +1746,8 @@ async function runTests() {
           delete_handler_isolation_verified: true,
           owner_recopy_cli_key_isolation_verified: true,
           corpus_quality_audit_verified: true,
+          large_selection_5k_select_ms: Number(tSelectMs.toFixed(3)),
+          large_selection_5k_deselect_ms: Number(tDeselectMs.toFixed(3)),
           latest_serial: latestAfter.corpus_seq,
         },
         null,
