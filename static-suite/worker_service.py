@@ -73,7 +73,7 @@ def extract_novelty_axes(cases: list[dict], members: dict[str, bytes]) -> dict:
 class StorageReconciler:
     """Reconciles object storage cursor pages + manifest audit into one shared store."""
 
-    def __init__(self, store_dir: str | Path, *, max_upload_bytes: int = 204_800) -> None:
+    def __init__(self, store_dir: str | Path, *, max_upload_bytes: int = 512_000) -> None:
         self.store_dir = Path(store_dir)
         self.store_dir.mkdir(parents=True, exist_ok=True)
         self.max_upload_bytes = max_upload_bytes

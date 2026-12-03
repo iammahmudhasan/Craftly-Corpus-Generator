@@ -70,7 +70,7 @@ class WorkerServiceReleaseGateTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.reconciler = StorageReconciler(self.root / "store", max_upload_bytes=204_800)
+        self.reconciler = StorageReconciler(self.root / "store", max_upload_bytes=512_000)
 
     def test_release_gate_all_seven_scenarios(self):
         # 1. Baseline initial GET (empty index, ready)
@@ -147,12 +147,12 @@ class WorkerServiceReleaseGateTests(unittest.TestCase):
         self.assertEqual(res_diff["coverage"]["by_language"].get("bn"), 3)
         self.assertGreaterEqual(res_diff["coverage"]["keyword_root_counts"].get("authorization", 0), 1)
 
-        # Scenario 6: Malformed input & >200 KB rejection -> rejected cleanly without changing GET
+        # Scenario 6: Malformed input & >500 KB rejection -> rejected cleanly without changing GET
         st_mal, res_mal = self.reconciler.post_zip(b"not-a-zip", original_filename="bad.zip")
         self.assertEqual(st_mal, 422)
         self.assertEqual(res_mal["code"], "invalid_archive")
 
-        st_big, res_big = self.reconciler.post_zip(b"x" * 204_801, original_filename="huge.zip")
+        st_big, res_big = self.reconciler.post_zip(b"x" * 512_001, original_filename="huge.zip")
         self.assertEqual(st_big, 413)
         _, get_after_bad = self.reconciler.get_plan()
         self.assertEqual(get_after_bad["coverage"]["distinct_primary_cases"], 9)

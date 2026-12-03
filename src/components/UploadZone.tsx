@@ -25,7 +25,7 @@ import {
   Plus,
 } from 'lucide-react';
 
-const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 200 KB
+const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
 const CONCURRENCY_LIMIT = 6;
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
@@ -258,11 +258,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       let anyUploaded = false;
 
       const processSingleItem = async (item: QueueItem) => {
-        // Guard 1: Max 200 KB
+        // Guard 1: Max 500 KB
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           updateItem(item.id, {
             status: 'rejected_size',
-            reason: 'Exceeds 200 KB limit',
+            reason: 'Exceeds 500 KB limit',
           });
           return;
         }
@@ -629,7 +629,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (&gt;200 KB)
+            Rejected (&gt;500 KB)
           </span>
         );
       case 'failed':
@@ -650,7 +650,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
             <span>Frictionless Corpus Ingestion</span>
             <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-900 border border-zinc-300 uppercase shrink-0 whitespace-nowrap">
-              .ZIP ONLY • MAX 200 KB • BULK READY
+              .ZIP ONLY • MAX 500 KB • BULK READY
             </span>
           </h2>
           <p className="text-xs text-zinc-600 mt-1 font-sans">
@@ -731,7 +731,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             </p>
             <p className="text-xs text-zinc-600">
               or click to select multiple files •{' '}
-              <span className="font-mono font-medium text-zinc-800">.ZIP ONLY • MAX 200 KB</span>
+              <span className="font-mono font-medium text-zinc-800">.ZIP ONLY • MAX 500 KB</span>
             </p>
           </div>
 
@@ -767,7 +767,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   Skipped (dup): {counts.skipped}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
-                  Rejected (&gt;200 KB): {counts.rejected}
+                  Rejected (&gt;500 KB): {counts.rejected}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-black font-semibold">
                   Failed: {counts.failed}

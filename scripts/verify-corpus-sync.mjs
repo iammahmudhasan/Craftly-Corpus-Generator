@@ -1003,11 +1003,22 @@ async function runTests() {
     assert.equal(sha50a, sha256BufferHex(zip50a));
     assert.notEqual(sha50a, sha50b);
 
+    assert.equal(dedupeMod.MAX_UPLOAD_ZIP_BYTES, 512000);
+    const zip350kb = buildValidZipBuffer('mid.txt', 'mid-350kb-corpus');
+    const zip500kb = buildValidZipBuffer('max.txt', 'exact-500kb-corpus');
+    const zipOver500kb = buildValidZipBuffer('over.txt', 'over-500kb-corpus');
+    const sha350kb = await dedupeMod.computeBytesSha256Hex(zip350kb);
+    const sha500kb = await dedupeMod.computeBytesSha256Hex(zip500kb);
+    const shaOver500kb = await dedupeMod.computeBytesSha256Hex(zipOver500kb);
+
     const classified = dedupeMod.classifyIncomingFilesByHash(
       [
         { id: '1', file: zip50a, name: 'corpus (50).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
         { id: '2', file: zip50b, name: 'corpus (50).zip', size: zip50b.length, type: 'application/zip', sha256: sha50b },
         { id: '3', file: zip50a, name: 'corpus (53).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
+        { id: '4', file: zip350kb, name: 'corpus_350kb.zip', size: 358400, type: 'application/zip', sha256: sha350kb },
+        { id: '5', file: zip500kb, name: 'corpus_500kb.zip', size: 512000, type: 'application/zip', sha256: sha500kb },
+        { id: '6', file: zipOver500kb, name: 'corpus_501kb.zip', size: 512001, type: 'application/zip', sha256: shaOver500kb },
       ],
       []
     );
@@ -1015,6 +1026,10 @@ async function runTests() {
     assert.equal(classified[1].status, 'queued');
     assert.equal(classified[2].status, 'skipped_duplicate');
     assert.equal(classified[2].reason, 'Duplicate file content (SHA-256)');
+    assert.equal(classified[3].status, 'queued');
+    assert.equal(classified[4].status, 'queued');
+    assert.equal(classified[5].status, 'rejected_size');
+    assert.equal(classified[5].reason, 'Exceeds 500 KB limit');
 
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');

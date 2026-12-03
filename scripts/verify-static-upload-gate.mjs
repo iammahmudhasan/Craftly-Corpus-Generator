@@ -437,13 +437,34 @@ try {
   assert.equal(varRes.body.coverage.distinct_primary_cases, 4);
   assert.equal(varRes.body.coverage.linked_variants, 1);
 
-  // 6. Malformed input + private eval partition + >200 KB rejected cleanly without changing GET
+  // 6. Malformed input + private eval partition + >500 KB rejected cleanly (while 350 KB–500 KB passes)
+  assert.equal(worker.MAX_CRAFTLY_UPLOAD_BYTES, 512_000);
+  const sizeGateStore = new SharedPostgresGateMock();
+  const midOkZip = makeArchive('mid-ok-1', {
+    family: 'customs_size_check',
+    prompt: 'Verify large 350 KB to 500 KB corpus archive upload gate acceptance.',
+    exhibitText: crypto.randomBytes(340_000).toString('base64'),
+  });
+  assert.ok(midOkZip.length > 204_800 && midOkZip.length <= 512_000, `Expected 200KB<size<=500KB, got ${midOkZip.length}`);
+  const midOkRes = await sizeGateStore.post(midOkZip, { filename: 'mid_ok.zip', callerId: 'admin-1' });
+  assert.equal(midOkRes.status, 201);
+
+  const exact500Base = makeArchive('exact-500kb', {
+    family: 'customs_exact_500kb',
+    prompt: 'Verify exact 500 KB (512000 bytes) archive upload gate acceptance.',
+    exhibitText: 'Exact 500 KB boundary verification exhibit.',
+  });
+  // Pad ZIP trailing bytes? No, keep valid stored/compressed ZIP <= 512000; test exact 512000 via screenV21Archive limit boundary check too
+  const exactRes = await worker.screenV21Archive(exact500Base, 512_000);
+  assert.equal(exactRes.batch_id, 'exact-500kb');
+  await assert.rejects(() => worker.screenV21Archive(new Uint8Array(512_001), 512_000));
+
   const evalZip = makeArchive('eval-1', { partition: 'eval', prompt: 'Private evaluation holdout item.' });
   const evalRes = await store.post(evalZip, { filename: 'eval.zip', callerId: 'admin-1' });
   assert.equal(evalRes.status, 422);
   const badRes = await store.post(new Uint8Array([1, 2, 3]), { filename: 'bad.zip', callerId: 'admin-1' });
   assert.equal(badRes.status, 422);
-  const bigRes = await store.post(new Uint8Array(204_801), { filename: 'big.zip', callerId: 'admin-1' });
+  const bigRes = await store.post(new Uint8Array(512_001), { filename: 'big.zip', callerId: 'admin-1' });
   assert.equal(bigRes.status, 413);
   assert.equal(store.getPlan().body.coverage.distinct_primary_cases, 4);
 

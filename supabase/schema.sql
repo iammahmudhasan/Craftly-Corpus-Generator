@@ -97,6 +97,13 @@ ALTER TABLE public.corpus_uploads
 ALTER TABLE public.corpus_uploads
   ADD COLUMN IF NOT EXISTS sha256 TEXT;
 
+ALTER TABLE public.corpus_uploads
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_200kb;
+ALTER TABLE public.corpus_uploads
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_500kb;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_max_size_500kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 512000);
+
 CREATE TABLE IF NOT EXISTS public.schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -428,12 +435,13 @@ VALUES (
   'corpus-archives',
   'corpus-archives',
   false,
-  1073741824, -- 1 GB limit
+  512000, -- 500 KB limit
   ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
 )
 ON CONFLICT (id) DO UPDATE
 SET 
   public = false,
+  file_size_limit = 512000,
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:

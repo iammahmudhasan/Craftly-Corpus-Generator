@@ -1,4 +1,4 @@
-export const MAX_UPLOAD_ZIP_BYTES = 204800; // 200 KB
+export const MAX_UPLOAD_ZIP_BYTES = 512000; // 500 KB
 
 export async function computeBytesSha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null;
@@ -62,7 +62,7 @@ export function classifyIncomingFilesByHash<T>(
         id: cand.id,
         file: cand.file,
         status: 'rejected_size',
-        reason: 'Exceeds 200 KB limit',
+        reason: 'Exceeds 500 KB limit',
       };
     }
 
