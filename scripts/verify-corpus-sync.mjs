@@ -2830,10 +2830,16 @@ async function runTests() {
       path.resolve(process.cwd(), 'src/components/UploadZone.tsx'),
       'utf8'
     );
+    const authContextSrcForSession = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+      'utf8'
+    );
     assert.equal(supabaseClientSrc.includes('createClockCalibratedFetch'), true);
     assert.equal(supabaseClientSrc.includes('createClockAwareAuthStorage'), true);
     assert.equal(uploadZoneSrcForSession.includes('supabase.auth.getSession()'), true);
     assert.equal(uploadZoneSrcForSession.includes('supabase.auth.refreshSession()'), true);
+    assert.equal(authContextSrcForSession.includes("event === 'TOKEN_REFRESHED'"), true);
+    assert.equal(uploadsTableSrc.includes('currentUserId'), true);
 
     console.log(
       JSON.stringify(
