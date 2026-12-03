@@ -1843,6 +1843,9 @@ async function runTests() {
     );
     assert.equal(uploadZoneSrc.includes('await addFilesToQueue(files);'), true);
     assert.equal(uploadZoneSrc.includes('snapshotZipFileToMemory'), true);
+    assert.equal(uploadZoneSrc.includes('Optional Dataset Metadata'), false);
+    assert.equal(uploadZoneSrc.includes("const DEFAULT_DATASET_NAME = 'default-corpus'"), true);
+    assert.equal(uploadZoneSrc.includes("const DEFAULT_MODEL_VERSION = 'v1.0'"), true);
 
     console.log(
       JSON.stringify(

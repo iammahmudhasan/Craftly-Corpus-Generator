@@ -16,7 +16,6 @@ import {
   UploadCloud,
   FileArchive,
   CheckCircle2,
-  Sliders,
   X,
   ArrowRight,
   AlertCircle,
@@ -29,6 +28,8 @@ import {
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
 const CONCURRENCY_LIMIT = 6;
+const DEFAULT_DATASET_NAME = 'default-corpus';
+const DEFAULT_MODEL_VERSION = 'v1.0';
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
   return Promise.race([
@@ -67,13 +68,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [showMetadata, setShowMetadata] = useState(false);
   const [queueFilter, setQueueFilter] = useState<'all' | 'uploaded' | 'skipped' | 'failed'>('all');
   const [showAllItems, setShowAllItems] = useState(false);
-
-  // Default values
-  const [datasetName, setDatasetName] = useState('default-corpus');
-  const [modelVersion, setModelVersion] = useState('v1.0');
 
   // Upload states
   const [isUploading, setIsUploading] = useState(false);
@@ -269,8 +265,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         console.warn('Preflight duplicate check skipped:', preflightErr);
       }
 
-      const targetDataset = datasetName.trim() || 'default-corpus';
-      const targetVersion = modelVersion.trim() || 'v1.0';
+      const targetDataset = DEFAULT_DATASET_NAME;
+      const targetVersion = DEFAULT_MODEL_VERSION;
       let anyUploaded = false;
 
       const processSingleItem = async (item: QueueItem) => {
@@ -981,57 +977,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           </div>
         </div>
       )}
-
-      {/* Subtle Metadata Accordion (Collapsed by default) */}
-      <div className="mt-5 pt-4 border-t border-zinc-200">
-        <button
-          type="button"
-          onClick={() => setShowMetadata(!showMetadata)}
-          className="inline-flex items-center space-x-2 text-xs font-medium text-zinc-600 hover:text-black transition-colors"
-        >
-          <Sliders className="w-3.5 h-3.5 text-zinc-600" />
-          <span>{showMetadata ? 'Hide' : 'Show'} Optional Dataset Metadata</span>
-          <span className="text-[10px] text-zinc-500 font-mono">
-            ({datasetName} • {modelVersion})
-          </span>
-        </button>
-
-        {showMetadata && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200">
-            <div>
-              <label className="block text-xs font-medium text-zinc-800 mb-1">
-                Dataset Name
-              </label>
-              <input
-                type="text"
-                value={datasetName}
-                onChange={(e) => setDatasetName(e.target.value)}
-                placeholder="default-corpus"
-                className="w-full bg-white border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black font-mono transition-colors"
-              />
-              <p className="text-[10px] text-zinc-500 mt-1">
-                Logical partition for your training or evaluation set.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-zinc-800 mb-1">
-                Model Version
-              </label>
-              <input
-                type="text"
-                value={modelVersion}
-                onChange={(e) => setModelVersion(e.target.value)}
-                placeholder="v1.0"
-                className="w-full bg-white border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black font-mono transition-colors"
-              />
-              <p className="text-[10px] text-zinc-500 mt-1">
-                Target architecture or version tag for downstream processing.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };
