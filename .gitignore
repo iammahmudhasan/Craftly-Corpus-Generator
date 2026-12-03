@@ -31,3 +31,6 @@ dist-ssr
 # Python caches
 __pycache__/
 *.py[cod]
+
+# Supabase CLI temp
+supabase/.temp/
