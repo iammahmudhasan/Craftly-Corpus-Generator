@@ -168,16 +168,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     inputEl.value = '';
   };
 
-  const handleCreateMockZip = () => {
-    const emptyZipBytes = new Uint8Array([
-      0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ]);
-    const mockFile = new File([emptyZipBytes], 'corpus.zip', { type: 'application/zip' });
-    addFilesToQueue([mockFile]);
-  };
-
   const updateItem = (id: string, patch: Partial<QueueItem>) => {
     setQueue((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
@@ -664,30 +654,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
-        <div>
-          <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
-            <span>Frictionless Corpus Ingestion</span>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-900 border border-zinc-300 uppercase shrink-0 whitespace-nowrap">
-              .ZIP ONLY • MAX 500 KB • BULK READY
-            </span>
-          </h2>
-          <p className="text-xs text-zinc-600 mt-1 font-sans">
-            Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1 py-0.5 rounded">.zip</code> corpus archives at once. Processed smoothly with 6 parallel uploads.
-          </p>
-        </div>
-
-        {/* Quick test generator button */}
-        <button
-          type="button"
-          onClick={handleCreateMockZip}
-          disabled={isUploading}
-          className="inline-flex items-center space-x-1.5 text-xs text-zinc-800 hover:text-black px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 transition-colors self-start sm:self-auto font-medium shrink-0 whitespace-nowrap disabled:opacity-50"
-          title="Create a sample corpus.zip in memory to test"
-        >
-          <FileArchive className="w-3.5 h-3.5 text-black" />
-          <span>Use Sample corpus.zip</span>
-        </button>
+      <div className="mb-6 pb-5 border-b border-zinc-200">
+        <h2 className="text-lg font-bold text-black flex flex-wrap items-center gap-2">
+          <span>Frictionless Corpus Ingestion</span>
+          <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-900 border border-zinc-300 uppercase shrink-0 whitespace-nowrap">
+            .ZIP ONLY • MAX 500 KB • BULK READY
+          </span>
+        </h2>
+        <p className="text-xs text-zinc-600 mt-1 font-sans">
+          Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1 py-0.5 rounded">.zip</code> corpus archives at once. Processed smoothly with 6 parallel uploads.
+        </p>
       </div>
 
       {/* Global Error Banner */}

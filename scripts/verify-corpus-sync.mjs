@@ -1846,6 +1846,8 @@ async function runTests() {
     assert.equal(uploadZoneSrc.includes('Optional Dataset Metadata'), false);
     assert.equal(uploadZoneSrc.includes("const DEFAULT_DATASET_NAME = 'default-corpus'"), true);
     assert.equal(uploadZoneSrc.includes("const DEFAULT_MODEL_VERSION = 'v1.0'"), true);
+    assert.equal(uploadZoneSrc.includes('Use Sample corpus.zip'), false);
+    assert.equal(uploadZoneSrc.includes('handleCreateMockZip'), false);
 
     console.log(
       JSON.stringify(
