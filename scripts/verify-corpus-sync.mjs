@@ -1861,6 +1861,7 @@ async function runTests() {
     assert.equal(appSrc.includes('Bucket Policy'), false);
     assert.equal(appSrc.includes('Ingest Target'), false);
     assert.equal(appSrc.includes('Your Role'), false);
+    assert.equal(appSrc.includes('{user && (\n        <footer'), true);
 
     const cliAccessSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),

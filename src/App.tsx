@@ -119,13 +119,15 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-500">
-        <p className="flex items-center justify-center space-x-1.5">
-          <span className="font-pacifico text-black text-sm select-none">Craftly</span>
-          <span>• From Bangladesh, For the world</span>
-        </p>
-      </footer>
+      {/* Footer (Dashboard only — hidden on login page) */}
+      {user && (
+        <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-500">
+          <p className="flex items-center justify-center space-x-1.5">
+            <span className="font-pacifico text-black text-sm select-none">Craftly</span>
+            <span>• From Bangladesh, For the world</span>
+          </p>
+        </footer>
+      )}
     </div>
   );
 };
