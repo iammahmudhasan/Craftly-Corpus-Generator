@@ -82,21 +82,30 @@ export const CliAccessCard: React.FC = () => {
     {
       id: 'api-3',
       num: '3',
-      title: 'API 3 — List Only New Corpora After #100 (after_seq=100)',
-      description: 'Fetch corpora strictly after a known corpus_seq in ascending order.',
-      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=list&after_seq=100"`,
+      title: 'API 3 — Pull Training Queue (?action=training_queue)',
+      description:
+        'Dedicated endpoint for training runs: returns ONLY active non-trashed batches in the Training Queue (queued/processing), excluding completed and trashed archives.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=training_queue&limit=100"`,
     },
     {
       id: 'api-4',
       num: '4',
-      title: 'API 4 — Fetch Latest Corpus & Signed Download URL',
-      description: 'Retrieve metadata and a fresh signed download_url for the newest corpus.',
-      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=latest"`,
+      title: 'API 4 — Testing / All Batches (?action=list&status=all) & Mark Completed',
+      description:
+        'Separate endpoints for pulling all active batches when testing, or marking trained batches completed after training finishes.',
+      code: `# Testing across all active statuses (queued, processing, completed):\ncurl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=list&status=all&limit=100"\n\n# Mark trained batches completed:\ncurl -s -X POST -H "Authorization: Bearer $CLI_KEY" -H "Content-Type: application/json" \\\n  -d '{"batch_ids":["<BATCH_UUID>"]}' "$API_URL?action=complete"`,
     },
     {
       id: 'api-5',
       num: '5',
-      title: 'API 5 — Contributor Quality & Augmentation Audit (?action=audit)',
+      title: 'API 5 — Fetch Latest Corpus & Signed Download URL',
+      description: 'Retrieve metadata and a fresh signed download_url for the newest corpus.',
+      code: `curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=latest"`,
+    },
+    {
+      id: 'api-6',
+      num: '6',
+      title: 'API 6 — Contributor Quality & Augmentation Audit (?action=audit)',
       description:
         'Download & inspect live ZIP archives from Storage comparing a contributor against baseline uploads (V21 schema compliance, duplicate/near-duplicate rates, prefix templating, line/size bloat).',
       code: `curl -s -G -H "Authorization: Bearer $CLI_KEY" \\\n  --data-urlencode "action=audit" \\\n  --data-urlencode "target=Mushfiqur" \\\n  --data-urlencode "baseline=Mahmud Hasan" \\\n  --data-urlencode "target_limit=10" \\\n  --data-urlencode "baseline_limit=10" \\\n  "$API_URL"`,
@@ -139,10 +148,10 @@ export const CliAccessCard: React.FC = () => {
     {
       id: 'ref-audit-compare',
       num: '5',
-      title: 'CLI Storage Audit & Augmentation Comparison (Node / Remote)',
+      title: 'CLI Training Queue, Testing (All Batches) & Completion Commands',
       description:
-        'Verify ZIP archives with your own cfk_live_... key and compare a contributor against baseline uploads locally (--compare) or via the edge endpoint (--remote).',
-      code: `CRAFTLY_CORPUS_URL="${apiBaseUrl}" \\\nCRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --compare \\\n  --target "Mushfiqur" \\\n  --baseline "Mahmud Hasan" \\\n  --target-limit 15 \\\n  --baseline-limit 15 \\\n  --out ./audit-report.json`,
+        'Use --training-queue at training time, --all-batches when testing across all statuses, --complete after training finishes, or --compare for contributor quality audit.',
+      code: `# Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
     },
   ];
 

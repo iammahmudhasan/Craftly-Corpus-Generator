@@ -446,6 +446,9 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_dataset_published_seq
   ON public.corpus_uploads(dataset_name, corpus_seq ASC)
   WHERE corpus_seq IS NOT NULL AND status <> 'failed' AND is_trashed = false;
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_training_queue
+  ON public.corpus_uploads(corpus_seq ASC, created_at ASC, id ASC)
+  WHERE is_trashed = false AND status IN ('queued', 'processing') AND corpus_seq IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_sha256
   ON public.corpus_uploads(sha256)
@@ -1489,12 +1492,16 @@ AS $$
     WHERE is_trashed = false
   ),
   published AS (
-    SELECT corpus_seq, file_size_bytes, sha256
+    SELECT corpus_seq, file_size_bytes, sha256, status
     FROM active_rows
     WHERE status <> 'failed'
   )
   SELECT jsonb_build_object(
     'total_count', (SELECT COUNT(*)::BIGINT FROM published),
+    'training_queue_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status IN ('queued', 'processing')),
+    'queued_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'queued'),
+    'processing_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'processing'),
+    'completed_count', (SELECT COUNT(*)::BIGINT FROM published WHERE status = 'completed'),
     'trashed_count', (SELECT COUNT(*)::BIGINT FROM scoped WHERE is_trashed = true),
     'failed_count', (SELECT COUNT(*)::BIGINT FROM active_rows WHERE status = 'failed'),
     'indexed_seq_count', (SELECT COUNT(*)::BIGINT FROM published WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1),

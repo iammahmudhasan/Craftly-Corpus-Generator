@@ -351,6 +351,174 @@ function resolveLocalArchiveFilename(item, state, ownerByFilename) {
   return disambiguated;
 }
 
+async function postCliJson(baseApiUrl, apiKey, params, body, method = 'POST') {
+  const qs = params ? `?${params.toString()}` : '';
+  const endpoint = `${baseApiUrl}${qs}`;
+  const res = await fetch(endpoint, {
+    method,
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(`CLI request failed (${res.status}): ${JSON.stringify(data)}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+export async function fetchCorpusStats({ apiUrl, apiKey, dataset }) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const query = new URLSearchParams({ action: 'stats' });
+  if (dataset) query.set('dataset', dataset);
+  return await fetchCliJson(baseApiUrl, apiKey, query);
+}
+
+export async function listCorporaMetadata({
+  apiUrl,
+  apiKey,
+  mode = 'list',
+  status,
+  contributor,
+  dataset,
+  batchIds,
+  seqs,
+  order = 'asc',
+  limit = 100,
+  offset = 0,
+  cursor,
+  includeTrashed = false,
+  includeFailed = false,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const action =
+    mode === 'training_queue' || mode === 'training-queue'
+      ? 'training_queue'
+      : 'list';
+  const query = new URLSearchParams({
+    action,
+    order: order === 'desc' ? 'desc' : 'asc',
+    limit: String(Math.min(Math.max(Number(limit) || 100, 1), 500)),
+  });
+  if (cursor) {
+    query.set('cursor', cursor);
+  } else {
+    query.set('offset', String(Math.max(0, Number(offset) || 0)));
+  }
+  if (dataset) query.set('dataset', dataset);
+  if (contributor) query.set('contributor', contributor);
+  if (mode === 'all_batches' && !status) {
+    query.set('status', 'all');
+  } else if (status) {
+    query.set('status', status);
+  }
+  if (includeTrashed) query.set('include_trashed', '1');
+  if (includeFailed) query.set('include_failed', '1');
+  if (Array.isArray(batchIds) && batchIds.length > 0) {
+    query.set('batch_ids', batchIds.join(','));
+  }
+  if (Array.isArray(seqs) && seqs.length > 0) {
+    query.set('seqs', seqs.join(','));
+  }
+  return await fetchCliJson(baseApiUrl, apiKey, query);
+}
+
+export async function updateBatchStatus({
+  apiUrl,
+  apiKey,
+  status = 'completed',
+  batchIds = [],
+  uploadIds = [],
+  seqs = [],
+  dataset,
+  fromStateFile,
+  dryRun = false,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const resolvedBatchIds = [...batchIds];
+
+  if (fromStateFile) {
+    const state = loadSyncState(path.resolve(fromStateFile));
+    for (const bid of Object.keys(state.verified_batches || {})) {
+      if (bid && !resolvedBatchIds.includes(bid)) {
+        resolvedBatchIds.push(bid);
+      }
+    }
+  }
+
+  const uniqueBatchIds = Array.from(new Set(resolvedBatchIds.map((s) => s.trim()).filter(Boolean)));
+  const uniqueUploadIds = Array.from(new Set(uploadIds.map((s) => s.trim()).filter(Boolean)));
+  const uniqueSeqs = Array.from(
+    new Set(seqs.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1))
+  );
+
+  if (uniqueBatchIds.length === 0 && uniqueUploadIds.length === 0 && uniqueSeqs.length === 0) {
+    return {
+      ok: true,
+      dry_run: dryRun,
+      status,
+      updated_count: 0,
+      updated_batches: [],
+    };
+  }
+
+  if (dryRun) {
+    return {
+      ok: true,
+      dry_run: true,
+      status,
+      planned_batch_ids: uniqueBatchIds,
+      planned_upload_ids: uniqueUploadIds,
+      planned_seqs: uniqueSeqs,
+      updated_count: 0,
+      updated_batches: [],
+    };
+  }
+
+  const actionName = status === 'completed' ? 'complete' : 'mark_status';
+  const params = new URLSearchParams({ action: actionName });
+  const updatedBatches = [];
+  const CHUNK_SIZE = 100;
+
+  for (let i = 0; i < uniqueBatchIds.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      status,
+      batch_ids: uniqueBatchIds.slice(i, i + CHUNK_SIZE),
+      ...(dataset ? { dataset } : {}),
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+  for (let i = 0; i < uniqueUploadIds.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      status,
+      upload_ids: uniqueUploadIds.slice(i, i + CHUNK_SIZE),
+      ...(dataset ? { dataset } : {}),
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+  for (let i = 0; i < uniqueSeqs.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      status,
+      seqs: uniqueSeqs.slice(i, i + CHUNK_SIZE),
+      ...(dataset ? { dataset } : {}),
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+
+  return {
+    ok: true,
+    dry_run: false,
+    status,
+    updated_count: updatedBatches.length,
+    updated_batches: updatedBatches,
+  };
+}
+
 export async function syncCorpus({
   apiUrl,
   apiKey,
@@ -362,6 +530,15 @@ export async function syncCorpus({
   extractDir = './corpus_data',
   maxItems,
   onItemSaved,
+  mode = 'sync',
+  status,
+  contributor,
+  batchIds,
+  seqs,
+  order = 'asc',
+  includeTrashed = false,
+  includeFailed = false,
+  markCompleted = false,
 }) {
   const baseApiUrl = apiUrl.replace(/\/+$/, '');
   const resolvedOutDir = path.resolve(outDir);
@@ -380,19 +557,35 @@ export async function syncCorpus({
   let offset = state.offset || 0;
   let downloadedNow = 0;
   let skippedVerified = 0;
+  const newlyDownloadedBatchIds = [];
   const missingItems = [];
   const usesCorpusApi = baseApiUrl.endsWith('/corpus-api');
+  const listAction = mode === 'training_queue' ? 'training_queue' : 'list';
 
   while (true) {
     const query = new URLSearchParams({
-      action: 'list',
-      order: 'asc',
+      action: listAction,
+      order: order === 'desc' ? 'desc' : 'asc',
       limit: String(limit),
     });
     if (dataset) query.set('dataset', dataset);
+    if (contributor) query.set('contributor', contributor);
+    if (mode === 'all_batches' && !status) {
+      query.set('status', 'all');
+    } else if (status) {
+      query.set('status', status);
+    }
+    if (includeTrashed && mode !== 'training_queue') query.set('include_trashed', '1');
+    if (includeFailed && mode !== 'training_queue') query.set('include_failed', '1');
+    if (Array.isArray(batchIds) && batchIds.length > 0) {
+      query.set('batch_ids', batchIds.join(','));
+    }
+    if (Array.isArray(seqs) && seqs.length > 0) {
+      query.set('seqs', seqs.join(','));
+    }
     if (cursor) {
       query.set('cursor', cursor);
-    } else if (offset > 0 || usesCorpusApi) {
+    } else if (offset > 0 || usesCorpusApi || mode !== 'sync') {
       query.set('offset', String(offset));
     }
 
@@ -466,6 +659,7 @@ export async function syncCorpus({
       state.verified_batches[item.batch_id] = record;
       // Persist verified batch record to journal while keeping page cursor/offset at last completed page
       appendVerifiedBatchJournal(resolvedStateFile, item.batch_id, record);
+      newlyDownloadedBatchIds.push(item.batch_id);
       downloadedNow += 1;
 
       if (onItemSaved) {
@@ -494,13 +688,26 @@ export async function syncCorpus({
     }
   }
 
+  let completedUpdate = null;
+  if (markCompleted && newlyDownloadedBatchIds.length > 0) {
+    completedUpdate = await updateBatchStatus({
+      apiUrl: baseApiUrl,
+      apiKey,
+      status: 'completed',
+      batchIds: newlyDownloadedBatchIds,
+      dataset,
+    });
+  }
+
   return {
     synced: true,
+    mode,
     newly_downloaded: downloadedNow,
     skipped_verified: skippedVerified,
     missing_count: missingItems.length,
     missing_items: missingItems,
     total_remembered_batches: Object.keys(state.verified_batches).length,
+    ...(completedUpdate ? { marked_completed_count: completedUpdate.updated_count } : {}),
     cursor: state.cursor,
     offset: state.offset,
     out_dir: resolvedOutDir,
@@ -728,24 +935,114 @@ export async function compareContributorArchives({
   return report;
 }
 
+export function formatCliHelp() {
+  return `Craftly Corpus CLI (scripts/craftly-corpus.mjs)
+
+Required environment variables (or .env):
+  CRAFTLY_CLI_KEY=<cfk_live_...>
+  CRAFTLY_CORPUS_URL=https://<project>.supabase.co/functions/v1/corpus-api  (or VITE_SUPABASE_URL)
+
+Commands:
+  1) Training Queue (pull active non-trashed queued/processing batches for training):
+     node scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips [--extract] [--mark-completed]
+
+  2) Testing / All Batches (pull all non-trashed batches across all statuses):
+     node scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips [--status completed|all] [--include-failed] [--include-trashed]
+
+  3) Mark Batches Completed / Update Status (after training finishes):
+     node scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json [--dry-run]
+     node scripts/craftly-corpus.mjs --complete --batch-ids <uuid1,uuid2,...>
+     node scripts/craftly-corpus.mjs --mark-status processing --seqs 1,2,3
+
+  4) Inspect Stats / Metadata / Single Archive:
+     node scripts/craftly-corpus.mjs --stats [--dataset <name>]
+     node scripts/craftly-corpus.mjs --list [--queue training | --status queued|processing|completed|all] [--limit 50]
+     node scripts/craftly-corpus.mjs --get (--batch-id <uuid> | --seq <n>) [--out-dir ./dir]
+
+  5) Quality & Augmentation Audit:
+     node scripts/craftly-corpus.mjs --compare --target "<name>" [--baseline "<name>"] [--remote]
+
+  6) Legacy Sync / Latest Archive:
+     node scripts/craftly-corpus.mjs --sync [--extract]
+     node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)`;
+}
+
+function parseCsvFlag(raw) {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 async function runFromCli() {
+  const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
+    console.log(formatCliHelp());
+    return;
+  }
+
   loadEnvFile();
 
-  const args = process.argv.slice(2);
   const derivedUrl = process.env.VITE_SUPABASE_URL
     ? `${process.env.VITE_SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/corpus-api`
     : '';
   const apiUrl = getCliArgValue(args, '--url') || process.env.CRAFTLY_CORPUS_URL || derivedUrl;
   const apiKey = process.env.CRAFTLY_CLI_KEY;
-  const outZip = process.env.CRAFTLY_OUT_ZIP || '';
-  const outDir = process.env.CRAFTLY_OUT_DIR || (outZip ? path.dirname(path.resolve(outZip)) : './');
-  const extractDir = process.env.CRAFTLY_EXTRACT_DIR || './corpus_data';
-  const dataset = (getCliArgValue(args, '--dataset') || process.env.CRAFTLY_DATASET || '').trim() || undefined;
-  const limit = Math.min(Math.max(Number(process.env.CRAFTLY_LIMIT || '100') || 100, 1), 500);
+  const outZip = getCliArgValue(args, '--out-zip') || process.env.CRAFTLY_OUT_ZIP || '';
+  const outDir =
+    getCliArgValue(args, '--out-dir') ||
+    process.env.CRAFTLY_OUT_DIR ||
+    (outZip ? path.dirname(path.resolve(outZip)) : './');
+  const extractDir =
+    getCliArgValue(args, '--extract-dir') || process.env.CRAFTLY_EXTRACT_DIR || './corpus_data';
+  const dataset =
+    (getCliArgValue(args, '--dataset') || process.env.CRAFTLY_DATASET || '').trim() || undefined;
+  const limit = Math.min(
+    Math.max(Number(getCliArgValue(args, '--limit') || process.env.CRAFTLY_LIMIT || '100') || 100, 1),
+    500
+  );
+  const order = (getCliArgValue(args, '--order') || process.env.CRAFTLY_ORDER || 'asc').toLowerCase();
+  const statusFlag = (getCliArgValue(args, '--status') || process.env.CRAFTLY_STATUS || '').trim() || undefined;
+  const contributor = (getCliArgValue(args, '--contributor') || process.env.CRAFTLY_CONTRIBUTOR || '').trim() || undefined;
+  const batchIds = parseCsvFlag(
+    getCliArgValue(args, '--batch-ids') || getCliArgValue(args, '--batch-id') || process.env.CRAFTLY_BATCH_IDS || ''
+  );
+  const uploadIds = parseCsvFlag(getCliArgValue(args, '--upload-ids') || '');
+  const seqs = parseCsvFlag(
+    getCliArgValue(args, '--seqs') || getCliArgValue(args, '--seq') || ''
+  ).map((n) => Number(n));
+
+  const subcmd = args[0] && !args[0].startsWith('-') ? args[0].toLowerCase() : '';
+  const trainingQueueMode =
+    args.includes('--training-queue') ||
+    subcmd === 'training-queue' ||
+    subcmd === 'training_queue' ||
+    process.env.CRAFTLY_TRAINING_QUEUE === '1';
+  const allBatchesMode =
+    args.includes('--all-batches') ||
+    args.includes('--test-all') ||
+    subcmd === 'all-batches' ||
+    process.env.CRAFTLY_ALL_BATCHES === '1';
+  const completeMode =
+    args.includes('--complete') || subcmd === 'complete';
+  const markStatusArg = getCliArgValue(args, '--mark-status');
+  const statsMode = args.includes('--stats') || subcmd === 'stats';
+  const listMode = args.includes('--list') || subcmd === 'list';
+  const getMode = args.includes('--get') || subcmd === 'get';
   const compareMode =
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
-  const syncMode = args.includes('--sync') || process.env.CRAFTLY_SYNC === '1';
-  const stateFile = process.env.CRAFTLY_STATE_FILE || path.join(outDir, '.craftly-synced.json');
+  const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
+
+  const defaultStateFilename = trainingQueueMode
+    ? '.craftly-training-queue.json'
+    : allBatchesMode
+    ? '.craftly-all-batches.json'
+    : '.craftly-synced.json';
+  const stateFile =
+    getCliArgValue(args, '--state-file') ||
+    process.env.CRAFTLY_STATE_FILE ||
+    path.join(outDir, defaultStateFilename);
 
   if (!apiUrl || !apiKey) {
     console.error(
@@ -754,7 +1051,62 @@ async function runFromCli() {
     process.exit(1);
   }
 
-  if (compareMode) {
+  if (statsMode) {
+    const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
+    console.log(JSON.stringify(stats, null, 2));
+  } else if (completeMode || markStatusArg) {
+    const targetStatus = markStatusArg ? markStatusArg.trim().toLowerCase() : 'completed';
+    const fromStateFile = getCliArgValue(args, '--from-state') || undefined;
+    const dryRun = args.includes('--dry-run');
+    const result = await updateBatchStatus({
+      apiUrl,
+      apiKey,
+      status: targetStatus,
+      batchIds,
+      uploadIds,
+      seqs,
+      dataset,
+      fromStateFile,
+      dryRun,
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } else if (listMode) {
+    const queueArg = (getCliArgValue(args, '--queue') || '').trim().toLowerCase();
+    const offset = Math.max(0, Number(getCliArgValue(args, '--offset') || '0') || 0);
+    const page = await listCorporaMetadata({
+      apiUrl,
+      apiKey,
+      mode: queueArg === 'training' ? 'training_queue' : 'list',
+      status: statusFlag,
+      contributor,
+      dataset,
+      batchIds,
+      seqs,
+      order,
+      limit,
+      offset,
+      includeTrashed: args.includes('--include-trashed'),
+      includeFailed: args.includes('--include-failed'),
+    });
+    console.log(JSON.stringify(page, null, 2));
+  } else if (getMode) {
+    const baseApiUrl = apiUrl.replace(/\/+$/, '');
+    const q = new URLSearchParams({ action: 'get' });
+    if (batchIds[0]) q.set('batch_id', batchIds[0]);
+    else if (seqs[0]) q.set('seq', String(seqs[0]));
+    else throw new Error('--get requires --batch-id <uuid> or --seq <number>.');
+    if (args.includes('--include-trashed')) q.set('include_trashed', '1');
+    const meta = await fetchCliJson(baseApiUrl, apiKey, q);
+    if (getCliArgValue(args, '--out-dir') || outZip) {
+      const targetPath = outZip
+        ? path.resolve(outZip)
+        : path.resolve(outDir, meta.filename || formatSerialFilename(meta.corpus_seq));
+      const { bytes, sha256 } = await downloadAndVerifyArchive(meta, targetPath);
+      console.log(JSON.stringify({ ...meta, downloaded_to: targetPath, verified_bytes: bytes, verified_sha256: sha256 }, null, 2));
+    } else {
+      console.log(JSON.stringify(meta, null, 2));
+    }
+  } else if (compareMode) {
     const target = getCliArgValue(args, '--target') || process.env.CRAFTLY_TARGET || '';
     const baseline = getCliArgValue(args, '--baseline') || process.env.CRAFTLY_BASELINE || '';
     const targetLimit = Number(
@@ -784,8 +1136,9 @@ async function runFromCli() {
       outJsonPath,
     });
     console.log(JSON.stringify(report, null, 2));
-  } else if (syncMode) {
+  } else if (trainingQueueMode || allBatchesMode || syncMode) {
     const extract = args.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1';
+    const mode = trainingQueueMode ? 'training_queue' : allBatchesMode ? 'all_batches' : 'sync';
     const summary = await syncCorpus({
       apiUrl,
       apiKey,
@@ -795,6 +1148,15 @@ async function runFromCli() {
       dataset,
       extract,
       extractDir,
+      mode,
+      status: statusFlag,
+      contributor,
+      batchIds,
+      seqs,
+      order,
+      includeTrashed: args.includes('--include-trashed'),
+      includeFailed: args.includes('--include-failed'),
+      markCompleted: args.includes('--mark-completed'),
     });
     console.log(JSON.stringify(summary, null, 2));
   } else {

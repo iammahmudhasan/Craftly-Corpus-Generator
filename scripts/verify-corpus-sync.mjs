@@ -11,9 +11,13 @@ import { build as esbuild } from 'esbuild';
 
 import {
   compareContributorArchives,
+  fetchCorpusStats,
+  formatCliHelp,
   formatSerialFilename,
+  listCorporaMetadata,
   sha256BufferHex,
   syncCorpus,
+  updateBatchStatus,
   verifyZipBuffer,
 } from './craftly-corpus.mjs';
 import {
@@ -2294,6 +2298,304 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('computeSequentialSerialMap'), true);
     assert.equal(uploadsTableSrc.includes('sortUploadsForDisplay'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 24: Dedicated Training Queue vs All-Batches Testing & Completion CLI/API Flow
+    // ------------------------------------------------------------------
+    const queueRows = [
+      {
+        id: '10000000-0000-4000-8000-000000000001',
+        batch_id: '20000000-0000-4000-8000-000000000001',
+        corpus_seq: 1,
+        original_filename: 'already_trained.zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'completed',
+        is_trashed: false,
+        created_at: '2026-12-03T10:00:00Z',
+        buf: buildValidZipBuffer('trained.txt', 'already trained'),
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000002',
+        batch_id: '20000000-0000-4000-8000-000000000002',
+        corpus_seq: 2,
+        original_filename: 'train_q1.zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'queued',
+        is_trashed: false,
+        created_at: '2026-12-03T10:01:00Z',
+        buf: buildValidZipBuffer('q1.txt', 'queue batch 1'),
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000003',
+        batch_id: '20000000-0000-4000-8000-000000000003',
+        corpus_seq: 3,
+        original_filename: 'train_q2.zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'processing',
+        is_trashed: false,
+        created_at: '2026-12-03T10:02:00Z',
+        buf: buildValidZipBuffer('q2.txt', 'queue batch 2'),
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000004',
+        batch_id: '20000000-0000-4000-8000-000000000004',
+        corpus_seq: 4,
+        original_filename: 'trashed_q.zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'queued',
+        is_trashed: true,
+        created_at: '2026-12-03T10:03:00Z',
+        buf: buildValidZipBuffer('trashed.txt', 'should never enter training queue'),
+      },
+      {
+        id: '10000000-0000-4000-8000-000000000005',
+        batch_id: '20000000-0000-4000-8000-000000000005',
+        corpus_seq: null,
+        original_filename: 'failed_upload.zip',
+        dataset_name: 'default-corpus',
+        model_version: 'v1.0',
+        status: 'failed',
+        is_trashed: false,
+        created_at: '2026-12-03T10:04:00Z',
+        buf: buildValidZipBuffer('failed.txt', 'failed upload'),
+      },
+    ];
+    for (const r of queueRows) {
+      r.sha256 = sha256BufferHex(r.buf);
+      r.file_size_bytes = r.buf.length;
+    }
+
+    let queuePort = 0;
+    const queueServer = http.createServer(async (req, res) => {
+      const url = new URL(req.url, `http://127.0.0.1:${queuePort}`);
+      if (url.pathname.startsWith('/storage/')) {
+        const bid = url.pathname.slice('/storage/'.length);
+        const found = queueRows.find((r) => r.batch_id === bid);
+        if (!found) {
+          res.writeHead(404).end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/zip' }).end(found.buf);
+        return;
+      }
+
+      if (url.pathname !== '/functions/v1/corpus-api') {
+        res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
+        return;
+      }
+
+      const auth = req.headers.authorization || '';
+      if (auth !== `Bearer ${apiKey}`) {
+        res.writeHead(401).end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+
+      const action = (url.searchParams.get('action') || '').toLowerCase();
+      if (req.method === 'POST' && (action === 'complete' || action === 'mark_status')) {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        const nextStatus = action === 'complete' ? 'completed' : body.status;
+        const targetIds = new Set((body.batch_ids || []).map((s) => s.toLowerCase()));
+        const updated = [];
+        for (const r of queueRows) {
+          if (!r.is_trashed && targetIds.has(r.batch_id.toLowerCase())) {
+            r.status = nextStatus;
+            updated.push({ id: r.id, batch_id: r.batch_id, corpus_seq: r.corpus_seq, status: r.status });
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            ok: true,
+            action,
+            status: nextStatus,
+            updated_count: updated.length,
+            updated_batches: updated,
+          })
+        );
+        return;
+      }
+
+      if (action === 'stats') {
+        const activePub = queueRows.filter((r) => !r.is_trashed && r.status !== 'failed');
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            total_count: activePub.length,
+            training_queue_count: activePub.filter((r) => r.status === 'queued' || r.status === 'processing').length,
+            queued_count: activePub.filter((r) => r.status === 'queued').length,
+            processing_count: activePub.filter((r) => r.status === 'processing').length,
+            completed_count: activePub.filter((r) => r.status === 'completed').length,
+            trashed_count: queueRows.filter((r) => r.is_trashed).length,
+            failed_count: queueRows.filter((r) => !r.is_trashed && r.status === 'failed').length,
+          })
+        );
+        return;
+      }
+
+      if (action === 'training_queue' || action === 'list') {
+        const isQueue = action === 'training_queue';
+        const statusParam = (url.searchParams.get('status') || '').toLowerCase();
+        const includeTrashed = url.searchParams.get('include_trashed') === '1';
+        const includeFailed = url.searchParams.get('include_failed') === '1';
+        let rows = queueRows.filter((r) => (isQueue || !includeTrashed ? !r.is_trashed : true));
+        if (isQueue) {
+          rows = rows.filter((r) => r.status === 'queued' || r.status === 'processing');
+        } else if (statusParam === 'all') {
+          if (!includeFailed) rows = rows.filter((r) => r.status !== 'failed');
+        } else if (statusParam) {
+          const allowed = new Set(statusParam.split(',').map((s) => s.trim()));
+          rows = rows.filter((r) => allowed.has(r.status));
+        } else {
+          rows = rows.filter((r) => r.status !== 'failed');
+        }
+
+        const limit = Number(url.searchParams.get('limit') || '100') || 100;
+        const offset = Number(url.searchParams.get('offset') || '0') || 0;
+        const slice = rows.slice(offset, offset + limit);
+        const hasMore = offset + slice.length < rows.length;
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            mode: isQueue ? 'training_queue' : statusParam === 'all' ? 'all_batches' : 'list',
+            count: slice.length,
+            total_count: rows.length,
+            limit,
+            offset,
+            has_more: hasMore,
+            corpora: slice.map((r) => ({
+              id: r.id,
+              batch_id: r.batch_id,
+              corpus_seq: r.corpus_seq,
+              filename: r.corpus_seq ? formatSerialFilename(r.corpus_seq) : null,
+              original_filename: r.original_filename,
+              dataset_name: r.dataset_name,
+              model_version: r.model_version,
+              file_size_bytes: r.file_size_bytes,
+              sha256: r.sha256,
+              status: r.status,
+              is_trashed: r.is_trashed,
+              created_at: r.created_at,
+            })),
+          })
+        );
+        return;
+      }
+
+      if (action === 'get') {
+        const bid = url.searchParams.get('batch_id');
+        const found = queueRows.find((r) => r.batch_id === bid && !r.is_trashed);
+        if (!found) {
+          res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            batch_id: found.batch_id,
+            corpus_seq: found.corpus_seq,
+            filename: formatSerialFilename(found.corpus_seq),
+            file_size_bytes: found.file_size_bytes,
+            sha256: found.sha256,
+            status: found.status,
+            download_url: `http://127.0.0.1:${queuePort}/storage/${found.batch_id}`,
+          })
+        );
+        return;
+      }
+
+      res.writeHead(400).end(JSON.stringify({ error: 'Unsupported action' }));
+    });
+
+    await new Promise((resolve) => queueServer.listen(0, '127.0.0.1', resolve));
+    try {
+      queuePort = queueServer.address().port;
+      const qApiUrl = `http://127.0.0.1:${queuePort}/functions/v1/corpus-api`;
+      const helpText = formatCliHelp();
+      assert.equal(helpText.includes('--training-queue'), true);
+      assert.equal(helpText.includes('--all-batches'), true);
+      assert.equal(helpText.includes('--complete'), true);
+
+      // 1) Stats show 2 items in Training Queue, 1 Completed, 1 Trashed
+      const initialStats = await fetchCorpusStats({ apiUrl: qApiUrl, apiKey });
+      assert.equal(initialStats.training_queue_count, 2);
+      assert.equal(initialStats.completed_count, 1);
+      assert.equal(initialStats.trashed_count, 1);
+
+      // 2) Dedicated Training Queue pull downloads ONLY queued+processing non-trashed batches (seq 2 & 3)
+      const trainDir = path.join(tempRoot, 'train_queue_out');
+      const trainStateFile = path.join(trainDir, '.craftly-training-queue.json');
+      const trainPull = await syncCorpus({
+        apiUrl: qApiUrl,
+        apiKey,
+        outDir: trainDir,
+        stateFile: trainStateFile,
+        mode: 'training_queue',
+      });
+      assert.equal(trainPull.mode, 'training_queue');
+      assert.equal(trainPull.newly_downloaded, 2);
+      assert.equal(fs.existsSync(path.join(trainDir, 'corpus_000001.zip')), false);
+      assert.equal(fs.existsSync(path.join(trainDir, 'corpus_000002.zip')), true);
+      assert.equal(fs.existsSync(path.join(trainDir, 'corpus_000003.zip')), true);
+      assert.equal(fs.existsSync(path.join(trainDir, 'corpus_000004.zip')), false);
+
+      // 3) Testing / All-Batches pull fetches ALL active batches (seq 1, 2, 3) into a separate directory/state
+      const testAllDir = path.join(tempRoot, 'test_all_out');
+      const allBatchesPull = await syncCorpus({
+        apiUrl: qApiUrl,
+        apiKey,
+        outDir: testAllDir,
+        stateFile: path.join(testAllDir, '.craftly-all-batches.json'),
+        mode: 'all_batches',
+      });
+      assert.equal(allBatchesPull.mode, 'all_batches');
+      assert.equal(allBatchesPull.newly_downloaded, 3);
+      assert.equal(fs.existsSync(path.join(testAllDir, 'corpus_000001.zip')), true);
+      assert.equal(fs.existsSync(path.join(testAllDir, 'corpus_000002.zip')), true);
+      assert.equal(fs.existsSync(path.join(testAllDir, 'corpus_000003.zip')), true);
+      assert.equal(fs.existsSync(path.join(testAllDir, 'corpus_000004.zip')), false);
+
+      // 4) Mark trained batches completed from the training queue state file -> training queue drains to 0
+      const completeRes = await updateBatchStatus({
+        apiUrl: qApiUrl,
+        apiKey,
+        status: 'completed',
+        fromStateFile: trainStateFile,
+      });
+      assert.equal(completeRes.updated_count, 2);
+
+      const postStats = await fetchCorpusStats({ apiUrl: qApiUrl, apiKey });
+      assert.equal(postStats.training_queue_count, 0);
+      assert.equal(postStats.completed_count, 3);
+
+      const remainingQueueMeta = await listCorporaMetadata({
+        apiUrl: qApiUrl,
+        apiKey,
+        mode: 'training_queue',
+      });
+      assert.equal(remainingQueueMeta.total_count, 0);
+
+      const allActiveMeta = await listCorporaMetadata({
+        apiUrl: qApiUrl,
+        apiKey,
+        mode: 'all_batches',
+      });
+      assert.equal(allActiveMeta.total_count, 3);
+    } finally {
+      queueServer.close();
+    }
+
+    assert.equal(corpusApiSrc.includes("subPath === '/training-queue'"), true);
+    assert.equal(corpusApiSrc.includes("isCompleteRoute"), true);
+    assert.equal(corpusApiSrc.includes("training_queue_count"), true);
+    const cliAccessSrcForQueue = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
+      'utf8'
+    );
+    assert.equal(cliAccessSrcForQueue.includes('--training-queue'), true);
+    assert.equal(cliAccessSrcForQueue.includes('--all-batches'), true);
+    assert.equal(cliAccessSrcForQueue.includes('action=training_queue'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2321,6 +2623,7 @@ async function runTests() {
           security_and_query_hardening_verified: true,
           trash_restore_and_permanent_delete_verified: true,
           sequential_display_numbering_verified: true,
+          training_queue_and_all_batches_commands_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
