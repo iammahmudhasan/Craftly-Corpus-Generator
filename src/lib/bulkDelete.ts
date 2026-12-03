@@ -1,4 +1,4 @@
-import type { CorpusUpload, TrainingStatus } from '../types/database';
+import type { CorpusUpload, QualityStatus, TrainingStatus } from '../types/database';
 
 export const DELETE_BATCH_SIZE = 25;
 
@@ -40,7 +40,7 @@ export function groupContributorsByRole(
 }
 
 export type UploadSortOrder = 'desc' | 'asc';
-export type UploadViewScope = 'active' | 'training' | 'trash';
+export type UploadViewScope = 'active' | 'quality_check' | 'training' | 'trash';
 
 export interface UploadFilterCriteria {
   searchQuery: string;
@@ -50,6 +50,17 @@ export interface UploadFilterCriteria {
   trashView?: UploadViewScope;
   includeTrainingInActive?: boolean;
   serialById?: Map<string, number>;
+}
+
+export interface QualityStatusBatchApiResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  inQualityQueue: boolean | null;
+  qualityStatus: QualityStatus | null;
+  updatedIds: string[];
+  failedIds: string[];
+  updatedCount: number;
+  errors: { id: string; reason: string }[];
 }
 
 export interface TrainingStatusBatchApiResponse {
@@ -111,28 +122,58 @@ export function matchesUploadViewScope(
   if (viewScope === 'trash') {
     return Boolean(upload.is_trashed);
   }
+  if (viewScope === 'quality_check') {
+    return !upload.is_trashed && Boolean(upload.in_quality_queue);
+  }
   if (viewScope === 'training') {
-    return !upload.is_trashed && upload.training_status === 'in_training';
+    return (
+      !upload.is_trashed &&
+      !upload.in_quality_queue &&
+      upload.training_status === 'in_training'
+    );
   }
   if (options.includeTrainingInActive) {
     return !upload.is_trashed;
   }
-  return !upload.is_trashed && upload.training_status !== 'in_training';
+  return (
+    !upload.is_trashed &&
+    !upload.in_quality_queue &&
+    upload.training_status !== 'in_training'
+  );
 }
 
 export function matchesStatusFilter(upload: CorpusUpload, statusFilter: string): boolean {
   if (!statusFilter || statusFilter === 'all') return true;
+  if (statusFilter === 'quality_check' || statusFilter === 'in_quality_check') {
+    return Boolean(upload.in_quality_queue) || upload.quality_status === 'in_quality_check';
+  }
+  if (statusFilter === 'needs_fix') {
+    return upload.quality_status === 'needs_fix';
+  }
+  if (statusFilter === 'quality_passed') {
+    return upload.quality_status === 'quality_passed';
+  }
   if (statusFilter === 'in_training') {
-    return upload.training_status === 'in_training' || upload.status === 'processing';
+    return (
+      !upload.in_quality_queue &&
+      (upload.training_status === 'in_training' || upload.status === 'processing')
+    );
   }
   if (statusFilter === 'completed') {
     return upload.training_status === 'completed' || upload.status === 'completed';
   }
   if (statusFilter === 'queued') {
-    return upload.status === 'queued' && upload.training_status !== 'in_training';
+    return (
+      upload.status === 'queued' &&
+      !upload.in_quality_queue &&
+      upload.training_status !== 'in_training'
+    );
   }
   if (statusFilter === 'processing') {
-    return upload.status === 'processing' || upload.training_status === 'in_training';
+    return (
+      !upload.in_quality_queue &&
+      (upload.status === 'processing' || upload.training_status === 'in_training')
+    );
   }
   return upload.status === statusFilter;
 }
@@ -178,6 +219,7 @@ export function filterUploadsForTable(
       u.uploaded_by.toLowerCase().includes(q) ||
       u.dataset_name.toLowerCase().includes(q) ||
       Boolean(u.sha256 && u.sha256.toLowerCase().includes(q)) ||
+      Boolean(u.quality_notes && u.quality_notes.toLowerCase().includes(q)) ||
       Boolean(u.uploader_profile?.email && u.uploader_profile.email.toLowerCase().includes(q)) ||
       Boolean(u.uploader_profile?.full_name && u.uploader_profile.full_name.toLowerCase().includes(q))
     );
@@ -199,15 +241,19 @@ export function sortUploadsForDisplay(
     const aTime =
       viewScope === 'trash'
         ? Date.parse(a.trashed_at || a.created_at)
-        : viewScope === 'training'
-          ? Date.parse(a.training_queued_at || a.created_at)
-          : Date.parse(a.created_at);
+        : viewScope === 'quality_check'
+          ? Date.parse(a.quality_queued_at || a.created_at)
+          : viewScope === 'training'
+            ? Date.parse(a.training_queued_at || a.created_at)
+            : Date.parse(a.created_at);
     const bTime =
       viewScope === 'trash'
         ? Date.parse(b.trashed_at || b.created_at)
-        : viewScope === 'training'
-          ? Date.parse(b.training_queued_at || b.created_at)
-          : Date.parse(b.created_at);
+        : viewScope === 'quality_check'
+          ? Date.parse(b.quality_queued_at || b.created_at)
+          : viewScope === 'training'
+            ? Date.parse(b.training_queued_at || b.created_at)
+            : Date.parse(b.created_at);
 
     if (aTime !== bTime) {
       return (aTime - bTime) * dir;
@@ -523,6 +569,69 @@ export async function runChunkedTrainingAction(
     ok: !cancelled && failedIds.length === 0,
     cancelled,
     trainingStatus: options.trainingStatus,
+    updatedIds,
+    failedIds,
+    updatedCount,
+    errors,
+  };
+}
+
+export async function runChunkedQualityAction(
+  uploadIds: string[],
+  qualityBatchFn: (chunk: string[]) => Promise<QualityStatusBatchApiResponse>,
+  options: {
+    inQualityQueue: boolean | null;
+    qualityStatus: QualityStatus | null;
+    chunkSize?: number;
+    signal?: AbortSignal;
+    onChunkComplete?: (chunkUpdatedIds: string[], progress: ChunkedDeleteProgress) => void;
+  }
+): Promise<QualityStatusBatchApiResponse> {
+  const updatedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: { id: string; reason: string }[] = [];
+  let updatedCount = 0;
+
+  const { cancelled } = await executeChunkedLoop(uploadIds, qualityBatchFn, {
+    chunkSize: options.chunkSize,
+    signal: options.signal,
+    failureLabel: 'Batch Quality Check update request failed',
+    onBatchProcessed(res, _chunk, { processed, total }) {
+      const chunkUpdated = res.updatedIds || [];
+      updatedIds.push(...chunkUpdated);
+      failedIds.push(...(res.failedIds || []));
+      errors.push(...(res.errors || []));
+      updatedCount += Number(res.updatedCount || 0);
+      options.onChunkComplete?.(chunkUpdated, {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+    onBatchError(chunk, msg, { processed, total }) {
+      for (const id of chunk) {
+        failedIds.push(id);
+        errors.push({ id, reason: msg });
+      }
+      options.onChunkComplete?.([], {
+        processed,
+        total,
+        deletedCount: updatedIds.length,
+        failedCount: failedIds.length,
+        storageDeletedCount: 0,
+        dbDeletedCount: updatedCount,
+      });
+    },
+  });
+
+  return {
+    ok: !cancelled && failedIds.length === 0,
+    cancelled,
+    inQualityQueue: options.inQualityQueue,
+    qualityStatus: options.qualityStatus,
     updatedIds,
     failedIds,
     updatedCount,

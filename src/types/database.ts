@@ -2,6 +2,7 @@ export type UserRole = 'contributor' | 'admin';
 
 export type UploadStatus = 'queued' | 'processing' | 'completed' | 'failed';
 export type TrainingStatus = 'none' | 'in_training' | 'completed';
+export type QualityStatus = 'unchecked' | 'in_quality_check' | 'needs_fix' | 'quality_passed';
 
 export interface UserProfile {
   id: string;
@@ -33,6 +34,13 @@ export interface CorpusUpload {
   training_status?: TrainingStatus;
   training_queued_at?: string | null;
   training_queued_by?: string | null;
+  in_quality_queue?: boolean;
+  quality_status?: QualityStatus;
+  quality_notes?: string | null;
+  quality_queued_at?: string | null;
+  quality_queued_by?: string | null;
+  quality_checked_at?: string | null;
+  quality_checked_by?: string | null;
   completed_at?: string | null;
   created_at: string;
   updated_at?: string;
@@ -101,6 +109,13 @@ export interface Database {
           training_status?: TrainingStatus;
           training_queued_at?: string | null;
           training_queued_by?: string | null;
+          in_quality_queue?: boolean;
+          quality_status?: QualityStatus;
+          quality_notes?: string | null;
+          quality_queued_at?: string | null;
+          quality_queued_by?: string | null;
+          quality_checked_at?: string | null;
+          quality_checked_by?: string | null;
           completed_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -124,6 +139,13 @@ export interface Database {
           training_status?: TrainingStatus;
           training_queued_at?: string | null;
           training_queued_by?: string | null;
+          in_quality_queue?: boolean;
+          quality_status?: QualityStatus;
+          quality_notes?: string | null;
+          quality_queued_at?: string | null;
+          quality_queued_by?: string | null;
+          quality_checked_at?: string | null;
+          quality_checked_by?: string | null;
           completed_at?: string | null;
           created_at?: string;
           updated_at?: string;

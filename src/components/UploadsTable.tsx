@@ -12,6 +12,7 @@ import {
   groupContributorsByRole,
   isAdminContributor,
   runChunkedDelete,
+  runChunkedQualityAction,
   runChunkedTrainingAction,
   runChunkedTrashAction,
   sortUploadsForDisplay,
@@ -20,12 +21,19 @@ import {
   type ChunkedDeleteProgress,
   type ContributorSummary,
   type DeleteBatchApiResponse,
+  type QualityStatusBatchApiResponse,
   type TrainingStatusBatchApiResponse,
   type TrashBatchApiResponse,
   type UploadSortOrder,
   type UploadViewScope,
 } from '../lib/bulkDelete';
-import type { CorpusUpload, TrainingStatus, UploadStatus, UserProfile } from '../types/database';
+import type {
+  CorpusUpload,
+  QualityStatus,
+  TrainingStatus,
+  UploadStatus,
+  UserProfile,
+} from '../types/database';
 import { 
   Download, 
   Search, 
@@ -93,13 +101,43 @@ function renderStatusOptionIcon(value: RowStatusChoice) {
 }
 
 // Strict Monochrome Light-Mode Status Badges (module-level so rows never recreate it)
-function renderStatusBadge(status: UploadStatus, trainingStatus?: TrainingStatus, fullWidth = false) {
+function renderStatusBadge(
+  status: UploadStatus,
+  trainingStatus?: TrainingStatus,
+  qualityStatus?: QualityStatus,
+  inQualityQueue?: boolean,
+  fullWidth = false
+) {
   const widthClass = fullWidth ? 'w-full justify-start' : '';
   if (status === 'failed') {
     return (
       <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-200 line-through whitespace-nowrap shrink-0 ${widthClass}`}>
         <AlertCircle className="w-3 h-3 text-zinc-400 shrink-0" />
         <span>Failed</span>
+      </span>
+    );
+  }
+  if (inQualityQueue) {
+    if (qualityStatus === 'needs_fix') {
+      return (
+        <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-semibold bg-amber-50 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+          <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" />
+          <span>Needs Fix</span>
+        </span>
+      );
+    }
+    if (qualityStatus === 'quality_passed') {
+      return (
+        <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-900 border border-emerald-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+          <CheckCircle2 className="w-3 h-3 text-emerald-700 shrink-0" />
+          <span>QC Passed</span>
+        </span>
+      );
+    }
+    return (
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-zinc-100 text-zinc-900 border border-zinc-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <ShieldCheck className="w-3 h-3 text-zinc-700 shrink-0" />
+        <span>Quality Check</span>
       </span>
     );
   }
@@ -116,6 +154,22 @@ function renderStatusBadge(status: UploadStatus, trainingStatus?: TrainingStatus
       <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-semibold bg-black text-white border border-black whitespace-nowrap shrink-0 ${widthClass}`}>
         <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
         <span>Completed</span>
+      </span>
+    );
+  }
+  if (qualityStatus === 'quality_passed') {
+    return (
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-emerald-50 text-emerald-900 border border-emerald-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <ShieldCheck className="w-3 h-3 text-emerald-700 shrink-0" />
+        <span>QC Passed</span>
+      </span>
+    );
+  }
+  if (qualityStatus === 'needs_fix') {
+    return (
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-amber-50 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" />
+        <span>Needs Fix</span>
       </span>
     );
   }
@@ -142,6 +196,9 @@ interface UploadTableRowProps {
   formattedSize: string;
   status: UploadStatus;
   trainingStatus: TrainingStatus;
+  inQualityQueue: boolean;
+  qualityStatus: QualityStatus;
+  qualityNotes: string | null;
   isAdmin: boolean;
   canManageTraining: boolean;
   viewScope: UploadViewScope;
@@ -151,6 +208,8 @@ interface UploadTableRowProps {
   trashedTimeLabel: string | null;
   queuedDateLabel: string | null;
   queuedTimeLabel: string | null;
+  qualityQueuedDateLabel: string | null;
+  qualityQueuedTimeLabel: string | null;
   isSelected: boolean;
   isCopied: boolean;
   isDownloading: boolean;
@@ -165,6 +224,9 @@ interface UploadTableRowProps {
     anchorEl: HTMLButtonElement
   ) => void;
   onDownload: (id: string, storagePath: string, originalFilename: string) => void;
+  onSendToQualityCheck: (id: string) => void;
+  onMarkQualityPassed: (id: string) => void;
+  onMoveQcToActive: (id: string) => void;
   onSendToTraining: (id: string) => void;
   onMarkCompleted: (id: string) => void;
   onReturnToActive: (id: string) => void;
@@ -188,6 +250,9 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   formattedSize,
   status,
   trainingStatus,
+  inQualityQueue,
+  qualityStatus,
+  qualityNotes,
   isAdmin,
   canManageTraining,
   viewScope,
@@ -197,6 +262,8 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   trashedTimeLabel,
   queuedDateLabel,
   queuedTimeLabel,
+  qualityQueuedDateLabel,
+  qualityQueuedTimeLabel,
   isSelected,
   isCopied,
   isDownloading,
@@ -207,6 +274,9 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   onCopyBatchId,
   onOpenStatusMenu,
   onDownload,
+  onSendToQualityCheck,
+  onMarkQualityPassed,
+  onMoveQcToActive,
   onSendToTraining,
   onMarkCompleted,
   onReturnToActive,
@@ -215,6 +285,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   onDeleteForeverSingle,
 }) {
   const isTrashView = viewScope === 'trash';
+  const isQualityView = viewScope === 'quality_check';
   const isTrainingView = viewScope === 'training';
   const rowSelectValue: 'queued' | 'in_training' | 'completed' | 'failed' =
     status === 'failed'
@@ -338,10 +409,25 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       {/* Status */}
       <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
         <div className="inline-flex flex-col items-stretch gap-1 w-[118px]">
-          {renderStatusBadge(status, trainingStatus, true)}
+          {renderStatusBadge(
+            status,
+            trainingStatus,
+            qualityStatus,
+            inQualityQueue,
+            true
+          )}
+
+          {qualityNotes && (isQualityView || qualityStatus === 'needs_fix') && (
+            <div
+              className="text-[10px] font-mono text-zinc-500 truncate px-0.5"
+              title={qualityNotes}
+            >
+              {qualityNotes}
+            </div>
+          )}
 
           {/* Admin Oversight Quick Status Selector */}
-          {canManageTraining && !isTrashView && (
+          {canManageTraining && !isTrashView && !isQualityView && (
             <button
               type="button"
               data-row-status-trigger="true"
@@ -379,6 +465,16 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             <div>
               Trashed {trashedDateLabel}{' '}
               <span className="text-zinc-500">{trashedTimeLabel}</span>
+            </div>
+            <div className="text-[10px] text-zinc-500">
+              Uploaded {dateLabel} {timeLabel}
+            </div>
+          </div>
+        ) : isQualityView && qualityQueuedDateLabel ? (
+          <div>
+            <div>
+              In QC {qualityQueuedDateLabel}{' '}
+              <span className="text-zinc-500">{qualityQueuedTimeLabel}</span>
             </div>
             <div className="text-[10px] text-zinc-500">
               Uploaded {dateLabel} {timeLabel}
@@ -448,6 +544,41 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </>
+          ) : isAdmin && canManageTraining && isQualityView ? (
+            <>
+              {qualityStatus !== 'quality_passed' && (
+                <button
+                  type="button"
+                  onClick={() => onMarkQualityPassed(id)}
+                  disabled={isDeleteDisabled}
+                  className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                  title="Mark archive as Quality Passed"
+                >
+                  <CheckCircle2 className="w-3 h-3 text-zinc-600 group-hover:text-black shrink-0" />
+                  <span>Mark Quality Passed</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onMoveQcToActive(id)}
+                disabled={isDeleteDisabled}
+                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                title="Move archive out of Quality Check back into Active"
+              >
+                <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
+                <span>Move to Active</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onMoveToTrash(id)}
+                disabled={isDeleteDisabled}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
+                title="Move archive to Trash"
+                aria-label={`Move ${originalFilename} to Trash`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           ) : isAdmin && canManageTraining && isTrainingView ? (
             <>
               <button
@@ -484,16 +615,28 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
           ) : isAdmin ? (
             <>
               {canManageTraining && status !== 'failed' && (
-                <button
-                  type="button"
-                  onClick={() => onSendToTraining(id)}
-                  disabled={isDeleteDisabled}
-                  className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-                  title="Send archive to the Training queue"
-                >
-                  <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
-                  <span>Send to Training</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSendToQualityCheck(id)}
+                    disabled={isDeleteDisabled}
+                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-600 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
+                    title="Send archive to Quality Check"
+                    aria-label={`Send ${originalFilename} to Quality Check`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendToTraining(id)}
+                    disabled={isDeleteDisabled}
+                    className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                    title="Send archive to the Training queue"
+                  >
+                    <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
+                    <span>Send to Training</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -558,7 +701,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [pendingPermanentDeleteIds, setPendingPermanentDeleteIds] = useState<string[] | null>(null);
   const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
   const [bulkActionMode, setBulkActionMode] = useState<
-    'trash' | 'restore' | 'delete' | 'to_training' | 'mark_completed' | 'return_to_active' | null
+    | 'trash'
+    | 'restore'
+    | 'delete'
+    | 'to_quality_check'
+    | 'mark_quality_passed'
+    | 'mark_needs_fix'
+    | 'move_qc_to_active'
+    | 'to_training'
+    | 'mark_completed'
+    | 'return_to_active'
+    | null
   >(null);
   const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
@@ -700,7 +853,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         let query = supabase
           .from('corpus_uploads')
           .select(
-            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, completed_at, created_at'
+            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, in_quality_queue, quality_status, quality_notes, quality_queued_at, quality_checked_at, completed_at, created_at'
           )
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
@@ -1155,6 +1308,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         trashedTimeLabel: string | null;
         queuedDateLabel: string | null;
         queuedTimeLabel: string | null;
+        qualityQueuedDateLabel: string | null;
+        qualityQueuedTimeLabel: string | null;
       }
     >();
     for (const item of uploads) {
@@ -1165,6 +1320,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
       const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
       const queuedFmt = item.training_queued_at ? formatUploadTimestamp(item.training_queued_at) : null;
+      const qualityQueuedFmt = item.quality_queued_at
+        ? formatUploadTimestamp(item.quality_queued_at)
+        : null;
       map.set(item.id, {
         uploaderName,
         formattedSize: formatBytes(item.file_size_bytes),
@@ -1174,6 +1332,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         trashedTimeLabel: trashedFmt?.timeLabel ?? null,
         queuedDateLabel: queuedFmt?.dateLabel ?? null,
         queuedTimeLabel: queuedFmt?.timeLabel ?? null,
+        qualityQueuedDateLabel: qualityQueuedFmt?.dateLabel ?? null,
+        qualityQueuedTimeLabel: qualityQueuedFmt?.timeLabel ?? null,
       });
     }
     return map;
@@ -1191,7 +1351,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     if (!isAdmin && viewScope !== 'active') {
       setViewScope('active');
       setSelectedIds(new Set());
-    } else if (!canManageTraining && viewScope === 'training') {
+    } else if (!canManageTraining && (viewScope === 'training' || viewScope === 'quality_check')) {
       setViewScope('active');
       setSelectedIds(new Set());
     }
@@ -1199,12 +1359,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const scopedBuckets = useMemo(() => {
     const activeRaw: CorpusUpload[] = [];
+    const qualityCheckRaw: CorpusUpload[] = [];
     const trainingRaw: CorpusUpload[] = [];
     const trashRaw: CorpusUpload[] = [];
 
     for (const u of uploads) {
       if (u.is_trashed) {
         trashRaw.push(u);
+      } else if (canManageTraining && u.in_quality_queue) {
+        qualityCheckRaw.push(u);
       } else if (canManageTraining && u.training_status === 'in_training') {
         trainingRaw.push(u);
       } else {
@@ -1213,6 +1376,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
 
     const activeItems = sortUploadsForDisplay(activeRaw, { sortOrder, trashView: 'active' });
+    const qualityCheckItems = sortUploadsForDisplay(qualityCheckRaw, {
+      sortOrder,
+      trashView: 'quality_check',
+    });
     const trainingItems = sortUploadsForDisplay(trainingRaw, { sortOrder, trashView: 'training' });
     const trashItems = sortUploadsForDisplay(trashRaw, { sortOrder, trashView: 'trash' });
 
@@ -1220,6 +1387,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       active: {
         items: activeItems,
         serialById: computeSequentialSerialMap(activeItems, sortOrder),
+      },
+      quality_check: {
+        items: qualityCheckItems,
+        serialById: computeSequentialSerialMap(qualityCheckItems, sortOrder),
       },
       training: {
         items: trainingItems,
@@ -1233,6 +1404,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   }, [uploads, canManageTraining, sortOrder]);
 
   const activeCount = scopedBuckets.active.items.length;
+  const qualityCheckCount = scopedBuckets.quality_check.items.length;
   const trainingCount = scopedBuckets.training.items.length;
   const trashedCount = scopedBuckets.trash.items.length;
 
@@ -1317,7 +1489,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const handleSwitchViewScope = useCallback(
     (nextScope: UploadViewScope) => {
       if (!isAdmin) return;
-      if (nextScope === 'training' && !canManageTraining) return;
+      if ((nextScope === 'training' || nextScope === 'quality_check') && !canManageTraining) return;
       setOpenRowStatusMenu(null);
       if (tableContainerRef.current) {
         tableContainerRef.current.scrollTop = 0;
@@ -1692,6 +1864,234 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     [canManageTraining, deleteProgress, fetchUploads]
   );
 
+  const runQualityStatusIds = useCallback(
+    async (
+      targetIds: string[],
+      options: {
+        inQualityQueue: boolean | null;
+        qualityStatus: QualityStatus | null;
+        action?:
+          | 'send_to_quality_check'
+          | 'mark_quality_passed'
+          | 'mark_needs_fix'
+          | 'move_to_active'
+          | 'quality_status';
+      }
+    ) => {
+      if (!canManageTraining || targetIds.length === 0 || deleteProgress) return;
+
+      const controller = new AbortController();
+      deleteAbortRef.current = controller;
+      const mode =
+        options.inQualityQueue === true
+          ? 'to_quality_check'
+          : options.inQualityQueue === false
+            ? 'move_qc_to_active'
+            : options.qualityStatus === 'quality_passed'
+              ? 'mark_quality_passed'
+              : 'mark_needs_fix';
+      setBulkActionMode(mode);
+      setIsCancellingDelete(false);
+      setErrorMessage(null);
+      setDeleteSuccessMessage(null);
+      setDeleteProgress({
+        processed: 0,
+        total: targetIds.length,
+        deletedCount: 0,
+        failedCount: 0,
+        storageDeletedCount: 0,
+        dbDeletedCount: 0,
+      });
+
+      try {
+        if (!supabaseUrl) {
+          throw new Error('Supabase URL is not configured.');
+        }
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (sessionErr || !accessToken) {
+          throw new Error('Your session has expired. Please sign in again.');
+        }
+
+        const nowIso = new Date().toISOString();
+        const endpointAction = options.action || 'quality_status';
+        const summary = await runChunkedQualityAction(
+          targetIds,
+          async (chunk) => {
+            const res = await fetch(
+              `${supabaseUrl}/functions/v1/corpus-upload?action=${endpointAction}`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  uploadIds: chunk,
+                  ...(options.inQualityQueue !== null
+                    ? { inQualityQueue: options.inQualityQueue }
+                    : {}),
+                  ...(options.qualityStatus ? { qualityStatus: options.qualityStatus } : {}),
+                }),
+              }
+            );
+            const payload = (await res.json().catch(() => ({}))) as Partial<
+              QualityStatusBatchApiResponse
+            > & {
+              error?: string;
+            };
+            if (!res.ok) {
+              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
+            }
+            return {
+              ok: Boolean(payload.ok),
+              inQualityQueue: options.inQualityQueue,
+              qualityStatus: options.qualityStatus,
+              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
+              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
+              updatedCount: Number(payload.updatedCount || 0),
+              errors: Array.isArray(payload.errors) ? payload.errors : [],
+            };
+          },
+          {
+            inQualityQueue: options.inQualityQueue,
+            qualityStatus: options.qualityStatus,
+            chunkSize: DELETE_BATCH_SIZE,
+            signal: controller.signal,
+            onChunkComplete: (chunkUpdatedIds, progress) => {
+              setDeleteProgress(progress);
+              if (chunkUpdatedIds.length > 0) {
+                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
+                setUploads((prev) =>
+                  prev.map((u) => {
+                    if (!updatedSet.has(u.id.toLowerCase())) return u;
+                    const nextInQueue =
+                      options.inQualityQueue !== null
+                        ? options.inQualityQueue
+                        : Boolean(u.in_quality_queue);
+                    const nextQStatus: QualityStatus =
+                      options.qualityStatus ??
+                      (nextInQueue
+                        ? 'in_quality_check'
+                        : u.quality_status === 'in_quality_check'
+                          ? 'unchecked'
+                          : u.quality_status ?? 'unchecked');
+                    return {
+                      ...u,
+                      in_quality_queue: nextInQueue,
+                      quality_status: nextQStatus,
+                      quality_queued_at: nextInQueue ? u.quality_queued_at || nowIso : u.quality_queued_at,
+                      quality_checked_at:
+                        nextQStatus === 'quality_passed' || nextQStatus === 'needs_fix'
+                          ? nowIso
+                          : u.quality_checked_at,
+                      training_status:
+                        nextInQueue && u.training_status === 'in_training' ? 'none' : u.training_status,
+                      status:
+                        nextInQueue && u.training_status === 'in_training' && u.status === 'processing'
+                          ? 'queued'
+                          : u.status,
+                    };
+                  })
+                );
+                if (options.inQualityQueue !== null) {
+                  setSelectedIds((prev) => {
+                    if (prev.size === 0) return prev;
+                    let next: Set<string> | null = null;
+                    for (const id of prev) {
+                      if (updatedSet.has(id.toLowerCase())) {
+                        if (!next) next = new Set(prev);
+                        next.delete(id);
+                      }
+                    }
+                    return next ?? prev;
+                  });
+                }
+              }
+            },
+          }
+        );
+
+        const count = summary.updatedIds.length;
+        if (summary.cancelled) {
+          setDeleteSuccessMessage(
+            count > 0
+              ? `Cancelled Quality Check update after ${count} archive${count === 1 ? '' : 's'}.`
+              : 'Quality Check update cancelled.'
+          );
+        } else if (count > 0) {
+          setDeleteSuccessMessage(
+            options.inQualityQueue === true
+              ? `Sent ${count} archive${count === 1 ? '' : 's'} to Quality Check.`
+              : options.inQualityQueue === false
+                ? `Moved ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
+                : options.qualityStatus === 'quality_passed'
+                  ? `Marked ${count} archive${count === 1 ? '' : 's'} as Quality Passed.`
+                  : `Updated Quality Check status for ${count} archive${count === 1 ? '' : 's'}.`
+          );
+        }
+
+        if (summary.failedIds.length > 0) {
+          const previewErrors = summary.errors
+            .slice(0, 3)
+            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
+            .join('; ');
+          setErrorMessage(
+            `Skipped or failed ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
+          );
+        }
+
+        await fetchUploads();
+      } catch (err) {
+        console.error('Quality Check update error:', err);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to update Quality Check status.'
+        );
+      } finally {
+        if (deleteAbortRef.current === controller) {
+          deleteAbortRef.current = null;
+        }
+        setDeleteProgress(null);
+        setBulkActionMode(null);
+        setIsCancellingDelete(false);
+      }
+    },
+    [canManageTraining, deleteProgress, fetchUploads]
+  );
+
+  const handleSendSingleToQualityCheck = useCallback(
+    (id: string) => {
+      void runQualityStatusIds([id], {
+        inQualityQueue: true,
+        qualityStatus: 'in_quality_check',
+        action: 'send_to_quality_check',
+      });
+    },
+    [runQualityStatusIds]
+  );
+
+  const handleMarkSingleQualityPassed = useCallback(
+    (id: string) => {
+      void runQualityStatusIds([id], {
+        inQualityQueue: null,
+        qualityStatus: 'quality_passed',
+        action: 'mark_quality_passed',
+      });
+    },
+    [runQualityStatusIds]
+  );
+
+  const handleMoveSingleQcToActive = useCallback(
+    (id: string) => {
+      void runQualityStatusIds([id], {
+        inQualityQueue: false,
+        qualityStatus: null,
+        action: 'move_to_active',
+      });
+    },
+    [runQualityStatusIds]
+  );
+
   const handleSendSingleToTraining = useCallback(
     (id: string) => {
       void runTrainingStatusIds([id], 'in_training');
@@ -1863,11 +2263,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
                 {effectiveViewScope === 'trash'
                   ? 'Trash — Trashed Corpus Archives'
-                  : canManageTraining && effectiveViewScope === 'training'
-                    ? 'Training Queue — Ready for Model Training'
-                    : canManageTraining
-                      ? 'Corpus Archives — Admin Oversight'
-                      : 'My Upload History'}
+                  : canManageTraining && effectiveViewScope === 'quality_check'
+                    ? 'Quality Check — Audit & Fix Queue'
+                    : canManageTraining && effectiveViewScope === 'training'
+                      ? 'Training Queue — Ready for Model Training'
+                      : canManageTraining
+                        ? 'Corpus Archives — Admin Oversight'
+                        : 'My Upload History'}
               </h2>
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold tabular-nums bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
                 {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
@@ -1876,11 +2278,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">
               {effectiveViewScope === 'trash'
                 ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
-                : canManageTraining && effectiveViewScope === 'training'
-                  ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
-                  : canManageTraining
-                    ? 'Showing incoming active contributor uploads. Send selected archives to Training or move unwanted files to Trash.'
-                    : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
+                : canManageTraining && effectiveViewScope === 'quality_check'
+                  ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API before moving back to Active.'
+                  : canManageTraining && effectiveViewScope === 'training'
+                    ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
+                    : canManageTraining
+                      ? 'Showing incoming active contributor uploads. Send selected archives to Quality Check, Training, or Trash.'
+                      : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
             </p>
           </div>
 
@@ -1917,20 +2321,36 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   Active ({activeCount})
                 </button>
                 {canManageTraining && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={effectiveViewScope === 'training'}
-                    onClick={() => handleSwitchViewScope('training')}
-                    className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                      effectiveViewScope === 'training'
-                        ? 'bg-black text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-black'
-                    }`}
-                  >
-                    <Layers className="w-3 h-3" />
-                    <span>Training ({trainingCount})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveViewScope === 'quality_check'}
+                      onClick={() => handleSwitchViewScope('quality_check')}
+                      className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                        effectiveViewScope === 'quality_check'
+                          ? 'bg-black text-white shadow-xs'
+                          : 'text-zinc-600 hover:text-black'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Quality Check ({qualityCheckCount})</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveViewScope === 'training'}
+                      onClick={() => handleSwitchViewScope('training')}
+                      className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                        effectiveViewScope === 'training'
+                          ? 'bg-black text-white shadow-xs'
+                          : 'text-zinc-600 hover:text-black'
+                      }`}
+                    >
+                      <Layers className="w-3 h-3" />
+                      <span>Training ({trainingCount})</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -2180,6 +2600,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           >
             <option value="all">All Statuses</option>
             <option value="queued">Queued</option>
+            {canManageTraining && (
+              <>
+                <option value="in_quality_check">Quality Check</option>
+                <option value="needs_fix">Needs Fix</option>
+                <option value="quality_passed">QC Passed</option>
+              </>
+            )}
             <option value="in_training">In Training</option>
             <option value="completed">Completed</option>
             <option value="failed">Failed</option>
@@ -2256,11 +2683,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span className="text-[11px] text-zinc-500">
                 {effectiveViewScope === 'trash'
                   ? 'Select archives to Restore back to active corpus or Delete Permanently.'
-                  : canManageTraining && effectiveViewScope === 'training'
-                    ? 'Select archives in Training to Mark Completed or Return to Active.'
-                    : canManageTraining
-                      ? 'Select individual archives or click Select All to send to Training or move to Trash.'
-                      : 'Select individual archives or click Select All to move archives to Trash.'}
+                  : canManageTraining && effectiveViewScope === 'quality_check'
+                    ? 'Select Quality Check archives to Mark Quality Passed, Move to Active, or move to Trash.'
+                    : canManageTraining && effectiveViewScope === 'training'
+                      ? 'Select archives in Training to Mark Completed or Return to Active.'
+                      : canManageTraining
+                        ? 'Select individual archives or click Select All to send to Quality Check, send to Training, or move to Trash.'
+                        : 'Select individual archives or click Select All to move archives to Trash.'}
               </span>
             )}
           </div>
@@ -2285,6 +2714,48 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 >
                   <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
                   <span>Delete Permanently ({selectedIds.size})</span>
+                </button>
+              </div>
+            ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runQualityStatusIds(Array.from(selectedIds), {
+                      inQualityQueue: null,
+                      qualityStatus: 'quality_passed',
+                      action: 'mark_quality_passed',
+                    })
+                  }
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Mark Quality Passed ({selectedIds.size})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runQualityStatusIds(Array.from(selectedIds), {
+                      inQualityQueue: false,
+                      qualityStatus: null,
+                      action: 'move_to_active',
+                    })
+                  }
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
+                  <span>Move to Active ({selectedIds.size})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Move to Trash ({selectedIds.size})</span>
                 </button>
               </div>
             ) : canManageTraining && effectiveViewScope === 'training' ? (
@@ -2320,15 +2791,32 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             ) : (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {canManageTraining && (
-                  <button
-                    type="button"
-                    onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
-                    disabled={Boolean(deleteProgress)}
-                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-white shrink-0" />
-                    <span>Send to Training ({selectedIds.size})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runQualityStatusIds(Array.from(selectedIds), {
+                          inQualityQueue: true,
+                          qualityStatus: 'in_quality_check',
+                          action: 'send_to_quality_check',
+                        })
+                      }
+                      disabled={Boolean(deleteProgress)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-black shrink-0" />
+                      <span>Send to Quality Check ({selectedIds.size})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
+                      disabled={Boolean(deleteProgress)}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-white shrink-0" />
+                      <span>Send to Training ({selectedIds.size})</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -2354,17 +2842,25 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <span>
                 {isCancellingDelete
                   ? `Cancelling after current batch (${deleteProgress.processed} / ${deleteProgress.total})...`
-                  : bulkActionMode === 'to_training'
-                    ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Training Queue...`
-                    : bulkActionMode === 'mark_completed'
-                      ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Completed...`
-                      : bulkActionMode === 'return_to_active'
-                        ? `Returning ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
-                        : bulkActionMode === 'trash'
-                          ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
-                          : bulkActionMode === 'restore'
-                            ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
-                            : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
+                  : bulkActionMode === 'to_quality_check'
+                    ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Quality Check...`
+                    : bulkActionMode === 'mark_quality_passed'
+                      ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Quality Passed...`
+                      : bulkActionMode === 'mark_needs_fix'
+                        ? `Updating Quality status for ${deleteProgress.processed} / ${deleteProgress.total}...`
+                        : bulkActionMode === 'move_qc_to_active'
+                          ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} back to Active Corpus...`
+                          : bulkActionMode === 'to_training'
+                            ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Training Queue...`
+                            : bulkActionMode === 'mark_completed'
+                              ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Completed...`
+                              : bulkActionMode === 'return_to_active'
+                                ? `Returning ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
+                                : bulkActionMode === 'trash'
+                                  ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
+                                  : bulkActionMode === 'restore'
+                                    ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
+                                    : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
               </span>
             </span>
             <div className="flex items-center gap-3">
@@ -2488,13 +2984,17 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     <p className="font-medium text-zinc-700">
                       {effectiveViewScope === 'trash'
                         ? 'Trash is empty'
-                        : canManageTraining && effectiveViewScope === 'training'
-                          ? 'Training Queue is empty'
-                          : 'No corpus archives found'}
+                        : canManageTraining && effectiveViewScope === 'quality_check'
+                          ? 'Quality Check queue is empty'
+                          : canManageTraining && effectiveViewScope === 'training'
+                            ? 'Training Queue is empty'
+                            : 'No corpus archives found'}
                     </p>
                     <p className="text-[11px] text-zinc-500">
                       {effectiveViewScope === 'trash' ? (
                         'Trashed corpus .zip archives appear here until restored or deleted permanently.'
+                      ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
+                        'Filter by a contributor in Active, select archives, and click Send to Quality Check to inspect and verify via UI or API.'
                       ) : canManageTraining && effectiveViewScope === 'training' ? (
                         'Select archives in Active and click Send to Training to stage batches for model training.'
                       ) : (
@@ -2539,6 +3039,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       formattedSize={display?.formattedSize || formatBytes(upload.file_size_bytes)}
                       status={upload.status}
                       trainingStatus={upload.training_status ?? 'none'}
+                      inQualityQueue={Boolean(upload.in_quality_queue)}
+                      qualityStatus={upload.quality_status ?? 'unchecked'}
+                      qualityNotes={upload.quality_notes ?? null}
                       isAdmin={isAdmin}
                       canManageTraining={canManageTraining}
                       viewScope={effectiveViewScope}
@@ -2548,6 +3051,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       trashedTimeLabel={display?.trashedTimeLabel ?? null}
                       queuedDateLabel={display?.queuedDateLabel ?? null}
                       queuedTimeLabel={display?.queuedTimeLabel ?? null}
+                      qualityQueuedDateLabel={display?.qualityQueuedDateLabel ?? null}
+                      qualityQueuedTimeLabel={display?.qualityQueuedTimeLabel ?? null}
                       isSelected={selectedIds.has(upload.id)}
                       isCopied={copiedId === `batch-${upload.id}`}
                       isDownloading={downloadingId === upload.id}
@@ -2558,6 +3063,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       onCopyBatchId={handleCopy}
                       onOpenStatusMenu={handleOpenRowStatusMenu}
                       onDownload={handleDownloadRow}
+                      onSendToQualityCheck={handleSendSingleToQualityCheck}
+                      onMarkQualityPassed={handleMarkSingleQualityPassed}
+                      onMoveQcToActive={handleMoveSingleQcToActive}
                       onSendToTraining={handleSendSingleToTraining}
                       onMarkCompleted={handleMarkSingleCompleted}
                       onReturnToActive={handleReturnSingleToActive}

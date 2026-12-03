@@ -15,9 +15,11 @@ import {
   formatCliHelp,
   formatSerialFilename,
   listCorporaMetadata,
+  replaceQualityArchive,
   sha256BufferHex,
   syncCorpus,
   updateBatchStatus,
+  updateQualityStatus,
   verifyZipBuffer,
 } from './craftly-corpus.mjs';
 import {
@@ -2633,7 +2635,11 @@ async function runTests() {
       assert.equal(sqlDoc.includes('training_status TEXT NOT NULL DEFAULT'), true);
       assert.equal(sqlDoc.includes("CHECK (training_status IN ('none', 'in_training', 'completed'))"), true);
       assert.equal(sqlDoc.includes('set_corpus_training_status_batch'), true);
-      assert.equal(sqlDoc.includes("WHERE is_trashed = false AND training_status = 'in_training'"), true);
+      assert.equal(
+        sqlDoc.includes('idx_corpus_uploads_training_queue') &&
+          sqlDoc.includes("training_status = 'in_training'"),
+        true
+      );
     }
 
     // Exercise runBatchTrainingStatusUpdate directly from bundled trash_handler.ts
@@ -2891,6 +2897,402 @@ async function runTests() {
     assert.equal(authContextSrcForSession.includes("event === 'TOKEN_REFRESHED'"), true);
     assert.equal(uploadsTableSrc.includes('currentUserId'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 27: Quality Check Stage, API/CLI Compare/Fix & Promotion Workflow
+    // ------------------------------------------------------------------
+    const qcMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261203235500_quality_check_workflow.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [schemaSrc, qcMigrationSql]) {
+      assert.equal(sqlDoc.includes('in_quality_queue BOOLEAN NOT NULL DEFAULT false'), true);
+      assert.equal(
+        sqlDoc.includes("CHECK (quality_status IN ('unchecked', 'in_quality_check', 'needs_fix', 'quality_passed'))"),
+        true
+      );
+      assert.equal(sqlDoc.includes('chk_corpus_uploads_queue_exclusivity'), true);
+      assert.equal(sqlDoc.includes('set_corpus_quality_status_batch'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_quality_queue'), true);
+      assert.equal(sqlDoc.includes("AND quality_status = 'unchecked'"), true);
+      assert.equal(sqlDoc.includes('REVOKE ALL ON FUNCTION public.set_corpus_quality_status_batch'), true);
+    }
+
+    // Quality Check Edge handler: admin-only & state transition enforcement
+    const qcDbRows = [
+      {
+        id: '22222222-2222-4222-8222-222222222201',
+        uploaded_by: 'mushfiqur-1',
+        storage_path: 'mushfiqur-1/a.zip',
+        original_filename: 'corpus_m1.zip',
+        status: 'queued',
+        is_trashed: false,
+        in_quality_queue: false,
+        quality_status: 'unchecked',
+        quality_notes: null,
+        training_status: 'none',
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222202',
+        uploaded_by: 'mushfiqur-1',
+        storage_path: 'mushfiqur-1/b.zip',
+        original_filename: 'corpus_m2.zip',
+        status: 'failed',
+        is_trashed: false,
+        in_quality_queue: false,
+        quality_status: 'unchecked',
+        quality_notes: null,
+        training_status: 'none',
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222203',
+        uploaded_by: 'mushfiqur-1',
+        storage_path: 'mushfiqur-1/c.zip',
+        original_filename: 'corpus_m3.zip',
+        status: 'queued',
+        is_trashed: true,
+        in_quality_queue: false,
+        quality_status: 'unchecked',
+        quality_notes: null,
+        training_status: 'none',
+      },
+    ];
+    const qcAdapter = {
+      async fetchTargetUploads(ids) {
+        const set = new Set(ids.map((id) => id.toLowerCase()));
+        return qcDbRows.filter((r) => set.has(r.id.toLowerCase()));
+      },
+      async updateQualityStatus({
+        uploadIds,
+        inQualityQueue,
+        qualityStatus,
+        qualityNotes,
+        updateNotes,
+      }) {
+        const updated = [];
+        for (const id of uploadIds) {
+          const row = qcDbRows.find((r) => r.id.toLowerCase() === id.toLowerCase());
+          if (!row || row.is_trashed || row.status === 'failed') continue;
+          if (typeof inQualityQueue === 'boolean') row.in_quality_queue = inQualityQueue;
+          else if (qualityStatus === 'in_quality_check') row.in_quality_queue = true;
+          else if (qualityStatus === 'unchecked') row.in_quality_queue = false;
+          if (qualityStatus) row.quality_status = qualityStatus;
+          if (updateNotes) row.quality_notes = qualityNotes;
+          if (row.in_quality_queue && row.training_status === 'in_training') {
+            row.training_status = 'none';
+          }
+          updated.push(row.id);
+        }
+        return { updatedIds: updated, updatedCount: updated.length };
+      },
+    };
+
+    // Regular contributor cannot invoke Quality Check mutations
+    const contribQcTry = await trashMod.runBatchQualityStatusUpdate(qcAdapter, {
+      uploadIds: [qcDbRows[0].id],
+      callerUserId: 'mushfiqur-1',
+      isAdmin: false,
+      inQualityQueue: true,
+      qualityStatus: 'in_quality_check',
+    });
+    assert.equal(contribQcTry.httpStatus, 403);
+
+    // Admin sends mixed selection: active succeeds, failed/trashed are rejected cleanly
+    const adminQcEnqueue = await trashMod.runBatchQualityStatusUpdate(qcAdapter, {
+      uploadIds: qcDbRows.map((r) => r.id),
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      inQualityQueue: true,
+      qualityStatus: 'in_quality_check',
+    });
+    assert.equal(adminQcEnqueue.httpStatus, 200);
+    assert.deepEqual(adminQcEnqueue.body.updatedIds, [qcDbRows[0].id]);
+    assert.equal(adminQcEnqueue.body.failedIds.length, 2);
+    assert.equal(qcDbRows[0].in_quality_queue, true);
+    assert.equal(qcDbRows[0].quality_status, 'in_quality_check');
+
+    // Mark needs_fix with notes while keeping item in Quality Check queue
+    const adminNeedsFix = await trashMod.runBatchQualityStatusUpdate(qcAdapter, {
+      uploadIds: [qcDbRows[0].id],
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      qualityStatus: 'needs_fix',
+      qualityNotes: 'Repeated prefix detected',
+      updateNotes: true,
+    });
+    assert.equal(adminNeedsFix.httpStatus, 200);
+    assert.equal(qcDbRows[0].in_quality_queue, true);
+    assert.equal(qcDbRows[0].quality_status, 'needs_fix');
+    assert.equal(qcDbRows[0].quality_notes, 'Repeated prefix detected');
+
+    // Mark quality_passed, then Move to Active (preserving quality_passed)
+    const adminQcPassed = await trashMod.runBatchQualityStatusUpdate(qcAdapter, {
+      uploadIds: [qcDbRows[0].id],
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      qualityStatus: 'quality_passed',
+    });
+    assert.equal(adminQcPassed.httpStatus, 200);
+    assert.equal(qcDbRows[0].in_quality_queue, true);
+    assert.equal(qcDbRows[0].quality_status, 'quality_passed');
+
+    const adminMoveActive = await trashMod.runBatchQualityStatusUpdate(qcAdapter, {
+      uploadIds: [qcDbRows[0].id],
+      callerUserId: 'admin-1',
+      isAdmin: true,
+      inQualityQueue: false,
+    });
+    assert.equal(adminMoveActive.httpStatus, 200);
+    assert.equal(qcDbRows[0].in_quality_queue, false);
+    assert.equal(qcDbRows[0].quality_status, 'quality_passed');
+
+    // Simulate filtering 550 Mushfiqur archives out of 800 total + Select All + Chunked QC transition
+    const mushfiqurUploads = Array.from({ length: 800 }, (_, i) => {
+      const isMushfiqur = i < 550;
+      return {
+        ...syntheticUploads[0],
+        id: `qc-row-${String(i).padStart(4, '0')}`,
+        batch_id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        uploaded_by: isMushfiqur ? 'contrib-mushfiqur' : 'contrib-other',
+        original_filename: `archive_${i + 1}.zip`,
+        status: 'queued',
+        is_trashed: false,
+        in_quality_queue: false,
+        quality_status: 'unchecked',
+        training_status: 'none',
+        created_at: new Date(Date.UTC(2026, 11, 3, 0, i)).toISOString(),
+        uploader_profile: {
+          id: isMushfiqur ? 'contrib-mushfiqur' : 'contrib-other',
+          email: isMushfiqur ? 'mushfiqur@example.com' : 'other@example.com',
+          full_name: isMushfiqur ? 'Mushfiqur Rahim' : 'Other Contributor',
+          role: 'contributor',
+        },
+      };
+    });
+    const mushfiqurFiltered = bulkMod.filterUploadsForTable(mushfiqurUploads, {
+      searchQuery: '',
+      contributorIdFilter: 'contrib-mushfiqur',
+      statusFilter: 'all',
+      datasetFilter: 'all',
+      trashView: 'active',
+    });
+    assert.equal(mushfiqurFiltered.length, 550);
+    const mushfiqurSelected = bulkMod.selectAllVisible(
+      new Set(),
+      mushfiqurFiltered.map((u) => u.id)
+    );
+    assert.equal(mushfiqurSelected.size, 550);
+
+    const bulkQcRes = await bulkMod.runChunkedQualityAction(
+      Array.from(mushfiqurSelected),
+      async (chunk) => ({
+        ok: true,
+        inQualityQueue: true,
+        qualityStatus: 'in_quality_check',
+        updatedIds: chunk,
+        failedIds: [],
+        updatedCount: chunk.length,
+        errors: [],
+      }),
+      {
+        inQualityQueue: true,
+        qualityStatus: 'in_quality_check',
+        chunkSize: 25,
+      }
+    );
+    assert.equal(bulkQcRes.ok, true);
+    assert.equal(bulkQcRes.updatedIds.length, 550);
+
+    // 4-tab isolation check: Active vs Quality Check vs Training vs Trash
+    const fourTabRecords = [
+      { ...syntheticUploads[0], id: 't4-active', status: 'queued', is_trashed: false, in_quality_queue: false, quality_status: 'unchecked', training_status: 'none' },
+      { ...syntheticUploads[0], id: 't4-qc-review', status: 'queued', is_trashed: false, in_quality_queue: true, quality_status: 'in_quality_check', training_status: 'none' },
+      { ...syntheticUploads[0], id: 't4-qc-fix', status: 'queued', is_trashed: false, in_quality_queue: true, quality_status: 'needs_fix', quality_notes: 'Fix JSONL', training_status: 'none' },
+      { ...syntheticUploads[0], id: 't4-qc-pass', status: 'queued', is_trashed: false, in_quality_queue: true, quality_status: 'quality_passed', training_status: 'none' },
+      { ...syntheticUploads[0], id: 't4-train', status: 'processing', is_trashed: false, in_quality_queue: false, quality_status: 'quality_passed', training_status: 'in_training' },
+      { ...syntheticUploads[0], id: 't4-trash', status: 'queued', is_trashed: true, in_quality_queue: false, quality_status: 'unchecked', training_status: 'none' },
+    ];
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(fourTabRecords, {
+        searchQuery: '', contributorIdFilter: 'all', statusFilter: 'all', datasetFilter: 'all', trashView: 'active',
+      }).map((r) => r.id),
+      ['t4-active']
+    );
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(fourTabRecords, {
+        searchQuery: '', contributorIdFilter: 'all', statusFilter: 'all', datasetFilter: 'all', trashView: 'quality_check',
+      }).map((r) => r.id),
+      ['t4-qc-review', 't4-qc-fix', 't4-qc-pass']
+    );
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(fourTabRecords, {
+        searchQuery: '', contributorIdFilter: 'all', statusFilter: 'needs_fix', datasetFilter: 'all', trashView: 'quality_check',
+      }).map((r) => r.id),
+      ['t4-qc-fix']
+    );
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(fourTabRecords, {
+        searchQuery: '', contributorIdFilter: 'all', statusFilter: 'all', datasetFilter: 'all', trashView: 'training',
+      }).map((r) => r.id),
+      ['t4-train']
+    );
+
+    // Mock HTTP server test for craftly-corpus CLI Quality Check API actions (pull queue, replace ZIP, mark passed, promote to Active)
+    const qcMockKey = 'cfk_live_qc_test_key_0000000000000000000000000000';
+    const origZipBuf = buildValidZipBuffer(
+      'corpus.jsonl',
+      JSON.stringify({ prompt: 'Old bad prefix sample', response: 'ok' }) + '\n'
+    );
+    const fixedZipBuf = buildValidZipBuffer(
+      'corpus.jsonl',
+      JSON.stringify({ prompt: 'Clean verified sample', response: 'ok' }) + '\n'
+    );
+    const qcMockState = {
+      id: '33333333-3333-4333-8333-333333333301',
+      batch_id: '44444444-4444-4444-8444-444444444401',
+      corpus_seq: 701,
+      uploaded_by: 'mushfiqur-1',
+      contributor_name: 'Mushfiqur Rahim',
+      contributor_email: 'mushfiqur@example.com',
+      original_filename: 'mushfiqur_batch_1.zip',
+      storage_path: 'mushfiqur-1/mushfiqur_batch_1.zip',
+      file_size_bytes: origZipBuf.length,
+      sha256: crypto.createHash('sha256').update(origZipBuf).digest('hex'),
+      status: 'queued',
+      training_status: 'none',
+      in_quality_queue: true,
+      quality_status: 'in_quality_check',
+      quality_notes: null,
+      zipBuf: origZipBuf,
+    };
+
+    const qcServer = http.createServer(async (req, res) => {
+      const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+      if (reqUrl.pathname === '/qc-download/1') {
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': String(qcMockState.zipBuf.length),
+        });
+        res.end(qcMockState.zipBuf);
+        return;
+      }
+      if (reqUrl.pathname !== '/functions/v1/corpus-api') {
+        res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
+        return;
+      }
+      if ((req.headers.authorization || '') !== `Bearer ${qcMockKey}`) {
+        res.writeHead(401).end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+      const action = (reqUrl.searchParams.get('action') || '').toLowerCase();
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const rawBody = Buffer.concat(chunks);
+
+      if (action === 'quality_queue') {
+        const contrib = (reqUrl.searchParams.get('contributor') || '').toLowerCase();
+        const matches =
+          qcMockState.in_quality_queue &&
+          (!contrib || qcMockState.contributor_name.toLowerCase().includes(contrib));
+        const corpora = matches
+          ? [
+              {
+                ...qcMockState,
+                zipBuf: undefined,
+                filename: formatSerialFilename(qcMockState.corpus_seq),
+                download_url: `http://${req.headers.host}/qc-download/1`,
+                expires_in_seconds: 120,
+              },
+            ]
+          : [];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ mode: 'quality_queue', count: corpora.length, total_count: corpora.length, has_more: false, corpora }));
+        return;
+      }
+      if (action === 'quality_replace') {
+        qcMockState.zipBuf = rawBody;
+        qcMockState.file_size_bytes = rawBody.length;
+        qcMockState.sha256 = crypto.createHash('sha256').update(rawBody).digest('hex');
+        qcMockState.quality_status = reqUrl.searchParams.get('quality_status') || 'quality_passed';
+        qcMockState.quality_notes = req.headers['x-quality-notes'] ? String(req.headers['x-quality-notes']) : qcMockState.quality_notes;
+        if (reqUrl.searchParams.get('move_to_active') === '1') qcMockState.in_quality_queue = false;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, action: 'replace_archive', ...qcMockState, zipBuf: undefined }));
+        return;
+      }
+      if (action === 'quality_status' || action === 'move_to_active' || action === 'send_to_quality_check') {
+        const body = rawBody.length > 0 ? JSON.parse(rawBody.toString('utf8')) : {};
+        if (typeof body.move_to_active === 'boolean') qcMockState.in_quality_queue = !body.move_to_active;
+        else if (action === 'move_to_active') qcMockState.in_quality_queue = false;
+        else if (action === 'send_to_quality_check') qcMockState.in_quality_queue = true;
+        if (body.quality_status) qcMockState.quality_status = body.quality_status;
+        if (body.quality_notes !== undefined) qcMockState.quality_notes = body.quality_notes;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, updated_count: 1, updated_batches: [{ ...qcMockState, zipBuf: undefined }] }));
+        return;
+      }
+      res.writeHead(404).end(JSON.stringify({ error: `Unhandled action: ${action}` }));
+    });
+
+    await new Promise((resolve) => qcServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const qcAddr = qcServer.address();
+      const qcApiUrl = `http://127.0.0.1:${qcAddr.port}/functions/v1/corpus-api`;
+      const qcPullDir = path.join(tempRoot, 'qc-pulled');
+      const qcStateFile = path.join(qcPullDir, '.craftly-quality-check.json');
+
+      const qcSyncRes = await syncCorpus({
+        apiUrl: qcApiUrl,
+        apiKey: qcMockKey,
+        outDir: qcPullDir,
+        stateFile: qcStateFile,
+        mode: 'quality_queue',
+        contributor: 'Mushfiqur',
+      });
+      assert.equal(qcSyncRes.mode, 'quality_queue');
+      assert.equal(qcSyncRes.newly_downloaded, 1);
+
+      const fixedZipFile = path.join(tempRoot, 'fixed_701.zip');
+      fs.writeFileSync(fixedZipFile, fixedZipBuf);
+      const replaceRes = await replaceQualityArchive({
+        apiUrl: qcApiUrl,
+        apiKey: qcMockKey,
+        filePath: fixedZipFile,
+        batchId: qcMockState.batch_id,
+        qualityStatus: 'quality_passed',
+        notes: 'Stripped repeated prompt prefix',
+        moveToActive: false,
+      });
+      assert.equal(replaceRes.ok, true);
+      assert.equal(replaceRes.quality_status, 'quality_passed');
+      assert.equal(qcMockState.in_quality_queue, true);
+      assert.equal(qcMockState.sha256, crypto.createHash('sha256').update(fixedZipBuf).digest('hex'));
+
+      const promoteRes = await updateQualityStatus({
+        apiUrl: qcApiUrl,
+        apiKey: qcMockKey,
+        action: 'move_to_active',
+        moveToActive: true,
+        fromStateFile: qcStateFile,
+      });
+      assert.equal(promoteRes.ok, true);
+      assert.equal(promoteRes.updated_count, 1);
+      assert.equal(qcMockState.in_quality_queue, false);
+      assert.equal(qcMockState.quality_status, 'quality_passed');
+    } finally {
+      qcServer.close();
+    }
+
+    assert.equal(corpusUploadSrc.includes("action === 'quality_status'"), true);
+    assert.equal(corpusUploadSrc.includes('Forbidden: admin access is required to manage Quality Check.'), true);
+    assert.equal(corpusApiSrc.includes('isQualityQueueRoute'), true);
+    assert.equal(corpusApiSrc.includes('isQualityReplaceRoute'), true);
+    assert.equal(corpusApiSrc.includes(".eq('in_quality_queue', true)"), true);
+    assert.equal(corpusApiSrc.includes(".eq('in_quality_queue', false)"), true);
+    assert.equal(uploadsTableSrc.includes('Quality Check ({qualityCheckCount})'), true);
+    assert.equal(uploadsTableSrc.includes('Send to Quality Check'), true);
+    assert.equal(uploadsTableSrc.includes('Mark Quality Passed'), true);
+    assert.equal(uploadsTableSrc.includes('Move to Active'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -2920,6 +3322,7 @@ async function runTests() {
           sequential_display_numbering_verified: true,
           training_queue_and_all_batches_commands_verified: true,
           explicit_training_tab_and_queue_workflow_verified: true,
+          quality_check_stage_and_api_workflow_verified: true,
           clock_skew_session_calibration_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },

@@ -6,17 +6,25 @@ import {
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-quality-status, x-quality-notes, x-move-to-active',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, OPTIONS',
 };
 
 const VALID_UPLOAD_STATUSES = new Set(['queued', 'processing', 'completed', 'failed']);
+const VALID_QUALITY_STATUSES = new Set([
+  'unchecked',
+  'in_quality_check',
+  'needs_fix',
+  'quality_passed',
+]);
+const MAX_ARCHIVE_BYTES = 512000;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CORPUS_UPLOAD_SELECT_FIELDS =
-  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, training_status, training_queued_at, is_trashed, trashed_at, created_at';
+  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, training_status, training_queued_at, in_quality_queue, quality_status, quality_notes, quality_queued_at, quality_checked_at, is_trashed, trashed_at, created_at';
 
 function isSafeStoragePath(storagePath: unknown): storagePath is string {
   if (typeof storagePath !== 'string') return false;
@@ -85,6 +93,11 @@ interface CorpusRow {
   status: string;
   training_status?: string;
   training_queued_at?: string | null;
+  in_quality_queue?: boolean;
+  quality_status?: string;
+  quality_notes?: string | null;
+  quality_queued_at?: string | null;
+  quality_checked_at?: string | null;
   is_trashed?: boolean;
   trashed_at?: string | null;
   created_at: string;
@@ -97,7 +110,9 @@ interface ContributorInfo {
 
 function serializeCorpusSummary(
   row: CorpusRow,
-  contributorLookup?: Map<string, ContributorInfo>
+  contributorLookup?: Map<string, ContributorInfo>,
+  signedUrl?: { downloadUrl: string; expiresInSeconds: number } | null,
+  includeStoragePath = false
 ) {
   const seq = typeof row.corpus_seq === 'number' ? row.corpus_seq : null;
   const contributor = row.uploaded_by ? contributorLookup?.get(row.uploaded_by) : undefined;
@@ -110,6 +125,7 @@ function serializeCorpusSummary(
     corpus_seq: seq,
     filename: formatSerialFilename(seq),
     original_filename: row.original_filename,
+    ...(includeStoragePath ? { storage_path: row.storage_path } : {}),
     dataset_name: row.dataset_name,
     model_version: row.model_version,
     file_size_bytes: row.file_size_bytes,
@@ -117,9 +133,20 @@ function serializeCorpusSummary(
     status: row.status,
     training_status: row.training_status ?? 'none',
     training_queued_at: row.training_queued_at ?? null,
+    in_quality_queue: Boolean(row.in_quality_queue),
+    quality_status: row.quality_status ?? 'unchecked',
+    quality_notes: row.quality_notes ?? null,
+    quality_queued_at: row.quality_queued_at ?? null,
+    quality_checked_at: row.quality_checked_at ?? null,
     is_trashed: Boolean(row.is_trashed),
     trashed_at: row.trashed_at ?? null,
     created_at: row.created_at,
+    ...(signedUrl
+      ? {
+          download_url: signedUrl.downloadUrl,
+          expires_in_seconds: signedUrl.expiresInSeconds,
+        }
+      : {}),
   };
 }
 
@@ -357,17 +384,36 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const isMarkStatusRoute =
     reqSubPath === '/batches/status' ||
     (!reqSubPath && (reqAction === 'mark_status' || reqAction === 'set_status'));
+  const isQualityEnqueueRoute =
+    reqSubPath === '/quality-queue/enqueue' ||
+    (!reqSubPath && (reqAction === 'send_to_quality_check' || reqAction === 'quality_enqueue'));
+  const isQualityStatusRoute =
+    reqSubPath === '/quality-queue/status' ||
+    (!reqSubPath && (reqAction === 'quality_status' || reqAction === 'quality_update'));
+  const isQualityPromoteRoute =
+    reqSubPath === '/quality-queue/promote' ||
+    reqSubPath === '/quality-queue/active' ||
+    (!reqSubPath && (reqAction === 'move_to_active' || reqAction === 'promote_to_active'));
+  const isQualityReplaceRoute =
+    reqSubPath === '/quality-queue/replace' ||
+    (!reqSubPath && (reqAction === 'quality_replace' || reqAction === 'replace_archive'));
+
   const isBatchMutationRoute = isCompleteRoute || isMarkStatusRoute;
+  const isQualityMutationRoute =
+    isQualityEnqueueRoute || isQualityStatusRoute || isQualityPromoteRoute;
 
   const isAllowedMutation =
     (req.method === 'POST' && isBackfillRoute) ||
-    ((req.method === 'POST' || req.method === 'PATCH') && isBatchMutationRoute);
+    ((req.method === 'POST' || req.method === 'PATCH') &&
+      (isBatchMutationRoute || isQualityMutationRoute)) ||
+    ((req.method === 'POST' || req.method === 'PATCH' || req.method === 'PUT') &&
+      isQualityReplaceRoute);
 
   if (req.method !== 'GET' && !isAllowedMutation) {
     return jsonResponse(
       {
         error:
-          'Method not allowed. Use GET (or POST/PATCH for action=backfill|complete|mark_status).',
+          'Method not allowed. Use GET (or POST/PATCH/PUT for mutation actions).',
       },
       405
     );
@@ -635,6 +681,428 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
+    // Quality Check Queue Mutations (POST|PATCH /quality-queue/enqueue|status|promote or ?action=send_to_quality_check|quality_status|move_to_active)
+    if (isQualityMutationRoute) {
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          } else {
+            return jsonResponse({ error: 'JSON body must be an object.' }, 400);
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const parseStringArrayOrCsv = (val: unknown): string[] => {
+        if (Array.isArray(val)) {
+          return val.map((v) => String(v ?? '').trim()).filter(Boolean);
+        }
+        if (typeof val === 'string') {
+          return val
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+        return [];
+      };
+
+      const rawBatchIds = parseStringArrayOrCsv(
+        bodyParams.batch_ids ??
+          bodyParams.batchIds ??
+          bodyParams.batch_id ??
+          url.searchParams.get('batch_ids') ??
+          url.searchParams.get('batch_id')
+      );
+      const rawUploadIds = parseStringArrayOrCsv(
+        bodyParams.upload_ids ??
+          bodyParams.uploadIds ??
+          bodyParams.upload_id ??
+          url.searchParams.get('upload_ids') ??
+          url.searchParams.get('upload_id')
+      );
+      const rawSeqs = Array.isArray(bodyParams.seqs)
+        ? bodyParams.seqs
+        : parseStringArrayOrCsv(url.searchParams.get('seqs') ?? url.searchParams.get('seq'));
+
+      const batchIds = Array.from(new Set(rawBatchIds.map((id) => id.toLowerCase())));
+      const uploadIds = Array.from(new Set(rawUploadIds.map((id) => id.toLowerCase())));
+      const seqs = Array.from(
+        new Set(
+          rawSeqs
+            .map((s) => Number(s))
+            .filter((n) => Number.isInteger(n) && n >= 1)
+        )
+      );
+
+      for (const id of batchIds) {
+        if (!UUID_REGEX.test(id)) {
+          return jsonResponse({ error: `Invalid batch_id UUID: ${id}` }, 400);
+        }
+      }
+      for (const id of uploadIds) {
+        if (!UUID_REGEX.test(id)) {
+          return jsonResponse({ error: `Invalid upload_id UUID: ${id}` }, 400);
+        }
+      }
+
+      if (batchIds.length + uploadIds.length + seqs.length === 0) {
+        return jsonResponse(
+          { error: 'Provide batch_ids, upload_ids, or seqs to update Quality Check.' },
+          400
+        );
+      }
+      if (batchIds.length + uploadIds.length + seqs.length > 500) {
+        return jsonResponse(
+          { error: 'Too many targets in one request (max 500 per call).' },
+          400
+        );
+      }
+
+      const rawQualityStatus =
+        bodyParams.quality_status ??
+        bodyParams.qualityStatus ??
+        url.searchParams.get('quality_status') ??
+        (isQualityEnqueueRoute ? 'in_quality_check' : null);
+
+      let qualityStatus: string | null = null;
+      if (rawQualityStatus !== null && rawQualityStatus !== undefined && String(rawQualityStatus).trim() !== '') {
+        qualityStatus = String(rawQualityStatus).trim().toLowerCase();
+        if (!VALID_QUALITY_STATUSES.has(qualityStatus)) {
+          return jsonResponse(
+            {
+              error:
+                'Invalid quality_status. Allowed: unchecked, in_quality_check, needs_fix, quality_passed.',
+            },
+            400
+          );
+        }
+      }
+
+      const moveToActive =
+        typeof bodyParams.move_to_active === 'boolean'
+          ? bodyParams.move_to_active
+          : typeof bodyParams.moveToActive === 'boolean'
+            ? bodyParams.moveToActive
+            : url.searchParams.get('move_to_active') === '1'
+              ? true
+              : isQualityPromoteRoute
+                ? true
+                : undefined;
+
+      const explicitInQualityQueue =
+        typeof bodyParams.in_quality_queue === 'boolean'
+          ? bodyParams.in_quality_queue
+          : typeof bodyParams.inQualityQueue === 'boolean'
+            ? bodyParams.inQualityQueue
+            : isQualityEnqueueRoute
+              ? true
+              : moveToActive !== undefined
+                ? !moveToActive
+                : null;
+
+      if (
+        explicitInQualityQueue === null &&
+        qualityStatus === null &&
+        bodyParams.quality_notes === undefined &&
+        bodyParams.notes === undefined
+      ) {
+        return jsonResponse(
+          { error: 'Provide quality_status, in_quality_queue / move_to_active, or quality_notes.' },
+          400
+        );
+      }
+
+      const targetDatasetFilter =
+        typeof bodyParams.dataset === 'string' && bodyParams.dataset.trim()
+          ? bodyParams.dataset.trim()
+          : datasetName;
+
+      const matchedUploadIds = new Set<string>();
+      const resolveSelectorIds = async (
+        column: 'batch_id' | 'id' | 'corpus_seq',
+        values: (string | number)[]
+      ) => {
+        for (let i = 0; i < values.length; i += 100) {
+          const chunk = values.slice(i, i + 100);
+          let q = supabaseAdmin
+            .from('corpus_uploads')
+            .select('id')
+            .eq('is_trashed', false)
+            .neq('status', 'failed')
+            .in(column, chunk);
+          if (targetDatasetFilter) {
+            q = q.eq('dataset_name', targetDatasetFilter);
+          }
+          const { data: rows, error: selErr } = await q;
+          if (selErr) throw new Error(selErr.message);
+          for (const row of (rows ?? []) as { id: string }[]) {
+            matchedUploadIds.add(row.id);
+          }
+        }
+      };
+
+      try {
+        if (batchIds.length > 0) await resolveSelectorIds('batch_id', batchIds);
+        if (uploadIds.length > 0) await resolveSelectorIds('id', uploadIds);
+        if (seqs.length > 0) await resolveSelectorIds('corpus_seq', seqs);
+      } catch (err) {
+        console.error('[corpus-api] Quality Check selector query failed:', err);
+        return jsonResponse({ error: 'Failed to resolve target corpus records.' }, 500);
+      }
+
+      const resolvedIds = Array.from(matchedUploadIds);
+      if (resolvedIds.length === 0) {
+        return jsonResponse({
+          ok: true,
+          action: isQualityEnqueueRoute
+            ? 'send_to_quality_check'
+            : isQualityPromoteRoute
+              ? 'move_to_active'
+              : 'quality_status',
+          in_quality_queue: explicitInQualityQueue,
+          quality_status: qualityStatus,
+          updated_count: 0,
+          updated_batches: [],
+        });
+      }
+
+      const hasNotes =
+        Object.prototype.hasOwnProperty.call(bodyParams, 'quality_notes') ||
+        Object.prototype.hasOwnProperty.call(bodyParams, 'qualityNotes') ||
+        Object.prototype.hasOwnProperty.call(bodyParams, 'notes');
+      const rawNotes =
+        bodyParams.quality_notes ?? bodyParams.qualityNotes ?? bodyParams.notes ?? null;
+      const cleanNotes =
+        typeof rawNotes === 'string' && rawNotes.trim()
+          ? rawNotes.trim().slice(0, 1000)
+          : null;
+
+      const updatedIdsAll: string[] = [];
+      for (let i = 0; i < resolvedIds.length; i += 100) {
+        const chunk = resolvedIds.slice(i, i + 100);
+        const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc(
+          'set_corpus_quality_status_batch',
+          {
+            p_upload_ids: chunk,
+            p_actor_id: keyRecord.created_by,
+            p_in_quality_queue: explicitInQualityQueue,
+            p_quality_status: qualityStatus,
+            p_quality_notes: cleanNotes,
+            p_update_notes: hasNotes,
+          }
+        );
+        if (rpcErr) {
+          console.error('[corpus-api] Quality Check RPC error:', rpcErr);
+          return jsonResponse({ error: 'Failed to update Quality Check status.' }, 500);
+        }
+        const ids = Array.isArray((rpcData as { updated_ids?: string[] })?.updated_ids)
+          ? ((rpcData as { updated_ids: string[] }).updated_ids)
+          : [];
+        updatedIdsAll.push(...ids);
+      }
+
+      let updatedBatches: unknown[] = [];
+      if (updatedIdsAll.length > 0) {
+        const { data: fetchedUpdated } = await supabaseAdmin
+          .from('corpus_uploads')
+          .select(CORPUS_UPLOAD_SELECT_FIELDS)
+          .in('id', updatedIdsAll.slice(0, 200));
+        updatedBatches = (fetchedUpdated ?? []).map((r: CorpusRow) => serializeCorpusSummary(r));
+      }
+
+      return jsonResponse({
+        ok: true,
+        action: isQualityEnqueueRoute
+          ? 'send_to_quality_check'
+          : isQualityPromoteRoute
+            ? 'move_to_active'
+            : 'quality_status',
+        in_quality_queue: explicitInQualityQueue,
+        quality_status: qualityStatus,
+        updated_count: updatedIdsAll.length,
+        updated_ids: updatedIdsAll,
+        updated_batches: updatedBatches,
+      });
+    }
+
+    // Quality Check Archive Repair / Replacement Endpoint
+    // POST|PUT|PATCH /quality-queue/replace or ?action=quality_replace&batch_id=<uuid> (raw application/zip or JSON { archive_base64 })
+    if (isQualityReplaceRoute) {
+      const contentType = (req.headers.get('content-type') || '').toLowerCase();
+      let targetBatchId = (url.searchParams.get('batch_id') || '').trim().toLowerCase();
+      let targetUploadId = (url.searchParams.get('upload_id') || '').trim().toLowerCase();
+      const seqRaw = (url.searchParams.get('seq') || '').trim();
+      let targetSeq = /^\d+$/.test(seqRaw) ? Number(seqRaw) : null;
+      let nextQualityStatus = (
+        url.searchParams.get('quality_status') ||
+        req.headers.get('x-quality-status') ||
+        'quality_passed'
+      )
+        .trim()
+        .toLowerCase();
+      let nextNotes: string | null =
+        url.searchParams.get('notes') ?? req.headers.get('x-quality-notes') ?? null;
+      let moveToActiveFlag =
+        url.searchParams.get('move_to_active') === '1' ||
+        req.headers.get('x-move-to-active') === '1';
+      let zipBytes: Uint8Array;
+
+      if (contentType.includes('application/json')) {
+        let bodyParams: Record<string, unknown> = {};
+        try {
+          bodyParams = JSON.parse(await req.text()) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+        }
+        if (typeof bodyParams.batch_id === 'string' && bodyParams.batch_id.trim()) {
+          targetBatchId = bodyParams.batch_id.trim().toLowerCase();
+        }
+        if (typeof bodyParams.upload_id === 'string' && bodyParams.upload_id.trim()) {
+          targetUploadId = bodyParams.upload_id.trim().toLowerCase();
+        }
+        if (bodyParams.seq !== undefined && Number.isInteger(Number(bodyParams.seq))) {
+          targetSeq = Number(bodyParams.seq);
+        }
+        if (typeof bodyParams.quality_status === 'string' && bodyParams.quality_status.trim()) {
+          nextQualityStatus = bodyParams.quality_status.trim().toLowerCase();
+        }
+        if (typeof bodyParams.quality_notes === 'string' || typeof bodyParams.notes === 'string') {
+          nextNotes = String(bodyParams.quality_notes ?? bodyParams.notes);
+        }
+        if (typeof bodyParams.move_to_active === 'boolean') {
+          moveToActiveFlag = bodyParams.move_to_active;
+        }
+        const b64 = typeof bodyParams.archive_base64 === 'string' ? bodyParams.archive_base64.trim() : '';
+        if (!b64) {
+          return jsonResponse({ error: 'archive_base64 is required for JSON replace_archive.' }, 400);
+        }
+        try {
+          const bin = atob(b64);
+          zipBytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) zipBytes[i] = bin.charCodeAt(i);
+        } catch {
+          return jsonResponse({ error: 'Invalid base64 archive payload.' }, 400);
+        }
+      } else {
+        zipBytes = new Uint8Array(await req.arrayBuffer());
+      }
+
+      if (!VALID_QUALITY_STATUSES.has(nextQualityStatus)) {
+        return jsonResponse(
+          { error: 'Invalid quality_status. Allowed: unchecked, in_quality_check, needs_fix, quality_passed.' },
+          400
+        );
+      }
+      if (!targetBatchId && !targetUploadId && (!targetSeq || targetSeq < 1)) {
+        return jsonResponse({ error: 'Provide batch_id, upload_id, or seq to replace archive.' }, 400);
+      }
+      if (targetBatchId && !UUID_REGEX.test(targetBatchId)) {
+        return jsonResponse({ error: `Invalid batch_id UUID: ${targetBatchId}` }, 400);
+      }
+      if (targetUploadId && !UUID_REGEX.test(targetUploadId)) {
+        return jsonResponse({ error: `Invalid upload_id UUID: ${targetUploadId}` }, 400);
+      }
+      if (zipBytes.length === 0 || zipBytes.length > MAX_ARCHIVE_BYTES) {
+        return jsonResponse(
+          { error: `Archive size must be between 1 and ${MAX_ARCHIVE_BYTES} bytes.` },
+          400
+        );
+      }
+      if (zipBytes.length < 22 || zipBytes[0] !== 0x50 || zipBytes[1] !== 0x4b) {
+        return jsonResponse({ error: 'Replacement payload must be a valid .zip archive.' }, 400);
+      }
+
+      let lookupQuery = supabaseAdmin
+        .from('corpus_uploads')
+        .select(CORPUS_UPLOAD_SELECT_FIELDS)
+        .eq('is_trashed', false)
+        .neq('status', 'failed');
+      if (targetUploadId) lookupQuery = lookupQuery.eq('id', targetUploadId);
+      else if (targetBatchId) lookupQuery = lookupQuery.eq('batch_id', targetBatchId);
+      else if (targetSeq) lookupQuery = lookupQuery.eq('corpus_seq', targetSeq);
+
+      const { data: targetRowData, error: targetLookupErr } = await lookupQuery.maybeSingle();
+      if (targetLookupErr) {
+        return jsonResponse({ error: targetLookupErr.message }, 500);
+      }
+      if (!targetRowData) {
+        return jsonResponse({ error: 'Target active corpus archive not found.' }, 404);
+      }
+      const targetRow = targetRowData as CorpusRow;
+      if (!isSafeStoragePath(targetRow.storage_path)) {
+        return jsonResponse({ error: 'Invalid target storage_path.' }, 500);
+      }
+
+      const newSha256 = await sha256BytesHex(zipBytes);
+      const { error: uploadErr } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .upload(targetRow.storage_path, zipBytes, {
+          contentType: 'application/zip',
+          upsert: true,
+        });
+      if (uploadErr) {
+        return jsonResponse({ error: `Storage overwrite failed: ${uploadErr.message}` }, 500);
+      }
+
+      const nowIso = new Date().toISOString();
+      const cleanNotes =
+        typeof nextNotes === 'string' && nextNotes.trim() ? nextNotes.trim().slice(0, 1000) : null;
+      const updatePatch: Record<string, unknown> = {
+        sha256: newSha256,
+        file_size_bytes: zipBytes.length,
+        quality_status: nextQualityStatus,
+        in_quality_queue: moveToActiveFlag ? false : targetRow.in_quality_queue,
+        quality_checked_at: nowIso,
+        quality_checked_by: keyRecord.created_by,
+        updated_at: nowIso,
+      };
+      if (cleanNotes !== null) {
+        updatePatch.quality_notes = cleanNotes;
+      }
+
+      const { data: updatedRowData, error: updateErr } = await supabaseAdmin
+        .from('corpus_uploads')
+        .update(updatePatch)
+        .eq('id', targetRow.id)
+        .select(CORPUS_UPLOAD_SELECT_FIELDS)
+        .single();
+      if (updateErr || !updatedRowData) {
+        return jsonResponse({ error: updateErr?.message || 'Failed to update archive metadata.' }, 500);
+      }
+
+      await supabaseAdmin
+        .from('corpus_index_batches')
+        .update({ candidate_sha256: newSha256, reconciled_at: nowIso })
+        .eq('batch_id', targetRow.batch_id);
+
+      await supabaseAdmin.from('corpus_intake_events').insert({
+        batch_id: targetRow.batch_id,
+        event_type: 'quality_archive_replaced',
+        actor_id: keyRecord.created_by,
+        source_sha256: newSha256,
+        payload: {
+          upload_id: targetRow.id,
+          corpus_seq: targetRow.corpus_seq,
+          previous_sha256: targetRow.sha256 ?? null,
+          new_sha256: newSha256,
+          file_size_bytes: zipBytes.length,
+          quality_status: nextQualityStatus,
+          in_quality_queue: moveToActiveFlag ? false : targetRow.in_quality_queue,
+        },
+      });
+
+      return jsonResponse({
+        ok: true,
+        action: 'replace_archive',
+        ...serializeCorpusSummary(updatedRowData as CorpusRow, undefined, null, true),
+      });
+    }
+
     // Health check
     if (subPath === '/health' || (!subPath && actionParam === 'health')) {
       return jsonResponse({
@@ -691,6 +1159,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Aggregate stats (prefer single-pass SQL RPC to avoid O(N) Edge JS row pagination)
     if (subPath === '/stats' || (!subPath && actionParam === 'stats')) {
       let totalCount = 0;
+      let qualityCheckCount = 0;
+      let qualityInReviewCount = 0;
+      let qualityNeedsFixCount = 0;
+      let qualityPassedCount = 0;
       let trainingQueueCount = 0;
       let queuedCount = 0;
       let processingCount = 0;
@@ -712,6 +1184,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!rpcStatsErr && rpcStats && typeof rpcStats === 'object') {
           const s = rpcStats as {
             total_count?: number;
+            quality_check_count?: number;
+            quality_in_review_count?: number;
+            quality_needs_fix_count?: number;
+            quality_passed_count?: number;
             training_queue_count?: number;
             queued_count?: number;
             processing_count?: number;
@@ -725,6 +1201,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
             total_size_bytes?: number;
           };
           totalCount = Number(s.total_count ?? 0);
+          qualityCheckCount = Number(s.quality_check_count ?? 0);
+          qualityInReviewCount = Number(s.quality_in_review_count ?? 0);
+          qualityNeedsFixCount = Number(s.quality_needs_fix_count ?? 0);
+          qualityPassedCount = Number(s.quality_passed_count ?? 0);
           trainingQueueCount = Number(s.training_queue_count ?? 0);
           queuedCount = Number(s.queued_count ?? 0);
           processingCount = Number(s.processing_count ?? 0);
@@ -875,6 +1355,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       return jsonResponse({
         total_count: totalCount,
+        quality_check_count: qualityCheckCount,
+        quality_in_review_count: qualityInReviewCount,
+        quality_needs_fix_count: qualityNeedsFixCount,
+        quality_passed_count: qualityPassedCount,
         training_queue_count: trainingQueueCount,
         queued_count: queuedCount,
         processing_count: processingCount,
@@ -908,9 +1392,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         (actionParam === 'training_queue' ||
           actionParam === 'training-queue' ||
           actionParam === 'queue'));
+    const isQualityQueueRoute =
+      subPath === '/quality-queue' ||
+      (!subPath &&
+        (actionParam === 'quality_queue' ||
+          actionParam === 'quality-queue' ||
+          actionParam === 'quality_check' ||
+          actionParam === 'quality-check'));
     const isListRoute = subPath === '/corpora' || (!subPath && actionParam === 'list');
 
-    if (isTrainingQueueRoute || isListRoute) {
+    if (isTrainingQueueRoute || isQualityQueueRoute || isListRoute) {
       const contributorParam = url.searchParams.get('contributor')?.trim() || '';
       const orderParam = url.searchParams.get('order')?.trim().toLowerCase() || 'asc';
       const ascending = orderParam !== 'desc';
@@ -946,13 +1437,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // Resolve status/queue scope cleanly
       const queueParam = url.searchParams.get('queue')?.trim().toLowerCase() || '';
       const rawStatusParam = url.searchParams.get('status')?.trim().toLowerCase() || '';
+      const rawQualityStatusParam =
+        url.searchParams.get('quality_status')?.trim().toLowerCase() || '';
       const allStatusesFlag = url.searchParams.get('all_statuses')?.trim() === '1';
 
       let statusFilterList: string[] | null = null;
+      let qualityStatusFilterList: string[] | null = null;
       let includeFailedRows = false;
-      let resolvedListMode: 'training_queue' | 'all_batches' | 'list' = 'list';
+      let resolvedListMode: 'quality_queue' | 'training_queue' | 'all_batches' | 'list' = 'list';
 
-      if (isTrainingQueueRoute || queueParam === 'training') {
+      if (
+        isQualityQueueRoute ||
+        queueParam === 'quality_check' ||
+        queueParam === 'quality-check' ||
+        queueParam === 'quality'
+      ) {
+        resolvedListMode = 'quality_queue';
+        statusFilterList = null;
+      } else if (isTrainingQueueRoute || queueParam === 'training') {
         resolvedListMode = 'training_queue';
         statusFilterList = null;
       } else if (rawStatusParam === 'all' || allStatusesFlag) {
@@ -965,6 +1467,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         rawStatusParam === 'in_training'
       ) {
         resolvedListMode = 'training_queue';
+        statusFilterList = null;
+      } else if (
+        rawStatusParam === 'quality_queue' ||
+        rawStatusParam === 'quality_check'
+      ) {
+        resolvedListMode = 'quality_queue';
         statusFilterList = null;
       } else if (rawStatusParam) {
         const requested = Array.from(
@@ -979,7 +1487,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           if (!VALID_UPLOAD_STATUSES.has(st)) {
             return jsonResponse(
               {
-                error: `Invalid status filter "${st}". Allowed: queued, processing, in_training, completed, failed, all, training_queue.`,
+                error: `Invalid status filter "${st}". Allowed: queued, processing, in_training, quality_check, completed, failed, all, training_queue.`,
               },
               400
             );
@@ -987,6 +1495,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
         statusFilterList = requested;
         includeFailedRows = requested.includes('failed');
+      }
+
+      if (rawQualityStatusParam && rawQualityStatusParam !== 'all') {
+        const requestedQ = Array.from(
+          new Set(
+            rawQualityStatusParam
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )
+        );
+        for (const qs of requestedQ) {
+          if (!VALID_QUALITY_STATUSES.has(qs)) {
+            return jsonResponse(
+              {
+                error: `Invalid quality_status filter "${qs}". Allowed: unchecked, in_quality_check, needs_fix, quality_passed, all.`,
+              },
+              400
+            );
+          }
+        }
+        qualityStatusFilterList = requestedQ;
       }
 
       const batchIdsRaw = url.searchParams.get('batch_ids')?.trim() || '';
@@ -1082,10 +1612,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
         listQuery = listQuery.in('status', statusFilterList);
       }
 
-      // Training Queue strictly enforces is_trashed = false and training_status = 'in_training'
-      if (resolvedListMode === 'training_queue') {
-        countQuery = countQuery.eq('is_trashed', false).eq('training_status', 'in_training');
-        listQuery = listQuery.eq('is_trashed', false).eq('training_status', 'in_training');
+      if (qualityStatusFilterList && qualityStatusFilterList.length > 0) {
+        countQuery = countQuery.in('quality_status', qualityStatusFilterList);
+        listQuery = listQuery.in('quality_status', qualityStatusFilterList);
+      }
+
+      // Quality Check Queue strictly enforces is_trashed = false and in_quality_queue = true
+      // Training Queue strictly enforces is_trashed = false, in_quality_queue = false, and training_status = 'in_training'
+      if (resolvedListMode === 'quality_queue') {
+        countQuery = countQuery.eq('is_trashed', false).eq('in_quality_queue', true);
+        listQuery = listQuery.eq('is_trashed', false).eq('in_quality_queue', true);
+      } else if (resolvedListMode === 'training_queue') {
+        countQuery = countQuery
+          .eq('is_trashed', false)
+          .eq('in_quality_queue', false)
+          .eq('training_status', 'in_training');
+        listQuery = listQuery
+          .eq('is_trashed', false)
+          .eq('in_quality_queue', false)
+          .eq('training_status', 'in_training');
       } else if (onlyTrashed) {
         countQuery = countQuery.eq('is_trashed', true);
         listQuery = listQuery.eq('is_trashed', true);
@@ -1140,15 +1685,46 @@ Deno.serve(async (req: Request): Promise<Response> => {
           ? encodeCursor(lastRow.corpus_seq, lastRow.created_at, lastRow.id)
           : null;
 
+      const includeUrlsParam = url.searchParams.get('include_urls')?.trim().toLowerCase();
+      const shouldIncludeUrls =
+        includeUrlsParam === '1' ||
+        includeUrlsParam === 'true' ||
+        (resolvedListMode === 'quality_queue' && includeUrlsParam !== '0' && includeUrlsParam !== 'false');
+
+      const signedUrlByPath = new Map<string, string>();
+      if (shouldIncludeUrls && pageRows.length > 0) {
+        const paths = Array.from(
+          new Set(pageRows.map((r) => r.storage_path).filter((p) => isSafeStoragePath(p)))
+        );
+        if (paths.length > 0) {
+          try {
+            const { data: signedEntries } = await supabaseAdmin.storage
+              .from('corpus-archives')
+              .createSignedUrls(paths, expiresIn);
+            if (Array.isArray(signedEntries)) {
+              for (const entry of signedEntries as { path?: string | null; signedUrl?: string | null }[]) {
+                if (entry?.path && entry?.signedUrl) {
+                  signedUrlByPath.set(entry.path, entry.signedUrl);
+                }
+              }
+            }
+          } catch {
+            // Leave individual download_url fields omitted if signing fails
+          }
+        }
+      }
+
       return jsonResponse({
         mode: resolvedListMode,
         statuses:
-          resolvedListMode === 'training_queue'
-            ? ['in_training']
-            : statusFilterList ??
-              (includeFailedRows
-                ? ['queued', 'processing', 'completed', 'failed']
-                : ['queued', 'processing', 'completed']),
+          resolvedListMode === 'quality_queue'
+            ? qualityStatusFilterList ?? ['in_quality_check', 'needs_fix', 'quality_passed']
+            : resolvedListMode === 'training_queue'
+              ? ['in_training']
+              : statusFilterList ??
+                (includeFailedRows
+                  ? ['queued', 'processing', 'completed', 'failed']
+                  : ['queued', 'processing', 'completed']),
         count: pageRows.length,
         total_count: typeof totalCount === 'number' ? totalCount : pageRows.length,
         limit,
@@ -1157,7 +1733,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         next_offset: decodedCursor === null && hasMore ? offset + pageRows.length : null,
         next_cursor: hasMore ? endCursor : null,
         end_cursor: endCursor,
-        corpora: pageRows.map((r) => serializeCorpusSummary(r, contributorLookup)),
+        corpora: pageRows.map((r) => {
+          const urlStr = shouldIncludeUrls ? signedUrlByPath.get(r.storage_path) : undefined;
+          return serializeCorpusSummary(
+            r,
+            contributorLookup,
+            urlStr ? { downloadUrl: urlStr, expiresInSeconds: expiresIn } : null,
+            resolvedListMode === 'quality_queue' || shouldIncludeUrls
+          );
+        }),
       });
     }
 
@@ -1173,10 +1757,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const baselineIdsRaw = url.searchParams.get('baseline_ids')?.trim() || '';
       const targetSeqsRaw = url.searchParams.get('target_seqs')?.trim() || '';
       const baselineSeqsRaw = url.searchParams.get('baseline_seqs')?.trim() || '';
+      const auditQueueParam = (url.searchParams.get('queue') || '').trim().toLowerCase();
+      const targetInQualityCheck =
+        auditQueueParam === 'quality_check' ||
+        auditQueueParam === 'quality-check' ||
+        url.searchParams.get('target_quality_check')?.trim() === '1';
 
-      if (!targetParam && !targetIdsRaw && !targetSeqsRaw) {
+      if (!targetParam && !targetIdsRaw && !targetSeqsRaw && !targetInQualityCheck) {
         return jsonResponse(
-          { error: 'Provide target (contributor name/email/UUID), target_ids, or target_seqs.' },
+          { error: 'Provide target (contributor name/email/UUID), target_ids, target_seqs, or queue=quality_check.' },
           400
         );
       }
@@ -1231,6 +1820,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .range(offset, offset + targetLimit - 1);
 
       if (targetMatchedIds) targetQuery = targetQuery.in('uploaded_by', targetMatchedIds);
+      if (targetInQualityCheck) targetQuery = targetQuery.eq('in_quality_queue', true);
       if (targetIdsRaw) {
         const uuids = parseCsv(targetIdsRaw).filter((s) => UUID_REGEX.test(s));
         if (uuids.length > 0) targetQuery = targetQuery.in('id', uuids);
@@ -1259,6 +1849,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         for (const tid of targetMatchedIds) {
           baselineQuery = baselineQuery.neq('uploaded_by', tid);
         }
+      } else if (!baselineIdsRaw && !baselineSeqsRaw && targetInQualityCheck) {
+        baselineQuery = baselineQuery.eq('in_quality_queue', false);
       }
       if (baselineIdsRaw) {
         const uuids = parseCsv(baselineIdsRaw).filter((s) => UUID_REGEX.test(s));
@@ -1330,7 +1922,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       const totalT = typeof targetTotalCount === 'number' ? targetTotalCount : targetRows.length;
       return jsonResponse({
-        target_filter: targetParam || targetIdsRaw || targetSeqsRaw,
+        target_filter: targetParam || targetIdsRaw || targetSeqsRaw || (targetInQualityCheck ? 'queue=quality_check' : ''),
+        target_queue: targetInQualityCheck ? 'quality_check' : null,
         baseline_filter: baselineParam || baselineIdsRaw || baselineSeqsRaw || 'earliest_other_contributors',
         target_total_count: totalT,
         baseline_total_count:
@@ -1469,7 +2062,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     return jsonResponse({
-      ...serializeCorpusSummary({ ...archive, sha256: resolvedSha256 }),
+      ...serializeCorpusSummary({ ...archive, sha256: resolvedSha256 }, undefined, null, true),
       expires_in_seconds: expiresIn,
       download_url: signedData.signedUrl,
     });

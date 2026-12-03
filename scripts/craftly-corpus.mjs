@@ -384,6 +384,7 @@ export async function listCorporaMetadata({
   apiKey,
   mode = 'list',
   status,
+  qualityStatus,
   contributor,
   dataset,
   batchIds,
@@ -394,12 +395,15 @@ export async function listCorporaMetadata({
   cursor,
   includeTrashed = false,
   includeFailed = false,
+  includeUrls = false,
 }) {
   const baseApiUrl = apiUrl.replace(/\/+$/, '');
   const action =
-    mode === 'training_queue' || mode === 'training-queue'
-      ? 'training_queue'
-      : 'list';
+    mode === 'quality_queue' || mode === 'quality-queue' || mode === 'quality_check'
+      ? 'quality_queue'
+      : mode === 'training_queue' || mode === 'training-queue'
+        ? 'training_queue'
+        : 'list';
   const query = new URLSearchParams({
     action,
     order: order === 'desc' ? 'desc' : 'asc',
@@ -412,6 +416,7 @@ export async function listCorporaMetadata({
   }
   if (dataset) query.set('dataset', dataset);
   if (contributor) query.set('contributor', contributor);
+  if (qualityStatus) query.set('quality_status', qualityStatus);
   if (mode === 'all_batches' && !status) {
     query.set('status', 'all');
   } else if (status) {
@@ -419,6 +424,7 @@ export async function listCorporaMetadata({
   }
   if (includeTrashed) query.set('include_trashed', '1');
   if (includeFailed) query.set('include_failed', '1');
+  if (includeUrls) query.set('include_urls', '1');
   if (Array.isArray(batchIds) && batchIds.length > 0) {
     query.set('batch_ids', batchIds.join(','));
   }
@@ -426,6 +432,154 @@ export async function listCorporaMetadata({
     query.set('seqs', seqs.join(','));
   }
   return await fetchCliJson(baseApiUrl, apiKey, query);
+}
+
+export async function updateQualityStatus({
+  apiUrl,
+  apiKey,
+  action = 'quality_status',
+  qualityStatus,
+  qualityNotes,
+  hasNotes = false,
+  moveToActive,
+  batchIds = [],
+  uploadIds = [],
+  seqs = [],
+  dataset,
+  fromStateFile,
+  dryRun = false,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const resolvedBatchIds = [...batchIds];
+
+  if (fromStateFile) {
+    const state = loadSyncState(path.resolve(fromStateFile));
+    for (const bid of Object.keys(state.verified_batches || {})) {
+      if (bid && !resolvedBatchIds.includes(bid)) {
+        resolvedBatchIds.push(bid);
+      }
+    }
+  }
+
+  const uniqueBatchIds = Array.from(new Set(resolvedBatchIds.map((s) => s.trim()).filter(Boolean)));
+  const uniqueUploadIds = Array.from(new Set(uploadIds.map((s) => s.trim()).filter(Boolean)));
+  const uniqueSeqs = Array.from(
+    new Set(seqs.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1))
+  );
+
+  if (uniqueBatchIds.length === 0 && uniqueUploadIds.length === 0 && uniqueSeqs.length === 0) {
+    return {
+      ok: true,
+      dry_run: dryRun,
+      action,
+      quality_status: qualityStatus ?? null,
+      move_to_active: Boolean(moveToActive),
+      updated_count: 0,
+      updated_batches: [],
+    };
+  }
+
+  if (dryRun) {
+    return {
+      ok: true,
+      dry_run: true,
+      action,
+      quality_status: qualityStatus ?? null,
+      move_to_active: Boolean(moveToActive),
+      planned_batch_ids: uniqueBatchIds,
+      planned_upload_ids: uniqueUploadIds,
+      planned_seqs: uniqueSeqs,
+      updated_count: 0,
+      updated_batches: [],
+    };
+  }
+
+  const params = new URLSearchParams({ action });
+  const updatedBatches = [];
+  const CHUNK_SIZE = 100;
+
+  const extraFields = {
+    ...(qualityStatus ? { quality_status: qualityStatus } : {}),
+    ...(typeof moveToActive === 'boolean' ? { move_to_active: moveToActive } : {}),
+    ...(hasNotes || qualityNotes !== undefined ? { quality_notes: qualityNotes ?? null } : {}),
+    ...(dataset ? { dataset } : {}),
+  };
+
+  for (let i = 0; i < uniqueBatchIds.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      batch_ids: uniqueBatchIds.slice(i, i + CHUNK_SIZE),
+      ...extraFields,
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+  for (let i = 0; i < uniqueUploadIds.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      upload_ids: uniqueUploadIds.slice(i, i + CHUNK_SIZE),
+      ...extraFields,
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+  for (let i = 0; i < uniqueSeqs.length; i += CHUNK_SIZE) {
+    const res = await postCliJson(baseApiUrl, apiKey, params, {
+      seqs: uniqueSeqs.slice(i, i + CHUNK_SIZE),
+      ...extraFields,
+    });
+    if (Array.isArray(res.updated_batches)) updatedBatches.push(...res.updated_batches);
+  }
+
+  return {
+    ok: true,
+    dry_run: false,
+    action,
+    quality_status: qualityStatus ?? null,
+    move_to_active: Boolean(moveToActive),
+    updated_count: updatedBatches.length,
+    updated_batches: updatedBatches,
+  };
+}
+
+export async function replaceQualityArchive({
+  apiUrl,
+  apiKey,
+  filePath,
+  batchId,
+  uploadId,
+  seq,
+  qualityStatus = 'quality_passed',
+  notes,
+  moveToActive = false,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const resolved = path.resolve(filePath);
+  const buffer = fs.readFileSync(resolved);
+  verifyZipBuffer(buffer);
+
+  const query = new URLSearchParams({
+    action: 'quality_replace',
+    quality_status: qualityStatus,
+  });
+  if (batchId) query.set('batch_id', batchId);
+  if (uploadId) query.set('upload_id', uploadId);
+  if (seq) query.set('seq', String(seq));
+  if (moveToActive) query.set('move_to_active', '1');
+
+  const res = await fetch(`${baseApiUrl}?${query.toString()}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/zip',
+      ...(notes !== undefined ? { 'X-Quality-Notes': String(notes).slice(0, 1000) } : {}),
+    },
+    body: buffer,
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const err = new Error(`CLI replace request failed (${res.status}): ${JSON.stringify(data)}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
 }
 
 export async function updateBatchStatus({
@@ -532,6 +686,7 @@ export async function syncCorpus({
   onItemSaved,
   mode = 'sync',
   status,
+  qualityStatus,
   contributor,
   batchIds,
   seqs,
@@ -560,7 +715,12 @@ export async function syncCorpus({
   const newlyDownloadedBatchIds = [];
   const missingItems = [];
   const usesCorpusApi = baseApiUrl.endsWith('/corpus-api');
-  const listAction = mode === 'training_queue' ? 'training_queue' : 'list';
+  const listAction =
+    mode === 'quality_queue'
+      ? 'quality_queue'
+      : mode === 'training_queue'
+        ? 'training_queue'
+        : 'list';
 
   while (true) {
     const query = new URLSearchParams({
@@ -570,13 +730,18 @@ export async function syncCorpus({
     });
     if (dataset) query.set('dataset', dataset);
     if (contributor) query.set('contributor', contributor);
+    if (qualityStatus) query.set('quality_status', qualityStatus);
     if (mode === 'all_batches' && !status) {
       query.set('status', 'all');
     } else if (status) {
       query.set('status', status);
     }
-    if (includeTrashed && mode !== 'training_queue') query.set('include_trashed', '1');
-    if (includeFailed && mode !== 'training_queue') query.set('include_failed', '1');
+    if (includeTrashed && mode !== 'training_queue' && mode !== 'quality_queue') {
+      query.set('include_trashed', '1');
+    }
+    if (includeFailed && mode !== 'training_queue' && mode !== 'quality_queue') {
+      query.set('include_failed', '1');
+    }
     if (Array.isArray(batchIds) && batchIds.length > 0) {
       query.set('batch_ids', batchIds.join(','));
     }
@@ -622,11 +787,13 @@ export async function syncCorpus({
       const detailAction = Array.isArray(page.corpora) ? 'get' : 'download';
       let downloadResult;
       try {
-        const meta = await fetchCliJson(
-          baseApiUrl,
-          apiKey,
-          new URLSearchParams({ action: detailAction, batch_id: item.batch_id })
-        );
+        const meta = item.download_url
+          ? item
+          : await fetchCliJson(
+              baseApiUrl,
+              apiKey,
+              new URLSearchParams({ action: detailAction, batch_id: item.batch_id })
+            );
         downloadResult = await downloadAndVerifyArchive(meta, targetPath);
       } catch (err) {
         if (isMissingArchiveError(err)) {
@@ -790,6 +957,7 @@ async function collectContributorItems({
   baseApiUrl,
   apiKey,
   contributor,
+  queue = '',
   dataset,
   order,
   limit,
@@ -799,10 +967,11 @@ async function collectContributorItems({
   const collected = [];
   let currentOffset = Math.max(0, offset);
   const pageSize = Math.min(Math.max(limit, 1), 200);
+  const listAction = queue === 'quality_check' || queue === 'quality-check' ? 'quality_queue' : 'list';
 
   while (collected.length < limit) {
     const query = new URLSearchParams({
-      action: 'list',
+      action: listAction,
       order,
       limit: String(pageSize),
       offset: String(currentOffset),
@@ -811,7 +980,11 @@ async function collectContributorItems({
     if (contributor) query.set('contributor', contributor);
 
     const page = await fetchCliJson(baseApiUrl, apiKey, query);
-    const items = Array.isArray(page.items) ? page.items : [];
+    const items = Array.isArray(page.corpora)
+      ? page.corpora
+      : Array.isArray(page.items)
+        ? page.items
+        : [];
     for (const item of items) {
       if (excludeUserIds && item.uploaded_by && excludeUserIds.has(item.uploaded_by)) {
         continue;
@@ -832,6 +1005,7 @@ export async function compareContributorArchives({
   apiKey,
   target = '',
   baseline = '',
+  queue = '',
   dataset,
   targetLimit = 10,
   baselineLimit = 10,
@@ -858,6 +1032,7 @@ export async function compareContributorArchives({
     });
     if (target) query.set('target', target);
     if (baseline) query.set('baseline', baseline);
+    if (queue) query.set('queue', queue);
     if (dataset) query.set('dataset', dataset);
     report = await fetchCliJson(baseApiUrl, apiKey, query);
   } else {
@@ -865,6 +1040,7 @@ export async function compareContributorArchives({
       baseApiUrl,
       apiKey,
       contributor: target,
+      queue,
       dataset,
       order: 'desc',
       limit: boundedTargetLimit,
@@ -896,15 +1072,21 @@ export async function compareContributorArchives({
       excludeUserIds: !useExplicitBaseline && targetUserIds.size > 0 ? targetUserIds : undefined,
     });
 
-    const targetInspected = await mapWithConcurrency(targetItems, 4, async (item) => {
-      const { buffer } = await fetchVerifiedArchiveBuffer(item);
+    const fetchWithMeta = async (item) => {
+      const meta = item.download_url
+        ? item
+        : await fetchCliJson(
+            baseApiUrl,
+            apiKey,
+            new URLSearchParams({ action: 'get', batch_id: item.batch_id })
+          );
+      const { buffer } = await fetchVerifiedArchiveBuffer(meta);
       return inspectArchiveBytes(buffer, item, { sampleLimit: boundedSampleLimit });
-    });
+    };
 
-    const baselineInspected = await mapWithConcurrency(baselineItems, 4, async (item) => {
-      const { buffer } = await fetchVerifiedArchiveBuffer(item);
-      return inspectArchiveBytes(buffer, item, { sampleLimit: boundedSampleLimit });
-    });
+    const targetInspected = await mapWithConcurrency(targetItems, 4, fetchWithMeta);
+
+    const baselineInspected = await mapWithConcurrency(baselineItems, 4, fetchWithMeta);
 
     const analysis = compareArchiveGroups(targetInspected, baselineInspected, {
       sampleLimit: boundedSampleLimit,
@@ -943,26 +1125,34 @@ Required environment variables (or .env):
   CRAFTLY_CORPUS_URL=https://<project>.supabase.co/functions/v1/corpus-api  (or VITE_SUPABASE_URL)
 
 Commands:
-  1) Training Queue (pull active non-trashed queued/processing batches for training):
+  1) Quality Check Queue (pull & audit contributor archives in Quality Check):
+     node scripts/craftly-corpus.mjs --quality-queue --out-dir ./qc_zips [--contributor "<name>"] [--quality-status in_quality_check|needs_fix|quality_passed] [--extract]
+     node scripts/craftly-corpus.mjs --send-to-quality-check (--batch-ids <uuid,...> | --seqs 1,2,3)
+     node scripts/craftly-corpus.mjs --quality-status needs_fix --seqs 10,11 --notes "Duplicate prompt prefixes"
+     node scripts/craftly-corpus.mjs --mark-quality-passed (--from-state ./qc_zips/.craftly-quality-check.json | --batch-ids <uuid,...>) [--move-to-active]
+     node scripts/craftly-corpus.mjs --move-to-active (--from-state ./qc_zips/.craftly-quality-check.json | --batch-ids <uuid,...>)
+     node scripts/craftly-corpus.mjs --replace-archive ./fixed_corpus.zip --batch-id <uuid> [--quality-status quality_passed] [--move-to-active]
+
+  2) Training Queue (pull active non-trashed batches explicitly sent to Training):
      node scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips [--extract] [--mark-completed]
 
-  2) Testing / All Batches (pull all non-trashed batches across all statuses):
+  3) Testing / All Batches (pull all non-trashed batches across all statuses):
      node scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips [--status completed|all] [--include-failed] [--include-trashed]
 
-  3) Mark Batches Completed / Update Status (after training finishes):
+  4) Mark Batches Completed / Update Status (after training finishes):
      node scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json [--dry-run]
      node scripts/craftly-corpus.mjs --complete --batch-ids <uuid1,uuid2,...>
      node scripts/craftly-corpus.mjs --mark-status processing --seqs 1,2,3
 
-  4) Inspect Stats / Metadata / Single Archive:
+  5) Inspect Stats / Metadata / Single Archive:
      node scripts/craftly-corpus.mjs --stats [--dataset <name>]
-     node scripts/craftly-corpus.mjs --list [--queue training | --status queued|processing|completed|all] [--limit 50]
+     node scripts/craftly-corpus.mjs --list [--queue quality_check|training | --status queued|processing|completed|all] [--limit 50]
      node scripts/craftly-corpus.mjs --get (--batch-id <uuid> | --seq <n>) [--out-dir ./dir]
 
-  5) Quality & Augmentation Audit:
-     node scripts/craftly-corpus.mjs --compare --target "<name>" [--baseline "<name>"] [--remote]
+  6) Quality & Augmentation Audit:
+     node scripts/craftly-corpus.mjs --compare --target "<name>" [--baseline "<name>"] [--queue quality_check] [--remote]
 
-  6) Legacy Sync / Latest Archive:
+  7) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
      node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)`;
 }
@@ -1004,6 +1194,10 @@ async function runFromCli() {
   );
   const order = (getCliArgValue(args, '--order') || process.env.CRAFTLY_ORDER || 'asc').toLowerCase();
   const statusFlag = (getCliArgValue(args, '--status') || process.env.CRAFTLY_STATUS || '').trim() || undefined;
+  const qualityStatusFlag =
+    (getCliArgValue(args, '--quality-status') || process.env.CRAFTLY_QUALITY_STATUS || '').trim() || undefined;
+  const qualityNotesFlag = getCliArgValue(args, '--notes') || getCliArgValue(args, '--quality-notes');
+  const hasNotesFlag = args.some((a) => a === '--notes' || a.startsWith('--notes=') || a === '--quality-notes' || a.startsWith('--quality-notes='));
   const contributor = (getCliArgValue(args, '--contributor') || process.env.CRAFTLY_CONTRIBUTOR || '').trim() || undefined;
   const batchIds = parseCsvFlag(
     getCliArgValue(args, '--batch-ids') || getCliArgValue(args, '--batch-id') || process.env.CRAFTLY_BATCH_IDS || ''
@@ -1014,6 +1208,20 @@ async function runFromCli() {
   ).map((n) => Number(n));
 
   const subcmd = args[0] && !args[0].startsWith('-') ? args[0].toLowerCase() : '';
+  const qualityQueueMode =
+    args.includes('--quality-queue') ||
+    subcmd === 'quality-queue' ||
+    subcmd === 'quality_queue' ||
+    process.env.CRAFTLY_QUALITY_QUEUE === '1';
+  const sendToQualityCheckMode =
+    args.includes('--send-to-quality-check') || subcmd === 'send-to-quality-check';
+  const markQualityPassedMode = args.includes('--mark-quality-passed');
+  const markNeedsFixMode = args.includes('--mark-needs-fix');
+  const moveToActiveMode =
+    args.includes('--move-to-active') ||
+    args.includes('--promote-to-active') ||
+    subcmd === 'move-to-active';
+  const replaceArchivePath = getCliArgValue(args, '--replace-archive');
   const trainingQueueMode =
     args.includes('--training-queue') ||
     subcmd === 'training-queue' ||
@@ -1034,11 +1242,13 @@ async function runFromCli() {
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
-  const defaultStateFilename = trainingQueueMode
-    ? '.craftly-training-queue.json'
-    : allBatchesMode
-    ? '.craftly-all-batches.json'
-    : '.craftly-synced.json';
+  const defaultStateFilename = qualityQueueMode
+    ? '.craftly-quality-check.json'
+    : trainingQueueMode
+      ? '.craftly-training-queue.json'
+      : allBatchesMode
+        ? '.craftly-all-batches.json'
+        : '.craftly-synced.json';
   const stateFile =
     getCliArgValue(args, '--state-file') ||
     process.env.CRAFTLY_STATE_FILE ||
@@ -1054,6 +1264,56 @@ async function runFromCli() {
   if (statsMode) {
     const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
     console.log(JSON.stringify(stats, null, 2));
+  } else if (replaceArchivePath) {
+    const res = await replaceQualityArchive({
+      apiUrl,
+      apiKey,
+      filePath: replaceArchivePath,
+      batchId: batchIds[0],
+      uploadId: uploadIds[0],
+      seq: seqs[0],
+      qualityStatus: qualityStatusFlag || 'quality_passed',
+      notes: hasNotesFlag ? qualityNotesFlag : undefined,
+      moveToActive: moveToActiveMode,
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (
+    sendToQualityCheckMode ||
+    markQualityPassedMode ||
+    markNeedsFixMode ||
+    (moveToActiveMode && !qualityQueueMode && !listMode) ||
+    (qualityStatusFlag && !qualityQueueMode && !listMode)
+  ) {
+    const fromStateFile = getCliArgValue(args, '--from-state') || undefined;
+    const dryRun = args.includes('--dry-run');
+    const resolvedAction = sendToQualityCheckMode
+      ? 'send_to_quality_check'
+      : moveToActiveMode && !markQualityPassedMode && !markNeedsFixMode && !qualityStatusFlag
+        ? 'move_to_active'
+        : 'quality_status';
+    const resolvedQStatus = sendToQualityCheckMode
+      ? qualityStatusFlag || 'in_quality_check'
+      : markQualityPassedMode
+        ? 'quality_passed'
+        : markNeedsFixMode
+          ? 'needs_fix'
+          : qualityStatusFlag;
+    const result = await updateQualityStatus({
+      apiUrl,
+      apiKey,
+      action: resolvedAction,
+      qualityStatus: resolvedQStatus,
+      qualityNotes: hasNotesFlag ? qualityNotesFlag : undefined,
+      hasNotes: hasNotesFlag,
+      moveToActive: moveToActiveMode ? true : undefined,
+      batchIds,
+      uploadIds,
+      seqs,
+      dataset,
+      fromStateFile,
+      dryRun,
+    });
+    console.log(JSON.stringify(result, null, 2));
   } else if (completeMode || markStatusArg) {
     const targetStatus = markStatusArg ? markStatusArg.trim().toLowerCase() : 'completed';
     const fromStateFile = getCliArgValue(args, '--from-state') || undefined;
@@ -1073,11 +1333,18 @@ async function runFromCli() {
   } else if (listMode) {
     const queueArg = (getCliArgValue(args, '--queue') || '').trim().toLowerCase();
     const offset = Math.max(0, Number(getCliArgValue(args, '--offset') || '0') || 0);
+    const listModeResolved =
+      queueArg === 'quality_check' || queueArg === 'quality-check' || queueArg === 'quality'
+        ? 'quality_queue'
+        : queueArg === 'training'
+          ? 'training_queue'
+          : 'list';
     const page = await listCorporaMetadata({
       apiUrl,
       apiKey,
-      mode: queueArg === 'training' ? 'training_queue' : 'list',
+      mode: listModeResolved,
       status: statusFlag,
+      qualityStatus: qualityStatusFlag,
       contributor,
       dataset,
       batchIds,
@@ -1087,6 +1354,7 @@ async function runFromCli() {
       offset,
       includeTrashed: args.includes('--include-trashed'),
       includeFailed: args.includes('--include-failed'),
+      includeUrls: args.includes('--include-urls') || listModeResolved === 'quality_queue',
     });
     console.log(JSON.stringify(page, null, 2));
   } else if (getMode) {
@@ -1109,6 +1377,7 @@ async function runFromCli() {
   } else if (compareMode) {
     const target = getCliArgValue(args, '--target') || process.env.CRAFTLY_TARGET || '';
     const baseline = getCliArgValue(args, '--baseline') || process.env.CRAFTLY_BASELINE || '';
+    const queueArg = (getCliArgValue(args, '--queue') || '').trim().toLowerCase();
     const targetLimit = Number(
       getCliArgValue(args, '--target-limit') || process.env.CRAFTLY_TARGET_LIMIT || '10'
     );
@@ -1127,6 +1396,7 @@ async function runFromCli() {
       apiKey,
       target,
       baseline,
+      queue: queueArg,
       dataset,
       targetLimit,
       baselineLimit,
@@ -1136,9 +1406,15 @@ async function runFromCli() {
       outJsonPath,
     });
     console.log(JSON.stringify(report, null, 2));
-  } else if (trainingQueueMode || allBatchesMode || syncMode) {
+  } else if (qualityQueueMode || trainingQueueMode || allBatchesMode || syncMode) {
     const extract = args.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1';
-    const mode = trainingQueueMode ? 'training_queue' : allBatchesMode ? 'all_batches' : 'sync';
+    const mode = qualityQueueMode
+      ? 'quality_queue'
+      : trainingQueueMode
+        ? 'training_queue'
+        : allBatchesMode
+          ? 'all_batches'
+          : 'sync';
     const summary = await syncCorpus({
       apiUrl,
       apiKey,
@@ -1150,6 +1426,7 @@ async function runFromCli() {
       extractDir,
       mode,
       status: statusFlag,
+      qualityStatus: qualityStatusFlag,
       contributor,
       batchIds,
       seqs,

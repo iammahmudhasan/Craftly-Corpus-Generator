@@ -28,6 +28,10 @@ import {
   runBatchDeleteUploads,
 } from './delete_handler.ts';
 import {
+  type QualityStatusHandlerAdapter,
+  type QualityStatusTargetRow,
+  type QualityStatusValue,
+  runBatchQualityStatusUpdate,
   runBatchTrainingStatusUpdate,
   runBatchTrashUploads,
   type TrainingStatusHandlerAdapter,
@@ -772,6 +776,61 @@ function createSupabaseTrainingStatusAdapter(
   };
 }
 
+function createSupabaseQualityStatusAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): QualityStatusHandlerAdapter {
+  return {
+    async fetchTargetUploads(uploadIds: string[]): Promise<QualityStatusTargetRow[]> {
+      const { data, error } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select(
+          'id, uploaded_by, storage_path, original_filename, status, is_trashed, in_quality_queue, quality_status, training_status'
+        )
+        .in('id', uploadIds);
+      if (error) {
+        throw new Error(error.message || 'Failed to query target uploads');
+      }
+      return (data ?? []) as QualityStatusTargetRow[];
+    },
+    async updateQualityStatus({
+      uploadIds,
+      actorId,
+      inQualityQueue,
+      qualityStatus,
+      qualityNotes,
+      updateNotes,
+    }: {
+      uploadIds: string[];
+      actorId: string;
+      inQualityQueue: boolean | null;
+      qualityStatus: QualityStatusValue | null;
+      qualityNotes: string | null;
+      updateNotes: boolean;
+    }) {
+      const { data, error } = await supabaseAdmin.rpc('set_corpus_quality_status_batch', {
+        p_upload_ids: uploadIds,
+        p_actor_id: actorId,
+        p_in_quality_queue: inQualityQueue,
+        p_quality_status: qualityStatus,
+        p_quality_notes: qualityNotes,
+        p_update_notes: updateNotes,
+      });
+      if (error) {
+        throw new Error(error.message || 'Database quality status update RPC failed');
+      }
+      const res = (data ?? {}) as {
+        updated_ids?: string[];
+        updated_count?: number;
+      };
+      return {
+        updatedIds: Array.isArray(res.updated_ids) ? res.updated_ids : [],
+        updatedCount: Number(res.updated_count || 0),
+      };
+    },
+  };
+}
+
 function createSupabaseDeleteAdapter(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
@@ -1277,6 +1336,90 @@ Deno.serve(async (req: Request): Promise<Response> => {
           callerUserId: caller.userId,
           isAdmin: caller.isAdmin,
           trainingStatus,
+        }
+      );
+      return jsonResponse(result.body, result.httpStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=quality_status|send_to_quality_check|mark_quality_passed|mark_needs_fix|move_to_active
+    // -------------------------------------------------------------------------
+    if (
+      action === 'quality_status' ||
+      action === 'send_to_quality_check' ||
+      action === 'mark_quality_passed' ||
+      action === 'mark_needs_fix' ||
+      action === 'move_to_active'
+    ) {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse(
+          { error: 'Forbidden: admin access is required to manage Quality Check.' },
+          403
+        );
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const uploadIds = bodyParams.uploadIds ?? bodyParams.upload_ids;
+      const moveToActive =
+        typeof bodyParams.moveToActive === 'boolean'
+          ? bodyParams.moveToActive
+          : typeof bodyParams.move_to_active === 'boolean'
+            ? bodyParams.move_to_active
+            : undefined;
+
+      const defaultInQualityQueue =
+        action === 'send_to_quality_check'
+          ? true
+          : action === 'move_to_active'
+            ? false
+            : moveToActive !== undefined
+              ? !moveToActive
+              : undefined;
+
+      const defaultQualityStatus =
+        action === 'send_to_quality_check'
+          ? 'in_quality_check'
+          : action === 'mark_quality_passed'
+            ? 'quality_passed'
+            : action === 'mark_needs_fix'
+              ? 'needs_fix'
+              : undefined;
+
+      const rawInQualityQueue =
+        bodyParams.inQualityQueue ?? bodyParams.in_quality_queue ?? defaultInQualityQueue;
+      const rawQualityStatus =
+        bodyParams.qualityStatus ?? bodyParams.quality_status ?? defaultQualityStatus;
+      const hasNotesField =
+        Object.prototype.hasOwnProperty.call(bodyParams, 'qualityNotes') ||
+        Object.prototype.hasOwnProperty.call(bodyParams, 'quality_notes') ||
+        Object.prototype.hasOwnProperty.call(bodyParams, 'notes');
+      const rawNotes =
+        bodyParams.qualityNotes ?? bodyParams.quality_notes ?? bodyParams.notes ?? null;
+
+      const result = await runBatchQualityStatusUpdate(
+        createSupabaseQualityStatusAdapter(supabaseAdmin),
+        {
+          uploadIds,
+          callerUserId: caller.userId,
+          isAdmin: caller.isAdmin,
+          inQualityQueue: rawInQualityQueue,
+          qualityStatus: rawQualityStatus,
+          qualityNotes: rawNotes,
+          updateNotes: hasNotesField,
         }
       );
       return jsonResponse(result.body, result.httpStatus);

@@ -105,10 +105,18 @@ export const CliAccessCard: React.FC = () => {
     {
       id: 'api-6',
       num: '6',
-      title: 'API 6 — Contributor Quality & Augmentation Audit (?action=audit)',
+      title: 'API 6 — Quality Check Queue, Fix & Promote (?action=quality_queue|quality_status|quality_replace|move_to_active)',
       description:
-        'Download & inspect live ZIP archives from Storage comparing a contributor against baseline uploads (V21 schema compliance, duplicate/near-duplicate rates, prefix templating, line/size bloat).',
-      code: `curl -s -G -H "Authorization: Bearer $CLI_KEY" \\\n  --data-urlencode "action=audit" \\\n  --data-urlencode "target=Mushfiqur" \\\n  --data-urlencode "baseline=Mahmud Hasan" \\\n  --data-urlencode "target_limit=10" \\\n  --data-urlencode "baseline_limit=10" \\\n  "$API_URL"`,
+        'Pull contributor archives staged in Quality Check (with signed download URLs), compare against baseline, upload repaired ZIPs if needed, mark needs_fix/quality_passed, and promote back to Active.',
+      code: `# Pull Quality Check queue with signed URLs:\ncurl -s -G -H "Authorization: Bearer $CLI_KEY" \\\n  --data-urlencode "action=quality_queue" \\\n  --data-urlencode "contributor=Mushfiqur" \\\n  --data-urlencode "limit=100" \\\n  "$API_URL"\n\n# Mark quality_passed (or needs_fix) & optionally move back to Active:\ncurl -s -X POST -H "Authorization: Bearer $CLI_KEY" -H "Content-Type: application/json" \\\n  -d '{"batch_ids":["<BATCH_UUID>"],"quality_status":"quality_passed","move_to_active":true}' \\\n  "$API_URL?action=quality_status"`,
+    },
+    {
+      id: 'api-7',
+      num: '7',
+      title: 'API 7 — Contributor Quality & Augmentation Audit (?action=audit)',
+      description:
+        'Download & inspect live ZIP archives from Storage comparing a contributor or queue=quality_check against baseline uploads (V21 schema compliance, duplicate/near-duplicate rates, prefix templating, line/size bloat).',
+      code: `curl -s -G -H "Authorization: Bearer $CLI_KEY" \\\n  --data-urlencode "action=audit" \\\n  --data-urlencode "queue=quality_check" \\\n  --data-urlencode "baseline=Mahmud Hasan" \\\n  --data-urlencode "target_limit=10" \\\n  --data-urlencode "baseline_limit=10" \\\n  "$API_URL"`,
     },
   ];
 
@@ -148,10 +156,10 @@ export const CliAccessCard: React.FC = () => {
     {
       id: 'ref-audit-compare',
       num: '5',
-      title: 'CLI Training Queue, Testing (All Batches) & Completion Commands',
+      title: 'CLI Quality Check, Training Queue, Testing & Completion Commands',
       description:
-        'Use --training-queue at training time, --all-batches when testing across all statuses, --complete after training finishes, or --compare for contributor quality audit.',
-      code: `# Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
+        'Use --quality-queue to pull & fix archives in Quality Check, --mark-quality-passed / --move-to-active to return verified batches to Active, --training-queue at training time, or --all-batches when testing.',
+      code: `# 1) Pull & extract Quality Check queue for a contributor\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --quality-queue --contributor "Mushfiqur" --out-dir ./qc_zips --extract\n\n# 2) Mark quality_passed (or upload a fixed ZIP with --replace-archive) & move to Active\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --mark-quality-passed --move-to-active --from-state ./qc_zips/.craftly-quality-check.json\n\n# 3) Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# 4) Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# 5) Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
     },
   ];
 

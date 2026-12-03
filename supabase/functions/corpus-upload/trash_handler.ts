@@ -268,3 +268,191 @@ export async function runBatchTrainingStatusUpdate(
     },
   };
 }
+
+export type QualityStatusValue =
+  | 'unchecked'
+  | 'in_quality_check'
+  | 'needs_fix'
+  | 'quality_passed';
+
+export const VALID_QUALITY_STATUSES = new Set<QualityStatusValue>([
+  'unchecked',
+  'in_quality_check',
+  'needs_fix',
+  'quality_passed',
+]);
+
+export interface QualityStatusTargetRow extends DeleteTargetRow {
+  status?: string | null;
+  is_trashed?: boolean | null;
+  in_quality_queue?: boolean | null;
+  quality_status?: string | null;
+  training_status?: string | null;
+}
+
+export interface QualityStatusBatchResult {
+  ok: boolean;
+  inQualityQueue: boolean | null;
+  qualityStatus: QualityStatusValue | null;
+  updatedIds: string[];
+  failedIds: string[];
+  updatedCount: number;
+  errors: DeleteItemError[];
+}
+
+export interface QualityStatusHandlerAdapter {
+  fetchTargetUploads(uploadIds: string[]): Promise<QualityStatusTargetRow[]>;
+  updateQualityStatus(params: {
+    uploadIds: string[];
+    actorId: string;
+    inQualityQueue: boolean | null;
+    qualityStatus: QualityStatusValue | null;
+    qualityNotes: string | null;
+    updateNotes: boolean;
+  }): Promise<{ updatedIds: string[]; updatedCount: number }>;
+}
+
+/**
+ * Transitions non-trashed, non-failed uploads into/out of Quality Check and updates quality audit status.
+ * Restricted exclusively to admins.
+ */
+export async function runBatchQualityStatusUpdate(
+  adapter: QualityStatusHandlerAdapter,
+  params: {
+    uploadIds: unknown;
+    callerUserId: string;
+    isAdmin: boolean;
+    inQualityQueue?: unknown;
+    qualityStatus?: unknown;
+    qualityNotes?: unknown;
+    updateNotes?: boolean;
+  }
+): Promise<{ httpStatus: number; body: QualityStatusBatchResult | { error: string } }> {
+  if (!params.isAdmin) {
+    return {
+      httpStatus: 403,
+      body: { error: 'Forbidden: admin access is required to manage Quality Check.' },
+    };
+  }
+
+  let inQualityQueue: boolean | null = null;
+  if (typeof params.inQualityQueue === 'boolean') {
+    inQualityQueue = params.inQualityQueue;
+  }
+
+  let qualityStatus: QualityStatusValue | null = null;
+  if (params.qualityStatus !== undefined && params.qualityStatus !== null && params.qualityStatus !== '') {
+    const raw = String(params.qualityStatus).trim().toLowerCase();
+    if (!VALID_QUALITY_STATUSES.has(raw as QualityStatusValue)) {
+      return {
+        httpStatus: 400,
+        body: {
+          error:
+            'Invalid qualityStatus. Expected one of: unchecked, in_quality_check, needs_fix, quality_passed.',
+        },
+      };
+    }
+    qualityStatus = raw as QualityStatusValue;
+  }
+
+  if (inQualityQueue === null && qualityStatus === null && !params.updateNotes) {
+    return {
+      httpStatus: 400,
+      body: { error: 'Provide inQualityQueue, qualityStatus, or qualityNotes to update.' },
+    };
+  }
+
+  const parsed = normalizeDeleteUploadIds(params.uploadIds);
+  if (parsed.error) {
+    return { httpStatus: 400, body: { error: parsed.error } };
+  }
+
+  const targetIds = parsed.ids;
+  const rows = await adapter.fetchTargetUploads(targetIds);
+  const rowById = new Map<string, QualityStatusTargetRow>();
+  for (const row of rows) {
+    rowById.set(row.id.toLowerCase(), row);
+  }
+
+  const authorizedIds: string[] = [];
+  const failedIds: string[] = [];
+  const errors: DeleteItemError[] = [];
+
+  for (const id of targetIds) {
+    const row = rowById.get(id);
+    if (!row) {
+      failedIds.push(id);
+      errors.push({ id, reason: 'Upload record not found.' });
+      continue;
+    }
+    if (row.is_trashed) {
+      failedIds.push(id);
+      errors.push({
+        id,
+        reason: 'Trashed archives cannot enter or update Quality Check. Restore them first.',
+      });
+      continue;
+    }
+    if (row.status === 'failed') {
+      failedIds.push(id);
+      errors.push({
+        id,
+        reason: 'Failed uploads cannot enter Quality Check.',
+      });
+      continue;
+    }
+    authorizedIds.push(row.id);
+  }
+
+  if (authorizedIds.length === 0 && failedIds.length > 0) {
+    const allNotFound = errors.every((e) => e.reason === 'Upload record not found.');
+    return {
+      httpStatus: allNotFound ? 404 : 409,
+      body: {
+        ok: false,
+        inQualityQueue,
+        qualityStatus,
+        updatedIds: [],
+        failedIds,
+        updatedCount: 0,
+        errors,
+      },
+    };
+  }
+
+  const updateNotes = Boolean(params.updateNotes);
+  const qualityNotes =
+    typeof params.qualityNotes === 'string' && params.qualityNotes.trim()
+      ? params.qualityNotes.trim().slice(0, 1000)
+      : null;
+
+  const rpcRes = await adapter.updateQualityStatus({
+    uploadIds: authorizedIds,
+    actorId: params.callerUserId,
+    inQualityQueue,
+    qualityStatus,
+    qualityNotes,
+    updateNotes,
+  });
+
+  const updatedSet = new Set(rpcRes.updatedIds.map((id) => id.toLowerCase()));
+  for (const id of authorizedIds) {
+    if (!updatedSet.has(id.toLowerCase()) && !failedIds.includes(id)) {
+      failedIds.push(id);
+      errors.push({ id, reason: 'Database update did not modify row.' });
+    }
+  }
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: failedIds.length === 0,
+      inQualityQueue,
+      qualityStatus,
+      updatedIds: rpcRes.updatedIds,
+      failedIds,
+      updatedCount: rpcRes.updatedCount,
+      errors,
+    },
+  };
+}
