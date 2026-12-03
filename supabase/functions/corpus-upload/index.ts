@@ -631,6 +631,7 @@ async function listContributorsSummary(
       email: string | null;
       full_name: string | null;
       role: string;
+      is_admin: boolean;
       upload_count: number;
       total_size_bytes: number;
     }
@@ -642,11 +643,13 @@ async function listContributorsSummary(
     role: string;
   }[]) {
     const stats = statsByUser.get(p.id) ?? { upload_count: 0, total_size_bytes: 0 };
+    const normalizedRole = String(p.role || 'contributor').trim().toLowerCase();
     contributorsById.set(p.id, {
       id: p.id,
       email: emailById.get(p.id) ?? null,
       full_name: p.full_name || metaNameById.get(p.id) || null,
-      role: String(p.role || 'contributor').trim().toLowerCase(),
+      role: normalizedRole,
+      is_admin: normalizedRole === 'admin',
       upload_count: stats.upload_count,
       total_size_bytes: stats.total_size_bytes,
     });
@@ -659,6 +662,7 @@ async function listContributorsSummary(
         email: emailById.get(uid) ?? null,
         full_name: metaNameById.get(uid) ?? null,
         role: 'contributor',
+        is_admin: false,
         upload_count: stats.upload_count,
         total_size_bytes: stats.total_size_bytes,
       });

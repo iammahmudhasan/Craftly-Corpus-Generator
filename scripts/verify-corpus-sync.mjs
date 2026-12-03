@@ -1727,6 +1727,68 @@ async function runTests() {
     assert.equal(afterUidADeselect.has('up-1600'), true);
     assert.equal(bulkMod.clearSelection(afterUidADeselect).size, 0);
 
+    // ------------------------------------------------------------------
+    // Scenario 18: Contributor vs Admin Role Grouping & Filtering
+    // ------------------------------------------------------------------
+    assert.equal(uiTableSrc.includes('groupContributorsByRole'), true);
+    assert.equal(uiTableSrc.includes('contributorSections'), true);
+    assert.equal(uiTableSrc.includes("label: 'Contributors'"), true);
+    assert.equal(uiTableSrc.includes("label: 'Admins'"), true);
+
+    const mixedContributors = [
+      { id: 'c1', email: 'c1@example.com', full_name: 'Mushfiqur', role: 'contributor', upload_count: 634, total_size_bytes: 1000 },
+      { id: 'a1', email: 'mahmud@example.com', full_name: 'Mahmud Hasan', role: 'admin', is_admin: true, upload_count: 53, total_size_bytes: 500 },
+      { id: 'c2', email: 'c2@example.com', full_name: 'Jayeed Bin Siddique', role: 'contributor', is_admin: false, upload_count: 400, total_size_bytes: 800 },
+      { id: 'a2', email: 'wasif@example.com', full_name: 'Wasif Abdullah Musa', role: 'ADMIN ', upload_count: 0, total_size_bytes: 0 },
+    ];
+    assert.equal(bulkMod.isAdminContributor(mixedContributors[0]), false);
+    assert.equal(bulkMod.isAdminContributor(mixedContributors[1]), true);
+    assert.equal(bulkMod.isAdminContributor(mixedContributors[2]), false);
+    assert.equal(bulkMod.isAdminContributor(mixedContributors[3]), true);
+
+    const grouped = bulkMod.groupContributorsByRole(mixedContributors);
+    assert.deepEqual(
+      grouped.regularContributors.map((c) => c.id),
+      ['c1', 'c2']
+    );
+    assert.deepEqual(
+      grouped.adminContributors.map((c) => c.id),
+      ['a1', 'a2']
+    );
+
+    const mixedUploads = [
+      { ...largeUploads[0], id: 'm1', uploaded_by: 'c1' },
+      { ...largeUploads[1], id: 'm2', uploaded_by: 'a1' },
+      { ...largeUploads[2], id: 'm3', uploaded_by: 'c2' },
+    ];
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(mixedUploads, {
+        searchQuery: '',
+        contributorIdFilter: 'a1',
+        statusFilter: 'all',
+        datasetFilter: 'all',
+      }).map((u) => u.id),
+      ['m2']
+    );
+    assert.deepEqual(
+      bulkMod.filterUploadsForTable(mixedUploads, {
+        searchQuery: '',
+        contributorIdFilter: 'c1',
+        statusFilter: 'all',
+        datasetFilter: 'all',
+      }).map((u) => u.id),
+      ['m1']
+    );
+    assert.equal(
+      bulkMod.filterUploadsForTable(mixedUploads, {
+        searchQuery: '',
+        contributorIdFilter: 'all',
+        statusFilter: 'all',
+        datasetFilter: 'all',
+      }).length,
+      3
+    );
+
     console.log(
       JSON.stringify(
         {
@@ -1748,6 +1810,7 @@ async function runTests() {
           corpus_quality_audit_verified: true,
           large_selection_5k_select_ms: Number(tSelectMs.toFixed(3)),
           large_selection_5k_deselect_ms: Number(tDeselectMs.toFixed(3)),
+          contributor_admin_grouping_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

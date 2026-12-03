@@ -7,8 +7,36 @@ export interface ContributorSummary {
   email: string | null;
   full_name: string | null;
   role: string;
+  is_admin?: boolean;
   upload_count: number;
   total_size_bytes: number;
+}
+
+export interface GroupedContributors {
+  regularContributors: ContributorSummary[];
+  adminContributors: ContributorSummary[];
+}
+
+export function isAdminContributor(contributor: ContributorSummary): boolean {
+  if (contributor.is_admin === true) return true;
+  return String(contributor.role || '').trim().toLowerCase() === 'admin';
+}
+
+export function groupContributorsByRole(
+  contributors: ContributorSummary[]
+): GroupedContributors {
+  const regularContributors: ContributorSummary[] = [];
+  const adminContributors: ContributorSummary[] = [];
+
+  for (const contributor of contributors) {
+    if (isAdminContributor(contributor)) {
+      adminContributors.push(contributor);
+    } else {
+      regularContributors.push(contributor);
+    }
+  }
+
+  return { regularContributors, adminContributors };
 }
 
 export interface UploadFilterCriteria {
