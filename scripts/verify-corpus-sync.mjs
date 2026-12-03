@@ -1848,6 +1848,9 @@ async function runTests() {
     assert.equal(uploadZoneSrc.includes("const DEFAULT_MODEL_VERSION = 'v1.0'"), true);
     assert.equal(uploadZoneSrc.includes('Use Sample corpus.zip'), false);
     assert.equal(uploadZoneSrc.includes('handleCreateMockZip'), false);
+    assert.equal(uploadZoneSrc.includes('Strict RLS Path'), false);
+    assert.equal(uploadZoneSrc.includes('FolderLock'), false);
+    assert.equal(uploadZoneSrc.includes('or click to select multiple files'), true);
 
     console.log(
       JSON.stringify(
