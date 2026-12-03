@@ -3,7 +3,11 @@
 -- Run this script in the Supabase SQL Editor (Dashboard > SQL Editor > New Query)
 -- ==============================================================================
 
--- 1. Profiles Table
+-- 1. Non-exposed private schema for SECURITY DEFINER helpers & Profiles Table
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
+GRANT USAGE ON SCHEMA private TO authenticated, service_role;
+
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   email TEXT,
@@ -14,11 +18,14 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Enable RLS on profiles
+-- Enable RLS & least-privilege grants on profiles
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
+GRANT ALL ON public.profiles TO service_role;
 
--- Helper to check admin role cleanly without RLS recursion
-CREATE OR REPLACE FUNCTION public.is_current_user_admin()
+-- Helper in non-exposed schema to check admin role cleanly without RLS recursion or RPC exposure
+CREATE OR REPLACE FUNCTION private.is_current_user_admin()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -28,38 +35,46 @@ AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.profiles
-    WHERE id = auth.uid()
+    WHERE id = (select auth.uid())
       AND lower(trim(role)) = 'admin'
   );
 $$;
 
+REVOKE ALL ON FUNCTION private.is_current_user_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_current_user_admin() TO authenticated, service_role;
+DROP FUNCTION IF EXISTS public.is_current_user_admin();
+
 -- Profiles Policies
 DROP POLICY IF EXISTS "Authenticated users can read profiles" ON public.profiles;
-CREATE POLICY "Authenticated users can read profiles"
+DROP POLICY IF EXISTS "Users can read own profile or admins read all" ON public.profiles;
+CREATE POLICY "Users can read own profile or admins read all"
   ON public.profiles
   FOR SELECT
   TO authenticated
-  USING (true);
+  USING (
+    (select auth.uid()) = id
+    OR (select private.is_current_user_admin())
+  );
 
 DROP POLICY IF EXISTS "Users can update own profile or admins can update any" ON public.profiles;
 DROP POLICY IF EXISTS "Users can update own non-role profile" ON public.profiles;
-CREATE POLICY "Users can update own non-role profile"
-  ON public.profiles
-  FOR UPDATE
-  TO authenticated
-  USING (auth.uid() = id)
-  WITH CHECK (
-    auth.uid() = id
-    AND role = (SELECT p.role FROM public.profiles p WHERE p.id = auth.uid())
-  );
-
 DROP POLICY IF EXISTS "Admins can update any profile" ON public.profiles;
-CREATE POLICY "Admins can update any profile"
+DROP POLICY IF EXISTS "Users update own non-role profile or admins update any" ON public.profiles;
+CREATE POLICY "Users update own non-role profile or admins update any"
   ON public.profiles
   FOR UPDATE
   TO authenticated
-  USING (public.is_current_user_admin())
-  WITH CHECK (public.is_current_user_admin());
+  USING (
+    (select auth.uid()) = id
+    OR (select private.is_current_user_admin())
+  )
+  WITH CHECK (
+    (select private.is_current_user_admin())
+    OR (
+      (select auth.uid()) = id
+      AND role = (SELECT p.role FROM public.profiles p WHERE p.id = (select auth.uid()))
+    )
+  );
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Users can insert own contributor profile" ON public.profiles;
@@ -67,7 +82,7 @@ CREATE POLICY "Users can insert own contributor profile"
   ON public.profiles
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() = id AND role = 'contributor');
+  WITH CHECK ((select auth.uid()) = id AND role = 'contributor');
 
 -- Trigger to automatically create a contributor profile record when a new user signs up
 -- Self-service signups are strictly assigned 'contributor'; admins are promoted manually in DB.
@@ -95,6 +110,9 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.handle_new_user() TO service_role;
 
 
 -- 2. Corpus Uploads Table
@@ -130,12 +148,24 @@ ALTER TABLE public.corpus_uploads
 ALTER TABLE public.corpus_uploads
   ADD CONSTRAINT chk_corpus_max_size_500kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 512000);
 
+ALTER TABLE public.corpus_uploads
+  DROP CONSTRAINT IF EXISTS chk_corpus_uploads_storage_path_owner_zip;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_uploads_storage_path_owner_zip CHECK (
+    lower(split_part(storage_path, '/', 1)) = lower(uploaded_by::text)
+    AND storage_path !~ '(^|/)\.\.(/|$)'
+    AND lower(storage_path) LIKE '%.zip'
+    AND lower(original_filename) LIKE '%.zip'
+  );
+
 CREATE TABLE IF NOT EXISTS public.schema_migrations (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.schema_migrations FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.schema_migrations TO service_role;
 
 DO $$
 DECLARE
@@ -356,25 +386,43 @@ $$;
 REVOKE ALL ON FUNCTION public.repair_corpus_upload_sequences() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.repair_corpus_upload_sequences() TO service_role;
 
+DROP TRIGGER IF EXISTS trg_assign_corpus_serial ON public.corpus_uploads;
+DROP FUNCTION IF EXISTS public.assign_corpus_serial();
+
 DROP TRIGGER IF EXISTS trg_assign_corpus_upload_serial ON public.corpus_uploads;
 CREATE TRIGGER trg_assign_corpus_upload_serial
   BEFORE INSERT OR UPDATE ON public.corpus_uploads
   FOR EACH ROW EXECUTE FUNCTION public.assign_corpus_upload_serial();
 
+REVOKE ALL ON FUNCTION public.assign_corpus_upload_serial() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.assign_corpus_upload_serial() TO service_role;
+
 -- Indices for performance
-CREATE INDEX IF NOT EXISTS idx_corpus_uploads_uploaded_by ON public.corpus_uploads(uploaded_by);
+DROP INDEX IF EXISTS public.idx_corpus_uploads_uploaded_by;
+DROP INDEX IF EXISTS public.uq_corpus_uploads_original_filename_ci;
+DROP INDEX IF EXISTS public.idx_corpus_uploads_sha256;
+DROP INDEX IF EXISTS public.idx_corpus_uploads_published_seq;
+
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_batch_id
+  ON public.corpus_uploads(batch_id);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_uploaded_by_created_at
+  ON public.corpus_uploads(uploaded_by, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_created_at ON public.corpus_uploads(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
-  ON public.corpus_uploads(corpus_seq ASC)
+  ON public.corpus_uploads(corpus_seq ASC, created_at ASC, id ASC)
+  WHERE corpus_seq IS NOT NULL AND status <> 'failed';
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_dataset_published_seq
+  ON public.corpus_uploads(dataset_name, corpus_seq ASC)
   WHERE corpus_seq IS NOT NULL AND status <> 'failed';
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
-DROP INDEX IF EXISTS public.uq_corpus_uploads_original_filename_ci;
-CREATE INDEX IF NOT EXISTS idx_corpus_uploads_sha256
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_active_sha256
   ON public.corpus_uploads(sha256)
-  WHERE sha256 IS NOT NULL;
+  WHERE sha256 IS NOT NULL AND status <> 'failed';
 
--- Ensure authenticated role has table privileges on corpus_uploads (RLS governs row access)
+-- Ensure least-privilege grants on corpus_uploads (RLS governs row access)
+REVOKE ALL ON public.corpus_uploads FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.corpus_uploads TO authenticated;
+GRANT ALL ON public.corpus_uploads TO service_role;
 
 -- Enable RLS on corpus_uploads
 ALTER TABLE public.corpus_uploads ENABLE ROW LEVEL SECURITY;
@@ -414,34 +462,33 @@ CREATE POLICY "Contributors see own uploads and Admins see all"
   FOR SELECT
   TO authenticated
   USING (
-    uploaded_by = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    uploaded_by = (select auth.uid())
+    OR (select private.is_current_user_admin())
   );
 
--- Insert: Contributors can only insert uploads where uploaded_by = auth.uid()
+-- Insert: Contributors can only insert uploads inside their own .zip storage path
 DROP POLICY IF EXISTS "Contributors can insert their own uploads" ON public.corpus_uploads;
 CREATE POLICY "Contributors can insert their own uploads"
   ON public.corpus_uploads
   FOR INSERT
   TO authenticated
   WITH CHECK (
-    uploaded_by = auth.uid()
+    uploaded_by = (select auth.uid())
+    AND lower(split_part(storage_path, '/', 1)) = lower((select auth.uid())::text)
+    AND storage_path !~ '(^|/)\.\.(/|$)'
+    AND lower(storage_path) LIKE '%.zip'
+    AND lower(original_filename) LIKE '%.zip'
   );
 
--- Update: Contributors can update their own uploads; Admins can update any
+-- Update: Admins only (prevents contributors from tampering with storage_path, sha256, or status)
 DROP POLICY IF EXISTS "Contributors can update own uploads and Admins can update any" ON public.corpus_uploads;
-CREATE POLICY "Contributors can update own uploads and Admins can update any"
+DROP POLICY IF EXISTS "Admins can update uploads" ON public.corpus_uploads;
+CREATE POLICY "Admins can update uploads"
   ON public.corpus_uploads
   FOR UPDATE
   TO authenticated
-  USING (
-    uploaded_by = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
-  )
-  WITH CHECK (
-    uploaded_by = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
-  );
+  USING ((select private.is_current_user_admin()))
+  WITH CHECK ((select private.is_current_user_admin()));
 
 -- Delete: Admins or uploader can delete
 DROP POLICY IF EXISTS "Contributors or Admins can delete uploads" ON public.corpus_uploads;
@@ -450,8 +497,8 @@ CREATE POLICY "Contributors or Admins can delete uploads"
   FOR DELETE
   TO authenticated
   USING (
-    uploaded_by = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    uploaded_by = (select auth.uid())
+    OR (select private.is_current_user_admin())
   );
 
 
@@ -472,7 +519,7 @@ SET
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:
--- Upload policy: allows any authenticated contributor/admin to upload inside their own user_id folder
+-- Upload policy: allows any authenticated contributor/admin to upload .zip files inside their own user_id folder
 DROP POLICY IF EXISTS "Allow authenticated uploads to user folder" ON storage.objects;
 CREATE POLICY "Allow authenticated uploads to user folder"
   ON storage.objects
@@ -480,7 +527,9 @@ CREATE POLICY "Allow authenticated uploads to user folder"
   TO authenticated
   WITH CHECK (
     bucket_id = 'corpus-archives'
-    AND lower((storage.foldername(name))[1]) = lower(auth.uid()::text)
+    AND lower((storage.foldername(name))[1]) = lower((select auth.uid())::text)
+    AND name !~ '(^|/)\.\.(/|$)'
+    AND lower(name) LIKE '%.zip'
   );
 
 -- Download/Read policy: uploader can read/download their files; Admins can read/download all
@@ -492,8 +541,8 @@ CREATE POLICY "Allow user to read own archives or admin to read all"
   USING (
     bucket_id = 'corpus-archives'
     AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+      lower((storage.foldername(name))[1]) = lower((select auth.uid())::text)
+      OR (select private.is_current_user_admin())
     )
   );
 
@@ -506,8 +555,8 @@ CREATE POLICY "Allow user or admin to delete objects"
   USING (
     bucket_id = 'corpus-archives'
     AND (
-      (storage.foldername(name))[1] = auth.uid()::text
-      OR EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+      lower((storage.foldername(name))[1]) = lower((select auth.uid())::text)
+      OR (select private.is_current_user_admin())
     )
   );
 
@@ -539,12 +588,16 @@ CREATE TABLE IF NOT EXISTS public.cli_api_keys (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_cli_api_keys_key_hash ON public.cli_api_keys(key_hash);
+DROP INDEX IF EXISTS public.idx_cli_api_keys_key_hash;
 CREATE INDEX IF NOT EXISTS idx_cli_api_keys_is_active ON public.cli_api_keys(is_active);
 CREATE INDEX IF NOT EXISTS idx_cli_api_keys_created_by ON public.cli_api_keys(created_by);
 
--- Ensure authenticated role has table privileges (RLS restricts actual rows to admins)
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.cli_api_keys TO authenticated;
+-- Least-privilege grants: authenticated reads ONLY non-secret CLI key columns (never key_hash)
+REVOKE ALL ON public.cli_api_keys FROM PUBLIC, anon, authenticated;
+GRANT SELECT (id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at)
+  ON public.cli_api_keys TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.cli_api_keys TO authenticated;
+GRANT ALL ON public.cli_api_keys TO service_role;
 
 ALTER TABLE public.cli_api_keys ENABLE ROW LEVEL SECURITY;
 
@@ -555,12 +608,7 @@ CREATE POLICY "Admins can read CLI API keys"
   ON public.cli_api_keys
   FOR SELECT
   TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.profiles
-      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
-    )
-  );
+  USING ((select private.is_current_user_admin()));
 
 DROP POLICY IF EXISTS "Admins can create CLI API keys" ON public.cli_api_keys;
 CREATE POLICY "Admins can create CLI API keys"
@@ -568,11 +616,8 @@ CREATE POLICY "Admins can create CLI API keys"
   FOR INSERT
   TO authenticated
   WITH CHECK (
-    created_by = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.profiles
-      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
-    )
+    created_by = (select auth.uid())
+    AND (select private.is_current_user_admin())
   );
 
 DROP POLICY IF EXISTS "Admins can update CLI API keys" ON public.cli_api_keys;
@@ -581,18 +626,12 @@ CREATE POLICY "Admins can update CLI API keys"
   FOR UPDATE
   TO authenticated
   USING (
-    created_by = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.profiles
-      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
-    )
+    created_by = (select auth.uid())
+    AND (select private.is_current_user_admin())
   )
   WITH CHECK (
-    created_by = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.profiles
-      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
-    )
+    created_by = (select auth.uid())
+    AND (select private.is_current_user_admin())
   );
 
 DROP POLICY IF EXISTS "Admins can delete CLI API keys" ON public.cli_api_keys;
@@ -601,11 +640,8 @@ CREATE POLICY "Admins can delete CLI API keys"
   FOR DELETE
   TO authenticated
   USING (
-    created_by = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.profiles
-      WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
-    )
+    created_by = (select auth.uid())
+    AND (select private.is_current_user_admin())
   );
 
 -- Owner-scoped encrypted secret vault for CLI key re-copy (service_role only; never exposed via PostgREST)
@@ -654,6 +690,11 @@ CREATE TABLE IF NOT EXISTS public.corpus_staging (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE public.corpus_staging ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_staging FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_staging TO service_role;
+CREATE INDEX IF NOT EXISTS idx_corpus_staging_uploaded_by
+  ON public.corpus_staging(uploaded_by)
+  WHERE uploaded_by IS NOT NULL;
 
 -- Editorial/operator configurable coverage goals
 CREATE TABLE IF NOT EXISTS public.corpus_coverage_targets (
@@ -663,7 +704,9 @@ CREATE TABLE IF NOT EXISTS public.corpus_coverage_targets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-GRANT SELECT ON public.corpus_coverage_targets TO authenticated;
+REVOKE ALL ON public.corpus_coverage_targets FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.corpus_coverage_targets TO authenticated;
+GRANT ALL ON public.corpus_coverage_targets TO service_role;
 ALTER TABLE public.corpus_coverage_targets ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Authenticated users can read coverage targets" ON public.corpus_coverage_targets;
@@ -671,10 +714,19 @@ CREATE POLICY "Authenticated users can read coverage targets"
   ON public.corpus_coverage_targets FOR SELECT TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "Admins manage coverage targets" ON public.corpus_coverage_targets;
-CREATE POLICY "Admins manage coverage targets"
-  ON public.corpus_coverage_targets FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(trim(role)) = 'admin'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND lower(trim(role)) = 'admin'));
+DROP POLICY IF EXISTS "Admins insert coverage targets" ON public.corpus_coverage_targets;
+DROP POLICY IF EXISTS "Admins update coverage targets" ON public.corpus_coverage_targets;
+DROP POLICY IF EXISTS "Admins delete coverage targets" ON public.corpus_coverage_targets;
+CREATE POLICY "Admins insert coverage targets"
+  ON public.corpus_coverage_targets FOR INSERT TO authenticated
+  WITH CHECK ((select private.is_current_user_admin()));
+CREATE POLICY "Admins update coverage targets"
+  ON public.corpus_coverage_targets FOR UPDATE TO authenticated
+  USING ((select private.is_current_user_admin()))
+  WITH CHECK ((select private.is_current_user_admin()));
+CREATE POLICY "Admins delete coverage targets"
+  ON public.corpus_coverage_targets FOR DELETE TO authenticated
+  USING ((select private.is_current_user_admin()));
 
 -- Seed default illustrative policy targets once (minimum 1 primary per track x language x difficulty)
 INSERT INTO public.corpus_coverage_targets (id, where_clause, min_roots)
@@ -711,6 +763,8 @@ CREATE TABLE IF NOT EXISTS public.corpus_index_batches (
   reconciled_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE public.corpus_index_batches ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_index_batches FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_index_batches TO service_role;
 
 -- Persistent indexed primary + linked cases
 CREATE TABLE IF NOT EXISTS public.corpus_index_cases (
@@ -736,6 +790,8 @@ CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_norm ON public.corpus_index_ca
 CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_batch ON public.corpus_index_cases(batch_id);
 CREATE INDEX IF NOT EXISTS idx_corpus_index_cases_root ON public.corpus_index_cases(is_root);
 ALTER TABLE public.corpus_index_cases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_index_cases FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_index_cases TO service_role;
 
 -- Inverted sketch keys for scalable near-duplicate lookup
 CREATE TABLE IF NOT EXISTS public.corpus_index_keys (
@@ -745,6 +801,8 @@ CREATE TABLE IF NOT EXISTS public.corpus_index_keys (
 );
 CREATE INDEX IF NOT EXISTS idx_corpus_index_keys_key ON public.corpus_index_keys(key);
 ALTER TABLE public.corpus_index_keys ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_index_keys FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_index_keys TO service_role;
 
 -- Deterministic EXTRACT / TRACE role target registry
 CREATE TABLE IF NOT EXISTS public.corpus_role_targets (
@@ -758,6 +816,8 @@ CREATE TABLE IF NOT EXISTS public.corpus_role_targets (
 );
 CREATE INDEX IF NOT EXISTS idx_corpus_role_targets_input ON public.corpus_role_targets(input_sha256);
 ALTER TABLE public.corpus_role_targets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_role_targets FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_role_targets TO service_role;
 
 -- Index reconciliation health & storage audit state
 CREATE TABLE IF NOT EXISTS public.corpus_reconciliation_state (
@@ -772,6 +832,8 @@ CREATE TABLE IF NOT EXISTS public.corpus_reconciliation_state (
   audit_summary JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 ALTER TABLE public.corpus_reconciliation_state ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_reconciliation_state FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_reconciliation_state TO service_role;
 
 INSERT INTO public.corpus_reconciliation_state (id, index_status, last_reconciled_at)
 VALUES ('primary', 'ready', now())
@@ -789,6 +851,8 @@ CREATE TABLE IF NOT EXISTS public.corpus_intake_events (
 );
 CREATE INDEX IF NOT EXISTS idx_corpus_intake_events_batch ON public.corpus_intake_events(batch_id);
 ALTER TABLE public.corpus_intake_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.corpus_intake_events FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.corpus_intake_events TO service_role;
 
 -- Concurrency-safe, idempotent admission commit RPC (called by service_role Edge Function)
 CREATE OR REPLACE FUNCTION public.commit_screened_corpus_batch(p_payload JSONB)
@@ -1061,6 +1125,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.commit_screened_corpus_batch(JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.commit_screened_corpus_batch(JSONB) TO service_role;
+
 -- Rollback helper if object upload to corpus-archives is interrupted after reservation
 CREATE OR REPLACE FUNCTION public.rollback_interrupted_corpus_commit(p_batch_id TEXT, p_upload_id UUID DEFAULT NULL)
 RETURNS VOID
@@ -1078,6 +1145,9 @@ BEGIN
   VALUES (p_batch_id, 'publish_rolled_back', jsonb_build_object('upload_id', p_upload_id));
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.rollback_interrupted_corpus_commit(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rollback_interrupted_corpus_commit(TEXT, UUID) TO service_role;
 
 -- Service-role RPC comparing storage.objects ('corpus-archives') vs public.corpus_uploads vs public.corpus_index_batches
 CREATE OR REPLACE FUNCTION public.get_corpus_storage_audit()
@@ -1363,3 +1433,44 @@ $$;
 
 REVOKE ALL ON FUNCTION public.delete_corpus_uploads_batch(UUID[], UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_corpus_uploads_batch(UUID[], UUID) TO service_role;
+
+-- Single-pass SQL aggregation RPC for corpus-api /stats (service_role only)
+CREATE OR REPLACE FUNCTION public.get_corpus_upload_stats(p_dataset_name TEXT DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH scoped AS (
+    SELECT corpus_seq, file_size_bytes, sha256, status
+    FROM public.corpus_uploads
+    WHERE p_dataset_name IS NULL OR dataset_name = p_dataset_name
+  ),
+  published AS (
+    SELECT corpus_seq, file_size_bytes, sha256
+    FROM scoped
+    WHERE status <> 'failed'
+  )
+  SELECT jsonb_build_object(
+    'total_count', (SELECT COUNT(*)::BIGINT FROM published),
+    'failed_count', (SELECT COUNT(*)::BIGINT FROM scoped WHERE status = 'failed'),
+    'indexed_seq_count', (SELECT COUNT(*)::BIGINT FROM published WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1),
+    'duplicate_seq_count', COALESCE((
+      SELECT SUM(cnt - 1)::BIGINT
+      FROM (
+        SELECT COUNT(*) AS cnt
+        FROM published
+        WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1
+        GROUP BY corpus_seq
+        HAVING COUNT(*) > 1
+      ) dups
+    ), 0),
+    'missing_sha256_count', (SELECT COUNT(*)::BIGINT FROM published WHERE sha256 IS NULL OR length(sha256) <> 64),
+    'highest_corpus_seq', (SELECT MAX(corpus_seq) FROM published WHERE corpus_seq IS NOT NULL AND corpus_seq >= 1),
+    'total_size_bytes', COALESCE((SELECT SUM(GREATEST(file_size_bytes, 0))::BIGINT FROM published), 0)
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.get_corpus_upload_stats(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_corpus_upload_stats(TEXT) TO service_role;

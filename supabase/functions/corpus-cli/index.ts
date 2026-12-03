@@ -31,6 +31,18 @@ async function sha256Hex(rawKey: string): Promise<string> {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CORPUS_UPLOAD_SELECT_FIELDS =
+  'id, corpus_seq, batch_id, storage_path, sha256, original_filename, dataset_name, model_version, file_size_bytes, status, created_at';
+
+function isSafeStoragePath(storagePath: unknown): storagePath is string {
+  if (typeof storagePath !== 'string') return false;
+  const trimmed = storagePath.trim();
+  if (!trimmed || trimmed.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(trimmed)) {
+    return false;
+  }
+  return trimmed.includes('/') && trimmed.toLowerCase().endsWith('.zip');
+}
+
 function formatSerialFilename(seq: number | null | undefined): string | null {
   if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) {
     return null;
@@ -207,6 +219,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'CLI API key has expired' }, 401);
     }
 
+    const { data: ownerProfile, error: profileError } = await supabaseAdmin
+      .from('profiles')
+      .select('id, role')
+      .eq('id', keyRecord.created_by)
+      .maybeSingle();
+
+    if (profileError) {
+      console.error('[corpus-cli] Owner profile lookup error:', profileError);
+      return jsonResponse({ error: 'Failed to verify CLI key permissions.' }, 500);
+    }
+    if (String(ownerProfile?.role || '').trim().toLowerCase() !== 'admin') {
+      return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin role.' }, 403);
+    }
+
     // Update last_used_at without blocking on non-critical tracking failures
     await supabaseAdmin
       .from('cli_api_keys')
@@ -296,7 +322,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('*')
+        .select(CORPUS_UPLOAD_SELECT_FIELDS)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -377,14 +403,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     let archiveQuery = supabaseAdmin
       .from('corpus_uploads')
-      .select('*')
+      .select(CORPUS_UPLOAD_SELECT_FIELDS)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1);
 
     if (action === 'download') {
-      if (!batchId) {
-        return jsonResponse({ error: 'batch_id is required for action=download' }, 400);
+      if (!batchId || !UUID_REGEX.test(batchId)) {
+        return jsonResponse({ error: 'Valid UUID batch_id is required for action=download' }, 400);
       }
       archiveQuery = archiveQuery.eq('batch_id', batchId);
     } else if (action === 'latest') {
@@ -405,10 +431,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const { data: archive, error: archiveError } = await archiveQuery.maybeSingle();
     if (archiveError) {
-      return jsonResponse({ error: archiveError.message }, 500);
+      console.error('[corpus-cli] Archive query error:', archiveError);
+      return jsonResponse({ error: 'Failed to retrieve archive metadata.' }, 500);
     }
     if (!archive) {
       return jsonResponse({ error: 'No matching corpus archive found' }, 404);
+    }
+    if (!isSafeStoragePath(archive.storage_path)) {
+      return jsonResponse({ error: 'Invalid archive storage reference.' }, 500);
     }
 
     const resolvedSeq = typeof archive.corpus_seq === 'number' ? archive.corpus_seq : null;
@@ -452,13 +482,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
             code: 'storage_object_not_found',
             corpus_seq: resolvedSeq,
             batch_id: archive.batch_id,
-            storage_path: archive.storage_path,
-            details: errMsg,
           },
           404
         );
       }
-      return jsonResponse({ error: errMsg }, 500);
+      console.error('[corpus-cli] Failed to generate signed URL:', errMsg);
+      return jsonResponse({ error: 'Failed to generate signed download URL.' }, 500);
     }
 
     return jsonResponse({
@@ -476,7 +505,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       download_url: signedData.signedUrl,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unexpected server error';
-    return jsonResponse({ error: message }, 500);
+    console.error('[corpus-cli] Unexpected error:', err);
+    return jsonResponse({ error: 'Unexpected server error' }, 500);
   }
 });

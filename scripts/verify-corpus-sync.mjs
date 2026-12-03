@@ -1972,6 +1972,86 @@ async function runTests() {
     assert.equal(schemaSrc.includes('is_current_user_admin'), true);
     assert.equal(schemaSrc.includes('role = public.profiles.role'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 21: Security Hardening & DB Query Optimization Contracts
+    // ------------------------------------------------------------------
+    const storageDeleteAttempts = [];
+    const spoofingAdapter = {
+      async fetchTargetUploads() {
+        return [
+          {
+            id: '11111111-1111-4111-8111-111111111199',
+            uploaded_by: contribA,
+            storage_path: `${contribB}/secret_victim.zip`,
+          },
+          {
+            id: '11111111-1111-4111-8111-111111111198',
+            uploaded_by: contribA,
+            storage_path: `${contribA}/../${contribB}/escape.zip`,
+          },
+        ];
+      },
+      async removeStorageObjects(paths) {
+        storageDeleteAttempts.push(...paths);
+        return { removedCount: paths.length, error: null };
+      },
+      async deleteDbUploads() {
+        return { deletedIds: [], dbDeletedCount: 0, indexBatchesDeletedCount: 0 };
+      },
+    };
+    const spoofedDel = await deleteMod.runBatchDeleteUploads(spoofingAdapter, {
+      uploadIds: [
+        '11111111-1111-4111-8111-111111111199',
+        '11111111-1111-4111-8111-111111111198',
+      ],
+      callerUserId: contribA,
+      isAdmin: false,
+    });
+    assert.equal(storageDeleteAttempts.length, 0);
+    assert.equal(spoofedDel.body.ok, false);
+    assert.equal(spoofedDel.body.failedIds.length, 2);
+
+    const migrationSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261203173500_security_and_query_hardening.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [schemaSrc, migrationSrc]) {
+      assert.equal(sqlDoc.includes('private.is_current_user_admin()'), true);
+      assert.equal(sqlDoc.includes('chk_corpus_uploads_storage_path_owner_zip'), true);
+      assert.equal(sqlDoc.includes('get_corpus_upload_stats'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_batch_id'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_uploaded_by_created_at'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_dataset_published_seq'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_active_sha256'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_staging_uploaded_by'), true);
+      assert.equal(sqlDoc.includes('commit_screened_corpus_batch'), true);
+      assert.equal(sqlDoc.includes('rollback_interrupted_corpus_commit'), true);
+    }
+
+    const corpusCliSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-cli/index.ts'),
+      'utf8'
+    );
+    assert.equal(corpusCliSrc.includes('FROM') || corpusCliSrc.includes(".from('profiles')"), true);
+    assert.equal(corpusCliSrc.includes("role || '').trim().toLowerCase() !== 'admin'"), true);
+    assert.equal(corpusCliSrc.includes(".select('*')"), false);
+    assert.equal(corpusCliSrc.includes('storage_path: archive.storage_path'), false);
+
+    const corpusApiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-api/index.ts'),
+      'utf8'
+    );
+    assert.equal(corpusApiSrc.includes('get_corpus_upload_stats'), true);
+    assert.equal(corpusApiSrc.includes(".from('corpus_uploads')\n        .select('*')"), false);
+    assert.equal(corpusApiSrc.includes('storage_path: archive.storage_path'), false);
+
+    const corpusUploadSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
+      'utf8'
+    );
+    assert.equal(corpusUploadSrc.includes('SAFE_BATCH_ID_REGEX'), true);
+    assert.equal(corpusUploadSrc.includes('Only .zip corpus archives are accepted.'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -1996,6 +2076,7 @@ async function runTests() {
           contributor_admin_grouping_verified: true,
           mobile_upload_memory_snapshot_verified: true,
           contributor_default_signup_and_password_reset_verified: true,
+          security_and_query_hardening_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

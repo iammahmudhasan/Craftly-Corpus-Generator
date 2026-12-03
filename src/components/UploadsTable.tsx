@@ -448,7 +448,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       while (true) {
         let query = supabase
           .from('corpus_uploads')
-          .select('*')
+          .select(
+            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, created_at, updated_at'
+          )
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
 
@@ -513,7 +515,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             const idChunk = uniqueUserIds.slice(i, i + 200);
             const { data: profilesData } = await supabase
               .from('profiles')
-              .select('*')
+              .select('id, email, full_name, role')
               .in('id', idChunk);
 
             if (profilesData) {
@@ -601,10 +603,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   }, [fetchUploads, refreshTrigger]);
 
   const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const safeFilename = (filename || 'corpus.zip')
+      .replace(/[/\\]/g, '_')
+      .replace(/[^a-zA-Z0-9._-]/g, '_');
     const blobUrl = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = blobUrl;
-    link.download = filename;
+    link.download = safeFilename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -618,6 +623,14 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       setErrorMessage(null);
 
       try {
+        if (
+          !storagePath ||
+          /(^|\/)\.\.(\/|$)/.test(storagePath) ||
+          (!isAdmin && user && !storagePath.toLowerCase().startsWith(`${user.id.toLowerCase()}/`))
+        ) {
+          throw new Error('Blocked unsafe or unauthorized archive path.');
+        }
+
         const { data, error } = await supabase.storage
           .from(BUCKET_NAME)
           .createSignedUrl(storagePath, 60);
@@ -643,7 +656,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         setDownloadingId(null);
       }
     },
-    []
+    [isAdmin, user]
   );
 
   const handleCancelDownloadAll = () => {

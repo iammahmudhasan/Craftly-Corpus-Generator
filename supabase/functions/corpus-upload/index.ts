@@ -59,6 +59,7 @@ function formatSerialFilename(seq: number | null | undefined): string | null {
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_BATCH_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 async function authenticateCaller(
   req: Request,
@@ -80,7 +81,10 @@ async function authenticateCaller(
       .eq('key_hash', keyHash)
       .maybeSingle();
 
-    if (keyErr) return jsonResponse({ error: keyErr.message }, 500);
+    if (keyErr) {
+      console.error('[corpus-upload] CLI key lookup error:', keyErr);
+      return jsonResponse({ error: 'Failed to authenticate CLI key.' }, 500);
+    }
     if (!keyRow || !keyRow.is_active) {
       return jsonResponse({ error: 'Unauthorized or revoked CLI API key.' }, 401);
     }
@@ -930,8 +934,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
           cursor: reconcileCursor,
           offset: Number.isInteger(reconcileOffset) && reconcileOffset >= 0 ? reconcileOffset : 0,
         });
-      } else {
+      } else if (caller.isAdmin) {
         await auditStorageAndIndexReadOnly(supabaseAdmin);
+      } else {
+        // Prevent unprivileged contributor GET polling from forcing full-bucket/table scans
+        const { data: recMeta } = await supabaseAdmin
+          .from('corpus_reconciliation_state')
+          .select('last_reconciled_at')
+          .eq('id', 'primary')
+          .maybeSingle();
+        const lastMs = recMeta?.last_reconciled_at ? Date.parse(recMeta.last_reconciled_at) : NaN;
+        if (!Number.isFinite(lastMs) || Date.now() - lastMs > 5 * 60_000) {
+          await auditStorageAndIndexReadOnly(supabaseAdmin);
+        }
       }
 
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '12') || 12, 1), 200);
@@ -1235,6 +1250,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
+    originalFilename = originalFilename.trim().slice(0, 180) || 'corpus.zip';
+    datasetName = datasetName.trim().slice(0, 80) || 'default-corpus';
+    modelVersion = modelVersion.trim().slice(0, 40) || 'v1.0';
+    if (!originalFilename.toLowerCase().endsWith('.zip')) {
+      return jsonResponse(
+        { code: 'invalid_extension', error: 'Only .zip corpus archives are accepted.', training_authorized: false },
+        400
+      );
+    }
+
     if (rawBytes.length === 0) {
       return jsonResponse(
         { code: 'zip_body_required', error: 'Send one nonempty application/zip archive.', training_authorized: false },
@@ -1322,13 +1347,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ),
     ]);
 
-    // Check fast idempotent replay before similarity checks
-    const { data: existingBatch } = await supabaseAdmin
-      .from('corpus_index_batches')
-      .select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq')
-      .or(`batch_id.eq.${JSON.stringify(screened.batch_id)},source_sha256.eq.${JSON.stringify(screened.source_sha256)}`)
-      .eq('indexed_active', true)
-      .maybeSingle();
+    // Check fast idempotent replay before similarity checks using safe parameterized queries
+    if (!SAFE_BATCH_ID_REGEX.test(screened.batch_id)) {
+      return jsonResponse(
+        {
+          code: 'invalid_archive',
+          decision: 'REVIEW',
+          message: 'Manifest batch_id contains invalid characters.',
+          training_authorized: false,
+        },
+        422
+      );
+    }
+    const [{ data: existingByBatchId }, { data: existingBySha }] = await Promise.all([
+      supabaseAdmin
+        .from('corpus_index_batches')
+        .select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq')
+        .eq('batch_id', screened.batch_id)
+        .eq('indexed_active', true)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('corpus_index_batches')
+        .select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq')
+        .eq('source_sha256', screened.source_sha256)
+        .eq('indexed_active', true)
+        .maybeSingle(),
+    ]);
+    const existingBatch = existingByBatchId ?? existingBySha;
 
     if (existingBatch) {
       if (
@@ -1441,7 +1486,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .from('corpus-staging')
       .upload(candStagePath, screened.repaired_bytes, { contentType: 'application/zip', upsert: false });
 
-    const sanitizedName = originalFilename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const sanitizedBase = originalFilename.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.+/g, '.');
+    const sanitizedName = sanitizedBase.toLowerCase().endsWith('.zip')
+      ? sanitizedBase
+      : `${sanitizedBase}.zip`;
     const publishedStoragePath = `${caller.userId}/${Date.now()}_${sanitizedName}`;
     const uploadBatchUuid = UUID_REGEX.test(screened.batch_id)
       ? screened.batch_id
@@ -1500,7 +1548,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (rpcError || !rpcResult) {
-      return jsonResponse({ error: rpcError?.message || 'Atomic commit failed' }, 500);
+      console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
+      return jsonResponse({ error: 'Atomic commit failed' }, 500);
     }
 
     if (!rpcResult.ok) {
@@ -1572,7 +1621,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       201
     );
   } catch (err) {
-    const message = err instanceof IntakeError || err instanceof Error ? err.message : 'Unexpected server error';
-    return jsonResponse({ error: message, training_authorized: false }, 500);
+    if (err instanceof IntakeError) {
+      return jsonResponse({ error: err.message, training_authorized: false }, 400);
+    }
+    console.error('[corpus-upload] Unexpected error:', err);
+    return jsonResponse({ error: 'Unexpected server error', training_authorized: false }, 500);
   }
 });

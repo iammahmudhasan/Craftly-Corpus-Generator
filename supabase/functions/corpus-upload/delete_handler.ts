@@ -133,8 +133,17 @@ export async function runBatchDeleteUploads(
   const rowsWithPath: DeleteTargetRow[] = [];
   for (const row of authorizedRows) {
     const cleanPath = typeof row.storage_path === 'string' ? row.storage_path.trim() : '';
+    const hasTraversal = /(^|\/)\.\.(\/|$)/.test(cleanPath);
+    const ownedPathPrefix = `${params.callerUserId.toLowerCase()}/`;
+    const isOwnerScopedPath = cleanPath.toLowerCase().startsWith(ownedPathPrefix);
     if (!cleanPath) {
       dbDeletableIds.push(row.id);
+    } else if (hasTraversal || (!params.isAdmin && !isOwnerScopedPath)) {
+      failedIds.push(row.id);
+      errors.push({
+        id: row.id,
+        reason: 'Forbidden: storage path violates caller ownership or path safety rules.',
+      });
     } else {
       rowsWithPath.push({ ...row, storage_path: cleanPath });
     }

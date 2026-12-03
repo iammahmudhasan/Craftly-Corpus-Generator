@@ -13,6 +13,18 @@ const corsHeaders: Record<string, string> = {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CORPUS_UPLOAD_SELECT_FIELDS =
+  'id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, dataset_name, model_version, file_size_bytes, sha256, status, created_at';
+
+function isSafeStoragePath(storagePath: unknown): storagePath is string {
+  if (typeof storagePath !== 'string') return false;
+  const trimmed = storagePath.trim();
+  if (!trimmed || trimmed.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(trimmed)) {
+    return false;
+  }
+  return trimmed.includes('/') && trimmed.toLowerCase().endsWith('.zip');
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
@@ -466,72 +478,112 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    // Aggregate stats
+    // Aggregate stats (prefer single-pass SQL RPC to avoid O(N) Edge JS row pagination)
     if (subPath === '/stats' || (!subPath && actionParam === 'stats')) {
       let totalCount = 0;
       let indexedSeqCount = 0;
       let missingSha256Count = 0;
       let highestCorpusSeq: number | null = null;
       let totalSizeBytes = 0;
-      const seqSeen = new Map<number, number>();
-      const pageSize = 1000;
-      let from = 0;
+      let duplicateSeqCount = 0;
+      let failedCount = 0;
+      let usedStatsRpc = false;
 
-      while (true) {
-        let statsQuery = supabaseAdmin
-          .from('corpus_uploads')
-          .select('corpus_seq, file_size_bytes, sha256')
-          .neq('status', 'failed')
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .range(from, from + pageSize - 1);
-
-        if (datasetName) {
-          statsQuery = statsQuery.eq('dataset_name', datasetName);
+      try {
+        const { data: rpcStats, error: rpcStatsErr } = await supabaseAdmin.rpc(
+          'get_corpus_upload_stats',
+          { p_dataset_name: datasetName || null }
+        );
+        if (!rpcStatsErr && rpcStats && typeof rpcStats === 'object') {
+          const s = rpcStats as {
+            total_count?: number;
+            failed_count?: number;
+            indexed_seq_count?: number;
+            duplicate_seq_count?: number;
+            missing_sha256_count?: number;
+            highest_corpus_seq?: number | null;
+            total_size_bytes?: number;
+          };
+          totalCount = Number(s.total_count ?? 0);
+          failedCount = Number(s.failed_count ?? 0);
+          indexedSeqCount = Number(s.indexed_seq_count ?? 0);
+          duplicateSeqCount = Number(s.duplicate_seq_count ?? 0);
+          missingSha256Count = Number(s.missing_sha256_count ?? 0);
+          highestCorpusSeq =
+            typeof s.highest_corpus_seq === 'number' ? s.highest_corpus_seq : null;
+          totalSizeBytes = Number(s.total_size_bytes ?? 0);
+          usedStatsRpc = true;
         }
+      } catch {
+        // Fallback below if RPC is not installed yet
+      }
 
-        const { data: batch, error: statsError } = await statsQuery;
-        if (statsError) {
-          return jsonResponse({ error: statsError.message }, 500);
-        }
+      if (!usedStatsRpc) {
+        const seqSeen = new Map<number, number>();
+        const pageSize = 1000;
+        let from = 0;
 
-        const rows = (batch ?? []) as {
-          corpus_seq: number | null;
-          file_size_bytes: number | null;
-          sha256?: string | null;
-        }[];
-        for (const row of rows) {
-          totalCount += 1;
-          if (typeof row.file_size_bytes === 'number' && row.file_size_bytes > 0) {
-            totalSizeBytes += row.file_size_bytes;
+        while (true) {
+          let statsQuery = supabaseAdmin
+            .from('corpus_uploads')
+            .select('corpus_seq, file_size_bytes, sha256')
+            .neq('status', 'failed')
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, from + pageSize - 1);
+
+          if (datasetName) {
+            statsQuery = statsQuery.eq('dataset_name', datasetName);
           }
-          if (typeof row.corpus_seq === 'number' && row.corpus_seq >= 1) {
-            indexedSeqCount += 1;
-            seqSeen.set(row.corpus_seq, (seqSeen.get(row.corpus_seq) || 0) + 1);
-            if (highestCorpusSeq === null || row.corpus_seq > highestCorpusSeq) {
-              highestCorpusSeq = row.corpus_seq;
+
+          const { data: batch, error: statsError } = await statsQuery;
+          if (statsError) {
+            console.error('[corpus-api] Stats query error:', statsError);
+            return jsonResponse({ error: 'Failed to aggregate corpus statistics.' }, 500);
+          }
+
+          const rows = (batch ?? []) as {
+            corpus_seq: number | null;
+            file_size_bytes: number | null;
+            sha256?: string | null;
+          }[];
+          for (const row of rows) {
+            totalCount += 1;
+            if (typeof row.file_size_bytes === 'number' && row.file_size_bytes > 0) {
+              totalSizeBytes += row.file_size_bytes;
+            }
+            if (typeof row.corpus_seq === 'number' && row.corpus_seq >= 1) {
+              indexedSeqCount += 1;
+              seqSeen.set(row.corpus_seq, (seqSeen.get(row.corpus_seq) || 0) + 1);
+              if (highestCorpusSeq === null || row.corpus_seq > highestCorpusSeq) {
+                highestCorpusSeq = row.corpus_seq;
+              }
+            }
+            if (typeof row.sha256 !== 'string' || row.sha256.length !== 64) {
+              missingSha256Count += 1;
             }
           }
-          if (typeof row.sha256 !== 'string' || row.sha256.length !== 64) {
-            missingSha256Count += 1;
+
+          if (rows.length < pageSize) {
+            break;
           }
+          from += pageSize;
         }
 
-        if (rows.length < pageSize) {
-          break;
+        let failedCountQuery = supabaseAdmin
+          .from('corpus_uploads')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'failed');
+        if (datasetName) {
+          failedCountQuery = failedCountQuery.eq('dataset_name', datasetName);
         }
-        from += pageSize;
-      }
+        const { count: failedCountRaw } = await failedCountQuery;
+        failedCount = typeof failedCountRaw === 'number' ? failedCountRaw : 0;
 
-      let failedCountQuery = supabaseAdmin
-        .from('corpus_uploads')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'failed');
-      if (datasetName) {
-        failedCountQuery = failedCountQuery.eq('dataset_name', datasetName);
+        for (const count of seqSeen.values()) {
+          if (count > 1) duplicateSeqCount += count - 1;
+        }
       }
-      const { count: failedCountRaw } = await failedCountQuery;
-      const failedCount = typeof failedCountRaw === 'number' ? failedCountRaw : 0;
 
       let storageAudit: Record<string, unknown> | null = null;
       try {
@@ -580,11 +632,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
               : 0,
           };
         }
-      }
-
-      let duplicateSeqCount = 0;
-      for (const count of seqSeen.values()) {
-        if (count > 1) duplicateSeqCount += count - 1;
       }
 
       return jsonResponse({
@@ -674,7 +721,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let listQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('*')
+        .select(CORPUS_UPLOAD_SELECT_FIELDS)
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -772,7 +819,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         raw
           .split(',')
           .map((s) => s.trim())
-          .filter(Boolean);
+          .filter(Boolean)
+          .slice(0, 100);
 
       let targetMatchedIds: string[] | null = null;
       if (targetParam) {
@@ -792,7 +840,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let targetQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('*', { count: 'exact' })
+        .select(CORPUS_UPLOAD_SELECT_FIELDS, { count: 'exact' })
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -813,7 +861,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let baselineQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('*', { count: 'exact' })
+        .select(CORPUS_UPLOAD_SELECT_FIELDS, { count: 'exact' })
         .neq('status', 'failed')
         .not('corpus_seq', 'is', null)
         .gte('corpus_seq', 1)
@@ -914,7 +962,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Resolve single corpus archive (latest or by :seq_or_id / ?seq= / ?batch_id=)
     let targetQuery = supabaseAdmin
       .from('corpus_uploads')
-      .select('*')
+      .select(CORPUS_UPLOAD_SELECT_FIELDS)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
       .gte('corpus_seq', 1);
@@ -975,13 +1023,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const { data: archiveData, error: archiveError } = await targetQuery.maybeSingle();
     if (archiveError) {
-      return jsonResponse({ error: archiveError.message }, 500);
+      console.error('[corpus-api] Archive query error:', archiveError);
+      return jsonResponse({ error: 'Failed to retrieve corpus archive metadata.' }, 500);
     }
     if (!archiveData) {
       return jsonResponse({ error: 'Corpus archive not found' }, 404);
     }
 
     const archive = archiveData as CorpusRow;
+    if (!isSafeStoragePath(archive.storage_path)) {
+      return jsonResponse({ error: 'Invalid archive storage reference.' }, 500);
+    }
     let resolvedSha256 =
       typeof archive.sha256 === 'string' && archive.sha256.length === 64
         ? archive.sha256
@@ -1020,13 +1072,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
             code: 'storage_object_not_found',
             corpus_seq: archive.corpus_seq,
             batch_id: archive.batch_id,
-            storage_path: archive.storage_path,
-            details: errMsg,
           },
           404
         );
       }
-      return jsonResponse({ error: errMsg }, 500);
+      console.error('[corpus-api] Signed URL error:', errMsg);
+      return jsonResponse({ error: 'Failed to generate signed download URL.' }, 500);
     }
 
     return jsonResponse({
@@ -1035,7 +1086,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       download_url: signedData.signedUrl,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unexpected server error';
-    return jsonResponse({ error: message }, 500);
+    console.error('[corpus-api] Unexpected error:', err);
+    return jsonResponse({ error: 'Unexpected server error' }, 500);
   }
 });

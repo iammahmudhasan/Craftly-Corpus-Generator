@@ -291,7 +291,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         try {
           const uploadFile = memoryFiles.get(item.id) ?? item.file;
           const safeMimeType = normalizeZipMimeType(uploadFile.type);
-          const sanitizedName = uploadFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const sanitizedBase = uploadFile.name
+            .replace(/[^a-zA-Z0-9._-]/g, '_')
+            .replace(/\.+/g, '.');
+          const sanitizedName = sanitizedBase.toLowerCase().endsWith('.zip')
+            ? sanitizedBase
+            : `${sanitizedBase}.zip`;
           let storagePath = `${userId}/${Date.now()}_${sanitizedName}`;
 
           const attemptStorageUpload = async (targetPath: string) => {
@@ -366,7 +371,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             supabase
               .from('corpus_uploads')
               .insert([uploadRecord])
-              .select('*')
+              .select('id, corpus_seq')
               .single(),
             20000,
             'Database insert timed out'
@@ -381,7 +386,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               supabase
                 .from('corpus_uploads')
                 .insert([legacyRecord])
-                .select('*')
+                .select('id, corpus_seq')
                 .single(),
               20000,
               'Database insert retry timed out'
