@@ -1393,6 +1393,38 @@ async function runTests() {
     });
     assert.equal(nonAdminList.httpStatus, 403);
 
+    // Cross-admin revoke & delete are blocked (403); owner revoke & delete succeed (200)
+    const crossRevoke = await cliKeysMod.revokeOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminB,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+    });
+    assert.equal(crossRevoke.httpStatus, 403);
+
+    const crossDelete = await cliKeysMod.deleteOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminB,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+    });
+    assert.equal(crossDelete.httpStatus, 403);
+
+    const ownerRevoke = await cliKeysMod.revokeOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+    });
+    assert.equal(ownerRevoke.httpStatus, 200);
+    assert.equal(ownerRevoke.body.is_active, false);
+
+    const ownerDelete = await cliKeysMod.deleteOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+    });
+    assert.equal(ownerDelete.httpStatus, 200);
+    assert.equal(storedKeys.some((k) => k.id === createdA.body.key.id), false);
+    assert.equal(storedSecrets.has(createdA.body.key.id), false);
+
     console.log(
       JSON.stringify(
         {

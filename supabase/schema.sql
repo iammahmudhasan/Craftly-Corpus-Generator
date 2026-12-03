@@ -522,6 +522,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.cli_api_keys TO authenticated;
 
 ALTER TABLE public.cli_api_keys ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "admins_manage_cli_keys" ON public.cli_api_keys;
+
 DROP POLICY IF EXISTS "Admins can read CLI API keys" ON public.cli_api_keys;
 CREATE POLICY "Admins can read CLI API keys"
   ON public.cli_api_keys
@@ -553,13 +555,15 @@ CREATE POLICY "Admins can update CLI API keys"
   FOR UPDATE
   TO authenticated
   USING (
-    EXISTS (
+    created_by = auth.uid()
+    AND EXISTS (
       SELECT 1 FROM public.profiles
       WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
     )
   )
   WITH CHECK (
-    EXISTS (
+    created_by = auth.uid()
+    AND EXISTS (
       SELECT 1 FROM public.profiles
       WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
     )
@@ -571,7 +575,8 @@ CREATE POLICY "Admins can delete CLI API keys"
   FOR DELETE
   TO authenticated
   USING (
-    EXISTS (
+    created_by = auth.uid()
+    AND EXISTS (
       SELECT 1 FROM public.profiles
       WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
     )

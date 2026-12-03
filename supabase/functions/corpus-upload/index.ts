@@ -32,7 +32,9 @@ import {
   type CliKeysAdapter,
   copyOwnedCliKey,
   createAdminCliKey,
+  deleteOwnedCliKey,
   listAdminCliKeys,
+  revokeOwnedCliKey,
 } from './cli_keys_handler.ts';
 
 const corsHeaders: Record<string, string> = {
@@ -869,7 +871,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const maxUploadBytes = Number(Deno.env.get('CRAFTLY_MAX_UPLOAD_BYTES') || MAX_CRAFTLY_UPLOAD_BYTES) || MAX_CRAFTLY_UPLOAD_BYTES;
     const action = url.searchParams.get('action')?.trim().toLowerCase() || '';
 
-    if (req.method === 'DELETE' && action !== 'delete') {
+    if (req.method === 'DELETE' && action !== 'delete' && action !== 'cli_keys_delete') {
       return jsonResponse(
         { code: 'method_not_allowed', allow: ['GET', 'POST'], training_authorized: false },
         405
@@ -1012,12 +1014,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // POST /functions/v1/corpus-upload?action=cli_keys_copy -> Owner-only key re-copy
+    // POST /functions/v1/corpus-upload?action=cli_keys_copy|cli_keys_revoke|cli_keys_delete
+    // Strict owner-only CLI key lifecycle actions (requester must be admin + creator)
     // -------------------------------------------------------------------------
-    if (req.method === 'POST' && action === 'cli_keys_copy') {
+    if (
+      action === 'cli_keys_copy' ||
+      action === 'cli_keys_revoke' ||
+      action === 'cli_keys_delete'
+    ) {
+      if (action !== 'cli_keys_delete' && req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
       if (!caller.isAdmin || caller.authMethod !== 'jwt') {
         return jsonResponse(
-          { error: 'Forbidden: copying CLI keys requires an authenticated admin user session.' },
+          { error: 'Forbidden: CLI key management requires an authenticated admin user session.' },
           403
         );
       }
@@ -1033,12 +1043,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       } catch {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
-      const secretSeed = Deno.env.get('CLI_KEY_ENCRYPTION_SECRET') || serviceRoleKey;
-      const res = await copyOwnedCliKey(createSupabaseCliKeysAdapter(supabaseAdmin), {
+      const keyId = bodyParams.keyId ?? bodyParams.key_id ?? url.searchParams.get('key_id');
+      const cliAdapter = createSupabaseCliKeysAdapter(supabaseAdmin);
+
+      if (action === 'cli_keys_copy') {
+        const secretSeed = Deno.env.get('CLI_KEY_ENCRYPTION_SECRET') || serviceRoleKey;
+        const res = await copyOwnedCliKey(cliAdapter, {
+          callerUserId: caller.userId,
+          isAdmin: caller.isAdmin,
+          keyId,
+          secretSeed,
+        });
+        return jsonResponse(res.body, res.httpStatus);
+      }
+
+      if (action === 'cli_keys_revoke') {
+        const res = await revokeOwnedCliKey(cliAdapter, {
+          callerUserId: caller.userId,
+          isAdmin: caller.isAdmin,
+          keyId,
+        });
+        return jsonResponse(res.body, res.httpStatus);
+      }
+
+      const res = await deleteOwnedCliKey(cliAdapter, {
         callerUserId: caller.userId,
         isAdmin: caller.isAdmin,
-        keyId: bodyParams.keyId ?? bodyParams.key_id,
-        secretSeed,
+        keyId,
       });
       return jsonResponse(res.body, res.httpStatus);
     }

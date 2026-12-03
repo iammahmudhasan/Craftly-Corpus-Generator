@@ -194,10 +194,11 @@ export async function createAdminCliKey(
   };
 }
 
-export async function copyOwnedCliKey(
+async function resolveOwnedCliKey(
   adapter: CliKeysAdapter,
-  params: { callerUserId: string; isAdmin: boolean; keyId: unknown; secretSeed: string }
-): Promise<{ httpStatus: number; body: { keyId: string; token: string } | { error: string } }> {
+  params: { callerUserId: string; isAdmin: boolean; keyId: unknown },
+  actionVerb: 'copy' | 'revoke' | 'delete'
+): Promise<{ keyRow: CliKeyRecord } | { httpStatus: number; body: { error: string } }> {
   if (!params.isAdmin) {
     return { httpStatus: 403, body: { error: 'Forbidden: admin role required.' } };
   }
@@ -211,15 +212,28 @@ export async function copyOwnedCliKey(
     return { httpStatus: 404, body: { error: 'CLI key not found.' } };
   }
 
-  // Strict cross-admin isolation: only the admin who created the key may copy it
+  // Strict cross-admin isolation: only the admin who created the key may copy, revoke, or delete it
   if (keyRow.created_by !== params.callerUserId) {
     return {
       httpStatus: 403,
-      body: { error: 'Forbidden: only the admin who created this CLI key can copy it.' },
+      body: {
+        error: `Forbidden: only the admin who created this CLI key can ${actionVerb} it.`,
+      },
     };
   }
 
-  const encryptedToken = await adapter.getEncryptedToken(keyId, params.callerUserId);
+  return { keyRow };
+}
+
+export async function copyOwnedCliKey(
+  adapter: CliKeysAdapter,
+  params: { callerUserId: string; isAdmin: boolean; keyId: unknown; secretSeed: string }
+): Promise<{ httpStatus: number; body: { keyId: string; token: string } | { error: string } }> {
+  const resolved = await resolveOwnedCliKey(adapter, params, 'copy');
+  if ('httpStatus' in resolved) return resolved;
+
+  const { keyRow } = resolved;
+  const encryptedToken = await adapter.getEncryptedToken(keyRow.id, params.callerUserId);
   if (!encryptedToken) {
     return {
       httpStatus: 404,
@@ -232,4 +246,26 @@ export async function copyOwnedCliKey(
 
   const token = await decryptCliToken(encryptedToken, params.secretSeed);
   return { httpStatus: 200, body: { keyId: keyRow.id, token } };
+}
+
+export async function revokeOwnedCliKey(
+  adapter: CliKeysAdapter,
+  params: { callerUserId: string; isAdmin: boolean; keyId: unknown }
+): Promise<{ httpStatus: number; body: { ok: true; keyId: string; is_active: false } | { error: string } }> {
+  const resolved = await resolveOwnedCliKey(adapter, params, 'revoke');
+  if ('httpStatus' in resolved) return resolved;
+
+  await adapter.revokeKey(resolved.keyRow.id);
+  return { httpStatus: 200, body: { ok: true, keyId: resolved.keyRow.id, is_active: false } };
+}
+
+export async function deleteOwnedCliKey(
+  adapter: CliKeysAdapter,
+  params: { callerUserId: string; isAdmin: boolean; keyId: unknown }
+): Promise<{ httpStatus: number; body: { ok: true; keyId: string } | { error: string } }> {
+  const resolved = await resolveOwnedCliKey(adapter, params, 'delete');
+  if ('httpStatus' in resolved) return resolved;
+
+  await adapter.deleteKey(resolved.keyRow.id);
+  return { httpStatus: 200, body: { ok: true, keyId: resolved.keyRow.id } };
 }

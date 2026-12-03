@@ -357,23 +357,34 @@ print("Synced verified batches:", len(state["batches"]))`;
     }
   };
 
-  const handleRevokeKey = async (id: string) => {
-    setActionId(id);
+  const handleRevokeKey = async (keyItem: CliApiKey) => {
+    if (!user || keyItem.created_by !== user.id) return;
+    setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      const { error } = await supabase
-        .from('cli_api_keys')
-        .update({ is_active: false })
-        .eq('id', id);
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken || !supabaseUrl) {
+        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
+        return;
+      }
 
-      if (error) {
-        console.error('CLI key revoke error:', error);
-        setErrorMessage(formatSupabaseError(error, 'Failed to revoke CLI key.'));
+      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_revoke`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ keyId: keyItem.id }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErrorMessage(payload.error || `Failed to revoke CLI key (HTTP ${res.status}).`);
         return;
       }
 
       setKeys((prev) =>
-        prev.map((k) => (k.id === id ? { ...k, is_active: false } : k))
+        prev.map((k) => (k.id === keyItem.id ? { ...k, is_active: false } : k))
       );
     } catch (err) {
       console.error('Error revoking CLI key:', err);
@@ -383,22 +394,33 @@ print("Synced verified batches:", len(state["batches"]))`;
     }
   };
 
-  const handleDeleteKey = async (id: string) => {
-    setActionId(id);
+  const handleDeleteKey = async (keyItem: CliApiKey) => {
+    if (!user || keyItem.created_by !== user.id) return;
+    setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      const { error } = await supabase
-        .from('cli_api_keys')
-        .delete()
-        .eq('id', id);
-
-      if (error) {
-        console.error('CLI key delete error:', error);
-        setErrorMessage(formatSupabaseError(error, 'Failed to delete CLI key.'));
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken || !supabaseUrl) {
+        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
         return;
       }
 
-      setKeys((prev) => prev.filter((k) => k.id !== id));
+      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_delete`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ keyId: keyItem.id }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErrorMessage(payload.error || `Failed to delete CLI key (HTTP ${res.status}).`);
+        return;
+      }
+
+      setKeys((prev) => prev.filter((k) => k.id !== keyItem.id));
     } catch (err) {
       console.error('Error deleting CLI key:', err);
       setErrorMessage(formatSupabaseError(err, 'Failed to delete CLI key.'));
@@ -738,74 +760,76 @@ print("Synced verified batches:", len(state["batches"]))`;
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {isOwner ? (
-                          canCopy ? (
+                          <>
+                            {canCopy ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyOwnedKey(k)}
+                                disabled={copyingKeyId === k.id || actionId === k.id}
+                                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                                title="Copy your CLI API key to clipboard"
+                              >
+                                {copyingKeyId === k.id ? (
+                                  <>
+                                    <Loader2 className="w-3 h-3 animate-spin text-white" />
+                                    <span>Copying...</span>
+                                  </>
+                                ) : copiedKeyId === k.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-white" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3 text-white" />
+                                    <span>Copy Key</span>
+                                  </>
+                                )}
+                              </button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
+                                title="Legacy hash-only key created before re-copy support; generate a new key above to enable re-copy anytime."
+                              >
+                                <Lock className="w-2.5 h-2.5 text-zinc-400" />
+                                <span>Legacy key (hash-only)</span>
+                              </span>
+                            )}
+                            {k.is_active && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeKey(k)}
+                                disabled={actionId === k.id}
+                                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {actionId === k.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin text-black" />
+                                ) : (
+                                  <Ban className="w-3 h-3 text-black" />
+                                )}
+                                <span>Revoke</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleCopyOwnedKey(k)}
-                              disabled={copyingKeyId === k.id || actionId === k.id}
-                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap"
-                              title="Copy your CLI API key to clipboard"
+                              onClick={() => handleDeleteKey(k)}
+                              disabled={actionId === k.id}
+                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+                              title="Delete key permanently"
                             >
-                              {copyingKeyId === k.id ? (
-                                <>
-                                  <Loader2 className="w-3 h-3 animate-spin text-white" />
-                                  <span>Copying...</span>
-                                </>
-                              ) : copiedKeyId === k.id ? (
-                                <>
-                                  <Check className="w-3 h-3 text-white" />
-                                  <span>Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3 text-white" />
-                                  <span>Copy Key</span>
-                                </>
-                              )}
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
                             </button>
-                          ) : (
-                            <span
-                              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
-                              title="Legacy key created before owner re-copy support; generate a new key to re-copy anytime."
-                            >
-                              <Lock className="w-2.5 h-2.5 text-zinc-400" />
-                              <span>Legacy key</span>
-                            </span>
-                          )
+                          </>
                         ) : (
                           <span
-                            className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
-                            title="Only the admin who created this key can copy it."
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
+                            title="Only the admin who created this key can copy, revoke, or delete it."
                           >
                             <Lock className="w-2.5 h-2.5 text-zinc-400" />
                             <span>Created by another admin</span>
                           </span>
                         )}
-                        {k.is_active && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeKey(k.id)}
-                            disabled={actionId === k.id}
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
-                          >
-                            {actionId === k.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin text-black" />
-                            ) : (
-                              <Ban className="w-3 h-3 text-black" />
-                            )}
-                            <span>Revoke</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteKey(k.id)}
-                          disabled={actionId === k.id}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
-                          title="Delete key permanently"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Delete</span>
-                        </button>
                       </div>
                     </td>
                   </tr>
