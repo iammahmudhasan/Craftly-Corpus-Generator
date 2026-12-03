@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { LogOut, Shield, User } from 'lucide-react';
 
@@ -12,7 +12,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onAdminViewModeChange,
 }) => {
   const { user, profile, isProfileLoading, signOut } = useAuth();
-  const [logoError, setLogoError] = useState(false);
 
   const isResolvingProfile = isProfileLoading && !profile;
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Member';
@@ -22,20 +21,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-200 bg-white/95 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        {/* Brand / Logo: ONLY Logo and "Craftly" in Pacifico */}
-        <div className="flex items-center space-x-2.5 shrink-0">
-          {!logoError ? (
-            <img
-              src="/craftly-logo.png"
-              alt="Craftly"
-              onError={() => setLogoError(true)}
-              className="h-8 w-8 rounded-lg object-contain bg-black shrink-0 border border-zinc-200"
-            />
-          ) : (
-            <div className="h-8 w-8 rounded-lg bg-black border border-zinc-200 flex items-center justify-center text-white font-pacifico text-base shrink-0">
-              C
-            </div>
-          )}
+        {/* Brand / Wordmark */}
+        <div className="flex items-center shrink-0">
           <span className="font-pacifico text-2xl text-black tracking-wide select-none">
             Craftly
           </span>

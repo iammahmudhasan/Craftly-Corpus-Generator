@@ -1852,6 +1852,16 @@ async function runTests() {
     assert.equal(uploadZoneSrc.includes('FolderLock'), false);
     assert.equal(uploadZoneSrc.includes('or click to select multiple files'), true);
 
+    const navbarSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Navbar.tsx'), 'utf8');
+    assert.equal(navbarSrc.includes('/craftly-logo.png'), false);
+    assert.equal(navbarSrc.includes('font-pacifico'), true);
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    assert.equal(appSrc.includes('Storage RLS: auth.uid() Isolated'), false);
+    assert.equal(appSrc.includes('Bucket Policy'), false);
+    assert.equal(appSrc.includes('Ingest Target'), false);
+    assert.equal(appSrc.includes('Your Role'), false);
+
     console.log(
       JSON.stringify(
         {

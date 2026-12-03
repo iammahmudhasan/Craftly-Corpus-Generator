@@ -6,10 +6,6 @@ import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
 import { CliAccessCard } from './components/CliAccessCard';
 import { 
-  Shield, 
-  HardDrive,
-  Cpu,
-  Lock,
   Loader2,
   Download
 } from 'lucide-react';
@@ -18,7 +14,6 @@ export const App: React.FC = () => {
   const { user, profile, loading, isProfileLoading } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
-  const normalizedRole = isAdmin ? 'admin' : 'contributor';
   
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -69,7 +64,7 @@ export const App: React.FC = () => {
             </div>
 
             {/* Contributor / Admin Status Hero */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm">
+            <div className="p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate max-w-xl">
@@ -98,63 +93,6 @@ export const App: React.FC = () => {
                     ? 'You have administrative oversight to monitor all contributor corpus archives, review queue health, and download ZIPs.'
                     : 'Upload your corpus.zip directly. Files are strictly organized into your isolated storage path under multi-tenant RLS.'}
                 </p>
-              </div>
-
-              {/* RLS Security Pill */}
-              <div className="flex items-center space-x-3 p-3 rounded-lg bg-white border border-zinc-200 shrink-0 whitespace-nowrap shadow-xs">
-                <div className="p-2 rounded-md bg-zinc-100 text-black border border-zinc-200 shrink-0">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <div className="text-left font-mono text-[11px] min-w-0">
-                  <div className="text-black font-semibold truncate">Bucket: corpus-archives</div>
-                  <div className="text-zinc-500 truncate">Storage RLS: auth.uid() Isolated</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Metrics Bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
-                  <HardDrive className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span className="truncate">Bucket Policy</span>
-                </div>
-                <div className="text-sm font-bold text-black font-mono truncate">
-                  Private (corpus-archives)
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                  60s Cryptographic Signed URLs
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
-                  <Cpu className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span className="truncate">Ingest Target</span>
-                </div>
-                <div className="text-sm font-bold text-black font-mono truncate">
-                  public.corpus_uploads
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                  Auto batch_id UUID Generation
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-sm min-w-0">
-                <div className="flex items-center space-x-2 text-zinc-600 text-xs mb-1">
-                  <Shield className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span className="truncate">Your Role</span>
-                </div>
-                <div className="text-sm font-bold text-black font-mono capitalize truncate">
-                  {isResolvingProfile ? '...' : `${normalizedRole} Access`}
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                  {isResolvingProfile
-                    ? 'Syncing role permissions'
-                    : isAdmin
-                    ? 'Cross-contributor download'
-                    : 'Self-upload & isolated download'}
-                </div>
               </div>
             </div>
 
