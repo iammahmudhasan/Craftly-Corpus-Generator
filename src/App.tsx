@@ -36,8 +36,14 @@ export const App: React.FC = () => {
     );
   }
 
+  const isAuthView = !user || isPasswordRecovery;
+
   return (
-    <div className="min-h-screen bg-white text-zinc-900 flex flex-col font-sans">
+    <div
+      className={`${
+        isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'
+      } bg-white text-zinc-900 flex flex-col font-sans`}
+    >
       {/* Top Navigation Bar */}
       <Navbar
         adminViewMode={adminViewMode}
@@ -45,7 +51,13 @@ export const App: React.FC = () => {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main
+        className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${
+          isAuthView
+            ? 'min-h-0 flex items-center justify-center overflow-hidden'
+            : 'py-8'
+        }`}
+      >
         {!user || isPasswordRecovery ? (
           <AuthScreen />
         ) : (

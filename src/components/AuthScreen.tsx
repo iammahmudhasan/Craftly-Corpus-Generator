@@ -157,10 +157,10 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-5rem)] flex justify-center px-4 py-6 sm:px-6 bg-white">
-      <div className="w-full max-w-sm my-auto">
+    <div className="w-full flex justify-center bg-white">
+      <div className="w-full max-w-sm">
         {/* Branding: ONLY "Craftly" in Pacifico font */}
-        <div className="text-center mb-5">
+        <div className="text-center mb-4">
           <h1 className="text-4xl sm:text-5xl font-normal text-black font-pacifico tracking-wide select-none">
             Craftly
           </h1>
@@ -409,7 +409,7 @@ export const AuthScreen: React.FC = () => {
         </div>
 
         {/* Footer info */}
-        <div className="mt-6 text-center">
+        <div className="mt-4 text-center">
           <p className="text-[11px] text-zinc-500 font-mono">
             Encrypted session via Supabase Auth & RLS
           </p>
