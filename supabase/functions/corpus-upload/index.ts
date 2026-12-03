@@ -27,6 +27,13 @@ import {
   type DeleteTargetRow,
   runBatchDeleteUploads,
 } from './delete_handler.ts';
+import {
+  type CliKeyRecord,
+  type CliKeysAdapter,
+  copyOwnedCliKey,
+  createAdminCliKey,
+  listAdminCliKeys,
+} from './cli_keys_handler.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -55,7 +62,7 @@ async function authenticateCaller(
   req: Request,
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
-): Promise<{ userId: string; isAdmin: boolean } | Response> {
+): Promise<{ userId: string; isAdmin: boolean; authMethod: 'cli_key' | 'jwt' } | Response> {
   const authHeader = req.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   if (!token) {
@@ -93,7 +100,7 @@ async function authenticateCaller(
       .update({ last_used_at: new Date().toISOString() })
       .eq('id', keyRow.id);
 
-    return { userId: keyRow.created_by, isAdmin: true };
+    return { userId: keyRow.created_by, isAdmin: true, authMethod: 'cli_key' };
   }
 
   // Path 2: Authenticated Supabase User JWT (Contributor or Admin)
@@ -108,7 +115,7 @@ async function authenticateCaller(
     .eq('id', authData.user.id)
     .maybeSingle();
   const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
-  return { userId: authData.user.id, isAdmin };
+  return { userId: authData.user.id, isAdmin, authMethod: 'jwt' };
 }
 
 async function fetchAllRows<T>(
@@ -710,6 +717,128 @@ function createSupabaseDeleteAdapter(
   };
 }
 
+function createSupabaseCliKeysAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): CliKeysAdapter {
+  return {
+    async listKeys(): Promise<CliKeyRecord[]> {
+      const { data, error } = await supabaseAdmin
+        .from('cli_api_keys')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .order('created_at', { ascending: false });
+      if (error) throw new Error(error.message || 'Failed to load CLI keys');
+      return (data ?? []) as CliKeyRecord[];
+    },
+    async listOwnerSecretKeyIds(ownerId: string): Promise<string[]> {
+      const { data, error } = await supabaseAdmin
+        .from('cli_api_key_secrets')
+        .select('key_id')
+        .eq('created_by', ownerId);
+      if (error) throw new Error(error.message || 'Failed to inspect owner CLI key vault');
+      return ((data ?? []) as { key_id: string }[]).map((r) => r.key_id);
+    },
+    async getOwnerDirectory(ownerIds: string[]) {
+      const map = new Map<string, { full_name: string | null; email: string | null }>();
+      if (ownerIds.length === 0) return map;
+      const { data: profilesData } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .in('id', ownerIds);
+      const nameById = new Map<string, string | null>();
+      for (const p of (profilesData ?? []) as { id: string; full_name: string | null }[]) {
+        nameById.set(p.id, p.full_name);
+      }
+      const targetSet = new Set(ownerIds);
+      let page = 1;
+      while (true) {
+        const { data: usersPage } = await supabaseAdmin.auth.admin.listUsers({
+          page,
+          perPage: 1000,
+        });
+        const users = usersPage?.users ?? [];
+        for (const u of users) {
+          if (targetSet.has(u.id)) {
+            const metaName =
+              typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : null;
+            map.set(u.id, {
+              full_name: nameById.get(u.id) ?? metaName ?? null,
+              email: u.email ?? null,
+            });
+          }
+        }
+        if (users.length < 1000) break;
+        page += 1;
+      }
+      for (const id of ownerIds) {
+        if (!map.has(id)) {
+          map.set(id, { full_name: nameById.get(id) ?? null, email: null });
+        }
+      }
+      return map;
+    },
+    async insertKey(params) {
+      const { data, error } = await supabaseAdmin
+        .from('cli_api_keys')
+        .insert([
+          {
+            name: params.name,
+            key_prefix: params.key_prefix,
+            key_hash: params.key_hash,
+            created_by: params.created_by,
+            is_active: true,
+          },
+        ])
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to insert CLI key');
+      return data as CliKeyRecord;
+    },
+    async insertKeySecret(params) {
+      const { error } = await supabaseAdmin.from('cli_api_key_secrets').insert([
+        {
+          key_id: params.key_id,
+          created_by: params.created_by,
+          encrypted_token: params.encrypted_token,
+        },
+      ]);
+      if (error) throw new Error(error.message || 'Failed to persist CLI key secret');
+    },
+    async getKeyById(keyId: string): Promise<CliKeyRecord | null> {
+      const { data, error } = await supabaseAdmin
+        .from('cli_api_keys')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .eq('id', keyId)
+        .maybeSingle();
+      if (error) throw new Error(error.message || 'Failed to lookup CLI key');
+      return (data as CliKeyRecord | null) ?? null;
+    },
+    async getEncryptedToken(keyId: string, ownerId: string): Promise<string | null> {
+      const { data, error } = await supabaseAdmin
+        .from('cli_api_key_secrets')
+        .select('encrypted_token')
+        .eq('key_id', keyId)
+        .eq('created_by', ownerId)
+        .maybeSingle();
+      if (error) throw new Error(error.message || 'Failed to read encrypted CLI key');
+      return (data as { encrypted_token?: string } | null)?.encrypted_token ?? null;
+    },
+    async revokeKey(keyId: string): Promise<boolean> {
+      const { error } = await supabaseAdmin
+        .from('cli_api_keys')
+        .update({ is_active: false })
+        .eq('id', keyId);
+      if (error) throw new Error(error.message || 'Failed to revoke CLI key');
+      return true;
+    },
+    async deleteKey(keyId: string): Promise<boolean> {
+      const { error } = await supabaseAdmin.from('cli_api_keys').delete().eq('id', keyId);
+      if (error) throw new Error(error.message || 'Failed to delete CLI key');
+      return true;
+    },
+  };
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
@@ -745,6 +874,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
         { code: 'method_not_allowed', allow: ['GET', 'POST'], training_authorized: false },
         405
       );
+    }
+
+    // -------------------------------------------------------------------------
+    // GET /functions/v1/corpus-upload?action=cli_keys -> Admin CLI key list (owner flags, no secrets)
+    // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action === 'cli_keys') {
+      if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+        return jsonResponse(
+          { error: 'Forbidden: CLI key management requires an authenticated admin user session.' },
+          403
+        );
+      }
+      const res = await listAdminCliKeys(createSupabaseCliKeysAdapter(supabaseAdmin), {
+        callerUserId: caller.userId,
+        isAdmin: caller.isAdmin,
+      });
+      return jsonResponse(res.body, res.httpStatus);
     }
 
     // -------------------------------------------------------------------------
@@ -831,6 +977,70 @@ Deno.serve(async (req: Request): Promise<Response> => {
             : 'Configured targets are met. Design a workflow with a distinct decision, source of authority, evidence conflict, or verification method.',
         variation_guidance: GENERATION_TIP,
       });
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=cli_keys_create -> Create key + encrypted owner secret
+    // -------------------------------------------------------------------------
+    if (req.method === 'POST' && action === 'cli_keys_create') {
+      if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+        return jsonResponse(
+          { error: 'Forbidden: CLI key creation requires an authenticated admin user session.' },
+          403
+        );
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      const secretSeed = Deno.env.get('CLI_KEY_ENCRYPTION_SECRET') || serviceRoleKey;
+      const res = await createAdminCliKey(createSupabaseCliKeysAdapter(supabaseAdmin), {
+        callerUserId: caller.userId,
+        isAdmin: caller.isAdmin,
+        name: bodyParams.name,
+        secretSeed,
+      });
+      return jsonResponse(res.body, res.httpStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=cli_keys_copy -> Owner-only key re-copy
+    // -------------------------------------------------------------------------
+    if (req.method === 'POST' && action === 'cli_keys_copy') {
+      if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+        return jsonResponse(
+          { error: 'Forbidden: copying CLI keys requires an authenticated admin user session.' },
+          403
+        );
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      const secretSeed = Deno.env.get('CLI_KEY_ENCRYPTION_SECRET') || serviceRoleKey;
+      const res = await copyOwnedCliKey(createSupabaseCliKeysAdapter(supabaseAdmin), {
+        callerUserId: caller.userId,
+        isAdmin: caller.isAdmin,
+        keyId: bodyParams.keyId ?? bodyParams.key_id,
+        secretSeed,
+      });
+      return jsonResponse(res.body, res.httpStatus);
     }
 
     // -------------------------------------------------------------------------

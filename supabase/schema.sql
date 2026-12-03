@@ -515,6 +515,7 @@ CREATE TABLE IF NOT EXISTS public.cli_api_keys (
 
 CREATE INDEX IF NOT EXISTS idx_cli_api_keys_key_hash ON public.cli_api_keys(key_hash);
 CREATE INDEX IF NOT EXISTS idx_cli_api_keys_is_active ON public.cli_api_keys(is_active);
+CREATE INDEX IF NOT EXISTS idx_cli_api_keys_created_by ON public.cli_api_keys(created_by);
 
 -- Ensure authenticated role has table privileges (RLS restricts actual rows to admins)
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.cli_api_keys TO authenticated;
@@ -575,6 +576,21 @@ CREATE POLICY "Admins can delete CLI API keys"
       WHERE profiles.id = auth.uid() AND lower(trim(profiles.role)) = 'admin'
     )
   );
+
+-- Owner-scoped encrypted secret vault for CLI key re-copy (service_role only; never exposed via PostgREST)
+CREATE TABLE IF NOT EXISTS public.cli_api_key_secrets (
+  key_id UUID PRIMARY KEY REFERENCES public.cli_api_keys(id) ON DELETE CASCADE,
+  created_by UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  encrypted_token TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cli_api_key_secrets_created_by
+  ON public.cli_api_key_secrets(created_by);
+
+ALTER TABLE public.cli_api_key_secrets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cli_api_key_secrets FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.cli_api_key_secrets TO service_role;
 
 
 -- ==============================================================================

@@ -1223,6 +1223,176 @@ async function runTests() {
     assert.equal(adminDel.body.deletedIds.includes('11111111-1111-4111-8111-111111111102'), true);
     assert.equal(adminDel.body.deletedIds.includes('33333333-3333-4333-8333-333333333333'), true);
 
+    // 15. Verify owner-scoped re-copyable CLI keys & strict cross-admin isolation
+    const cliKeysBundle = path.join(tempRoot, 'cli_keys_handler.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/cli_keys_handler.ts')],
+      outfile: cliKeysBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const cliKeysMod = await import(pathToFileURL(cliKeysBundle).href);
+
+    const adminA = 'aaaa1111-1111-4111-8111-111111111111';
+    const adminB = 'bbbb2222-2222-4222-8222-222222222222';
+    const legacyKeyId = 'cccc3333-3333-4333-8333-333333333333';
+    const testSecretSeed = 'test-service-role-vault-seed';
+    const storedKeys = [
+      {
+        id: legacyKeyId,
+        name: 'Legacy Admin B Key',
+        key_prefix: 'cfk_live_legacy0',
+        key_hash: 'legacyhash',
+        created_by: adminB,
+        is_active: true,
+        last_used_at: null,
+        expires_at: null,
+        created_at: '2026-12-01T00:00:00Z',
+      },
+    ];
+    const storedSecrets = new Map();
+    let seqKeyNum = 1;
+    const mockCliAdapter = {
+      async listKeys() {
+        return storedKeys.map(({ key_hash: _ignored, ...rest }) => rest);
+      },
+      async listOwnerSecretKeyIds(ownerId) {
+        return Array.from(storedSecrets.entries())
+          .filter(([, v]) => v.created_by === ownerId)
+          .map(([k]) => k);
+      },
+      async getOwnerDirectory(ownerIds) {
+        const m = new Map();
+        for (const id of ownerIds) {
+          m.set(id, {
+            full_name: id === adminA ? 'Admin Alpha' : 'Admin Beta',
+            email: id === adminA ? 'alpha@example.com' : 'beta@example.com',
+          });
+        }
+        return m;
+      },
+      async insertKey(p) {
+        const row = {
+          id: `dddd4444-4444-4444-8444-${String(seqKeyNum++).padStart(12, '0')}`,
+          name: p.name,
+          key_prefix: p.key_prefix,
+          key_hash: p.key_hash,
+          created_by: p.created_by,
+          is_active: true,
+          last_used_at: null,
+          expires_at: null,
+          created_at: '2026-12-03T01:00:00Z',
+        };
+        storedKeys.unshift(row);
+        const { key_hash: _ignored, ...rest } = row;
+        return rest;
+      },
+      async insertKeySecret(p) {
+        storedSecrets.set(p.key_id, {
+          created_by: p.created_by,
+          encrypted_token: p.encrypted_token,
+        });
+      },
+      async getKeyById(keyId) {
+        const found = storedKeys.find((k) => k.id === keyId);
+        if (!found) return null;
+        const { key_hash: _ignored, ...rest } = found;
+        return rest;
+      },
+      async getEncryptedToken(keyId, ownerId) {
+        const sec = storedSecrets.get(keyId);
+        if (!sec || sec.created_by !== ownerId) return null;
+        return sec.encrypted_token;
+      },
+      async revokeKey(keyId) {
+        const found = storedKeys.find((k) => k.id === keyId);
+        if (found) found.is_active = false;
+        return Boolean(found);
+      },
+      async deleteKey(keyId) {
+        const idx = storedKeys.findIndex((k) => k.id === keyId);
+        if (idx >= 0) storedKeys.splice(idx, 1);
+        storedSecrets.delete(keyId);
+        return idx >= 0;
+      },
+    };
+
+    // Admin A generates a key -> encrypted vault stores ciphertext (not plaintext), hash validates
+    const createdA = await cliKeysMod.createAdminCliKey(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: true,
+      name: 'Admin A Key',
+      secretSeed: testSecretSeed,
+    });
+    assert.equal(createdA.httpStatus, 201);
+    assert.equal(createdA.body.token.startsWith('cfk_live_'), true);
+    assert.equal(createdA.body.key.is_owner, true);
+    assert.equal(createdA.body.key.can_copy, true);
+    assert.notEqual(
+      storedSecrets.get(createdA.body.key.id).encrypted_token,
+      createdA.body.token
+    );
+
+    // Admin A list sees own key copyable + Admin B's legacy key locked, with no raw secret exposed
+    const listA = await cliKeysMod.listAdminCliKeys(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: true,
+    });
+    assert.equal(listA.httpStatus, 200);
+    assert.equal(listA.body.keys.length, 2);
+    const listItemA = listA.body.keys.find((k) => k.id === createdA.body.key.id);
+    const listItemB = listA.body.keys.find((k) => k.id === legacyKeyId);
+    assert.equal(listItemA.is_owner, true);
+    assert.equal(listItemA.can_copy, true);
+    assert.equal(listItemB.is_owner, false);
+    assert.equal(listItemB.can_copy, false);
+    assert.equal('token' in listItemA, false);
+
+    // Owner Admin A can re-copy their own key
+    const recopyA = await cliKeysMod.copyOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+      secretSeed: testSecretSeed,
+    });
+    assert.equal(recopyA.httpStatus, 200);
+    assert.equal(recopyA.body.token, createdA.body.token);
+
+    // Cross-admin Admin B is blocked (403) from copying Admin A's key
+    const listB = await cliKeysMod.listAdminCliKeys(mockCliAdapter, {
+      callerUserId: adminB,
+      isAdmin: true,
+    });
+    const listAForB = listB.body.keys.find((k) => k.id === createdA.body.key.id);
+    assert.equal(listAForB.is_owner, false);
+    assert.equal(listAForB.can_copy, false);
+
+    const crossCopyAttempt = await cliKeysMod.copyOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminB,
+      isAdmin: true,
+      keyId: createdA.body.key.id,
+      secretSeed: testSecretSeed,
+    });
+    assert.equal(crossCopyAttempt.httpStatus, 403);
+
+    // Legacy key without stored encrypted secret returns 404 even for its owner
+    const legacyCopy = await cliKeysMod.copyOwnedCliKey(mockCliAdapter, {
+      callerUserId: adminB,
+      isAdmin: true,
+      keyId: legacyKeyId,
+      secretSeed: testSecretSeed,
+    });
+    assert.equal(legacyCopy.httpStatus, 404);
+
+    // Non-admin user is blocked (403) on all CLI key management actions
+    const nonAdminList = await cliKeysMod.listAdminCliKeys(mockCliAdapter, {
+      callerUserId: adminA,
+      isAdmin: false,
+    });
+    assert.equal(nonAdminList.httpStatus, 403);
+
     console.log(
       JSON.stringify(
         {
@@ -1240,6 +1410,7 @@ async function runTests() {
           content_hash_dedupe_verified: true,
           bulk_delete_500_chunking_verified: true,
           delete_handler_isolation_verified: true,
+          owner_recopy_cli_key_isolation_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

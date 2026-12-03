@@ -18,25 +18,8 @@ import {
   ChevronDown,
   ChevronRight,
   Globe,
+  Lock,
 } from 'lucide-react';
-
-async function sha256Hex(rawKey: string): Promise<string> {
-  const bytes = new TextEncoder().encode(rawKey);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-// Generate 'cfk_live_' + 48 hex characters (24 random bytes)
-function generateRawCliKey(): string {
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  const hex = Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return `cfk_live_${hex}`;
-}
 
 function formatSupabaseError(err: unknown, fallback: string): string {
   if (err instanceof Error) {
@@ -68,6 +51,8 @@ export const CliAccessCard: React.FC = () => {
   const [actionId, setActionId] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copyingKeyId, setCopyingKeyId] = useState<string | null>(null);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [showQuickStartGuide, setShowQuickStartGuide] = useState(false);
   const [showModalGuide, setShowModalGuide] = useState(false);
@@ -237,6 +222,23 @@ print("Synced verified batches:", len(state["batches"]))`;
     setLoadingKeys(true);
     setErrorMessage(null);
     try {
+      if (supabaseUrl) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) {
+          const res = await fetch(`${uploadBaseUrl}?action=cli_keys`, {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { keys?: CliApiKey[] };
+            setKeys(Array.isArray(payload.keys) ? payload.keys : []);
+            return;
+          }
+        }
+      }
+
       const { data, error } = await supabase
         .from('cli_api_keys')
         .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
@@ -248,14 +250,19 @@ print("Synced verified batches:", len(state["batches"]))`;
         return;
       }
 
-      setKeys((data || []) as CliApiKey[]);
+      const rows = ((data || []) as CliApiKey[]).map((k) => ({
+        ...k,
+        is_owner: k.created_by === user.id,
+        can_copy: false,
+      }));
+      setKeys(rows);
     } catch (err) {
       console.error('Error fetching CLI keys:', err);
       setErrorMessage(formatSupabaseError(err, 'Failed to load CLI keys.'));
     } finally {
       setLoadingKeys(false);
     }
-  }, [user, isAdmin]);
+  }, [user, isAdmin, uploadBaseUrl]);
 
   useEffect(() => {
     fetchKeys();
@@ -272,28 +279,32 @@ print("Synced verified batches:", len(state["batches"]))`;
     setIsGenerating(true);
 
     try {
-      const rawToken = generateRawCliKey();
-      const keyPrefix = rawToken.slice(0, 16);
-      const keyHash = await sha256Hex(rawToken);
       const name = keyLabel.trim() || 'CLI Agent Key';
-
-      const { error } = await supabase.from('cli_api_keys').insert([
-        {
-          name,
-          key_prefix: keyPrefix,
-          key_hash: keyHash,
-          created_by: user.id,
-          is_active: true,
-        },
-      ]);
-
-      if (error) {
-        console.error('CLI key insert error:', error);
-        setErrorMessage(formatSupabaseError(error, 'Failed to generate CLI key.'));
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken || !supabaseUrl) {
+        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
         return;
       }
 
-      setGeneratedToken(rawToken);
+      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_create`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.token) {
+        setErrorMessage(payload.error || `Failed to generate CLI key (HTTP ${res.status}).`);
+        return;
+      }
+
+      setGeneratedToken(payload.token);
       setKeyLabel('');
       await fetchKeys();
     } catch (err) {
@@ -301,6 +312,48 @@ print("Synced verified batches:", len(state["batches"]))`;
       setErrorMessage(formatSupabaseError(err, 'Failed to generate CLI key.'));
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleCopyOwnedKey = async (keyItem: CliApiKey) => {
+    if (!user || keyItem.created_by !== user.id || !keyItem.can_copy) {
+      return;
+    }
+    setCopyingKeyId(keyItem.id);
+    setErrorMessage(null);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken || !supabaseUrl) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+
+      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_copy`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ keyId: keyItem.id }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.token) {
+        throw new Error(payload.error || `Failed to retrieve key (HTTP ${res.status}).`);
+      }
+
+      await navigator.clipboard.writeText(payload.token);
+      setCopiedKeyId(keyItem.id);
+      setTimeout(() => {
+        setCopiedKeyId((curr) => (curr === keyItem.id ? null : curr));
+      }, 2000);
+    } catch (err) {
+      console.error('Error copying CLI key:', err);
+      setErrorMessage(formatSupabaseError(err, 'Failed to copy CLI key.'));
+    } finally {
+      setCopyingKeyId(null);
     }
   };
 
@@ -524,7 +577,7 @@ print("Synced verified batches:", len(state["batches"]))`;
             </button>
           </div>
           <p className="text-xs text-zinc-600 mb-3">
-            Only the SHA-256 hash is stored in the database. This raw token will not be displayed again.
+            Stored with SHA-256 verification and owner-only encrypted backup so only you ({user.email || 'the creating admin'}) can re-copy this key later from the list below.
           </p>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <code className="flex-1 bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs font-mono text-black select-all break-all">
@@ -597,6 +650,7 @@ print("Synced verified batches:", len(state["batches"]))`;
             <thead>
               <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-mono uppercase tracking-wider text-zinc-600">
                 <th className="py-2.5 px-4">Label</th>
+                <th className="py-2.5 px-4">Owner</th>
                 <th className="py-2.5 px-4">Key Prefix</th>
                 <th className="py-2.5 px-4">Status</th>
                 <th className="py-2.5 px-4">Created</th>
@@ -607,7 +661,7 @@ print("Synced verified batches:", len(state["batches"]))`;
             <tbody className="divide-y divide-zinc-200 text-xs">
               {loadingKeys && keys.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-zinc-500 font-mono">
+                  <td colSpan={7} className="py-8 text-center text-zinc-500 font-mono">
                     <div className="inline-flex items-center space-x-2">
                       <Loader2 className="w-4 h-4 animate-spin text-black" />
                       <span>Loading CLI keys...</span>
@@ -616,15 +670,37 @@ print("Synced verified batches:", len(state["batches"]))`;
                 </tr>
               ) : keys.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-zinc-500">
+                  <td colSpan={7} className="py-8 text-center text-zinc-500">
                     No CLI keys yet. Generate one above to authorize an agent or terminal.
                   </td>
                 </tr>
               ) : (
-                keys.map((k) => (
+                keys.map((k) => {
+                  const isOwner = k.is_owner ?? k.created_by === user.id;
+                  const canCopy = Boolean(isOwner && k.can_copy);
+                  const ownerLabel = isOwner
+                    ? 'You'
+                    : k.owner_name || k.owner_email || `Admin ${k.created_by.slice(0, 8)}`;
+
+                  return (
                   <tr key={k.id} className="hover:bg-zinc-50 transition-colors">
                     <td className="py-3 px-4 font-semibold text-black">
                       {k.name}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {isOwner ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300">
+                          You
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex items-center space-x-1 text-[11px] font-mono text-zinc-600"
+                          title={k.owner_email || k.created_by}
+                        >
+                          <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                          <span className="truncate max-w-[140px]">{ownerLabel}</span>
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-zinc-700 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-black text-[11px]">
@@ -661,6 +737,50 @@ print("Synced verified batches:", len(state["batches"]))`;
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
+                        {isOwner ? (
+                          canCopy ? (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyOwnedKey(k)}
+                              disabled={copyingKeyId === k.id || actionId === k.id}
+                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                              title="Copy your CLI API key to clipboard"
+                            >
+                              {copyingKeyId === k.id ? (
+                                <>
+                                  <Loader2 className="w-3 h-3 animate-spin text-white" />
+                                  <span>Copying...</span>
+                                </>
+                              ) : copiedKeyId === k.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-white" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3 text-white" />
+                                  <span>Copy Key</span>
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
+                              title="Legacy key created before owner re-copy support; generate a new key to re-copy anytime."
+                            >
+                              <Lock className="w-2.5 h-2.5 text-zinc-400" />
+                              <span>Legacy key</span>
+                            </span>
+                          )
+                        ) : (
+                          <span
+                            className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
+                            title="Only the admin who created this key can copy it."
+                          >
+                            <Lock className="w-2.5 h-2.5 text-zinc-400" />
+                            <span>Created by another admin</span>
+                          </span>
+                        )}
                         {k.is_active && (
                           <button
                             type="button"
@@ -689,7 +809,8 @@ print("Synced verified batches:", len(state["batches"]))`;
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

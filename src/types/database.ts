@@ -41,6 +41,10 @@ export interface CliApiKey {
   last_used_at?: string | null;
   expires_at?: string | null;
   created_at: string;
+  owner_name?: string | null;
+  owner_email?: string | null;
+  is_owner?: boolean;
+  can_copy?: boolean;
 }
 
 export interface Database {
