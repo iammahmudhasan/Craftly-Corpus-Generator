@@ -664,29 +664,97 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   };
 
   return (
-    <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
-      {/* Top Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 pb-5 border-b border-zinc-200">
-        <div className="min-w-0">
-          <div className="flex items-center space-x-2">
-            <h2 className="text-lg font-bold text-black tracking-tight">
-              {isAdmin && !adminFilterMineOnly ? 'Corpus Archives — Admin Oversight' : 'My Upload History'}
-            </h2>
-            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
-              {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
-            </span>
+    <div className="w-full bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 shadow-sm">
+      {/* Top Header & Dedicated Filter Toolbar */}
+      <div className="mb-5 pb-4 border-b border-zinc-200 space-y-4">
+        {/* Row 1: Title + Primary Page Actions */}
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
+                {isAdmin && !adminFilterMineOnly ? 'Corpus Archives — Admin Oversight' : 'My Upload History'}
+              </h2>
+              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
+                {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-600 mt-1">
+              {isAdmin && !adminFilterMineOnly
+                ? 'Showing all team contributor uploads across the organization with signed download links.'
+                : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
+            </p>
           </div>
-          <p className="text-xs text-zinc-600 mt-1">
-            {isAdmin && !adminFilterMineOnly
-              ? 'Showing all team contributor uploads across the organization with signed download links.'
-              : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
-          </p>
+
+          {/* Primary Actions: Refresh, Top, Bottom, Download All */}
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={fetchUploads}
+              disabled={loading}
+              className="p-2 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
+              title="Refresh uploads"
+              aria-label="Refresh uploads"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={handleScrollTop}
+              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap shrink-0"
+              title="Scroll to top (newest uploads)"
+            >
+              <ArrowUp className="w-3 h-3 text-black" />
+              <span>Top</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleScrollBottom}
+              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap shrink-0"
+              title="Scroll to bottom (oldest uploads)"
+            >
+              <ArrowDown className="w-3 h-3 text-black" />
+              <span>Bottom</span>
+            </button>
+
+            {downloadAllProgress ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap shrink-0"
+                >
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                  <span>Download All</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelDownloadAll}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0"
+                  title="Cancel bulk download"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDownloadAll}
+                disabled={loading || filteredUploads.length === 0}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Bundle and download all listed corpus ZIPs in one .zip archive"
+              >
+                <Download className="w-3.5 h-3.5 text-white shrink-0" />
+                <span>Download All</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Search & Actions Bar */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Row 2: Dedicated Search & Filter Bar */}
+        <div className="pt-3.5 border-t border-zinc-100 flex flex-wrap items-center gap-2.5">
           {/* Search Box (Contributor name, email, user ID, filename, batch ID) */}
-          <div className="relative min-w-[190px] flex-1 sm:flex-initial">
+          <div className="relative flex-1 min-w-[240px]">
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -694,7 +762,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search contributor, email, ID, file..."
               aria-label="Search contributor, email, ID, or filename"
-              className="w-full sm:w-56 bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
+              className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
             />
             {searchQuery && (
               <button
@@ -711,13 +779,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
           {/* Admin Contributor Picker */}
           {isAdmin && !adminFilterMineOnly && contributors.length > 0 && (
-            <div className="relative flex items-center">
+            <div className="relative flex items-center shrink-0">
               <Users className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
               <select
                 value={contributorFilter}
                 onChange={(e) => setContributorFilter(e.target.value)}
                 aria-label="Filter by contributor"
-                className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors max-w-[230px]"
+                className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:border-black focus:outline-none transition-colors min-w-[180px] max-w-[260px]"
               >
                 <option value="all">All Contributors ({contributors.length})</option>
                 {contributors.map((c) => {
@@ -738,7 +806,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors"
+            className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors shrink-0"
           >
             <option value="all">All Statuses</option>
             <option value="queued">Queued</option>
@@ -752,7 +820,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <select
               value={datasetFilter}
               onChange={(e) => setDatasetFilter(e.target.value)}
-              className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors"
+              className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors shrink-0"
             >
               <option value="all">All Datasets</option>
               {uniqueDatasets.map((ds) => (
@@ -760,72 +828,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               ))}
             </select>
           )}
-
-          {/* Refresh Button */}
-          <button
-            type="button"
-            onClick={fetchUploads}
-            disabled={loading}
-            className="p-2 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50"
-            title="Refresh uploads"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
-          </button>
-
-          {/* Quick Scroll & Download All Controls */}
-          <div className="inline-flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleScrollTop}
-              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap"
-              title="Scroll to top (newest uploads)"
-            >
-              <ArrowUp className="w-3 h-3 text-black" />
-              <span>Top</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleScrollBottom}
-              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors whitespace-nowrap"
-              title="Scroll to bottom (oldest uploads)"
-            >
-              <ArrowDown className="w-3 h-3 text-black" />
-              <span>Bottom</span>
-            </button>
-
-            {downloadAllProgress ? (
-              <>
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap"
-                >
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                  <span>Download All</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCancelDownloadAll}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap"
-                  title="Cancel bulk download"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={handleDownloadAll}
-                disabled={loading || filteredUploads.length === 0}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                title="Bundle and download all listed corpus ZIPs in one .zip archive"
-              >
-                <Download className="w-3.5 h-3.5 text-white shrink-0" />
-                <span>Download All</span>
-              </button>
-            )}
-          </div>
         </div>
       </div>
 
@@ -971,7 +973,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
             <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-              <th className="py-3 pl-4 pr-2 w-10">
+              <th className="py-3 pl-3.5 pr-2 w-9">
                 <input
                   ref={selectAllCheckboxRef}
                   type="checkbox"
@@ -982,15 +984,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
                 />
               </th>
-              <th className="py-3 px-4">Archive / Filename</th>
+              <th className="py-3 px-3 whitespace-nowrap">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
-                <th className="py-3 px-4">Contributor</th>
+                <th className="py-3 px-3 whitespace-nowrap">Contributor</th>
               )}
-              <th className="py-3 px-4">Dataset & Version</th>
-              <th className="py-3 px-4">Size</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4">Timestamp</th>
-              <th className="py-3 px-4 text-right">Actions</th>
+              <th className="py-3 px-3 whitespace-nowrap">Dataset &amp; Ver</th>
+              <th className="py-3 px-3 whitespace-nowrap">Size</th>
+              <th className="py-3 px-3 whitespace-nowrap">Status</th>
+              <th className="py-3 px-3 whitespace-nowrap">Timestamp</th>
+              <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-200 text-xs">
@@ -1034,7 +1036,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     }`}
                   >
                     {/* Selection Checkbox */}
-                    <td className="py-3 pl-4 pr-2 align-top pt-3.5">
+                    <td className="py-3 pl-3.5 pr-2 align-top pt-3.5 w-9">
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -1045,9 +1047,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       />
                     </td>
                     {/* Archive / Filename & Batch */}
-                    <td className="py-3 px-4">
-                      <div className="flex items-start space-x-2.5">
-                        <div className="p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
+                    <td className="py-3 px-3">
+                      <div className="flex items-start space-x-2">
+                        <div className="hidden xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
                           <FileArchive className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0">
@@ -1055,13 +1057,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
                               #{serialNumber}
                             </span>
-                            <span className="font-semibold text-black font-mono truncate max-w-[180px] sm:max-w-[240px]" title={upload.original_filename}>
+                            <span className="font-semibold text-black font-mono truncate max-w-[140px] xl:max-w-[180px]" title={upload.original_filename}>
                               {upload.original_filename}
                             </span>
                           </div>
                           <div className="flex items-center space-x-1.5 mt-0.5">
                             <span 
-                              className="text-[10px] font-mono text-zinc-500 truncate max-w-[130px]"
+                              className="text-[10px] font-mono text-zinc-500 truncate max-w-[120px]"
                               title={upload.batch_id}
                             >
                               id: {upload.batch_id.slice(0, 8)}...
@@ -1084,19 +1086,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
                     {/* Contributor (Admin view only) */}
                     {isAdmin && !adminFilterMineOnly && (
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3">
                         <div className="flex items-center space-x-2">
                           <div className="w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 flex items-center justify-center text-[10px] font-bold shrink-0">
                             {uploaderName.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-medium text-zinc-900 truncate max-w-[140px]">
+                            <div className="font-medium text-zinc-900 truncate max-w-[130px] xl:max-w-[175px]" title={uploaderName}>
                               {uploaderName}
                             </div>
                             {upload.uploader_profile?.email &&
                               upload.uploader_profile.email !== uploaderName && (
                                 <div
-                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[140px]"
+                                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[130px] xl:max-w-[175px]"
                                   title={upload.uploader_profile.email}
                                 >
                                   {upload.uploader_profile.email}
@@ -1113,7 +1115,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     )}
 
                     {/* Dataset & Version */}
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <div className="space-y-0.5 font-mono">
                         <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap">
                           {upload.dataset_name}
@@ -1125,12 +1127,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     </td>
 
                     {/* Size */}
-                    <td className="py-3 px-4 font-mono text-zinc-800 whitespace-nowrap">
+                    <td className="py-3 px-3 font-mono text-zinc-800 whitespace-nowrap">
                       {formatBytes(upload.file_size_bytes)}
                     </td>
 
                     {/* Status */}
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       {getStatusBadge(upload.status)}
 
                       {/* Admin Quick Status Toggle */}
@@ -1152,7 +1154,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     </td>
 
                     {/* Timestamp */}
-                    <td className="py-3 px-4 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
+                    <td className="py-3 px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
                       {new Date(upload.created_at).toLocaleDateString(undefined, {
                         month: 'short',
                         day: 'numeric',
@@ -1166,11 +1168,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     </td>
 
                     {/* Actions: Download ZIP */}
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap shrink-0">
                       <button
                         onClick={() => handleDownload(upload)}
                         disabled={downloadingId === upload.id}
-                        className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
                         title="Generate 60-second signed URL and download"
                       >
                         {downloadingId === upload.id ? (
