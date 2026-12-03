@@ -335,6 +335,9 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_published_seq
   ON public.corpus_uploads(corpus_seq ASC)
   WHERE corpus_seq IS NOT NULL AND status <> 'failed';
 CREATE INDEX IF NOT EXISTS idx_corpus_uploads_status ON public.corpus_uploads(status);
+CREATE INDEX IF NOT EXISTS idx_corpus_uploads_sha256
+  ON public.corpus_uploads(sha256)
+  WHERE sha256 IS NOT NULL;
 
 -- Ensure authenticated role has table privileges on corpus_uploads (RLS governs row access)
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.corpus_uploads TO authenticated;
@@ -850,19 +853,6 @@ BEGIN
   END LOOP;
 
   IF v_mode = 'admit' THEN
-    -- Preserve unique original_filename rule on published corpus_uploads
-    IF EXISTS (
-      SELECT 1 FROM public.corpus_uploads
-      WHERE lower(original_filename) = lower(v_orig_filename)
-    ) THEN
-      RETURN jsonb_build_object(
-        'ok', false,
-        'http_status', 409,
-        'code', 'duplicate_filename',
-        'message', 'An archive with this original_filename already exists.'
-      );
-    END IF;
-
     INSERT INTO public.corpus_uploads (
       batch_id,
       uploaded_by,

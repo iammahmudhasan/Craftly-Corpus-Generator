@@ -985,6 +985,40 @@ async function runTests() {
     const { members } = await workerMod.readZipMembers(bigZip, 32 << 20);
     assert.equal(members.get('CASES.jsonl').length, bigPayload.length);
 
+    // 12. Verify UploadZone SHA-256 content-hash deduplication (same filename != duplicate if bytes differ)
+    const dedupeBundle = path.join(tempRoot, 'uploadDedupe.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/uploadDedupe.ts')],
+      outfile: dedupeBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const dedupeMod = await import(pathToFileURL(dedupeBundle).href);
+    const zip50a = buildValidZipBuffer('a.txt', 'distinct-content-50-a');
+    const zip50b = buildValidZipBuffer('a.txt', 'distinct-content-50-b');
+    const sha50a = await dedupeMod.computeBytesSha256Hex(zip50a);
+    const sha50b = await dedupeMod.computeBytesSha256Hex(zip50b);
+    assert.equal(sha50a, sha256BufferHex(zip50a));
+    assert.notEqual(sha50a, sha50b);
+
+    const classified = dedupeMod.classifyIncomingFilesByHash(
+      [
+        { id: '1', file: zip50a, name: 'corpus (50).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
+        { id: '2', file: zip50b, name: 'corpus (50).zip', size: zip50b.length, type: 'application/zip', sha256: sha50b },
+        { id: '3', file: zip50a, name: 'corpus (53).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
+      ],
+      []
+    );
+    assert.equal(classified[0].status, 'queued');
+    assert.equal(classified[1].status, 'queued');
+    assert.equal(classified[2].status, 'skipped_duplicate');
+    assert.equal(classified[2].reason, 'Duplicate file content (SHA-256)');
+
+    assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
+    assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');
+
     console.log(
       JSON.stringify(
         {
@@ -999,6 +1033,7 @@ async function runTests() {
           reconcile_limit1_batches: sliceBatches.length,
           reconcile_timed_out_early_processed: timedRes.processed_count,
           large_zip_inflate_bytes: bigPayload.length,
+          content_hash_dedupe_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

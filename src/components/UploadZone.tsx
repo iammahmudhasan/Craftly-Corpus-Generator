@@ -2,6 +2,15 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext';
 import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import {
+  chunkArray,
+  classifyIncomingFilesByHash,
+  classifyUniqueViolationError,
+  computeBytesSha256Hex,
+  isValidZipFileMeta,
+  MAX_UPLOAD_ZIP_BYTES,
+  type IncomingHashCandidate,
+} from '../lib/uploadDedupe';
+import {
   UploadCloud,
   FileArchive,
   CheckCircle2,
@@ -16,7 +25,7 @@ import {
   Plus,
 } from 'lucide-react';
 
-const MAX_FILE_SIZE_BYTES = 204800; // 200 KB
+const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 200 KB
 const CONCURRENCY_LIMIT = 6;
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
@@ -41,6 +50,7 @@ interface QueueItem {
   file: File;
   status: BulkItemStatus;
   reason?: string;
+  sha256?: string | null;
   corpusSeq?: number | null;
   batchId?: string;
   storagePath?: string;
@@ -78,73 +88,47 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     }
   }, []);
 
-  const addFilesToQueue = useCallback((fileList: FileList | File[]) => {
+  const addFilesToQueue = useCallback(async (fileList: FileList | File[]) => {
     cancelAutoReset();
     setBatchCompleted(false);
     setGlobalError(null);
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
-    setQueue((prev) => {
-      const seenNames = new Set<string>(
-        prev
-          .filter(
-            (item) =>
-              item.status === 'queued' ||
-              item.status === 'uploading' ||
-              item.status === 'uploaded'
-          )
-          .map((item) => item.file.name.toLowerCase())
-      );
-
-      const additions: QueueItem[] = incoming.map((file) => {
+    const candidates: IncomingHashCandidate<File>[] = await Promise.all(
+      incoming.map(async (file) => {
         const id = crypto.randomUUID();
-        const isZipExtension = file.name.toLowerCase().endsWith('.zip');
-        const isZipMime =
-          file.type === 'application/zip' ||
-          file.type === 'application/x-zip-compressed' ||
-          file.type === 'multipart/x-zip' ||
-          file.type === '';
-
-        if (!isZipExtension && !isZipMime) {
-          return {
-            id,
-            file,
-            status: 'failed',
-            reason: 'Invalid format (.zip only)',
-          };
+        let sha256: string | null = null;
+        if (isValidZipFileMeta(file.name, file.type) && file.size <= MAX_FILE_SIZE_BYTES) {
+          sha256 = await computeBytesSha256Hex(await file.arrayBuffer()).catch(() => null);
         }
-
-        if (file.size > MAX_FILE_SIZE_BYTES) {
-          return {
-            id,
-            file,
-            status: 'rejected_size',
-            reason: 'Exceeds 200 KB limit',
-          };
-        }
-
-        const lowerName = file.name.toLowerCase();
-        if (seenNames.has(lowerName)) {
-          return {
-            id,
-            file,
-            status: 'skipped_duplicate',
-            reason: 'Duplicate filename',
-          };
-        }
-
-        seenNames.add(lowerName);
         return {
           id,
           file,
-          status: 'queued',
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          sha256,
         };
-      });
+      })
+    );
 
+    setQueue((prev) => {
+      const existingActiveHashes = prev
+        .filter(
+          (item) =>
+            (item.status === 'queued' ||
+              item.status === 'uploading' ||
+              item.status === 'uploaded') &&
+            typeof item.sha256 === 'string' &&
+            item.sha256.length === 64
+        )
+        .map((item) => item.sha256 as string);
+
+      const additions = classifyIncomingFilesByHash(candidates, existingActiveHashes, MAX_FILE_SIZE_BYTES);
       return [...prev, ...additions];
     });
-  }, []);
+  }, [cancelAutoReset]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -229,19 +213,39 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     try {
       const userId = user.id;
 
-      // Pre-fetch existing filenames once for fast batch duplicate detection (bounded by 5s timeout so workers never stall)
-      const existingNames = new Set<string>();
-      try {
-        const { data: existingRows, error: preflightError } = await withTimeout(
-          supabase.from('corpus_uploads').select('original_filename'),
-          5000,
-          'Preflight duplicate check timed out'
-        );
+      // Resolve SHA-256 hashes for all items in this batch (reusing precomputed hashes from queue)
+      const resolvedHashes = new Map<string, string>();
+      await Promise.all(
+        itemsToRun.map(async (item) => {
+          if (item.file.size > MAX_FILE_SIZE_BYTES) return;
+          const hash =
+            item.sha256 || (await computeBytesSha256Hex(await item.file.arrayBuffer()).catch(() => null));
+          if (hash) {
+            resolvedHashes.set(item.id, hash);
+          }
+        })
+      );
 
-        if (!preflightError && existingRows) {
-          for (const row of existingRows as { original_filename: string }[]) {
-            if (row.original_filename) {
-              existingNames.add(row.original_filename.toLowerCase());
+      // Pre-fetch matching SHA-256 hashes in chunks (non-failed rows only, avoids 1,000-row cap)
+      const existingHashes = new Set<string>();
+      const uniqueBatchHashes = Array.from(new Set(resolvedHashes.values()));
+      try {
+        for (const hashChunk of chunkArray(uniqueBatchHashes, 100)) {
+          const { data: existingRows, error: preflightError } = await withTimeout(
+            supabase
+              .from('corpus_uploads')
+              .select('sha256')
+              .in('sha256', hashChunk)
+              .neq('status', 'failed'),
+            5000,
+            'Preflight duplicate check timed out'
+          );
+
+          if (!preflightError && existingRows) {
+            for (const row of existingRows as { sha256: string | null }[]) {
+              if (row.sha256) {
+                existingHashes.add(row.sha256);
+              }
             }
           }
         }
@@ -263,18 +267,21 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           return;
         }
 
-        // Guard 2: Duplicate filename pre-flight check
-        const lowerName = item.file.name.toLowerCase();
-        if (existingNames.has(lowerName)) {
-          updateItem(item.id, {
-            status: 'skipped_duplicate',
-            reason: 'Duplicate filename',
-          });
-          return;
+        // Guard 2: Content-hash (SHA-256) pre-flight & intra-batch duplicate check
+        const fileSha256 = resolvedHashes.get(item.id) ?? item.sha256 ?? null;
+        if (fileSha256) {
+          if (existingHashes.has(fileSha256)) {
+            updateItem(item.id, {
+              status: 'skipped_duplicate',
+              reason: 'Duplicate file content (SHA-256)',
+              sha256: fileSha256,
+            });
+            return;
+          }
+          existingHashes.add(fileSha256);
         }
-        existingNames.add(lowerName);
 
-        updateItem(item.id, { status: 'uploading', reason: undefined });
+        updateItem(item.id, { status: 'uploading', reason: undefined, sha256: fileSha256 });
 
         let uploadedStoragePath: string | null = null;
         let pendingBatchId: string | null = null;
@@ -318,7 +325,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           if (storageError) {
-            existingNames.delete(lowerName);
+            if (fileSha256) existingHashes.delete(fileSha256);
             const rawMsg = storageError.message || 'Storage upload failed';
             const reason = rawMsg.toLowerCase().includes('row-level security')
               ? `Storage RLS rejected upload (${rawMsg})`
@@ -331,15 +338,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           uploadedStoragePath = storagePath;
-
-          let fileSha256: string | null = null;
-          if (globalThis.crypto?.subtle) {
-            const fileBuffer = await item.file.arrayBuffer();
-            const digest = await globalThis.crypto.subtle.digest('SHA-256', fileBuffer);
-            fileSha256 = Array.from(new Uint8Array(digest))
-              .map((b) => b.toString(16).padStart(2, '0'))
-              .join('');
-          }
 
           const batchId = crypto.randomUUID();
           pendingBatchId = batchId;
@@ -393,14 +391,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             if (isUniqueViolation) {
               await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
               uploadedStoragePath = null;
-              updateItem(item.id, {
-                status: 'skipped_duplicate',
-                reason: 'Duplicate filename',
-              });
+              const classified = classifyUniqueViolationError(dbError.message || '');
+              if (classified.status === 'failed' && fileSha256) {
+                existingHashes.delete(fileSha256);
+              }
+              updateItem(item.id, classified);
               return;
             }
 
-            existingNames.delete(lowerName);
+            if (fileSha256) existingHashes.delete(fileSha256);
             await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
             uploadedStoragePath = null;
             const rawDbMsg = dbError.message || 'Database insert failed';
@@ -424,6 +423,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           updateItem(item.id, {
             status: 'uploaded',
             reason: undefined,
+            sha256: fileSha256,
             corpusSeq,
             batchId,
             storagePath,
@@ -455,6 +455,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               updateItem(item.id, {
                 status: 'uploaded',
                 reason: undefined,
+                sha256: fileSha256,
                 corpusSeq: typeof committedRow.corpus_seq === 'number' ? committedRow.corpus_seq : null,
                 batchId: pendingBatchId ?? undefined,
                 storagePath: uploadedStoragePath,
@@ -465,7 +466,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             await supabase.storage.from(BUCKET_NAME).remove([uploadedStoragePath]).catch(() => {});
           }
 
-          existingNames.delete(lowerName);
+          if (fileSha256) existingHashes.delete(fileSha256);
           updateItem(item.id, {
             status: 'failed',
             reason: err instanceof Error ? err.message : 'Unexpected upload error',
