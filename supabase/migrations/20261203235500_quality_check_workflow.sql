@@ -266,8 +266,16 @@ BEGIN
       training_status = p_training_status,
       in_quality_queue = CASE WHEN p_training_status = 'in_training' THEN false ELSE u.in_quality_queue END,
       quality_status = CASE
-        WHEN p_training_status = 'in_training' AND u.quality_status = 'in_quality_check' THEN 'unchecked'
+        WHEN p_training_status = 'in_training' AND u.in_quality_queue = true AND u.quality_status = 'in_quality_check' THEN 'quality_passed'
         ELSE u.quality_status
+      END,
+      quality_checked_at = CASE
+        WHEN p_training_status = 'in_training' AND u.in_quality_queue = true AND u.quality_status = 'in_quality_check' THEN COALESCE(u.quality_checked_at, now())
+        ELSE u.quality_checked_at
+      END,
+      quality_checked_by = CASE
+        WHEN p_training_status = 'in_training' AND u.in_quality_queue = true AND u.quality_status = 'in_quality_check' THEN COALESCE(u.quality_checked_by, p_actor_id)
+        ELSE u.quality_checked_by
       END,
       training_queued_at = CASE
         WHEN p_training_status = 'in_training' THEN COALESCE(u.training_queued_at, now())

@@ -434,6 +434,42 @@ export async function listCorporaMetadata({
   return await fetchCliJson(baseApiUrl, apiKey, query);
 }
 
+export async function fetchAuditReference({
+  apiUrl,
+  apiKey,
+  outDir = './ref_zip',
+  outZip,
+  extract = false,
+  extractDir = './ref_data',
+  download = false,
+}) {
+  const baseApiUrl = apiUrl.replace(/\/+$/, '');
+  const data = await fetchCliJson(
+    baseApiUrl,
+    apiKey,
+    new URLSearchParams({ action: 'audit_reference' })
+  );
+  const ref = data?.reference ?? null;
+  if (!ref || (!download && !outZip && !extract)) {
+    return data;
+  }
+  const targetPath = outZip
+    ? path.resolve(outZip)
+    : path.resolve(outDir, ref.original_filename || 'reference-corpus.zip');
+  const { bytes, sha256 } = await downloadAndVerifyArchive(ref, targetPath);
+  if (extract) {
+    extractZipArchive(targetPath, path.resolve(extractDir));
+  }
+  return {
+    ok: true,
+    reference: ref,
+    downloaded_to: targetPath,
+    verified_bytes: bytes,
+    verified_sha256: sha256,
+    extracted_to: extract ? path.resolve(extractDir) : null,
+  };
+}
+
 export async function updateQualityStatus({
   apiUrl,
   apiKey,
@@ -1127,9 +1163,11 @@ Required environment variables (or .env):
 Commands:
   1) Quality Check Queue (pull & audit contributor archives in Quality Check):
      node scripts/craftly-corpus.mjs --quality-queue --out-dir ./qc_zips [--contributor "<name>"] [--quality-status in_quality_check|needs_fix|quality_passed] [--extract]
+     node scripts/craftly-corpus.mjs --audit-reference [--out-dir ./ref_zip] [--extract]
      node scripts/craftly-corpus.mjs --send-to-quality-check (--batch-ids <uuid,...> | --seqs 1,2,3)
      node scripts/craftly-corpus.mjs --quality-status needs_fix --seqs 10,11 --notes "Duplicate prompt prefixes"
      node scripts/craftly-corpus.mjs --mark-quality-passed (--from-state ./qc_zips/.craftly-quality-check.json | --batch-ids <uuid,...>) [--move-to-active]
+     node scripts/craftly-corpus.mjs --send-to-training (--from-state ./qc_zips/.craftly-quality-check.json | --batch-ids <uuid,...> | --seqs 1,2,3)
      node scripts/craftly-corpus.mjs --move-to-active (--from-state ./qc_zips/.craftly-quality-check.json | --batch-ids <uuid,...>)
      node scripts/craftly-corpus.mjs --replace-archive ./fixed_corpus.zip --batch-id <uuid> [--quality-status quality_passed] [--move-to-active]
 
@@ -1234,10 +1272,16 @@ async function runFromCli() {
     process.env.CRAFTLY_ALL_BATCHES === '1';
   const completeMode =
     args.includes('--complete') || subcmd === 'complete';
+  const sendToTrainingMode =
+    args.includes('--send-to-training') || subcmd === 'send-to-training';
   const markStatusArg = getCliArgValue(args, '--mark-status');
   const statsMode = args.includes('--stats') || subcmd === 'stats';
   const listMode = args.includes('--list') || subcmd === 'list';
   const getMode = args.includes('--get') || subcmd === 'get';
+  const auditReferenceMode =
+    args.includes('--audit-reference') ||
+    args.includes('--reference') ||
+    subcmd === 'audit-reference';
   const compareMode =
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
@@ -1264,6 +1308,17 @@ async function runFromCli() {
   if (statsMode) {
     const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
     console.log(JSON.stringify(stats, null, 2));
+  } else if (auditReferenceMode) {
+    const refRes = await fetchAuditReference({
+      apiUrl,
+      apiKey,
+      outDir,
+      outZip: outZip || undefined,
+      extract: args.includes('--extract') || process.env.CRAFTLY_EXTRACT === '1',
+      extractDir,
+      download: Boolean(getCliArgValue(args, '--out-dir') || outZip || args.includes('--extract')),
+    });
+    console.log(JSON.stringify(refRes, null, 2));
   } else if (replaceArchivePath) {
     const res = await replaceQualityArchive({
       apiUrl,
@@ -1314,8 +1369,12 @@ async function runFromCli() {
       dryRun,
     });
     console.log(JSON.stringify(result, null, 2));
-  } else if (completeMode || markStatusArg) {
-    const targetStatus = markStatusArg ? markStatusArg.trim().toLowerCase() : 'completed';
+  } else if (completeMode || sendToTrainingMode || markStatusArg) {
+    const targetStatus = markStatusArg
+      ? markStatusArg.trim().toLowerCase()
+      : sendToTrainingMode
+        ? 'processing'
+        : 'completed';
     const fromStateFile = getCliArgValue(args, '--from-state') || undefined;
     const dryRun = args.includes('--dry-run');
     const result = await updateBatchStatus({

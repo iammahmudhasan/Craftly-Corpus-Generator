@@ -11,6 +11,7 @@ import { build as esbuild } from 'esbuild';
 
 import {
   compareContributorArchives,
+  fetchAuditReference,
   fetchCorpusStats,
   formatCliHelp,
   formatSerialFilename,
@@ -3292,6 +3293,124 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('Send to Quality Check'), true);
     assert.equal(uploadsTableSrc.includes('Mark Quality Passed'), true);
     assert.equal(uploadsTableSrc.includes('Move to Active'), true);
+    assert.equal(uploadsTableSrc.includes('in_quality_queue:\n                            trainingStatus === \'in_training\' ? false'), true);
+
+    // ------------------------------------------------------------------
+    // Scenario 28: Isolated Audit Reference ZIP, Agent Key Prompt & Training Notebook Guide
+    // ------------------------------------------------------------------
+    const auditRefMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261204003000_audit_reference_archives.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [schemaSrc, auditRefMigrationSql]) {
+      assert.equal(sqlDoc.includes("'corpus-audit-references'"), true);
+      assert.equal(sqlDoc.includes('CREATE TABLE IF NOT EXISTS public.audit_reference_archives'), true);
+      assert.equal(sqlDoc.includes('uq_audit_reference_archives_single_active'), true);
+      assert.equal(sqlDoc.includes('Admins manage audit reference archives select'), true);
+      assert.equal(sqlDoc.includes('Admins select audit reference objects'), true);
+    }
+
+    assert.equal(corpusUploadSrc.includes("action === 'audit_reference'"), true);
+    assert.equal(corpusUploadSrc.includes('Forbidden: admin access is required to manage Audit Reference archives.'), true);
+    assert.equal(corpusApiSrc.includes('fetchActiveAuditReference'), true);
+    assert.equal(corpusApiSrc.includes("subPath === '/audit-reference'"), true);
+    assert.equal(corpusApiSrc.includes("updatePatch.in_quality_queue = false"), true);
+    assert.equal(uploadsTableSrc.includes('Upload Reference ZIP'), true);
+    assert.equal(uploadsTableSrc.includes('Copy Agent Prompt'), true);
+    assert.equal(uploadsTableSrc.includes('Training API / Notebook Guide'), true);
+
+    // Test bundle of agentGuides.ts prompt & training notebook builders
+    const guidesOut = path.join(tempRoot, 'agentGuides.mjs');
+    await esbuild({
+      entryPoints: [path.resolve(process.cwd(), 'src/lib/agentGuides.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: guidesOut,
+    });
+    const guidesMod = await import(pathToFileURL(guidesOut).href);
+
+    const builtPrompt = guidesMod.buildAuditAgentPrompt({
+      apiBaseUrl: 'https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/corpus-api',
+      cliKey: 'cfk_live_agent_test_key',
+      referenceFilename: 'gold_reference_v21.zip',
+      referenceSha256: 'abc123',
+      auditCount: 550,
+      contributorLabel: 'Mushfiqur Rahim',
+    });
+    assert.equal(builtPrompt.includes('cfk_live_agent_test_key'), true);
+    assert.equal(builtPrompt.includes('gold_reference_v21.zip'), true);
+    assert.equal(builtPrompt.includes('action=audit_reference'), true);
+    assert.equal(builtPrompt.includes('action=quality_queue'), true);
+    assert.equal(builtPrompt.includes('action=quality_replace'), true);
+
+    const builtTraining = guidesMod.buildTrainingGuideSnippets({
+      apiBaseUrl: 'https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/corpus-api',
+      cliKey: 'cfk_live_train_test_key',
+    });
+    assert.equal(builtTraining.notebookPython.includes('action=training_queue'), true);
+    assert.equal(builtTraining.cliWorkflow.includes('--training-queue'), true);
+    assert.equal(builtTraining.cliWorkflow.includes('--complete'), true);
+    assert.equal(builtTraining.curlCheckAndComplete.includes('action=complete'), true);
+
+    // CLI fetchAuditReference end-to-end test against isolated reference endpoint
+    const refZipBuf = buildValidZipBuffer(
+      'CASES.jsonl',
+      JSON.stringify({ cid: 'ref-1', prompt: 'Reference case prompt', response: 'Reference answer' }) + '\n'
+    );
+    const refSha = crypto.createHash('sha256').update(refZipBuf).digest('hex');
+    const refKey = 'cfk_live_ref_test_key_0000000000000000000000000000';
+    const refServer = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+      if (reqUrl.pathname === '/ref-dl/ref.zip') {
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': String(refZipBuf.length),
+        });
+        res.end(refZipBuf);
+        return;
+      }
+      if ((req.headers.authorization || '') !== `Bearer ${refKey}`) {
+        res.writeHead(401).end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+      if (reqUrl.searchParams.get('action') === 'audit_reference') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            reference: {
+              id: '55555555-5555-4555-8555-555555555501',
+              original_filename: 'gold_reference_v21.zip',
+              storage_path: 'references/gold_reference_v21.zip',
+              bucket: 'corpus-audit-references',
+              file_size_bytes: refZipBuf.length,
+              sha256: refSha,
+              download_url: `http://${req.headers.host}/ref-dl/ref.zip`,
+              expires_in_seconds: 120,
+            },
+          })
+        );
+        return;
+      }
+      res.writeHead(404).end(JSON.stringify({ error: 'Not found' }));
+    });
+    await new Promise((resolve) => refServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const refAddr = refServer.address();
+      const refOutDir = path.join(tempRoot, 'ref-pulled');
+      const refPull = await fetchAuditReference({
+        apiUrl: `http://127.0.0.1:${refAddr.port}/functions/v1/corpus-api`,
+        apiKey: refKey,
+        outDir: refOutDir,
+        download: true,
+      });
+      assert.equal(refPull.ok, true);
+      assert.equal(refPull.verified_sha256, refSha);
+      assert.equal(fs.existsSync(refPull.downloaded_to), true);
+    } finally {
+      refServer.close();
+    }
 
     console.log(
       JSON.stringify(
@@ -3323,6 +3442,7 @@ async function runTests() {
           training_queue_and_all_batches_commands_verified: true,
           explicit_training_tab_and_queue_workflow_verified: true,
           quality_check_stage_and_api_workflow_verified: true,
+          isolated_audit_reference_and_guides_verified: true,
           clock_skew_session_calibration_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },

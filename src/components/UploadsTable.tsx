@@ -27,7 +27,13 @@ import {
   type UploadSortOrder,
   type UploadViewScope,
 } from '../lib/bulkDelete';
+import {
+  buildAuditAgentPrompt,
+  buildTrainingGuideSnippets,
+} from '../lib/agentGuides';
 import type {
+  AuditReferenceArchive,
+  CliApiKey,
   CorpusUpload,
   QualityStatus,
   TrainingStatus,
@@ -52,7 +58,11 @@ import {
   Users,
   ChevronDown,
   ShieldCheck,
-  Layers
+  Layers,
+  Upload,
+  Key,
+  BookOpen,
+  Terminal
 } from 'lucide-react';
 
 const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
@@ -546,6 +556,16 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             </>
           ) : isAdmin && canManageTraining && isQualityView ? (
             <>
+              <button
+                type="button"
+                onClick={() => onSendToTraining(id)}
+                disabled={isDeleteDisabled}
+                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-900 bg-white hover:bg-zinc-100 text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                title="Send cleaned/audited archive directly to the Training queue"
+              >
+                <Layers className="w-3 h-3 text-black shrink-0" />
+                <span>Send to Training</span>
+              </button>
               {qualityStatus !== 'quality_passed' && (
                 <button
                   type="button"
@@ -563,7 +583,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 onClick={() => onMoveQcToActive(id)}
                 disabled={isDeleteDisabled}
                 className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-                title="Move archive out of Quality Check back into Active"
+                title="Optional: move archive back to Active instead of Training"
               >
                 <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
                 <span>Move to Active</span>
@@ -715,8 +735,23 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   >(null);
   const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
+  // Admin-only Audit Reference ZIP, Agent Key & Training Guide states
+  const [auditReference, setAuditReference] = useState<AuditReferenceArchive | null>(null);
+  const [loadingAuditRef, setLoadingAuditRef] = useState(false);
+  const [uploadingAuditRef, setUploadingAuditRef] = useState(false);
+  const [deletingAuditRef, setDeletingAuditRef] = useState(false);
+  const [agentKeys, setAgentKeys] = useState<CliApiKey[]>([]);
+  const [selectedAgentKeyId, setSelectedAgentKeyId] = useState<string>('');
+  const [generatedAgentToken, setGeneratedAgentToken] = useState<{ keyId: string; token: string } | null>(null);
+  const [generatingAgentKey, setGeneratingAgentKey] = useState(false);
+  const [copyingAgentKey, setCopyingAgentKey] = useState(false);
+  const [copiedAgentTarget, setCopiedAgentTarget] = useState<string | null>(null);
+  const [showAgentPromptPreview, setShowAgentPromptPreview] = useState(false);
+  const [showTrainingGuideModal, setShowTrainingGuideModal] = useState(false);
+
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const contributorDropdownRef = useRef<HTMLDivElement>(null);
+  const auditRefInputRef = useRef<HTMLInputElement>(null);
   const measureRowRef = useRef<HTMLTableRowElement>(null);
   const downloadAllAbortRef = useRef<AbortController | null>(null);
   const deleteAbortRef = useRef<AbortController | null>(null);
@@ -1779,6 +1814,20 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       ? {
                           ...u,
                           training_status: trainingStatus,
+                          in_quality_queue:
+                            trainingStatus === 'in_training' ? false : u.in_quality_queue,
+                          quality_status:
+                            trainingStatus === 'in_training' &&
+                            u.in_quality_queue &&
+                            u.quality_status === 'in_quality_check'
+                              ? 'quality_passed'
+                              : u.quality_status,
+                          quality_checked_at:
+                            trainingStatus === 'in_training' &&
+                            u.in_quality_queue &&
+                            u.quality_status === 'in_quality_check'
+                              ? u.quality_checked_at || nowIso
+                              : u.quality_checked_at,
                           training_queued_at:
                             trainingStatus === 'in_training'
                               ? u.training_queued_at || nowIso
@@ -2113,6 +2162,331 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     [runTrainingStatusIds]
   );
 
+  const fetchAuditReference = useCallback(async () => {
+    if (!canManageTraining || !supabaseUrl) return;
+    setLoadingAuditRef(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) return;
+      const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) return;
+      const payload = (await res.json()) as { reference?: AuditReferenceArchive | null };
+      setAuditReference(payload.reference ?? null);
+    } catch {
+      // Non-fatal UI fetch failure
+    } finally {
+      setLoadingAuditRef(false);
+    }
+  }, [canManageTraining]);
+
+  const fetchAgentKeysForAdmin = useCallback(async () => {
+    if (!canManageTraining || !supabaseUrl) return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) return;
+      const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) return;
+      const payload = (await res.json()) as { keys?: CliApiKey[] };
+      const activeKeys = (Array.isArray(payload.keys) ? payload.keys : []).filter((k) => k.is_active);
+      setAgentKeys(activeKeys);
+      setSelectedAgentKeyId((prev) => {
+        if (prev && activeKeys.some((k) => k.id === prev)) return prev;
+        const preferred =
+          activeKeys.find((k) => k.is_owner && k.can_copy) ||
+          activeKeys.find((k) => k.is_owner) ||
+          activeKeys[0];
+        return preferred?.id || '';
+      });
+    } catch {
+      // Non-fatal UI fetch failure
+    }
+  }, [canManageTraining]);
+
+  useEffect(() => {
+    if (!canManageTraining) return;
+    if (effectiveViewScope === 'quality_check') {
+      void fetchAuditReference();
+      void fetchAgentKeysForAdmin();
+    } else if (effectiveViewScope === 'training' || showTrainingGuideModal) {
+      void fetchAgentKeysForAdmin();
+    }
+  }, [
+    canManageTraining,
+    effectiveViewScope,
+    showTrainingGuideModal,
+    fetchAuditReference,
+    fetchAgentKeysForAdmin,
+  ]);
+
+  const handleUploadAuditReference = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !canManageTraining || !supabaseUrl) return;
+
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setErrorMessage('Reference corpus upload must be a .zip file.');
+      return;
+    }
+
+    setUploadingAuditRef(true);
+    setErrorMessage(null);
+    setDeleteSuccessMessage(null);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/zip',
+          'X-Original-Filename': file.name,
+        },
+        body: file,
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        reference?: AuditReferenceArchive | null;
+        error?: string;
+      };
+      if (!res.ok || !payload.reference) {
+        throw new Error(payload.error || `Failed to upload reference ZIP (HTTP ${res.status}).`);
+      }
+      setAuditReference(payload.reference);
+      setDeleteSuccessMessage(
+        `Uploaded isolated audit reference "${payload.reference.original_filename}". It is stored separately and excluded from Active & contributor archives.`
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to upload reference ZIP.');
+    } finally {
+      setUploadingAuditRef(false);
+    }
+  };
+
+  const handleRemoveAuditReference = async () => {
+    if (!canManageTraining || !supabaseUrl || deletingAuditRef) return;
+    setDeletingAuditRef(true);
+    setErrorMessage(null);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+      const res = await fetch(
+        `${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference_delete`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error || `Failed to remove reference ZIP (HTTP ${res.status}).`);
+      }
+      setAuditReference(null);
+      setDeleteSuccessMessage('Removed Audit Reference ZIP from isolated audit storage.');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to remove reference ZIP.');
+    } finally {
+      setDeletingAuditRef(false);
+    }
+  };
+
+  const handleGenerateAgentKeyForPanel = async (label = 'Audit & Training Agent Key') => {
+    if (!canManageTraining || !supabaseUrl || generatingAgentKey) return null;
+    setGeneratingAgentKey(true);
+    setErrorMessage(null);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionErr || !accessToken) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+      const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_create`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: label }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as {
+        key?: CliApiKey;
+        token?: string;
+        error?: string;
+      };
+      if (!res.ok || !payload.token || !payload.key) {
+        throw new Error(payload.error || `Failed to generate agent key (HTTP ${res.status}).`);
+      }
+      setGeneratedAgentToken({ keyId: payload.key.id, token: payload.token });
+      setSelectedAgentKeyId(payload.key.id);
+      await fetchAgentKeysForAdmin();
+      return payload.token;
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to generate agent key.');
+      return null;
+    } finally {
+      setGeneratingAgentKey(false);
+    }
+  };
+
+  const resolveCopyableAgentToken = async (): Promise<string | null> => {
+    if (!canManageTraining || !supabaseUrl) return null;
+    const selected = agentKeys.find((k) => k.id === selectedAgentKeyId);
+    if (selected && generatedAgentToken?.keyId === selected.id) {
+      return generatedAgentToken.token;
+    }
+    if (!selected || !selected.can_copy || !selected.is_owner) {
+      return null;
+    }
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) return null;
+    const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_copy`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ keyId: selected.id }),
+    });
+    if (!res.ok) return null;
+    const payload = (await res.json().catch(() => ({}))) as { token?: string };
+    if (payload.token) {
+      setGeneratedAgentToken({ keyId: selected.id, token: payload.token });
+      return payload.token;
+    }
+    return null;
+  };
+
+  const markCopiedAgentTarget = (target: string) => {
+    setCopiedAgentTarget(target);
+    setTimeout(() => {
+      setCopiedAgentTarget((curr) => (curr === target ? null : curr));
+    }, 2000);
+  };
+
+  const handleCopyAgentKey = async () => {
+    if (copyingAgentKey) return;
+    setCopyingAgentKey(true);
+    try {
+      const token = await resolveCopyableAgentToken();
+      if (!token) {
+        setErrorMessage(
+          'Select a copyable key you own or click Generate Agent Key to create one.'
+        );
+        return;
+      }
+      await navigator.clipboard.writeText(token);
+      markCopiedAgentTarget('agent_key');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to copy agent key.');
+    } finally {
+      setCopyingAgentKey(false);
+    }
+  };
+
+  const selectedAgentKeyObj = useMemo(
+    () => agentKeys.find((k) => k.id === selectedAgentKeyId) ?? null,
+    [agentKeys, selectedAgentKeyId]
+  );
+
+  const resolvedApiBaseUrl = useMemo(
+    () => `${(supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '')}/functions/v1/corpus-api`,
+    []
+  );
+
+  const previewAgentPromptText = useMemo(
+    () =>
+      buildAuditAgentPrompt({
+        apiBaseUrl: resolvedApiBaseUrl,
+        cliKey:
+          generatedAgentToken && generatedAgentToken.keyId === selectedAgentKeyId
+            ? generatedAgentToken.token
+            : selectedAgentKeyObj
+              ? `${selectedAgentKeyObj.key_prefix}...`
+              : null,
+        referenceFilename: auditReference?.original_filename ?? null,
+        referenceSha256: auditReference?.sha256 ?? null,
+        auditCount: qualityCheckCount,
+        contributorLabel: selectedContributor?.full_name || selectedContributor?.email || null,
+      }),
+    [
+      resolvedApiBaseUrl,
+      generatedAgentToken,
+      selectedAgentKeyId,
+      selectedAgentKeyObj,
+      auditReference,
+      qualityCheckCount,
+      selectedContributor,
+    ]
+  );
+
+  const handleCopyAgentPrompt = async () => {
+    setCopyingAgentKey(true);
+    try {
+      const token = await resolveCopyableAgentToken();
+      const promptText = buildAuditAgentPrompt({
+        apiBaseUrl: resolvedApiBaseUrl,
+        cliKey: token || null,
+        referenceFilename: auditReference?.original_filename ?? null,
+        referenceSha256: auditReference?.sha256 ?? null,
+        auditCount: qualityCheckCount,
+        contributorLabel: selectedContributor?.full_name || selectedContributor?.email || null,
+      });
+      await navigator.clipboard.writeText(promptText);
+      markCopiedAgentTarget('agent_prompt');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to copy Agent prompt.');
+    } finally {
+      setCopyingAgentKey(false);
+    }
+  };
+
+  const trainingSnippets = useMemo(
+    () =>
+      buildTrainingGuideSnippets({
+        apiBaseUrl: resolvedApiBaseUrl,
+        cliKey:
+          generatedAgentToken && generatedAgentToken.keyId === selectedAgentKeyId
+            ? generatedAgentToken.token
+            : null,
+      }),
+    [resolvedApiBaseUrl, generatedAgentToken, selectedAgentKeyId]
+  );
+
+  const handleCopyTrainingSnippet = async (target: 'notebook' | 'cli' | 'curl') => {
+    setCopyingAgentKey(true);
+    try {
+      const token = await resolveCopyableAgentToken();
+      const snippets = buildTrainingGuideSnippets({
+        apiBaseUrl: resolvedApiBaseUrl,
+        cliKey: token || null,
+      });
+      const text =
+        target === 'notebook'
+          ? snippets.notebookPython
+          : target === 'cli'
+            ? snippets.cliWorkflow
+            : snippets.curlCheckAndComplete;
+      await navigator.clipboard.writeText(text);
+      markCopiedAgentTarget(`training_${target}`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to copy Training snippet.');
+    } finally {
+      setCopyingAgentKey(false);
+    }
+  };
+
   const handleMoveSingleToTrash = useCallback(
     (id: string) => {
       void runTrashOrRestoreIds([id], true);
@@ -2279,7 +2653,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               {effectiveViewScope === 'trash'
                 ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
                 : canManageTraining && effectiveViewScope === 'quality_check'
-                  ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API before moving back to Active.'
+                  ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API. Send audited archives directly to Training or Move to Active.'
                   : canManageTraining && effectiveViewScope === 'training'
                     ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
                     : canManageTraining
@@ -2649,6 +3023,243 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         </div>
       )}
 
+      {/* Admin-Only Audit Reference ZIP + Agent Key & One-Click Copy Prompt Workbench */}
+      {isAdmin && canManageTraining && effectiveViewScope === 'quality_check' && (
+        <div className="mb-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {/* Left: Isolated Reference ZIP Upload */}
+            <div className="rounded-lg bg-white border border-zinc-200 p-3.5 flex flex-col justify-between gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <FileArchive className="w-3.5 h-3.5 text-black shrink-0" />
+                    <h3 className="text-xs font-bold text-black">
+                      Reference Corpus ZIP (Isolated)
+                    </h3>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    Stored separately in audit reference vault — never enters Active or contributor archives.
+                  </p>
+                </div>
+                <input
+                  ref={auditRefInputRef}
+                  type="file"
+                  accept=".zip,application/zip"
+                  onChange={handleUploadAuditReference}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => auditRefInputRef.current?.click()}
+                  disabled={uploadingAuditRef}
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  {uploadingAuditRef ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-white" />
+                  ) : (
+                    <Upload className="w-3 h-3 text-white" />
+                  )}
+                  <span>{auditReference ? 'Replace ZIP' : 'Upload Reference ZIP'}</span>
+                </button>
+              </div>
+
+              {loadingAuditRef ? (
+                <div className="text-[11px] font-mono text-zinc-500 flex items-center gap-1.5">
+                  <Loader2 className="w-3 h-3 animate-spin text-black" />
+                  <span>Checking audit reference archive...</span>
+                </div>
+              ) : auditReference ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 text-[11px]">
+                  <div className="min-w-0 font-mono">
+                    <span className="font-semibold text-black truncate inline-block max-w-[210px] align-bottom" title={auditReference.original_filename}>
+                      {auditReference.original_filename}
+                    </span>
+                    <span className="text-zinc-500 ml-2">
+                      {formatBytes(auditReference.file_size_bytes)}
+                    </span>
+                    <span className="text-zinc-400 ml-2" title={auditReference.sha256}>
+                      sha: {auditReference.sha256.slice(0, 8)}...
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {auditReference.download_url && (
+                      <a
+                        href={auditReference.download_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 h-6 px-2 rounded border border-zinc-300 hover:border-black bg-white text-[10px] font-medium text-zinc-800 hover:text-black"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Download</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRemoveAuditReference}
+                      disabled={deletingAuditRef}
+                      className="inline-flex items-center gap-1 h-6 px-2 rounded border border-zinc-200 hover:border-red-400 bg-white text-[10px] font-medium text-zinc-600 hover:text-red-700 disabled:opacity-50"
+                      title="Remove reference ZIP"
+                    >
+                      {deletingAuditRef ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3 h-3" />
+                      )}
+                      <span>Remove</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="pt-2 border-t border-zinc-100 text-[11px] font-mono text-zinc-500">
+                  No reference archive uploaded yet. Upload a known-good <code className="text-black">.zip</code> for AI comparison.
+                </div>
+              )}
+            </div>
+
+            {/* Right: Agent API Key & One-Click Copy Prompt */}
+            <div className="rounded-lg bg-white border border-zinc-200 p-3.5 flex flex-col justify-between gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Key className="w-3.5 h-3.5 text-black shrink-0" />
+                    <h3 className="text-xs font-bold text-black">
+                      Agent AI API Key &amp; Audit Prompt
+                    </h3>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    Copy the prompt below into any AI/CLI agent to inspect, compare against the reference ZIP, and fix Audit items via API.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowAgentPromptPreview((p) => !p)}
+                    className="h-7 px-2 rounded-lg border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-700 hover:text-black whitespace-nowrap"
+                  >
+                    {showAgentPromptPreview ? 'Hide Prompt' : 'Preview'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyAgentPrompt}
+                    disabled={copyingAgentKey}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {copiedAgentTarget === 'agent_prompt' ? (
+                      <>
+                        <Check className="w-3 h-3 text-white" />
+                        <span>Prompt Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-white" />
+                        <span>Copy Agent Prompt</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 text-[11px]">
+                {agentKeys.length > 0 ? (
+                  <>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <select
+                        value={selectedAgentKeyId}
+                        onChange={(e) => setSelectedAgentKeyId(e.target.value)}
+                        aria-label="Select Agent API key"
+                        className="h-6 bg-[#FAFAFA] border border-zinc-300 rounded px-2 text-[11px] font-mono text-black max-w-[205px]"
+                      >
+                        {agentKeys.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.name} ({k.key_prefix}...)
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleCopyAgentKey}
+                        disabled={copyingAgentKey || !selectedAgentKeyObj?.can_copy}
+                        title={
+                          selectedAgentKeyObj?.can_copy
+                            ? 'Copy Agent API key'
+                            : 'Only the admin who created this key can copy it; click New Key to create your own.'
+                        }
+                        className="inline-flex items-center gap-1 h-6 px-2 rounded border border-zinc-300 hover:border-black bg-white text-[10px] font-semibold text-black disabled:opacity-45 whitespace-nowrap"
+                      >
+                        {copiedAgentTarget === 'agent_key' ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Key Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Key</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateAgentKeyForPanel('Audit Agent Key')}
+                      disabled={generatingAgentKey}
+                      className="h-6 px-2 rounded border border-zinc-200 hover:border-black bg-zinc-50 text-[10px] font-medium text-zinc-700 hover:text-black whitespace-nowrap"
+                    >
+                      {generatingAgentKey ? 'Creating...' : '+ New Key'}
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <span className="font-mono text-zinc-500">
+                      No active CLI key found for your admin account.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateAgentKeyForPanel('Audit Agent Key')}
+                      disabled={generatingAgentKey}
+                      className="inline-flex items-center gap-1 h-6 px-2.5 rounded bg-black text-white text-[10px] font-semibold whitespace-nowrap"
+                    >
+                      {generatingAgentKey ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Key className="w-3 h-3" />
+                      )}
+                      <span>Generate Agent Key</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {showAgentPromptPreview && (
+            <pre className="p-3 rounded-lg bg-white border border-zinc-200 text-[11px] font-mono text-zinc-800 overflow-x-auto max-h-56 overflow-y-auto leading-relaxed">
+              {previewAgentPromptText}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {/* Admin-Only Training Queue API / Notebook Quick Banner */}
+      {isAdmin && canManageTraining && effectiveViewScope === 'training' && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-white border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs text-zinc-700 min-w-0">
+            <Terminal className="w-3.5 h-3.5 text-black shrink-0" />
+            <span>
+              Pull strictly <strong className="text-black">Training Queue</strong> batches (separate from <code className="font-mono text-[11px] bg-zinc-100 px-1 rounded">--all-batches</code> testing) into Colab, Modal, or GPU scripts using <code className="font-mono text-[11px] bg-zinc-100 px-1 rounded">?action=training_queue</code>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowTrainingGuideModal(true)}
+            className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3 h-3 text-white" />
+            <span>Training API / Notebook Guide</span>
+          </button>
+        </div>
+      )}
+
       {/* Bulk Selection & Delete Action Bar (Admin only; kept mounted when uploads exist for zero vertical shift) */}
       {isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && (
         <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
@@ -2684,7 +3295,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 {effectiveViewScope === 'trash'
                   ? 'Select archives to Restore back to active corpus or Delete Permanently.'
                   : canManageTraining && effectiveViewScope === 'quality_check'
-                    ? 'Select Quality Check archives to Mark Quality Passed, Move to Active, or move to Trash.'
+                    ? 'Select Quality Check archives to Send directly to Training, Mark Quality Passed, or optionally Move to Active.'
                     : canManageTraining && effectiveViewScope === 'training'
                       ? 'Select archives in Training to Mark Completed or Return to Active.'
                       : canManageTraining
@@ -2720,6 +3331,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
+                  disabled={Boolean(deleteProgress)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Layers className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Send to Training ({selectedIds.size})</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     void runQualityStatusIds(Array.from(selectedIds), {
                       inQualityQueue: null,
@@ -2728,9 +3348,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     })
                   }
                   disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />
                   <span>Mark Quality Passed ({selectedIds.size})</span>
                 </button>
                 <button
@@ -2743,9 +3363,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     })
                   }
                   disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black text-xs font-medium shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
+                  <RotateCcw className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
                   <span>Move to Active ({selectedIds.size})</span>
                 </button>
                 <button
@@ -3150,6 +3770,181 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Admin-Only Training Queue API / Notebook Guide Modal */}
+      {isAdmin && canManageTraining && showTrainingGuideModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="training-guide-modal-title"
+        >
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200">
+              <div>
+                <h3 id="training-guide-modal-title" className="text-base font-bold text-black flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-black" />
+                  <span>Training Queue API, CLI &amp; Notebook Guide</span>
+                </h3>
+                <p className="text-xs text-zinc-600 mt-1">
+                  Pull ONLY curated <code className="font-mono text-black bg-zinc-100 px-1 rounded">in_training</code> archives into your training script, Jupyter/Colab notebook, or GPU runtime.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTrainingGuideModal(false)}
+                className="text-zinc-500 hover:text-black p-1"
+                aria-label="Close Training Guide"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Key Selector & Copy Bar */}
+            <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Key className="w-3.5 h-3.5 text-black shrink-0" />
+                <span className="font-semibold text-black">API Key:</span>
+                {agentKeys.length > 0 ? (
+                  <>
+                    <select
+                      value={selectedAgentKeyId}
+                      onChange={(e) => setSelectedAgentKeyId(e.target.value)}
+                      className="h-7 bg-white border border-zinc-300 rounded px-2 text-[11px] font-mono text-black"
+                    >
+                      {agentKeys.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name} ({k.key_prefix}...)
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleCopyAgentKey}
+                      disabled={copyingAgentKey || !selectedAgentKeyObj?.can_copy}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black disabled:opacity-45"
+                    >
+                      {copiedAgentTarget === 'agent_key' ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Key Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy Key</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateAgentKeyForPanel('Training Notebook Key')}
+                    disabled={generatingAgentKey}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded bg-black text-white text-[11px] font-semibold"
+                  >
+                    <Key className="w-3 h-3" />
+                    <span>{generatingAgentKey ? 'Generating...' : 'Generate Key'}</span>
+                  </button>
+                )}
+              </div>
+              <span className="text-[10px] font-mono text-zinc-500">
+                Copy buttons automatically embed your selected owned key when available.
+              </span>
+            </div>
+
+            {/* Cell 1: Python / Notebook Cell */}
+            <div className="rounded-lg border border-zinc-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-black">1. Notebook / Python Cell (Pull &amp; Extract Training Queue)</h4>
+                  <p className="text-[11px] text-zinc-600">Works in Google Colab, Modal, Jupyter, or any GPU instance with stdlib Python.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTrainingSnippet('notebook')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-black text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
+                >
+                  {copiedAgentTarget === 'training_notebook' ? (
+                    <>
+                      <Check className="w-3 h-3 text-white" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-white" />
+                      <span>Copy Python</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto max-h-60 overflow-y-auto leading-relaxed">
+                {trainingSnippets.notebookPython}
+              </pre>
+            </div>
+
+            {/* Cell 2: Repo CLI Commands */}
+            <div className="rounded-lg border border-zinc-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-black">2. CLI Commands (Training Queue Pull + Mark Completed)</h4>
+                  <p className="text-[11px] text-zinc-600">Distinct from <code className="font-mono text-black">--all-batches</code> testing.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTrainingSnippet('cli')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-black text-[11px] font-semibold whitespace-nowrap shrink-0"
+                >
+                  {copiedAgentTarget === 'training_cli' ? (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy CLI</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+                {trainingSnippets.cliWorkflow}
+              </pre>
+            </div>
+
+            {/* Cell 3: Direct REST API */}
+            <div className="rounded-lg border border-zinc-200 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-black">3. Direct REST Calls (Inspect Queue &amp; Mark Completed)</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTrainingSnippet('curl')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-black text-[11px] font-semibold whitespace-nowrap shrink-0"
+                >
+                  {copiedAgentTarget === 'training_curl' ? (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy curl</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+                {trainingSnippets.curlCheckAndComplete}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Destructive Permanent Delete Confirmation Modal (Admin only) */}
       {isAdmin && pendingPermanentDeleteIds && pendingPermanentDeleteIds.length > 0 && (

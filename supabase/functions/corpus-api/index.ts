@@ -19,6 +19,7 @@ const VALID_QUALITY_STATUSES = new Set([
   'quality_passed',
 ]);
 const MAX_ARCHIVE_BYTES = 512000;
+const AUDIT_REF_BUCKET = 'corpus-audit-references';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -209,6 +210,46 @@ function matchContributorIds(
     }
   }
   return matched;
+}
+
+async function fetchActiveAuditReference(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any,
+  expiresIn: number
+) {
+  const { data: refRow, error: refErr } = await supabaseAdmin
+    .from('audit_reference_archives')
+    .select(
+      'id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, notes, is_active, created_at, updated_at'
+    )
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (refErr) {
+    throw new Error(refErr.message || 'Failed to read audit reference archive');
+  }
+  if (!refRow) {
+    return null;
+  }
+
+  const { data: signedData } = await supabaseAdmin.storage
+    .from(AUDIT_REF_BUCKET)
+    .createSignedUrl(refRow.storage_path, expiresIn);
+
+  return {
+    id: refRow.id,
+    original_filename: refRow.original_filename,
+    storage_path: refRow.storage_path,
+    bucket: AUDIT_REF_BUCKET,
+    file_size_bytes: refRow.file_size_bytes,
+    sha256: refRow.sha256,
+    mime_type: refRow.mime_type,
+    notes: refRow.notes ?? null,
+    created_at: refRow.created_at,
+    updated_at: refRow.updated_at,
+    download_url: signedData?.signedUrl ?? null,
+    expires_in_seconds: signedData?.signedUrl ? expiresIn : null,
+  };
 }
 
 interface DecodedCursor {
@@ -598,17 +639,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       };
       if (rawStatus === 'completed') {
         updatePatch.training_status = 'completed';
+        updatePatch.in_quality_queue = false;
         updatePatch.completed_at = nowIso;
       } else if (rawStatus === 'processing') {
         updatePatch.training_status = 'in_training';
+        updatePatch.in_quality_queue = false;
         updatePatch.training_queued_at = nowIso;
       } else if (rawStatus === 'queued') {
         updatePatch.training_status = 'none';
+        updatePatch.in_quality_queue = false;
         updatePatch.training_queued_at = null;
         updatePatch.training_queued_by = null;
         updatePatch.completed_at = null;
       } else if (rawStatus === 'failed') {
         updatePatch.training_status = 'none';
+        updatePatch.in_quality_queue = false;
       }
 
       const targetDatasetFilter =
@@ -1377,7 +1422,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
-    // List corpora or pull dedicated Training Queue
+    // Audit Reference ZIP Retrieval (GET /audit-reference | /quality-queue/reference | ?action=audit_reference|quality_reference)
+    if (
+      subPath === '/audit-reference' ||
+      subPath === '/quality-queue/reference' ||
+      (!subPath &&
+        (actionParam === 'audit_reference' ||
+          actionParam === 'quality_reference' ||
+          actionParam === 'reference'))
+    ) {
+      const reference = await fetchActiveAuditReference(supabaseAdmin, expiresIn);
+      return jsonResponse({
+        ok: true,
+        reference,
+      });
+    }
+
+    // List corpora or pull dedicated Quality Check / Training Queue
     // - /training-queue or ?action=training_queue -> strictly active non-trashed queued/processing training batches
     // - /corpora or ?action=list -> general listing & testing across batches (supports ?status=all|queued|...)
     const trashedParam = url.searchParams.get('trashed')?.trim().toLowerCase() || '';
@@ -1714,6 +1775,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
 
+      let referenceArchiveSummary: Awaited<ReturnType<typeof fetchActiveAuditReference>> = null;
+      if (
+        resolvedListMode === 'quality_queue' ||
+        url.searchParams.get('include_reference')?.trim() === '1'
+      ) {
+        try {
+          referenceArchiveSummary = await fetchActiveAuditReference(supabaseAdmin, expiresIn);
+        } catch {
+          referenceArchiveSummary = null;
+        }
+      }
+
       return jsonResponse({
         mode: resolvedListMode,
         statuses:
@@ -1733,6 +1806,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         next_offset: decodedCursor === null && hasMore ? offset + pageRows.length : null,
         next_cursor: hasMore ? endCursor : null,
         end_cursor: endCursor,
+        ...(resolvedListMode === 'quality_queue' || url.searchParams.get('include_reference')?.trim() === '1'
+          ? { reference: referenceArchiveSummary }
+          : {}),
         corpora: pageRows.map((r) => {
           const urlStr = shouldIncludeUrls ? signedUrlByPath.get(r.storage_path) : undefined;
           return serializeCorpusSummary(
@@ -1863,10 +1939,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (seqs.length > 0) baselineQuery = baselineQuery.in('corpus_seq', seqs);
       }
 
+      const useReferenceFlag = url.searchParams.get('use_reference')?.trim() === '1';
+      let activeAuditReference: Awaited<ReturnType<typeof fetchActiveAuditReference>> = null;
+      if (
+        (useReferenceFlag || (targetInQualityCheck && !baselineParam && !baselineIdsRaw && !baselineSeqsRaw))
+      ) {
+        try {
+          activeAuditReference = await fetchActiveAuditReference(supabaseAdmin, expiresIn);
+        } catch {
+          activeAuditReference = null;
+        }
+      }
+
       const [
         { data: targetRowsData, count: targetTotalCount, error: targetErr },
         { data: baselineRowsData, count: baselineTotalCount, error: baselineErr },
-      ] = await Promise.all([targetQuery, baselineQuery]);
+      ] = await Promise.all([
+        targetQuery,
+        activeAuditReference
+          ? Promise.resolve({ data: [], count: 1, error: null })
+          : baselineQuery,
+      ]);
 
       if (targetErr) return jsonResponse({ error: targetErr.message }, 500);
       if (baselineErr) return jsonResponse({ error: baselineErr.message }, 500);
@@ -1911,9 +2004,40 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return out;
       };
 
+      const downloadAndInspectAuditReference = async () => {
+        if (!activeAuditReference) return [];
+        const meta = {
+          id: activeAuditReference.id,
+          corpus_seq: null,
+          batch_id: activeAuditReference.id,
+          original_filename: activeAuditReference.original_filename,
+          contributor_name: 'Audit Reference',
+          contributor_email: null,
+          uploaded_by: null,
+          file_size_bytes: activeAuditReference.file_size_bytes,
+          created_at: activeAuditReference.created_at,
+        };
+        const { data: blobData, error: dlErr } = await supabaseAdmin.storage
+          .from(AUDIT_REF_BUCKET)
+          .download(activeAuditReference.storage_path);
+        if (dlErr || !blobData) {
+          return [
+            await inspectArchiveBytes(new Uint8Array(0), meta, { sampleLimit: 3 }).then((r) => ({
+              ...r,
+              ok: false,
+              error: dlErr?.message || 'Reference archive object not found',
+            })),
+          ];
+        }
+        const bytes = new Uint8Array(await blobData.arrayBuffer());
+        return [await inspectArchiveBytes(bytes, meta, { sampleLimit: 3 })];
+      };
+
       const [targetInspected, baselineInspected] = await Promise.all([
         downloadAndInspectList(targetRows),
-        downloadAndInspectList(baselineRows),
+        activeAuditReference
+          ? downloadAndInspectAuditReference()
+          : downloadAndInspectList(baselineRows),
       ]);
 
       const report = compareArchiveGroups(targetInspected, baselineInspected, {
@@ -1924,10 +2048,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({
         target_filter: targetParam || targetIdsRaw || targetSeqsRaw || (targetInQualityCheck ? 'queue=quality_check' : ''),
         target_queue: targetInQualityCheck ? 'quality_check' : null,
-        baseline_filter: baselineParam || baselineIdsRaw || baselineSeqsRaw || 'earliest_other_contributors',
+        baseline_filter: activeAuditReference
+          ? `audit_reference:${activeAuditReference.original_filename}`
+          : baselineParam || baselineIdsRaw || baselineSeqsRaw || 'earliest_other_contributors',
+        baseline_reference: activeAuditReference
+          ? {
+              id: activeAuditReference.id,
+              original_filename: activeAuditReference.original_filename,
+              sha256: activeAuditReference.sha256,
+              file_size_bytes: activeAuditReference.file_size_bytes,
+            }
+          : null,
         target_total_count: totalT,
         baseline_total_count:
-          typeof baselineTotalCount === 'number' ? baselineTotalCount : baselineRows.length,
+          activeAuditReference
+            ? 1
+            : typeof baselineTotalCount === 'number'
+              ? baselineTotalCount
+              : baselineRows.length,
         offset,
         limit: targetLimit,
         has_more: offset + targetRows.length < totalT,

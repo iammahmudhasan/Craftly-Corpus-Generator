@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl } from '../lib/supabase';
+import { buildTrainingGuideSnippets } from '../lib/agentGuides';
 import type { CliApiKey } from '../types/database';
 import {
   Terminal,
@@ -159,7 +160,7 @@ export const CliAccessCard: React.FC = () => {
       title: 'CLI Quality Check, Training Queue, Testing & Completion Commands',
       description:
         'Use --quality-queue to pull & fix archives in Quality Check, --mark-quality-passed / --move-to-active to return verified batches to Active, --training-queue at training time, or --all-batches when testing.',
-      code: `# 1) Pull & extract Quality Check queue for a contributor\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --quality-queue --contributor "Mushfiqur" --out-dir ./qc_zips --extract\n\n# 2) Mark quality_passed (or upload a fixed ZIP with --replace-archive) & move to Active\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --mark-quality-passed --move-to-active --from-state ./qc_zips/.craftly-quality-check.json\n\n# 3) Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# 4) Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# 5) Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
+      code: `# 1) Pull & extract Quality Check queue for a contributor\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --quality-queue --contributor "Mushfiqur" --out-dir ./qc_zips --extract\n\n# 2) Send cleaned Quality Check batches directly to Training (or optionally Move to Active)\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --send-to-training --from-state ./qc_zips/.craftly-quality-check.json\n\n# 3) Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# 4) Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# 5) Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
     },
   ];
 
@@ -198,57 +199,8 @@ export const CliAccessCard: React.FC = () => {
     },
   ];
 
-  const modalSnippet = `import os, json, hashlib, pathlib, zipfile, urllib.request
-
-CORPUS_URL = os.environ.get("CORPUS_URL", os.environ.get("API_URL", "")).rstrip("/")
-CLI_KEY = os.environ["CLI_KEY"]
-STATE_FILE = pathlib.Path("/tmp/craftly_state.json")
-OUT_DIR = pathlib.Path("/tmp/corpus_data")
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"offset": 0, "batches": {}}
-
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-offset = int(state.get("offset") or 0)
-while True:
-    qs = f"action=list&limit=100&offset={offset}"
-    req = urllib.request.Request(f"{CORPUS_URL}?{qs}", headers={"Authorization": f"Bearer {CLI_KEY}"})
-    page = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
-    items = page.get("corpora") if "corpora" in page else page.get("archives", [])
-    for item in items:
-        bid, seq = item["batch_id"], item.get("corpus_seq")
-        fname = f"corpus_{seq:06d}.zip" if isinstance(seq, int) and seq > 0 else f"corpus_{bid}.zip"
-        zip_path = OUT_DIR / fname
-        rec = state["batches"].get(bid)
-        if rec and zip_path.exists() and sha256_file(zip_path) == rec["sha256"] and (not item.get("sha256") or rec["sha256"] == item["sha256"]):
-            continue
-        dl_req = urllib.request.Request(f"{CORPUS_URL}?action=get&batch_id={bid}", headers={"Authorization": f"Bearer {CLI_KEY}"})
-        meta = json.loads(urllib.request.urlopen(dl_req, timeout=30).read().decode())
-        part_path = zip_path.with_suffix(".zip.part")
-        urllib.request.urlretrieve(meta["download_url"], part_path)
-        actual_sha = sha256_file(part_path)
-        if os.path.getsize(part_path) != item["file_size_bytes"] or (meta.get("sha256") and actual_sha != meta["sha256"]):
-            part_path.unlink(missing_ok=True)
-            raise RuntimeError(f"Integrity mismatch for {bid}")
-        with zipfile.ZipFile(part_path, "r") as zf:
-            if zf.testzip() is not None:
-                raise RuntimeError(f"Corrupt ZIP for {bid}")
-            zf.extractall(OUT_DIR / zip_path.stem)
-        os.replace(part_path, zip_path)
-        state["batches"][bid] = {"corpus_seq": seq, "sha256": actual_sha, "filename": zip_path.name}
-        STATE_FILE.write_text(json.dumps(state))
-    offset += len(items)
-    state["offset"] = offset
-    STATE_FILE.write_text(json.dumps(state))
-    if not page.get("has_more"):
-        break
-
-print("Synced verified batches:", len(state["batches"]))`;
+  const modalSnippet = buildTrainingGuideSnippets({ apiBaseUrl }).notebookPython;
+  const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
 
   const fetchKeys = useCallback(async () => {
     if (!user || !isAdmin) return;
@@ -887,36 +839,67 @@ print("Synced verified batches:", len(state["batches"]))`;
         })}
 
         {renderCollapsibleSection({
-          title: 'Modal Notebook Direct Pull (Python)',
+          title: 'Training Queue Notebook & GPU Runtime Pull (Python & CLI)',
           isOpen: showModalGuide,
           onToggle: () => setShowModalGuide((prev) => !prev),
           children: (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-zinc-600">
-                  Paste directly into a Modal Notebook cell with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> secrets set.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleCopySnippet('modal', modalSnippet)}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
-                >
-                  {copiedTarget === 'modal' ? (
-                    <>
-                      <Check className="w-3 h-3 text-white" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3 text-white" />
-                      <span>Copy Python</span>
-                    </>
-                  )}
-                </button>
+            <div className="space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-zinc-600">
+                    Paste directly into a Colab, Modal, or Jupyter notebook cell with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> set. Pulls ONLY <code className="font-mono text-black">?action=training_queue</code>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleCopySnippet('modal', modalSnippet)}
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedTarget === 'modal' ? (
+                      <>
+                        <Check className="w-3 h-3 text-white" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-white" />
+                        <span>Copy Python</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+                  {modalSnippet}
+                </pre>
               </div>
-              <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
-                {modalSnippet}
-              </pre>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-black">
+                    CLI Pull (--training-queue) &amp; Mark Completed (--complete)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopySnippet('training-cli-card', trainingWalkthroughSnippets.cliWorkflow)
+                    }
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedTarget === 'training-cli-card' ? (
+                      <>
+                        <Check className="w-3 h-3 text-black" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-black" />
+                        <span>Copy CLI</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto select-all leading-relaxed">
+                  {trainingWalkthroughSnippets.cliWorkflow}
+                </pre>
+              </div>
             </div>
           ),
         })}

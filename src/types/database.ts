@@ -63,6 +63,22 @@ export interface CliApiKey {
   can_copy?: boolean;
 }
 
+export interface AuditReferenceArchive {
+  id: string;
+  uploaded_by: string;
+  original_filename: string;
+  storage_path: string;
+  file_size_bytes: number;
+  sha256: string;
+  mime_type: string;
+  notes?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+  download_url?: string | null;
+  expires_in_seconds?: number | null;
+}
+
 export interface Database {
   public: {
     Tables: {
