@@ -11,6 +11,7 @@ import {
   getVisibleSelectionStats,
   groupContributorsByRole,
   isAdminContributor,
+  matchesStatusFilter,
   runChunkedDelete,
   runChunkedQualityAction,
   runChunkedTrainingAction,
@@ -97,16 +98,24 @@ const ROW_STATUS_OPTIONS: {
   { value: 'failed', label: 'Failed', hint: 'Excluded & failed' },
 ];
 
-function renderStatusOptionIcon(value: RowStatusChoice) {
+function renderStatusOptionIcon(value: string) {
   switch (value) {
     case 'queued':
       return <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;
+    case 'in_quality_check':
+      return <ShieldCheck className="w-3.5 h-3.5 text-zinc-700 shrink-0" />;
+    case 'needs_fix':
+      return <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />;
+    case 'quality_passed':
+      return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />;
     case 'in_training':
       return <Loader2 className="w-3.5 h-3.5 text-black shrink-0" />;
     case 'completed':
       return <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />;
     case 'failed':
       return <AlertCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0" />;
+    default:
+      return <Layers className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;
   }
 }
 
@@ -761,6 +770,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
   const [contributors, setContributors] = useState<ContributorSummary[]>([]);
   const [isContributorMenuOpen, setIsContributorMenuOpen] = useState(false);
+  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
+  const [isDatasetMenuOpen, setIsDatasetMenuOpen] = useState(false);
   const [openRowStatusMenu, setOpenRowStatusMenu] = useState<{
     uploadId: string;
     currentValue: RowStatusChoice;
@@ -804,6 +815,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const contributorDropdownRef = useRef<HTMLDivElement>(null);
+  const statusDropdownRef = useRef<HTMLDivElement>(null);
+  const datasetDropdownRef = useRef<HTMLDivElement>(null);
   const auditRefInputRef = useRef<HTMLInputElement>(null);
   const measureRowRef = useRef<HTMLTableRowElement>(null);
   const downloadAllAbortRef = useRef<AbortController | null>(null);
@@ -830,20 +843,38 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isContributorMenuOpen) return;
+    if (!isContributorMenuOpen && !isStatusMenuOpen && !isDatasetMenuOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
       if (
+        isContributorMenuOpen &&
         contributorDropdownRef.current &&
-        !contributorDropdownRef.current.contains(event.target as Node)
+        !contributorDropdownRef.current.contains(target)
       ) {
         setIsContributorMenuOpen(false);
+      }
+      if (
+        isStatusMenuOpen &&
+        statusDropdownRef.current &&
+        !statusDropdownRef.current.contains(target)
+      ) {
+        setIsStatusMenuOpen(false);
+      }
+      if (
+        isDatasetMenuOpen &&
+        datasetDropdownRef.current &&
+        !datasetDropdownRef.current.contains(target)
+      ) {
+        setIsDatasetMenuOpen(false);
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsContributorMenuOpen(false);
+        setIsStatusMenuOpen(false);
+        setIsDatasetMenuOpen(false);
       }
     };
 
@@ -853,7 +884,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isContributorMenuOpen]);
+  }, [isContributorMenuOpen, isStatusMenuOpen, isDatasetMenuOpen]);
 
   useEffect(() => {
     const el = tableContainerRef.current;
@@ -1498,6 +1529,64 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const activeBucket = scopedBuckets[effectiveViewScope];
   const baseScopeSerialById = activeBucket.serialById;
+
+  const statusCountItems = useMemo(() => {
+    const hasOtherFilters = Boolean(
+      deferredSearchQuery.trim() ||
+        (canManageTraining && contributorFilter !== 'all') ||
+        datasetFilter !== 'all'
+    );
+    if (!hasOtherFilters) {
+      return activeBucket.items;
+    }
+    return filterUploadsForTable(activeBucket.items, {
+      searchQuery: deferredSearchQuery,
+      contributorIdFilter: canManageTraining ? contributorFilter : 'all',
+      statusFilter: 'all',
+      datasetFilter,
+      trashView: effectiveViewScope,
+      includeTrainingInActive: !canManageTraining,
+      serialById: baseScopeSerialById,
+    });
+  }, [
+    activeBucket.items,
+    deferredSearchQuery,
+    canManageTraining,
+    contributorFilter,
+    datasetFilter,
+    effectiveViewScope,
+    baseScopeSerialById,
+  ]);
+
+  const statusFilterOptions = useMemo(() => {
+    const defs = [
+      { value: 'all', label: 'All Statuses' },
+      { value: 'queued', label: 'Queued' },
+      ...(canManageTraining
+        ? [
+            { value: 'in_quality_check', label: 'Quality Check' },
+            { value: 'needs_fix', label: 'Needs Fix' },
+            { value: 'quality_passed', label: 'QC Passed' },
+          ]
+        : []),
+      { value: 'in_training', label: 'In Training' },
+      { value: 'completed', label: 'Completed' },
+      { value: 'failed', label: 'Failed' },
+    ];
+    return defs.map((opt) => ({
+      ...opt,
+      count:
+        opt.value === 'all'
+          ? statusCountItems.length
+          : statusCountItems.filter((item) => matchesStatusFilter(item, opt.value)).length,
+    }));
+  }, [canManageTraining, statusCountItems]);
+
+  const selectedStatusOption = useMemo(
+    () => statusFilterOptions.find((opt) => opt.value === statusFilter) ?? statusFilterOptions[0],
+    [statusFilterOptions, statusFilter]
+  );
+
   const hasSecondaryFilters = Boolean(
     deferredSearchQuery.trim() ||
       (canManageTraining && contributorFilter !== 'all') ||
@@ -3020,37 +3109,137 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           </button>
 
           {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors shrink-0"
-          >
-            <option value="all">All Statuses</option>
-            <option value="queued">Queued</option>
-            {canManageTraining && (
-              <>
-                <option value="in_quality_check">Quality Check</option>
-                <option value="needs_fix">Needs Fix</option>
-                <option value="quality_passed">QC Passed</option>
-              </>
+          <div ref={statusDropdownRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsStatusMenuOpen((open) => !open)}
+              aria-haspopup="listbox"
+              aria-expanded={isStatusMenuOpen}
+              aria-label="Filter by status"
+              className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[136px] ${
+                isStatusMenuOpen || statusFilter !== 'all'
+                  ? 'border-black text-black'
+                  : 'border-zinc-300 text-zinc-800'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                {renderStatusOptionIcon(selectedStatusOption.value)}
+                <span className="truncate font-medium">
+                  {selectedStatusOption.label}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${
+                  isStatusMenuOpen ? 'rotate-180 text-black' : ''
+                }`}
+              />
+            </button>
+
+            {isStatusMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Status filter options"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
+              >
+                {statusFilterOptions.map((opt) => {
+                  const isSelected = statusFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        setStatusFilter(opt.value);
+                        setIsStatusMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
+                        isSelected ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-800'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        {isSelected ? (
+                          <Check className="w-3.5 h-3.5 text-black shrink-0" />
+                        ) : (
+                          renderStatusOptionIcon(opt.value)
+                        )}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
+                          opt.count > 0
+                            ? 'bg-zinc-100 text-zinc-800 border border-zinc-200 font-semibold'
+                            : 'text-zinc-400'
+                        }`}
+                      >
+                        {opt.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            <option value="in_training">In Training</option>
-            <option value="completed">Completed</option>
-            <option value="failed">Failed</option>
-          </select>
+          </div>
 
           {/* Dataset Filter */}
           {uniqueDatasets.length > 1 && (
-            <select
-              value={datasetFilter}
-              onChange={(e) => setDatasetFilter(e.target.value)}
-              className="bg-[#FAFAFA] border border-zinc-300 text-zinc-800 rounded-lg px-2.5 py-1.5 text-xs focus:border-black focus:outline-none transition-colors shrink-0"
-            >
-              <option value="all">All Datasets</option>
-              {uniqueDatasets.map((ds) => (
-                <option key={ds} value={ds}>{ds}</option>
-              ))}
-            </select>
+            <div ref={datasetDropdownRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsDatasetMenuOpen((open) => !open)}
+                aria-haspopup="listbox"
+                aria-expanded={isDatasetMenuOpen}
+                aria-label="Filter by dataset"
+                className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[130px] max-w-[200px] ${
+                  isDatasetMenuOpen || datasetFilter !== 'all'
+                    ? 'border-black text-black'
+                    : 'border-zinc-300 text-zinc-800'
+                }`}
+              >
+                <span className="truncate font-medium">
+                  {datasetFilter === 'all' ? 'All Datasets' : datasetFilter}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${
+                    isDatasetMenuOpen ? 'rotate-180 text-black' : ''
+                  }`}
+                />
+              </button>
+
+              {isDatasetMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Dataset filter options"
+                  className="absolute right-0 mt-1.5 w-52 max-h-72 overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
+                >
+                  {['all', ...uniqueDatasets].map((ds) => {
+                    const isSelected = datasetFilter === ds;
+                    return (
+                      <button
+                        key={ds}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setDatasetFilter(ds);
+                          setIsDatasetMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-1.5 text-left text-xs flex items-center gap-2 hover:bg-zinc-100 transition-colors ${
+                          isSelected ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-800'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <Check className="w-3.5 h-3.5 text-black shrink-0" />
+                        ) : (
+                          <span className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{ds === 'all' ? 'All Datasets' : ds}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -3655,16 +3844,20 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <FileArchive className="w-8 h-8 text-zinc-300" />
                     <p className="font-medium text-zinc-700">
-                      {effectiveViewScope === 'trash'
-                        ? 'Trash is empty'
-                        : canManageTraining && effectiveViewScope === 'quality_check'
-                          ? 'Quality Check queue is empty'
-                          : canManageTraining && effectiveViewScope === 'training'
-                            ? 'Training Queue is empty'
-                            : 'No corpus archives found'}
+                      {hasSecondaryFilters
+                        ? 'No matching corpus archives found'
+                        : effectiveViewScope === 'trash'
+                          ? 'Trash is empty'
+                          : canManageTraining && effectiveViewScope === 'quality_check'
+                            ? 'Quality Check queue is empty'
+                            : canManageTraining && effectiveViewScope === 'training'
+                              ? 'Training Queue is empty'
+                              : 'No corpus archives found'}
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      {effectiveViewScope === 'trash' ? (
+                      {hasSecondaryFilters ? (
+                        'Try switching tabs or resetting the active search, contributor, status, or dataset filters.'
+                      ) : effectiveViewScope === 'trash' ? (
                         'Trashed corpus .zip archives appear here until restored or deleted permanently.'
                       ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
                         'Filter by a contributor in Active, select archives, and click Send to Quality Check to inspect and verify via UI or API.'
@@ -3678,6 +3871,20 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                         </>
                       )}
                     </p>
+                    {hasSecondaryFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setContributorFilter('all');
+                          setStatusFilter('all');
+                          setDatasetFilter('all');
+                        }}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
+                      >
+                        Reset Filters
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
