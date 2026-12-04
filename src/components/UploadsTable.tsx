@@ -314,7 +314,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
     >
       {/* Selection Checkbox (Admin only) */}
       {isAdmin && (
-        <td className="py-3 pl-3 pr-1.5 align-top pt-3.5 w-8">
+        <td className="py-3 pl-2.5 pr-1 align-top pt-3.5 w-7">
           <input
             type="checkbox"
             checked={isSelected}
@@ -326,7 +326,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
         </td>
       )}
       {/* Archive / Filename & Batch */}
-      <td className="py-3 px-2.5 xl:px-3">
+      <td className="py-3 px-2 xl:px-2.5">
         <div className="flex items-start space-x-2">
           <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
             <FileArchive className="w-3.5 h-3.5" />
@@ -337,7 +337,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 #{serialNumber}
               </span>
               <span
-                className="font-semibold text-black font-mono truncate max-w-[125px] xl:max-w-[165px]"
+                className="font-semibold text-black font-mono truncate max-w-[100px] xl:max-w-[132px]"
                 title={originalFilename}
               >
                 {originalFilename}
@@ -345,7 +345,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             </div>
             <div className="flex items-center space-x-1.5 mt-0.5">
               <span
-                className="text-[10px] font-mono text-zinc-500 truncate max-w-[110px]"
+                className="text-[10px] font-mono text-zinc-500 truncate max-w-[96px]"
                 title={batchId}
               >
                 id: {batchId.slice(0, 8)}...
@@ -369,14 +369,14 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
 
       {/* Contributor (Admin view only) */}
       {showContributorColumn && (
-        <td className="py-3 px-2.5 xl:px-3">
+        <td className="py-3 px-2 xl:px-2.5">
           <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+            <div className="hidden xl:flex w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 items-center justify-center text-[10px] font-bold shrink-0">
               {uploaderName.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
               <div
-                className="font-medium text-zinc-900 truncate max-w-[120px] xl:max-w-[155px]"
+                className="font-medium text-zinc-900 truncate max-w-[100px] xl:max-w-[132px]"
                 title={uploaderName}
               >
                 {uploaderName}
@@ -388,7 +388,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               </div>
               {uploaderEmail && uploaderEmail !== uploaderName && (
                 <div
-                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[120px] xl:max-w-[155px]"
+                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[100px] xl:max-w-[132px]"
                   title={uploaderEmail}
                 >
                   {uploaderEmail}
@@ -400,9 +400,12 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       )}
 
       {/* Dataset & Model Version */}
-      <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
+      <td className="py-3 px-2 xl:px-2.5 whitespace-nowrap">
         <div className="space-y-0.5 font-mono">
-          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap">
+          <span
+            className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap truncate max-w-[100px]"
+            title={datasetName || '—'}
+          >
             {datasetName || '—'}
           </span>
           <div className="text-[10px] text-zinc-500">
@@ -412,13 +415,13 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       </td>
 
       {/* Size */}
-      <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-800 whitespace-nowrap">
+      <td className="py-3 px-2 xl:px-2.5 font-mono text-zinc-800 whitespace-nowrap text-[11px]">
         {formattedSize}
       </td>
 
       {/* Status */}
-      <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
-        <div className="inline-flex flex-col items-stretch gap-1 w-[118px]">
+      <td className="py-3 px-2 xl:px-2.5 whitespace-nowrap">
+        <div className="inline-flex flex-col items-stretch gap-1 w-[106px]">
           {renderStatusBadge(
             status,
             trainingStatus,
@@ -469,14 +472,14 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       </td>
 
       {/* Timestamp */}
-      <td className="py-3 px-2.5 xl:px-3 font-mono text-zinc-700 text-[11px] whitespace-nowrap">
+      <td className="py-3 px-2 xl:px-2.5 font-mono text-zinc-700 text-[11px] whitespace-nowrap leading-tight">
         {isTrashView && trashedDateLabel ? (
           <div>
             <div>
               Trashed {trashedDateLabel}{' '}
               <span className="text-zinc-500">{trashedTimeLabel}</span>
             </div>
-            <div className="text-[10px] text-zinc-500">
+            <div className="text-[10px] text-zinc-500 mt-0.5">
               Uploaded {dateLabel} {timeLabel}
             </div>
           </div>
@@ -486,7 +489,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               In QC {qualityQueuedDateLabel}{' '}
               <span className="text-zinc-500">{qualityQueuedTimeLabel}</span>
             </div>
-            <div className="text-[10px] text-zinc-500">
+            <div className="text-[10px] text-zinc-500 mt-0.5">
               Uploaded {dateLabel} {timeLabel}
             </div>
           </div>
@@ -496,82 +499,60 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               Queued {queuedDateLabel}{' '}
               <span className="text-zinc-500">{queuedTimeLabel}</span>
             </div>
-            <div className="text-[10px] text-zinc-500">
+            <div className="text-[10px] text-zinc-500 mt-0.5">
               Uploaded {dateLabel} {timeLabel}
             </div>
           </div>
         ) : (
-          <>
-            {dateLabel}{' '}
-            <span className="text-zinc-500">{timeLabel}</span>
-          </>
+          <div>
+            <div className="text-zinc-800 font-medium">{dateLabel}</div>
+            <div className="text-[10px] text-zinc-500 mt-0.5">{timeLabel}</div>
+          </div>
         )}
       </td>
 
-      {/* Actions: Download ZIP + Training / Trash / Restore / Delete Forever */}
-      <td className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap shrink-0">
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => onDownload(id, storagePath, originalFilename)}
-            disabled={isDownloading}
-            className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-            title="Generate 60-second signed URL and download"
-          >
-            {isDownloading ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
-                <span>Signing...</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-3 h-3 text-white shrink-0" />
-                <span>Download ZIP</span>
-              </>
-            )}
-          </button>
-
-          {isAdmin && isTrashView ? (
-            <>
+      {/* Actions: Download ZIP + Training / Quality Check / Trash / Restore / Delete Forever */}
+      <td className="py-3 pl-2 pr-2.5 xl:pr-3 text-right whitespace-nowrap shrink-0">
+        {isAdmin && canManageTraining && isQualityView ? (
+          <div className="inline-flex flex-col items-end gap-1">
+            <div className="inline-flex items-center justify-end gap-1.5">
               <button
                 type="button"
-                onClick={() => onRestore(id)}
-                disabled={isDeleteDisabled}
-                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-                title="Restore archive back to active corpus"
+                onClick={() => onDownload(id, storagePath, originalFilename)}
+                disabled={isDownloading}
+                className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                title="Generate 60-second signed URL and download"
               >
-                <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
-                <span>Restore</span>
+                {isDownloading ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
+                    <span>Signing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3 h-3 text-white shrink-0" />
+                    <span>Download ZIP</span>
+                  </>
+                )}
               </button>
-              <button
-                type="button"
-                onClick={() => onDeleteForeverSingle(id)}
-                disabled={isDeleteDisabled}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-red-200 hover:border-red-500 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
-                title="Delete permanently from Storage & Database"
-                aria-label={`Delete ${originalFilename} permanently`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : isAdmin && canManageTraining && isQualityView ? (
-            <>
               <button
                 type="button"
                 onClick={() => onSendToTraining(id)}
                 disabled={isDeleteDisabled}
-                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-900 bg-white hover:bg-zinc-100 text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-900 bg-white hover:bg-zinc-100 text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Send cleaned/audited archive directly to the Training queue"
               >
                 <Layers className="w-3 h-3 text-black shrink-0" />
                 <span>Send to Training</span>
               </button>
+            </div>
+            <div className="inline-flex items-center justify-end gap-1">
               {qualityStatus !== 'quality_passed' && (
                 <button
                   type="button"
                   onClick={() => onMarkQualityPassed(id)}
                   disabled={isDeleteDisabled}
-                  className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                  className="group inline-flex items-center justify-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                   title="Mark archive as Quality Passed"
                 >
                   <CheckCircle2 className="w-3 h-3 text-zinc-600 group-hover:text-black shrink-0" />
@@ -582,7 +563,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onMoveQcToActive(id)}
                 disabled={isDeleteDisabled}
-                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                className="group inline-flex items-center justify-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Optional: move archive back to Active instead of Training"
               >
                 <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
@@ -592,30 +573,53 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onMoveToTrash(id)}
                 disabled={isDeleteDisabled}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
+                className="w-6 h-6 inline-flex items-center justify-center rounded-md border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
                 title="Move archive to Trash"
                 aria-label={`Move ${originalFilename} to Trash`}
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3 h-3" />
               </button>
-            </>
-          ) : isAdmin && canManageTraining && isTrainingView ? (
-            <>
+            </div>
+          </div>
+        ) : isAdmin && canManageTraining && isTrainingView ? (
+          <div className="inline-flex flex-col items-end gap-1">
+            <div className="inline-flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => onDownload(id, storagePath, originalFilename)}
+                disabled={isDownloading}
+                className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                title="Generate 60-second signed URL and download"
+              >
+                {isDownloading ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
+                    <span>Signing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3 h-3 text-white shrink-0" />
+                    <span>Download ZIP</span>
+                  </>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => onMarkCompleted(id)}
                 disabled={isDeleteDisabled}
-                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-800 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-900 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Mark archive as Completed after training"
               >
-                <CheckCircle2 className="w-3 h-3 text-zinc-600 group-hover:text-black shrink-0" />
+                <CheckCircle2 className="w-3 h-3 text-zinc-700 group-hover:text-black shrink-0" />
                 <span>Mark Completed</span>
               </button>
+            </div>
+            <div className="inline-flex items-center justify-end gap-1">
               <button
                 type="button"
                 onClick={() => onReturnToActive(id)}
                 disabled={isDeleteDisabled}
-                className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                className="group inline-flex items-center justify-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Return archive from Training back to Active"
               >
                 <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
@@ -625,52 +629,101 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 type="button"
                 onClick={() => onMoveToTrash(id)}
                 disabled={isDeleteDisabled}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
+                className="w-6 h-6 inline-flex items-center justify-center rounded-md border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
                 title="Move archive to Trash"
                 aria-label={`Move ${originalFilename} to Trash`}
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-3 h-3" />
               </button>
-            </>
-          ) : isAdmin ? (
-            <>
-              {canManageTraining && status !== 'failed' && (
+            </div>
+          </div>
+        ) : (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => onDownload(id, storagePath, originalFilename)}
+              disabled={isDownloading}
+              className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+              title="Generate 60-second signed URL and download"
+            >
+              {isDownloading ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => onSendToQualityCheck(id)}
-                    disabled={isDeleteDisabled}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-600 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
-                    title="Send archive to Quality Check"
-                    aria-label={`Send ${originalFilename} to Quality Check`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  </button>
+                  <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
+                  <span>Signing...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3 h-3 text-white shrink-0" />
+                  <span>Download ZIP</span>
+                </>
+              )}
+            </button>
+
+            {isAdmin && isTrashView ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRestore(id)}
+                  disabled={isDeleteDisabled}
+                  className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                  title="Restore archive back to active corpus"
+                >
+                  <RotateCcw className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
+                  <span>Restore</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteForeverSingle(id)}
+                  disabled={isDeleteDisabled}
+                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-red-200 hover:border-red-500 bg-white hover:bg-red-50 text-red-600 hover:text-red-700 active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
+                  title="Delete permanently from Storage & Database"
+                  aria-label={`Delete ${originalFilename} permanently`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            ) : isAdmin ? (
+              <>
+                {canManageTraining && status !== 'failed' && (
                   <button
                     type="button"
                     onClick={() => onSendToTraining(id)}
                     disabled={isDeleteDisabled}
-                    className="group inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                     title="Send archive to the Training queue"
                   >
                     <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
                     <span>Send to Training</span>
                   </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => onMoveToTrash(id)}
-                disabled={isDeleteDisabled}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-zinc-200 hover:border-zinc-900 bg-white hover:bg-zinc-100 text-zinc-500 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 shrink-0"
-                title="Move archive to Trash"
-                aria-label={`Move ${originalFilename} to Trash`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : null}
-        </div>
+                )}
+                <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white divide-x divide-zinc-200 overflow-hidden shrink-0">
+                  {canManageTraining && status !== 'failed' && (
+                    <button
+                      type="button"
+                      onClick={() => onSendToQualityCheck(id)}
+                      disabled={isDeleteDisabled}
+                      className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors disabled:opacity-45"
+                      title="Send archive to Quality Check"
+                      aria-label={`Send ${originalFilename} to Quality Check`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onMoveToTrash(id)}
+                    disabled={isDeleteDisabled}
+                    className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors disabled:opacity-45"
+                    title="Move archive to Trash"
+                    aria-label={`Move ${originalFilename} to Trash`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
       </td>
     </tr>
   );
@@ -3560,7 +3613,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
             <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
               {isAdmin && (
-                <th className="py-3 pl-3 pr-1.5 w-8">
+                <th className="py-3 pl-2.5 pr-1 w-7">
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
@@ -3572,15 +3625,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   />
                 </th>
               )}
-              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Archive / Filename</th>
+              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
-                <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Contributor</th>
+                <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Contributor</th>
               )}
-              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Dataset / Model</th>
-              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Size</th>
-              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Status</th>
-              <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Timestamp</th>
-              <th className="py-3 pl-2 pr-3.5 text-right whitespace-nowrap w-[1%]">Action</th>
+              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Dataset / Model</th>
+              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Size</th>
+              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Status</th>
+              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Timestamp</th>
+              <th className="py-3 pl-2 pr-2.5 xl:pr-3 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
           <tbody className="text-xs">
