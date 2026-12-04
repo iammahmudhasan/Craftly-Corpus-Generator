@@ -3412,6 +3412,179 @@ async function runTests() {
       refServer.close();
     }
 
+    // ------------------------------------------------------------------
+    // Scenario 30: Per-User SWR Uploads Cache, Role Isolation, Parallel Fetch & DB Stats RPC
+    // ------------------------------------------------------------------
+    const uploadsCacheBundle = path.join(tempRoot, 'uploadsCache.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/uploadsCache.ts')],
+      bundle: true,
+      platform: 'neutral',
+      format: 'esm',
+      target: 'node20',
+      outfile: uploadsCacheBundle,
+    });
+    const cacheMod = await import(pathToFileURL(uploadsCacheBundle).href);
+
+    function createMockStorage(maxBytes = 2_000_000) {
+      const map = new Map();
+      return {
+        get length() {
+          return map.size;
+        },
+        key(index) {
+          return Array.from(map.keys())[index] ?? null;
+        },
+        getItem(k) {
+          return map.has(k) ? map.get(k) : null;
+        },
+        setItem(k, v) {
+          const val = String(v);
+          let total = val.length;
+          for (const [ek, ev] of map.entries()) {
+            if (ek !== k) total += ev.length;
+          }
+          if (total > maxBytes) {
+            throw new Error('QuotaExceededError');
+          }
+          map.set(k, val);
+        },
+        removeItem(k) {
+          map.delete(k);
+        },
+      };
+    }
+
+    const mockStorage = createMockStorage();
+    const adminUid = '11111111-1111-4111-8111-111111111101';
+    const contribUid = '22222222-2222-4222-8222-222222222202';
+    const sampleContributors = [
+      {
+        id: contribUid,
+        email: 'contrib@example.com',
+        full_name: 'Contributor One',
+        role: 'contributor',
+        is_admin: false,
+        upload_count: 1,
+        total_size_bytes: 2048,
+      },
+    ];
+    const sampleRows = [
+      {
+        ...syntheticUploads[0],
+        id: 'swr-row-1',
+        uploaded_by: contribUid,
+        uploader_profile: {
+          id: contribUid,
+          email: 'contrib@example.com',
+          full_name: 'Contributor One',
+          role: 'contributor',
+        },
+      },
+    ];
+
+    const wroteAdmin = cacheMod.writeUploadsSnapshot(
+      {
+        userId: adminUid,
+        scope: 'admin_all',
+        isAdmin: true,
+        uploads: sampleRows,
+        contributors: sampleContributors,
+        now: 1_700_000_000_000,
+      },
+      mockStorage
+    );
+    assert.equal(wroteAdmin, true);
+
+    // Stripped redundant uploader_profile in serialized cache, then reconstructed cleanly on read
+    const rawCached = JSON.parse(
+      mockStorage.getItem(cacheMod.buildUploadsCacheKey(adminUid, 'admin_all'))
+    );
+    assert.equal('uploader_profile' in rawCached.uploads[0], false);
+
+    const adminRead = cacheMod.readUploadsSnapshot(adminUid, 'admin_all', true, {
+      storage: mockStorage,
+      now: 1_700_000_060_000,
+    });
+    assert.ok(adminRead);
+    assert.equal(adminRead.uploads.length, 1);
+    assert.equal(adminRead.uploads[0].uploader_profile?.email, 'contrib@example.com');
+
+    // Cross-user & role-downgrade isolation: contributor or different user CANNOT read admin snapshot
+    assert.equal(
+      cacheMod.readUploadsSnapshot(adminUid, 'admin_all', false, {
+        storage: mockStorage,
+        now: 1_700_000_060_000,
+      }),
+      null
+    );
+    assert.equal(
+      cacheMod.readUploadsSnapshot(contribUid, 'admin_all', true, {
+        storage: mockStorage,
+        now: 1_700_000_060_000,
+      }),
+      null
+    );
+
+    // Expired cache (> maxAgeMs) is ignored and evicted
+    assert.equal(
+      cacheMod.readUploadsSnapshot(adminUid, 'admin_all', true, {
+        storage: mockStorage,
+        now: 1_700_000_000_000 + cacheMod.DEFAULT_UPLOADS_CACHE_MAX_AGE_MS + 1000,
+      }),
+      null
+    );
+    assert.equal(
+      mockStorage.getItem(cacheMod.buildUploadsCacheKey(adminUid, 'admin_all')),
+      null
+    );
+
+    // Sign-out clears user snapshots
+    cacheMod.writeUploadsSnapshot(
+      {
+        userId: adminUid,
+        scope: 'admin_all',
+        isAdmin: true,
+        uploads: sampleRows,
+        contributors: sampleContributors,
+        now: 1_700_000_000_000,
+      },
+      mockStorage
+    );
+    cacheMod.clearUploadsSnapshots(adminUid, mockStorage);
+    assert.equal(mockStorage.length, 0);
+
+    // Verify fast non-blocking cached auth hydration, parallel SWR fetch & DB RPC/indexes
+    const uploadsTableLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
+      'utf8'
+    );
+    const authContextLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+      'utf8'
+    );
+    const schemaLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/schema.sql'),
+      'utf8'
+    );
+    const fastMigrationSrc = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        'supabase/migrations/20261204223000_fast_oversight_indexes_and_stats_rpc.sql'
+      ),
+      'utf8'
+    );
+    assert.equal(authContextLatestSrc.includes('clearUploadsSnapshots'), true);
+    assert.equal(authContextLatestSrc.includes('if (hasCachedProfile)'), true);
+    assert.equal(uploadsTableLatestSrc.includes('readUploadsSnapshot'), true);
+    assert.equal(uploadsTableLatestSrc.includes('writeUploadsSnapshot'), true);
+    assert.equal(uploadsTableLatestSrc.includes('fetchAllUploadPages()'), true);
+    assert.equal(uploadsTableLatestSrc.includes('fetchContributorDirectory()'), true);
+    assert.equal(schemaLatestSrc.includes('get_corpus_contributor_stats'), true);
+    assert.equal(schemaLatestSrc.includes('idx_corpus_uploads_active_uploader_bytes'), true);
+    assert.equal(fastMigrationSrc.includes('get_corpus_contributor_stats'), true);
+    assert.equal(fastMigrationSrc.includes('idx_audit_reference_archives_uploaded_by'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -3444,6 +3617,7 @@ async function runTests() {
           quality_check_stage_and_api_workflow_verified: true,
           isolated_audit_reference_and_guides_verified: true,
           clock_skew_session_calibration_verified: true,
+          instant_swr_cache_and_parallel_oversight_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

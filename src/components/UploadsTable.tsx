@@ -29,6 +29,11 @@ import {
   type UploadViewScope,
 } from '../lib/bulkDelete';
 import {
+  readUploadsSnapshot,
+  writeUploadsSnapshot,
+  type UploadsCacheScope,
+} from '../lib/uploadsCache';
+import {
   buildAuditAgentPrompt,
   buildTrainingGuideSnippets,
 } from '../lib/agentGuides';
@@ -76,6 +81,9 @@ const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 });
 const VIRTUALIZE_THRESHOLD = 60;
 const ROW_OVERSCAN = 8;
+const CORPUS_UPLOADS_PAGE_SIZE = 1000;
+const CORPUS_UPLOAD_SELECT_COLUMNS =
+  'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, in_quality_queue, quality_status, quality_notes, quality_queued_at, quality_checked_at, completed_at, created_at';
 
 function formatUploadTimestamp(iso: string): { dateLabel: string; timeLabel: string } {
   const d = new Date(iso);
@@ -747,13 +755,33 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   adminFilterMineOnly = false,
   refreshTrigger = 0,
 }) => {
-  const { user, profile, isProfileLoading } = useAuth();
+  const { user, profile, session, isProfileLoading } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
   const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly);
+  const currentUserId = user?.id ?? null;
+  const cacheScope: UploadsCacheScope = canManageTraining ? 'admin_all' : 'mine';
 
-  const [uploads, setUploads] = useState<CorpusUpload[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCacheRef = useRef<{
+    key: string | null;
+    snapshot: ReturnType<typeof readUploadsSnapshot>;
+  } | null>(null);
+  if (initialCacheRef.current === null) {
+    const initialKey = !isResolvingProfile && currentUserId ? `${currentUserId}:${cacheScope}` : null;
+    const snap =
+      !isResolvingProfile && currentUserId
+        ? readUploadsSnapshot(currentUserId, cacheScope, isAdmin)
+        : null;
+    initialCacheRef.current = { key: initialKey, snapshot: snap };
+  }
+
+  const [uploads, setUploads] = useState<CorpusUpload[]>(
+    () => initialCacheRef.current?.snapshot?.uploads ?? []
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !(initialCacheRef.current?.snapshot)
+  );
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadAllProgress, setDownloadAllProgress] = useState<{ done: number; total: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -768,7 +796,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [contributorFilter, setContributorFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [datasetFilter, setDatasetFilter] = useState<string>('all');
-  const [contributors, setContributors] = useState<ContributorSummary[]>([]);
+  const [contributors, setContributors] = useState<ContributorSummary[]>(
+    () => initialCacheRef.current?.snapshot?.contributors ?? []
+  );
   const [isContributorMenuOpen, setIsContributorMenuOpen] = useState(false);
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [isDatasetMenuOpen, setIsDatasetMenuOpen] = useState(false);
@@ -824,6 +854,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratedCacheKeyRef = useRef<string | null>(
+    initialCacheRef.current?.snapshot ? initialCacheRef.current.key : null
+  );
+  const uploadsCountRef = useRef<number>(
+    initialCacheRef.current?.snapshot?.uploads.length ?? 0
+  );
+  uploadsCountRef.current = uploads.length;
+  const fetchSeqRef = useRef<number>(0);
+  const accessTokenRef = useRef<string | null>(session?.access_token ?? null);
+  accessTokenRef.current = session?.access_token ?? null;
 
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(500);
@@ -955,94 +995,181 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     []
   );
 
-  const currentUserId = user?.id ?? null;
+  // Immediately hydrate per-user/per-scope SWR cache on user/role/view-mode changes
+  useEffect(() => {
+    if (isResolvingProfile || !currentUserId) return;
+    const nextCacheKey = `${currentUserId}:${cacheScope}`;
+    if (hydratedCacheKeyRef.current === nextCacheKey) return;
+    hydratedCacheKeyRef.current = nextCacheKey;
 
-  // Fetch all uploads cleanly in paginated batches & enrich profile information
+    const snapshot = readUploadsSnapshot(currentUserId, cacheScope, isAdmin);
+    if (snapshot) {
+      setUploads(snapshot.uploads);
+      setContributors(snapshot.contributors);
+      setLoading(false);
+    } else {
+      setUploads([]);
+      setContributors([]);
+      setLoading(true);
+    }
+  }, [currentUserId, cacheScope, isAdmin, isResolvingProfile]);
+
+  // Fetch all uploads in parallel pages & fetch contributor directory concurrently (SWR background refresh)
   const fetchUploads = useCallback(async () => {
     if (!currentUserId || isResolvingProfile) return;
-    setLoading(true);
+
+    const requestSeq = ++fetchSeqRef.current;
+    const activeScope: UploadsCacheScope = isAdmin && !adminFilterMineOnly ? 'admin_all' : 'mine';
+    const hasExistingRows = uploadsCountRef.current > 0;
+    if (!hasExistingRows) {
+      setLoading(true);
+    }
+    setIsRefreshing(true);
     setErrorMessage(null);
 
     try {
-      const PAGE_SIZE = 1000;
-      let uploadRows: CorpusUpload[] = [];
-      let from = 0;
+      const fetchContributorDirectory = async (): Promise<{
+        loadedFromEdge: boolean;
+        list: ContributorSummary[];
+        profileMap: Map<string, UserProfile>;
+      }> => {
+        const profileMap = new Map<string, UserProfile>();
+        if (!isAdmin || adminFilterMineOnly || !supabaseUrl) {
+          return { loadedFromEdge: false, list: [], profileMap };
+        }
+        try {
+          let accessToken = accessTokenRef.current;
+          if (!accessToken) {
+            const { data: sessionData } = await supabase.auth.getSession();
+            accessToken = sessionData?.session?.access_token ?? null;
+          }
+          if (!accessToken) {
+            return { loadedFromEdge: false, list: [], profileMap };
+          }
+          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          });
+          if (!res.ok) {
+            return { loadedFromEdge: false, list: [], profileMap };
+          }
+          const payload = (await res.json()) as { contributors?: ContributorSummary[] };
+          const list = Array.isArray(payload.contributors) ? payload.contributors : [];
+          for (const c of list) {
+            profileMap.set(c.id, {
+              id: c.id,
+              email: c.email,
+              full_name: c.full_name,
+              role: c.role === 'admin' ? 'admin' : 'contributor',
+            });
+          }
+          return { loadedFromEdge: true, list, profileMap };
+        } catch (dirErr) {
+          console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
+          return { loadedFromEdge: false, list: [], profileMap };
+        }
+      };
 
-      while (true) {
-        let query = supabase
+      const fetchAllUploadPages = async (): Promise<CorpusUpload[]> => {
+        let firstQuery = supabase
           .from('corpus_uploads')
-          .select(
-            'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, in_quality_queue, quality_status, quality_notes, quality_queued_at, quality_checked_at, completed_at, created_at'
-          )
+          .select(CORPUS_UPLOAD_SELECT_COLUMNS, { count: 'exact' })
           .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
+          .range(0, CORPUS_UPLOADS_PAGE_SIZE - 1);
 
         if (!isAdmin || adminFilterMineOnly) {
-          query = query.eq('uploaded_by', currentUserId);
+          firstQuery = firstQuery.eq('uploaded_by', currentUserId);
         }
 
-        const { data, error } = await query;
-
-        if (error) {
-          throw error;
+        const { data: firstData, error: firstError, count } = await firstQuery;
+        if (firstError) {
+          throw firstError;
         }
 
-        const batch = (data || []) as CorpusUpload[];
-        uploadRows = uploadRows.concat(batch);
-
-        if (batch.length < PAGE_SIZE) {
-          break;
+        const firstBatch = (firstData || []) as CorpusUpload[];
+        if (firstBatch.length < CORPUS_UPLOADS_PAGE_SIZE) {
+          return firstBatch;
         }
-        from += PAGE_SIZE;
-      }
+
+        // Known total count: fetch all remaining pages concurrently instead of sequentially
+        if (typeof count === 'number' && count > CORPUS_UPLOADS_PAGE_SIZE) {
+          const offsets: number[] = [];
+          for (let offset = CORPUS_UPLOADS_PAGE_SIZE; offset < count; offset += CORPUS_UPLOADS_PAGE_SIZE) {
+            offsets.push(offset);
+          }
+          const pageResults = await Promise.all(
+            offsets.map(async (offset) => {
+              let pageQuery = supabase
+                .from('corpus_uploads')
+                .select(CORPUS_UPLOAD_SELECT_COLUMNS)
+                .order('created_at', { ascending: false })
+                .range(offset, offset + CORPUS_UPLOADS_PAGE_SIZE - 1);
+              if (!isAdmin || adminFilterMineOnly) {
+                pageQuery = pageQuery.eq('uploaded_by', currentUserId);
+              }
+              const { data, error } = await pageQuery;
+              if (error) throw error;
+              return (data || []) as CorpusUpload[];
+            })
+          );
+          return firstBatch.concat(...pageResults);
+        }
+
+        // Fallback sequential tail when exact count is unavailable
+        let uploadRows = firstBatch;
+        let from = CORPUS_UPLOADS_PAGE_SIZE;
+        while (true) {
+          let tailQuery = supabase
+            .from('corpus_uploads')
+            .select(CORPUS_UPLOAD_SELECT_COLUMNS)
+            .order('created_at', { ascending: false })
+            .range(from, from + CORPUS_UPLOADS_PAGE_SIZE - 1);
+          if (!isAdmin || adminFilterMineOnly) {
+            tailQuery = tailQuery.eq('uploaded_by', currentUserId);
+          }
+          const { data, error } = await tailQuery;
+          if (error) throw error;
+          const batch = (data || []) as CorpusUpload[];
+          uploadRows = uploadRows.concat(batch);
+          if (batch.length < CORPUS_UPLOADS_PAGE_SIZE) break;
+          from += CORPUS_UPLOADS_PAGE_SIZE;
+        }
+        return uploadRows;
+      };
+
+      const [uploadRows, contributorResult] = await Promise.all([
+        fetchAllUploadPages(),
+        fetchContributorDirectory(),
+      ]);
+
+      if (requestSeq !== fetchSeqRef.current) return;
 
       if (isAdmin && !adminFilterMineOnly) {
-        const profileMap = new Map<string, UserProfile>();
+        const profileMap = contributorResult.profileMap;
+        let nextContributors = contributorResult.list;
 
-        // 1. Try admin contributor directory from corpus-upload Edge Function (includes auth.users emails)
-        let loadedFromEdge = false;
-        if (supabaseUrl) {
-          try {
-            const { data: sessionData } = await supabase.auth.getSession();
-            const accessToken = sessionData?.session?.access_token;
-            if (accessToken) {
-              const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                },
-              });
-              if (res.ok) {
-                const payload = (await res.json()) as { contributors?: ContributorSummary[] };
-                const list = Array.isArray(payload.contributors) ? payload.contributors : [];
-                setContributors(list);
-                for (const c of list) {
-                  profileMap.set(c.id, {
-                    id: c.id,
-                    email: c.email,
-                    full_name: c.full_name,
-                    role: c.role === 'admin' ? 'admin' : 'contributor',
-                  });
-                }
-                loadedFromEdge = true;
-              }
-            }
-          } catch (dirErr) {
-            console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
-          }
-        }
-
-        // 2. Fallback/supplement from public.profiles
-        if (!loadedFromEdge && uploadRows.length > 0) {
+        // Fallback/supplement from public.profiles if Edge Function failed
+        if (!contributorResult.loadedFromEdge && uploadRows.length > 0) {
           const uniqueUserIds = Array.from(new Set(uploadRows.map((r) => r.uploaded_by)));
+          const idChunks: string[][] = [];
           for (let i = 0; i < uniqueUserIds.length; i += 200) {
-            const idChunk = uniqueUserIds.slice(i, i + 200);
-            const { data: profilesData } = await supabase
-              .from('profiles')
-              .select('id, email, full_name, role')
-              .in('id', idChunk);
+            idChunks.push(uniqueUserIds.slice(i, i + 200));
+          }
+          const profileChunks = await Promise.all(
+            idChunks.map(async (idChunk) => {
+              const { data } = await supabase
+                .from('profiles')
+                .select('id, email, full_name, role')
+                .in('id', idChunk);
+              return (data || []) as UserProfile[];
+            })
+          );
+          if (requestSeq !== fetchSeqRef.current) return;
 
-            if (profilesData) {
-              (profilesData as UserProfile[]).forEach((p) => profileMap.set(p.id, p));
+          for (const chunk of profileChunks) {
+            for (const p of chunk) {
+              profileMap.set(p.id, p);
             }
           }
 
@@ -1053,7 +1180,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             prev.bytes += Number(row.file_size_bytes || 0);
             countsByUser.set(row.uploaded_by, prev);
           }
-          const fallbackContributors: ContributorSummary[] = Array.from(countsByUser.entries())
+          nextContributors = Array.from(countsByUser.entries())
             .map(([uid, stats]) => {
               const p = profileMap.get(uid);
               const normalizedRole = String(p?.role || 'contributor').trim().toLowerCase();
@@ -1068,7 +1195,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               };
             })
             .sort((a, b) => b.upload_count - a.upload_count);
-          setContributors(fallbackContributors);
         }
 
         const enriched = uploadRows.map((upload) => ({
@@ -1076,7 +1202,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           uploader_profile: profileMap.get(upload.uploaded_by) || null,
         }));
 
+        setContributors(nextContributors);
         setUploads(enriched);
+        writeUploadsSnapshot({
+          userId: currentUserId,
+          scope: activeScope,
+          isAdmin,
+          uploads: enriched,
+          contributors: nextContributors,
+        });
         setSelectedIds((prev) => {
           if (prev.size === 0) return prev;
           const valid = new Set(enriched.map((r) => r.id));
@@ -1086,6 +1220,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       } else {
         setContributors([]);
         setUploads(uploadRows);
+        writeUploadsSnapshot({
+          userId: currentUserId,
+          scope: activeScope,
+          isAdmin,
+          uploads: uploadRows,
+          contributors: [],
+        });
         setSelectedIds((prev) => {
           if (prev.size === 0) return prev;
           const valid = new Set(uploadRows.map((r) => r.id));
@@ -1094,6 +1235,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         });
       }
     } catch (err) {
+      if (requestSeq !== fetchSeqRef.current) return;
       console.error('Error fetching corpus uploads:', err);
       const msg =
         err instanceof Error
@@ -1103,7 +1245,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           : 'Failed to fetch uploads.';
       setErrorMessage(msg);
     } finally {
-      setLoading(false);
+      if (requestSeq === fetchSeqRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [currentUserId, isAdmin, isResolvingProfile, adminFilterMineOnly]);
 
@@ -2809,12 +2954,14 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <button
               type="button"
               onClick={fetchUploads}
-              disabled={loading}
+              disabled={loading || isRefreshing}
               className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
-              title="Refresh uploads"
+              title={isRefreshing ? 'Syncing latest archives...' : 'Refresh uploads'}
               aria-label="Refresh uploads"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-black' : ''}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading || isRefreshing ? 'animate-spin text-black' : ''}`}
+              />
             </button>
 
             {isAdmin && (

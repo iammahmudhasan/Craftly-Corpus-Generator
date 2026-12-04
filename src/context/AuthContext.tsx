@@ -5,6 +5,7 @@ import {
   buildContributorSignupPayload,
   isRecoveryCallbackUrl,
 } from '../lib/authHelpers';
+import { clearUploadsSnapshots } from '../lib/uploadsCache';
 import type { UserProfile, UserRole } from '../types/database';
 
 interface AuthContextType {
@@ -129,23 +130,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     created_at: u.created_at,
   });
 
-  const hydrateSessionUser = (sessionUser: User, nextSession: Session | null) => {
+  const hydrateSessionUser = (sessionUser: User, nextSession: Session | null): boolean => {
     activeUserIdRef.current = sessionUser.id;
     setSession(nextSession);
     setUser(sessionUser);
 
     if (profileRef.current && profileRef.current.id === sessionUser.id) {
       setIsProfileLoading(false);
-      return;
+      return true;
     }
 
     const cached = readCachedProfile(sessionUser);
     if (cached) {
       updateProfileState(cached);
       setIsProfileLoading(false);
+      return true;
     } else {
       updateProfileState(null);
       setIsProfileLoading(true);
+      return false;
     }
   };
 
@@ -226,8 +229,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const initialSession = data?.session ?? null;
 
         if (isMounted.current && initialSession?.user) {
-          hydrateSessionUser(initialSession.user, initialSession);
-          await fetchProfileSafely(initialSession.user);
+          const hasCachedProfile = hydrateSessionUser(initialSession.user, initialSession);
+          if (hasCachedProfile) {
+            // Render immediately from cached profile while revalidating role/name in the background
+            setLoading(false);
+            clearTimeout(safetyTimer);
+            void fetchProfileSafely(initialSession.user);
+          } else {
+            await fetchProfileSafely(initialSession.user);
+          }
         }
       } catch (err) {
         console.error('Initial session resolution error:', err);
@@ -259,6 +269,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (isExplicitSignOutRef.current) {
             isExplicitSignOutRef.current = false;
             clearCachedProfile(activeUserIdRef.current);
+            clearUploadsSnapshots(activeUserIdRef.current);
             activeUserIdRef.current = null;
             setUser(null);
             setSession(null);
@@ -284,6 +295,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             if (!isMounted.current) return;
             clearCachedProfile(activeUserIdRef.current);
+            clearUploadsSnapshots(activeUserIdRef.current);
             activeUserIdRef.current = null;
             setUser(null);
             setSession(null);
@@ -348,8 +360,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        hydrateSessionUser(data.user, data.session);
-        await fetchProfileSafely(data.user);
+        const hasCachedProfile = hydrateSessionUser(data.user, data.session);
+        if (hasCachedProfile) {
+          void fetchProfileSafely(data.user);
+        } else {
+          await fetchProfileSafely(data.user);
+        }
       }
 
       return { error: null };
@@ -468,6 +484,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Sign out warning:', err);
     } finally {
       clearCachedProfile(prevUserId);
+      clearUploadsSnapshots(prevUserId);
       activeUserIdRef.current = null;
       setUser(null);
       updateProfileState(null);

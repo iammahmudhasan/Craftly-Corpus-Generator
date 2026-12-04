@@ -604,51 +604,82 @@ async function listContributorsSummary(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ) {
-  const [profilesRes, uploadRows] = await Promise.all([
+  const fetchStatsByUser = async () => {
+    const statsByUser = new Map<string, { upload_count: number; total_size_bytes: number }>();
+    try {
+      const { data, error } = await supabaseAdmin.rpc('get_corpus_contributor_stats');
+      if (!error && Array.isArray(data)) {
+        for (const row of data as {
+          uploaded_by?: string | null;
+          upload_count?: number | string | null;
+          total_size_bytes?: number | string | null;
+        }[]) {
+          if (!row.uploaded_by) continue;
+          statsByUser.set(row.uploaded_by, {
+            upload_count: Number(row.upload_count || 0),
+            total_size_bytes: Number(row.total_size_bytes || 0),
+          });
+        }
+        return statsByUser;
+      }
+    } catch {
+      // Fallback to direct row scan if RPC is not yet deployed
+    }
+
+    const uploadRows = await fetchAllRows<{ uploaded_by: string | null; file_size_bytes: number | null }>(
+      (from, to) =>
+        supabaseAdmin
+          .from('corpus_uploads')
+          .select('uploaded_by, file_size_bytes')
+          .eq('is_trashed', false)
+          .range(from, to)
+    );
+    for (const row of uploadRows) {
+      if (!row.uploaded_by) continue;
+      const prev = statsByUser.get(row.uploaded_by) ?? { upload_count: 0, total_size_bytes: 0 };
+      prev.upload_count += 1;
+      prev.total_size_bytes += Number(row.file_size_bytes || 0);
+      statsByUser.set(row.uploaded_by, prev);
+    }
+    return statsByUser;
+  };
+
+  const fetchAuthUsersDirectory = async () => {
+    const emailById = new Map<string, string>();
+    const metaNameById = new Map<string, string>();
+    let page = 1;
+    while (true) {
+      const { data: usersPage, error: usersErr } = await supabaseAdmin.auth.admin.listUsers({
+        page,
+        perPage: 1000,
+      });
+      if (usersErr) {
+        throw new Error(usersErr.message || 'Failed to list auth users');
+      }
+      const users = usersPage?.users ?? [];
+      for (const u of users) {
+        if (u.email) emailById.set(u.id, u.email);
+        const metaName =
+          typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : '';
+        if (metaName) metaNameById.set(u.id, metaName);
+      }
+      if (users.length < 1000) break;
+      page += 1;
+    }
+    return { emailById, metaNameById };
+  };
+
+  const [profilesRes, statsByUser, authDirectory] = await Promise.all([
     supabaseAdmin.from('profiles').select('id, full_name, role, created_at'),
-    fetchAllRows<{ uploaded_by: string | null; file_size_bytes: number | null }>((from, to) =>
-      supabaseAdmin
-        .from('corpus_uploads')
-        .select('uploaded_by, file_size_bytes')
-        .eq('is_trashed', false)
-        .range(from, to)
-    ),
+    fetchStatsByUser(),
+    fetchAuthUsersDirectory(),
   ]);
 
   if (profilesRes.error) {
     throw new Error(profilesRes.error.message || 'Failed to load profiles');
   }
 
-  const emailById = new Map<string, string>();
-  const metaNameById = new Map<string, string>();
-  let page = 1;
-  while (true) {
-    const { data: usersPage, error: usersErr } = await supabaseAdmin.auth.admin.listUsers({
-      page,
-      perPage: 1000,
-    });
-    if (usersErr) {
-      throw new Error(usersErr.message || 'Failed to list auth users');
-    }
-    const users = usersPage?.users ?? [];
-    for (const u of users) {
-      if (u.email) emailById.set(u.id, u.email);
-      const metaName =
-        typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : '';
-      if (metaName) metaNameById.set(u.id, metaName);
-    }
-    if (users.length < 1000) break;
-    page += 1;
-  }
-
-  const statsByUser = new Map<string, { upload_count: number; total_size_bytes: number }>();
-  for (const row of uploadRows) {
-    if (!row.uploaded_by) continue;
-    const prev = statsByUser.get(row.uploaded_by) ?? { upload_count: 0, total_size_bytes: 0 };
-    prev.upload_count += 1;
-    prev.total_size_bytes += Number(row.file_size_bytes || 0);
-    statsByUser.set(row.uploaded_by, prev);
-  }
+  const { emailById, metaNameById } = authDirectory;
 
   const contributorsById = new Map<
     string,
