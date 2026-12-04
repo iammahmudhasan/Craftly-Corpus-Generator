@@ -65,13 +65,13 @@ export const App: React.FC = () => {
             {/* Authenticated Top-Right Utility Corner */}
             <div className="flex justify-end -mb-3">
               <a
-                href="/Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
-                download="Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
+                href="/Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+                download="Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
                 className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-white border border-zinc-300 hover:border-black hover:bg-zinc-50 text-xs font-medium text-black shadow-xs transition-colors whitespace-nowrap"
-                title="Download Craftly-Alphabet-R11.2-Corpus-Generator-Prompt-V21.md"
+                title="Download Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
               >
                 <Download className="w-3.5 h-3.5 text-black shrink-0" />
-                <span>Prompt V21 (.md)</span>
+                <span>Prompt V22 (.md)</span>
               </a>
             </div>
 
