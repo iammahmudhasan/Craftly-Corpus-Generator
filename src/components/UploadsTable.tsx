@@ -5,23 +5,27 @@ import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
 import {
   clearSelection,
+  computePaginatedSerialMap,
   computeSequentialSerialMap,
   DELETE_BATCH_SIZE,
-  filterUploadsForTable,
+  EMPTY_OVERSIGHT_SUMMARY,
   getVisibleSelectionStats,
   groupContributorsByRole,
   isAdminContributor,
-  matchesStatusFilter,
+  MAX_BULK_SELECT_MATCHING,
+  MAX_DOWNLOAD_ALL_ARCHIVES,
   runChunkedDelete,
   runChunkedQualityAction,
   runChunkedTrainingAction,
   runChunkedTrashAction,
+  SERVER_PAGE_SIZE,
   sortUploadsForDisplay,
   toggleSelectAllVisible,
   toggleSingleSelection,
   type ChunkedDeleteProgress,
   type ContributorSummary,
   type DeleteBatchApiResponse,
+  type OversightSummary,
   type QualityStatusBatchApiResponse,
   type TrainingStatusBatchApiResponse,
   type TrashBatchApiResponse,
@@ -81,9 +85,6 @@ const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 });
 const VIRTUALIZE_THRESHOLD = 60;
 const ROW_OVERSCAN = 8;
-const CORPUS_UPLOADS_PAGE_SIZE = 1000;
-const CORPUS_UPLOAD_SELECT_COLUMNS =
-  'id, corpus_seq, batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, sha256, mime_type, dataset_name, model_version, status, error_message, is_trashed, trashed_at, trashed_by, training_status, training_queued_at, in_quality_queue, quality_status, quality_notes, quality_queued_at, quality_checked_at, completed_at, created_at';
 
 function formatUploadTimestamp(iso: string): { dateLabel: string; timeLabel: string } {
   const d = new Date(iso);
@@ -778,6 +779,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [uploads, setUploads] = useState<CorpusUpload[]>(
     () => initialCacheRef.current?.snapshot?.uploads ?? []
   );
+  const [oversightSummary, setOversightSummary] = useState<OversightSummary>(
+    () => initialCacheRef.current?.snapshot?.summary ?? EMPTY_OVERSIGHT_SUMMARY
+  );
+  const [currentPage, setCurrentPage] = useState<number>(0);
+  const [isSelectingAllMatching, setIsSelectingAllMatching] = useState<boolean>(false);
+  const [matchingSelectionHint, setMatchingSelectionHint] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(
     () => !(initialCacheRef.current?.snapshot)
   );
@@ -861,6 +868,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     initialCacheRef.current?.snapshot?.uploads.length ?? 0
   );
   uploadsCountRef.current = uploads.length;
+  const contributorsRef = useRef<ContributorSummary[]>(
+    initialCacheRef.current?.snapshot?.contributors ?? []
+  );
+  contributorsRef.current = contributors;
+  const contributorsLoadedRef = useRef<boolean>(false);
   const fetchSeqRef = useRef<number>(0);
   const accessTokenRef = useRef<string | null>(session?.access_token ?? null);
   accessTokenRef.current = session?.access_token ?? null;
@@ -1001,62 +1013,80 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     const nextCacheKey = `${currentUserId}:${cacheScope}`;
     if (hydratedCacheKeyRef.current === nextCacheKey) return;
     hydratedCacheKeyRef.current = nextCacheKey;
+    contributorsLoadedRef.current = false;
+    setCurrentPage(0);
+    setMatchingSelectionHint(null);
 
     const snapshot = readUploadsSnapshot(currentUserId, cacheScope, isAdmin);
     if (snapshot) {
       setUploads(snapshot.uploads);
       setContributors(snapshot.contributors);
+      setOversightSummary(snapshot.summary ?? EMPTY_OVERSIGHT_SUMMARY);
       setLoading(false);
     } else {
       setUploads([]);
       setContributors([]);
+      setOversightSummary(EMPTY_OVERSIGHT_SUMMARY);
       setLoading(true);
     }
   }, [currentUserId, cacheScope, isAdmin, isResolvingProfile]);
 
-  // Fetch all uploads in parallel pages & fetch contributor directory concurrently (SWR background refresh)
-  const fetchUploads = useCallback(async () => {
-    if (!currentUserId || isResolvingProfile) return;
+  const effectiveViewScope: UploadViewScope = !isAdmin
+    ? 'active'
+    : canManageTraining
+      ? viewScope
+      : viewScope === 'trash'
+        ? 'trash'
+        : 'active';
 
-    const requestSeq = ++fetchSeqRef.current;
-    const activeScope: UploadsCacheScope = isAdmin && !adminFilterMineOnly ? 'admin_all' : 'mine';
-    const hasExistingRows = uploadsCountRef.current > 0;
-    if (!hasExistingRows) {
-      setLoading(true);
-    }
-    setIsRefreshing(true);
-    setErrorMessage(null);
+  const matchingContributorIds = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
+    if (!q || !canManageTraining || contributors.length === 0) return null;
+    const ids = contributors
+      .filter(
+        (c) =>
+          (c.full_name || '').toLowerCase().includes(q) ||
+          (c.email || '').toLowerCase().includes(q) ||
+          c.id.toLowerCase().includes(q)
+      )
+      .map((c) => c.id);
+    return ids.length > 0 ? ids : null;
+  }, [deferredSearchQuery, canManageTraining, contributors]);
 
-    try {
-      const fetchContributorDirectory = async (): Promise<{
-        loadedFromEdge: boolean;
-        list: ContributorSummary[];
-        profileMap: Map<string, UserProfile>;
-      }> => {
-        const profileMap = new Map<string, UserProfile>();
-        if (!isAdmin || adminFilterMineOnly || !supabaseUrl) {
-          return { loadedFromEdge: false, list: [], profileMap };
-        }
-        try {
-          let accessToken = accessTokenRef.current;
-          if (!accessToken) {
-            const { data: sessionData } = await supabase.auth.getSession();
-            accessToken = sessionData?.session?.access_token ?? null;
+  // Fetch only the active page (100 rows) + O(1)-backed summary counts via indexed RPCs
+  const fetchUploadsCore = useCallback(
+    async (forceContributors = false) => {
+      if (!currentUserId || isResolvingProfile) return;
+
+      const requestSeq = ++fetchSeqRef.current;
+      const activeScope: UploadsCacheScope = isAdmin && !adminFilterMineOnly ? 'admin_all' : 'mine';
+      const hasExistingRows = uploadsCountRef.current > 0;
+      if (!hasExistingRows) {
+        setLoading(true);
+      }
+      setIsRefreshing(true);
+      setErrorMessage(null);
+
+      try {
+        const mineOnly = !isAdmin || adminFilterMineOnly;
+        const activeContributorId =
+          canManageTraining && contributorFilter !== 'all' ? contributorFilter : null;
+        const trimmedSearch = deferredSearchQuery.trim();
+        const shouldFetchContributors =
+          Boolean(isAdmin && !adminFilterMineOnly) &&
+          (forceContributors || !contributorsLoadedRef.current || contributorsRef.current.length === 0);
+
+        const fetchContributorDirectory = async (): Promise<{
+          fetched: boolean;
+          loadedFromEdge: boolean;
+          list: ContributorSummary[];
+          profileMap: Map<string, UserProfile>;
+        }> => {
+          const profileMap = new Map<string, UserProfile>();
+          if (!isAdmin || adminFilterMineOnly) {
+            return { fetched: false, loadedFromEdge: false, list: [], profileMap };
           }
-          if (!accessToken) {
-            return { loadedFromEdge: false, list: [], profileMap };
-          }
-          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-            },
-          });
-          if (!res.ok) {
-            return { loadedFromEdge: false, list: [], profileMap };
-          }
-          const payload = (await res.json()) as { contributors?: ContributorSummary[] };
-          const list = Array.isArray(payload.contributors) ? payload.contributors : [];
-          for (const c of list) {
+          for (const c of contributorsRef.current) {
             profileMap.set(c.id, {
               id: c.id,
               email: c.email,
@@ -1064,193 +1094,249 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               role: c.role === 'admin' ? 'admin' : 'contributor',
             });
           }
-          return { loadedFromEdge: true, list, profileMap };
-        } catch (dirErr) {
-          console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
-          return { loadedFromEdge: false, list: [], profileMap };
-        }
-      };
-
-      const fetchAllUploadPages = async (): Promise<CorpusUpload[]> => {
-        let firstQuery = supabase
-          .from('corpus_uploads')
-          .select(CORPUS_UPLOAD_SELECT_COLUMNS, { count: 'exact' })
-          .order('created_at', { ascending: false })
-          .range(0, CORPUS_UPLOADS_PAGE_SIZE - 1);
-
-        if (!isAdmin || adminFilterMineOnly) {
-          firstQuery = firstQuery.eq('uploaded_by', currentUserId);
-        }
-
-        const { data: firstData, error: firstError, count } = await firstQuery;
-        if (firstError) {
-          throw firstError;
-        }
-
-        const firstBatch = (firstData || []) as CorpusUpload[];
-        if (firstBatch.length < CORPUS_UPLOADS_PAGE_SIZE) {
-          return firstBatch;
-        }
-
-        // Known total count: fetch all remaining pages concurrently instead of sequentially
-        if (typeof count === 'number' && count > CORPUS_UPLOADS_PAGE_SIZE) {
-          const offsets: number[] = [];
-          for (let offset = CORPUS_UPLOADS_PAGE_SIZE; offset < count; offset += CORPUS_UPLOADS_PAGE_SIZE) {
-            offsets.push(offset);
+          if (!shouldFetchContributors || !supabaseUrl) {
+            return {
+              fetched: false,
+              loadedFromEdge: false,
+              list: contributorsRef.current,
+              profileMap,
+            };
           }
-          const pageResults = await Promise.all(
-            offsets.map(async (offset) => {
-              let pageQuery = supabase
-                .from('corpus_uploads')
-                .select(CORPUS_UPLOAD_SELECT_COLUMNS)
-                .order('created_at', { ascending: false })
-                .range(offset, offset + CORPUS_UPLOADS_PAGE_SIZE - 1);
-              if (!isAdmin || adminFilterMineOnly) {
-                pageQuery = pageQuery.eq('uploaded_by', currentUserId);
-              }
-              const { data, error } = await pageQuery;
-              if (error) throw error;
-              return (data || []) as CorpusUpload[];
-            })
+          try {
+            let accessToken = accessTokenRef.current;
+            if (!accessToken) {
+              const { data: sessionData } = await supabase.auth.getSession();
+              accessToken = sessionData?.session?.access_token ?? null;
+            }
+            if (!accessToken) {
+              return {
+                fetched: true,
+                loadedFromEdge: false,
+                list: contributorsRef.current,
+                profileMap,
+              };
+            }
+            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+              },
+            });
+            if (!res.ok) {
+              return {
+                fetched: true,
+                loadedFromEdge: false,
+                list: contributorsRef.current,
+                profileMap,
+              };
+            }
+            const payload = (await res.json()) as { contributors?: ContributorSummary[] };
+            const list = Array.isArray(payload.contributors) ? payload.contributors : [];
+            const nextMap = new Map<string, UserProfile>();
+            for (const c of list) {
+              nextMap.set(c.id, {
+                id: c.id,
+                email: c.email,
+                full_name: c.full_name,
+                role: c.role === 'admin' ? 'admin' : 'contributor',
+              });
+            }
+            return { fetched: true, loadedFromEdge: true, list, profileMap: nextMap };
+          } catch (dirErr) {
+            console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
+            return {
+              fetched: true,
+              loadedFromEdge: false,
+              list: contributorsRef.current,
+              profileMap,
+            };
+          }
+        };
+
+        const fetchCurrentUploadPage = async (): Promise<CorpusUpload[]> => {
+          const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
+            p_scope: effectiveViewScope,
+            p_mine_only: mineOnly,
+            p_include_all_non_trashed_in_active: !canManageTraining,
+            p_contributor_id: activeContributorId,
+            p_status_filter: statusFilter,
+            p_dataset_name: datasetFilter,
+            p_search: trimmedSearch,
+            p_matching_contributor_ids: matchingContributorIds,
+            p_sort_order: sortOrder,
+            p_limit: SERVER_PAGE_SIZE,
+            p_offset: currentPage * SERVER_PAGE_SIZE,
+          });
+          if (error) {
+            throw error;
+          }
+          return (data || []) as CorpusUpload[];
+        };
+
+        const fetchOversightSummary = async (): Promise<OversightSummary> => {
+          const { data, error } = await supabase.rpc('get_corpus_oversight_summary', {
+            p_scope: effectiveViewScope,
+            p_mine_only: mineOnly,
+            p_include_all_non_trashed_in_active: !canManageTraining,
+            p_contributor_id: activeContributorId,
+            p_status_filter: statusFilter,
+            p_dataset_name: datasetFilter,
+            p_search: trimmedSearch,
+            p_matching_contributor_ids: matchingContributorIds,
+          });
+          if (error) {
+            throw error;
+          }
+          if (!data || typeof data !== 'object') {
+            return EMPTY_OVERSIGHT_SUMMARY;
+          }
+          const raw = data as Partial<OversightSummary>;
+          return {
+            tab_counts: {
+              active: Number(raw.tab_counts?.active || 0),
+              quality_check: Number(raw.tab_counts?.quality_check || 0),
+              training: Number(raw.tab_counts?.training || 0),
+              trashed: Number(raw.tab_counts?.trashed || 0),
+            },
+            status_counts: {
+              all: Number(raw.status_counts?.all || 0),
+              queued: Number(raw.status_counts?.queued || 0),
+              in_quality_check: Number(raw.status_counts?.in_quality_check || 0),
+              needs_fix: Number(raw.status_counts?.needs_fix || 0),
+              quality_passed: Number(raw.status_counts?.quality_passed || 0),
+              in_training: Number(raw.status_counts?.in_training || 0),
+              completed: Number(raw.status_counts?.completed || 0),
+              failed: Number(raw.status_counts?.failed || 0),
+            },
+            filtered_total: Number(raw.filtered_total || 0),
+            datasets: Array.isArray(raw.datasets)
+              ? raw.datasets.filter((d): d is string => typeof d === 'string')
+              : [],
+          };
+        };
+
+        const [uploadRows, summaryData, contributorResult] = await Promise.all([
+          fetchCurrentUploadPage(),
+          fetchOversightSummary(),
+          fetchContributorDirectory(),
+        ]);
+
+        if (requestSeq !== fetchSeqRef.current) return;
+
+        // Clamp page index if deletions shrunk the total below currentPage * SERVER_PAGE_SIZE
+        if (currentPage > 0) {
+          if (summaryData.filtered_total === 0) {
+            setCurrentPage(0);
+          } else if (currentPage * SERVER_PAGE_SIZE >= summaryData.filtered_total) {
+            setCurrentPage(
+              Math.max(0, Math.ceil(summaryData.filtered_total / SERVER_PAGE_SIZE) - 1)
+            );
+          }
+        }
+
+        const isDefaultLandingView =
+          currentPage === 0 &&
+          effectiveViewScope === 'active' &&
+          sortOrder === 'desc' &&
+          contributorFilter === 'all' &&
+          statusFilter === 'all' &&
+          datasetFilter === 'all' &&
+          trimmedSearch === '';
+
+        setOversightSummary(summaryData);
+
+        if (isAdmin && !adminFilterMineOnly) {
+          const profileMap = contributorResult.profileMap;
+          const nextContributors = contributorResult.list;
+          if (contributorResult.loadedFromEdge) {
+            contributorsLoadedRef.current = true;
+          }
+
+          // Supplement any missing profiles for only the current page (<= 100 rows)
+          const missingIds = Array.from(
+            new Set(uploadRows.map((r) => r.uploaded_by).filter((uid) => !profileMap.has(uid)))
           );
-          return firstBatch.concat(...pageResults);
-        }
-
-        // Fallback sequential tail when exact count is unavailable
-        let uploadRows = firstBatch;
-        let from = CORPUS_UPLOADS_PAGE_SIZE;
-        while (true) {
-          let tailQuery = supabase
-            .from('corpus_uploads')
-            .select(CORPUS_UPLOAD_SELECT_COLUMNS)
-            .order('created_at', { ascending: false })
-            .range(from, from + CORPUS_UPLOADS_PAGE_SIZE - 1);
-          if (!isAdmin || adminFilterMineOnly) {
-            tailQuery = tailQuery.eq('uploaded_by', currentUserId);
-          }
-          const { data, error } = await tailQuery;
-          if (error) throw error;
-          const batch = (data || []) as CorpusUpload[];
-          uploadRows = uploadRows.concat(batch);
-          if (batch.length < CORPUS_UPLOADS_PAGE_SIZE) break;
-          from += CORPUS_UPLOADS_PAGE_SIZE;
-        }
-        return uploadRows;
-      };
-
-      const [uploadRows, contributorResult] = await Promise.all([
-        fetchAllUploadPages(),
-        fetchContributorDirectory(),
-      ]);
-
-      if (requestSeq !== fetchSeqRef.current) return;
-
-      if (isAdmin && !adminFilterMineOnly) {
-        const profileMap = contributorResult.profileMap;
-        let nextContributors = contributorResult.list;
-
-        // Fallback/supplement from public.profiles if Edge Function failed
-        if (!contributorResult.loadedFromEdge && uploadRows.length > 0) {
-          const uniqueUserIds = Array.from(new Set(uploadRows.map((r) => r.uploaded_by)));
-          const idChunks: string[][] = [];
-          for (let i = 0; i < uniqueUserIds.length; i += 200) {
-            idChunks.push(uniqueUserIds.slice(i, i + 200));
-          }
-          const profileChunks = await Promise.all(
-            idChunks.map(async (idChunk) => {
-              const { data } = await supabase
-                .from('profiles')
-                .select('id, email, full_name, role')
-                .in('id', idChunk);
-              return (data || []) as UserProfile[];
-            })
-          );
-          if (requestSeq !== fetchSeqRef.current) return;
-
-          for (const chunk of profileChunks) {
-            for (const p of chunk) {
+          if (missingIds.length > 0) {
+            const { data: missingProfiles } = await supabase
+              .from('profiles')
+              .select('id, email, full_name, role')
+              .in('id', missingIds);
+            if (requestSeq !== fetchSeqRef.current) return;
+            for (const p of (missingProfiles || []) as UserProfile[]) {
               profileMap.set(p.id, p);
             }
           }
 
-          const countsByUser = new Map<string, { count: number; bytes: number }>();
-          for (const row of uploadRows) {
-            const prev = countsByUser.get(row.uploaded_by) ?? { count: 0, bytes: 0 };
-            prev.count += 1;
-            prev.bytes += Number(row.file_size_bytes || 0);
-            countsByUser.set(row.uploaded_by, prev);
+          const enriched = uploadRows.map((upload) => ({
+            ...upload,
+            uploader_profile: profileMap.get(upload.uploaded_by) || null,
+          }));
+
+          if (contributorResult.fetched) {
+            setContributors(nextContributors);
           }
-          nextContributors = Array.from(countsByUser.entries())
-            .map(([uid, stats]) => {
-              const p = profileMap.get(uid);
-              const normalizedRole = String(p?.role || 'contributor').trim().toLowerCase();
-              return {
-                id: uid,
-                email: p?.email ?? null,
-                full_name: p?.full_name ?? null,
-                role: normalizedRole,
-                is_admin: normalizedRole === 'admin',
-                upload_count: stats.count,
-                total_size_bytes: stats.bytes,
-              };
-            })
-            .sort((a, b) => b.upload_count - a.upload_count);
+          setUploads(enriched);
+          if (isDefaultLandingView) {
+            writeUploadsSnapshot({
+              userId: currentUserId,
+              scope: activeScope,
+              isAdmin,
+              uploads: enriched,
+              contributors: nextContributors,
+              summary: summaryData,
+            });
+          }
+        } else {
+          setContributors([]);
+          setUploads(uploadRows);
+          if (isDefaultLandingView) {
+            writeUploadsSnapshot({
+              userId: currentUserId,
+              scope: activeScope,
+              isAdmin,
+              uploads: uploadRows,
+              contributors: [],
+              summary: summaryData,
+            });
+          }
         }
-
-        const enriched = uploadRows.map((upload) => ({
-          ...upload,
-          uploader_profile: profileMap.get(upload.uploaded_by) || null,
-        }));
-
-        setContributors(nextContributors);
-        setUploads(enriched);
-        writeUploadsSnapshot({
-          userId: currentUserId,
-          scope: activeScope,
-          isAdmin,
-          uploads: enriched,
-          contributors: nextContributors,
-        });
-        setSelectedIds((prev) => {
-          if (prev.size === 0) return prev;
-          const valid = new Set(enriched.map((r) => r.id));
-          const next = new Set(Array.from(prev).filter((id) => valid.has(id)));
-          return next.size === prev.size ? prev : next;
-        });
-      } else {
-        setContributors([]);
-        setUploads(uploadRows);
-        writeUploadsSnapshot({
-          userId: currentUserId,
-          scope: activeScope,
-          isAdmin,
-          uploads: uploadRows,
-          contributors: [],
-        });
-        setSelectedIds((prev) => {
-          if (prev.size === 0) return prev;
-          const valid = new Set(uploadRows.map((r) => r.id));
-          const next = new Set(Array.from(prev).filter((id) => valid.has(id)));
-          return next.size === prev.size ? prev : next;
-        });
+      } catch (err) {
+        if (requestSeq !== fetchSeqRef.current) return;
+        console.error('Error fetching corpus uploads:', err);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+            ? (err as { message: string }).message
+            : 'Failed to fetch uploads.';
+        setErrorMessage(msg);
+      } finally {
+        if (requestSeq === fetchSeqRef.current) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
       }
-    } catch (err) {
-      if (requestSeq !== fetchSeqRef.current) return;
-      console.error('Error fetching corpus uploads:', err);
-      const msg =
-        err instanceof Error
-          ? err.message
-          : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
-          ? (err as { message: string }).message
-          : 'Failed to fetch uploads.';
-      setErrorMessage(msg);
-    } finally {
-      if (requestSeq === fetchSeqRef.current) {
-        setLoading(false);
-        setIsRefreshing(false);
-      }
-    }
-  }, [currentUserId, isAdmin, isResolvingProfile, adminFilterMineOnly]);
+    },
+    [
+      currentUserId,
+      isAdmin,
+      isResolvingProfile,
+      adminFilterMineOnly,
+      canManageTraining,
+      effectiveViewScope,
+      contributorFilter,
+      statusFilter,
+      datasetFilter,
+      deferredSearchQuery,
+      matchingContributorIds,
+      sortOrder,
+      currentPage,
+    ]
+  );
+
+  const fetchUploads = useCallback(() => fetchUploadsCore(false), [fetchUploadsCore]);
+  const handleManualRefresh = useCallback(() => {
+    void fetchUploadsCore(true);
+  }, [fetchUploadsCore]);
 
   useEffect(() => {
     fetchUploads();
@@ -1264,7 +1350,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         () => {
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(() => {
-            fetchUploads();
+            void fetchUploadsCore(true);
           }, 400);
         }
       )
@@ -1274,7 +1360,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
-  }, [fetchUploads, refreshTrigger]);
+  }, [fetchUploads, fetchUploadsCore, refreshTrigger]);
 
   const triggerBlobDownload = (blob: Blob, filename: string) => {
     const safeFilename = (filename || 'corpus.zip')
@@ -1338,19 +1424,61 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   };
 
   const handleDownloadAll = async () => {
-    if (filteredUploads.length === 0 || downloadAllProgress) return;
+    if (filteredTotal === 0 || downloadAllProgress) return;
+    if (filteredTotal > MAX_DOWNLOAD_ALL_ARCHIVES) {
+      setErrorMessage(
+        `Download All is capped at ${MAX_DOWNLOAD_ALL_ARCHIVES.toLocaleString()} archives in the browser. Filter by contributor, dataset, or use the CLI to pull large datasets.`
+      );
+      return;
+    }
 
     const controller = new AbortController();
     downloadAllAbortRef.current = controller;
     setErrorMessage(null);
-
-    // Order chronologically (#1..#N) inside the combined archive
-    const targets = [...filteredUploads].sort(
-      (a, b) => (serialById.get(a.id) ?? 0) - (serialById.get(b.id) ?? 0)
-    );
-    setDownloadAllProgress({ done: 0, total: targets.length });
+    setDownloadAllProgress({ done: 0, total: filteredTotal });
 
     try {
+      let allMatchingRows: CorpusUpload[];
+      if (currentPage === 0 && uploads.length >= filteredTotal && uploads.length > 0) {
+        allMatchingRows = uploads;
+      } else {
+        const pageOffsets: number[] = [];
+        const fetchPageSize = 500;
+        for (let off = 0; off < filteredTotal; off += fetchPageSize) {
+          pageOffsets.push(off);
+        }
+        const fetchedChunks = await Promise.all(
+          pageOffsets.map(async (off) => {
+            const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
+              p_scope: effectiveViewScope,
+              p_mine_only: !isAdmin || adminFilterMineOnly,
+              p_include_all_non_trashed_in_active: !canManageTraining,
+              p_contributor_id:
+                canManageTraining && contributorFilter !== 'all' ? contributorFilter : null,
+              p_status_filter: statusFilter,
+              p_dataset_name: datasetFilter,
+              p_search: deferredSearchQuery.trim(),
+              p_matching_contributor_ids: matchingContributorIds,
+              p_sort_order: 'asc',
+              p_limit: fetchPageSize,
+              p_offset: off,
+            });
+            if (error) throw error;
+            return (data || []) as CorpusUpload[];
+          })
+        );
+        allMatchingRows = ([] as CorpusUpload[]).concat(...fetchedChunks);
+      }
+      if (controller.signal.aborted) return;
+
+      // Order chronologically (#1..#N) inside the combined archive
+      const targets = sortUploadsForDisplay(allMatchingRows, {
+        sortOrder: 'asc',
+        trashView: effectiveViewScope,
+      });
+      const downloadSerialById = computeSequentialSerialMap(targets, 'asc');
+      setDownloadAllProgress({ done: 0, total: targets.length });
+
       // 1. Batch-sign URLs in chunks of 100 with a 5-minute TTL
       const signedUrlByPath = new Map<string, string>();
       const signFailures: string[] = [];
@@ -1423,7 +1551,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         const bytes = downloadedBytes[idx];
         if (!bytes) continue;
         const upload = targets[idx];
-        const serial = serialById.get(upload.id);
+        const serial = downloadSerialById.get(upload.id);
         let entryName =
           typeof serial === 'number' && serial > 0
             ? `corpus_${String(serial).padStart(6, '0')}.zip`
@@ -1538,10 +1666,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
   }, []);
 
-  const uniqueDatasets = useMemo(
-    () => Array.from(new Set(uploads.map((u) => u.dataset_name))),
-    [uploads]
-  );
+  const uniqueDatasets = useMemo(() => {
+    const merged = new Set(oversightSummary.datasets);
+    for (const u of uploads) {
+      if (u.dataset_name) merged.add(u.dataset_name);
+    }
+    return Array.from(merged).sort((a, b) => a.localeCompare(b));
+  }, [oversightSummary.datasets, uploads]);
 
   const contributorSections = useMemo(() => {
     const { regularContributors, adminContributors } = groupContributorsByRole(contributors);
@@ -1603,129 +1734,43 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return map;
   }, [uploads]);
 
-  const effectiveViewScope: UploadViewScope = !isAdmin
-    ? 'active'
-    : canManageTraining
-      ? viewScope
-      : viewScope === 'trash'
-        ? 'trash'
-        : 'active';
-
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {
       setViewScope('active');
+      setCurrentPage(0);
       setSelectedIds(new Set());
     } else if (!canManageTraining && (viewScope === 'training' || viewScope === 'quality_check')) {
       setViewScope('active');
+      setCurrentPage(0);
       setSelectedIds(new Set());
     }
   }, [isAdmin, canManageTraining, viewScope]);
 
-  const scopedBuckets = useMemo(() => {
-    const activeRaw: CorpusUpload[] = [];
-    const qualityCheckRaw: CorpusUpload[] = [];
-    const trainingRaw: CorpusUpload[] = [];
-    const trashRaw: CorpusUpload[] = [];
-
-    for (const u of uploads) {
-      if (u.is_trashed) {
-        trashRaw.push(u);
-      } else if (canManageTraining && u.in_quality_queue) {
-        qualityCheckRaw.push(u);
-      } else if (canManageTraining && u.training_status === 'in_training') {
-        trainingRaw.push(u);
-      } else {
-        activeRaw.push(u);
-      }
-    }
-
-    const activeItems = sortUploadsForDisplay(activeRaw, { sortOrder, trashView: 'active' });
-    const qualityCheckItems = sortUploadsForDisplay(qualityCheckRaw, {
-      sortOrder,
-      trashView: 'quality_check',
-    });
-    const trainingItems = sortUploadsForDisplay(trainingRaw, { sortOrder, trashView: 'training' });
-    const trashItems = sortUploadsForDisplay(trashRaw, { sortOrder, trashView: 'trash' });
-
-    return {
-      active: {
-        items: activeItems,
-        serialById: computeSequentialSerialMap(activeItems, sortOrder),
-      },
-      quality_check: {
-        items: qualityCheckItems,
-        serialById: computeSequentialSerialMap(qualityCheckItems, sortOrder),
-      },
-      training: {
-        items: trainingItems,
-        serialById: computeSequentialSerialMap(trainingItems, sortOrder),
-      },
-      trash: {
-        items: trashItems,
-        serialById: computeSequentialSerialMap(trashItems, sortOrder),
-      },
-    };
-  }, [uploads, canManageTraining, sortOrder]);
-
-  const activeCount = scopedBuckets.active.items.length;
-  const qualityCheckCount = scopedBuckets.quality_check.items.length;
-  const trainingCount = scopedBuckets.training.items.length;
-  const trashedCount = scopedBuckets.trash.items.length;
-
-  const activeBucket = scopedBuckets[effectiveViewScope];
-  const baseScopeSerialById = activeBucket.serialById;
-
-  const statusCountItems = useMemo(() => {
-    const hasOtherFilters = Boolean(
-      deferredSearchQuery.trim() ||
-        (canManageTraining && contributorFilter !== 'all') ||
-        datasetFilter !== 'all'
-    );
-    if (!hasOtherFilters) {
-      return activeBucket.items;
-    }
-    return filterUploadsForTable(activeBucket.items, {
-      searchQuery: deferredSearchQuery,
-      contributorIdFilter: canManageTraining ? contributorFilter : 'all',
-      statusFilter: 'all',
-      datasetFilter,
-      trashView: effectiveViewScope,
-      includeTrainingInActive: !canManageTraining,
-      serialById: baseScopeSerialById,
-    });
-  }, [
-    activeBucket.items,
-    deferredSearchQuery,
-    canManageTraining,
-    contributorFilter,
-    datasetFilter,
-    effectiveViewScope,
-    baseScopeSerialById,
-  ]);
+  const activeCount = oversightSummary.tab_counts.active;
+  const qualityCheckCount = oversightSummary.tab_counts.quality_check;
+  const trainingCount = oversightSummary.tab_counts.training;
+  const trashedCount = oversightSummary.tab_counts.trashed;
+  const filteredTotal = oversightSummary.filtered_total;
+  const totalPages = Math.max(1, Math.ceil(filteredTotal / SERVER_PAGE_SIZE));
 
   const statusFilterOptions = useMemo(() => {
+    const sc = oversightSummary.status_counts;
     const defs = [
-      { value: 'all', label: 'All Statuses' },
-      { value: 'queued', label: 'Queued' },
+      { value: 'all', label: 'All Statuses', count: sc.all },
+      { value: 'queued', label: 'Queued', count: sc.queued },
       ...(canManageTraining
         ? [
-            { value: 'in_quality_check', label: 'Quality Check' },
-            { value: 'needs_fix', label: 'Needs Fix' },
-            { value: 'quality_passed', label: 'QC Passed' },
+            { value: 'in_quality_check', label: 'Quality Check', count: sc.in_quality_check },
+            { value: 'needs_fix', label: 'Needs Fix', count: sc.needs_fix },
+            { value: 'quality_passed', label: 'QC Passed', count: sc.quality_passed },
           ]
         : []),
-      { value: 'in_training', label: 'In Training' },
-      { value: 'completed', label: 'Completed' },
-      { value: 'failed', label: 'Failed' },
+      { value: 'in_training', label: 'In Training', count: sc.in_training },
+      { value: 'completed', label: 'Completed', count: sc.completed },
+      { value: 'failed', label: 'Failed', count: sc.failed },
     ];
-    return defs.map((opt) => ({
-      ...opt,
-      count:
-        opt.value === 'all'
-          ? statusCountItems.length
-          : statusCountItems.filter((item) => matchesStatusFilter(item, opt.value)).length,
-    }));
-  }, [canManageTraining, statusCountItems]);
+    return defs;
+  }, [canManageTraining, oversightSummary.status_counts]);
 
   const selectedStatusOption = useMemo(
     () => statusFilterOptions.find((opt) => opt.value === statusFilter) ?? statusFilterOptions[0],
@@ -1739,37 +1784,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       datasetFilter !== 'all'
   );
 
-  const filteredUploads = useMemo(() => {
-    if (!hasSecondaryFilters) {
-      return activeBucket.items;
-    }
-    return filterUploadsForTable(activeBucket.items, {
-      searchQuery: deferredSearchQuery,
-      contributorIdFilter: canManageTraining ? contributorFilter : 'all',
-      statusFilter,
-      datasetFilter,
-      trashView: effectiveViewScope,
-      includeTrainingInActive: !canManageTraining,
-      serialById: baseScopeSerialById,
-    });
-  }, [
-    hasSecondaryFilters,
-    activeBucket.items,
-    deferredSearchQuery,
-    canManageTraining,
-    contributorFilter,
-    statusFilter,
-    datasetFilter,
-    effectiveViewScope,
-    baseScopeSerialById,
-  ]);
+  // Server already filtered & sorted the active page slice (<= SERVER_PAGE_SIZE rows)
+  const filteredUploads = uploads;
 
   const serialById = useMemo(
     () =>
-      hasSecondaryFilters
-        ? computeSequentialSerialMap(filteredUploads, sortOrder)
-        : activeBucket.serialById,
-    [hasSecondaryFilters, filteredUploads, sortOrder, activeBucket.serialById]
+      computePaginatedSerialMap(
+        filteredUploads,
+        filteredTotal,
+        currentPage * SERVER_PAGE_SIZE,
+        sortOrder
+      ),
+    [filteredUploads, filteredTotal, currentPage, sortOrder]
   );
 
   useEffect(() => {
@@ -1777,13 +1803,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       tableContainerRef.current.scrollTop = 0;
     }
     setScrollTop(0);
-  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, sortOrder]);
+  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, sortOrder, currentPage]);
 
   const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
   const { visibleSelectedCount, allVisibleSelected } = useMemo(
     () => getVisibleSelectionStats(selectedIds, visibleIds),
     [selectedIds, visibleIds]
   );
+  const maxSelectableCount = Math.min(filteredTotal, MAX_BULK_SELECT_MATCHING);
+  const allMatchingSelected =
+    filteredTotal > 0 &&
+    (filteredTotal <= visibleIds.length
+      ? allVisibleSelected
+      : allVisibleSelected && selectedIds.size >= maxSelectableCount);
 
   useEffect(() => {
     if (selectAllCheckboxRef.current) {
@@ -1805,6 +1837,14 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       prev.count += 1;
       counts.set(u.uploaded_by, prev);
     }
+    if (counts.size === 0 && pendingPermanentDeleteIds.length > 0) {
+      return [
+        {
+          label: 'Selected archives across pages',
+          count: pendingPermanentDeleteIds.length,
+        },
+      ];
+    }
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
 
@@ -1817,15 +1857,85 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         tableContainerRef.current.scrollTop = 0;
       }
       setScrollTop(0);
+      setCurrentPage(0);
+      setMatchingSelectionHint(null);
       setViewScope(nextScope);
       setSelectedIds(new Set());
     },
     [isAdmin, canManageTraining]
   );
 
-  const handleToggleSelectAllVisible = useCallback(() => {
+  const handleToggleSelectCurrentPage = useCallback(() => {
+    setMatchingSelectionHint(null);
     setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
   }, [visibleIds]);
+
+  const handleToggleSelectAllVisible = useCallback(async () => {
+    if (filteredTotal <= 0 || isSelectingAllMatching) return;
+    if (filteredTotal <= visibleIds.length) {
+      setMatchingSelectionHint(null);
+      setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
+      return;
+    }
+
+    if (allMatchingSelected) {
+      setMatchingSelectionHint(null);
+      setSelectedIds(new Set());
+      return;
+    }
+
+    if (filteredTotal > MAX_BULK_SELECT_MATCHING) {
+      setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
+      setMatchingSelectionHint(
+        `Toggled this page (${visibleIds.length}). Select All across pages is capped at ${MAX_BULK_SELECT_MATCHING.toLocaleString()} — narrow filters first.`
+      );
+      return;
+    }
+
+    setIsSelectingAllMatching(true);
+    setMatchingSelectionHint(null);
+    setErrorMessage(null);
+    try {
+      const { data, error } = await supabase.rpc('list_corpus_upload_ids', {
+        p_scope: effectiveViewScope,
+        p_mine_only: !isAdmin || adminFilterMineOnly,
+        p_include_all_non_trashed_in_active: !canManageTraining,
+        p_contributor_id:
+          canManageTraining && contributorFilter !== 'all' ? contributorFilter : null,
+        p_status_filter: statusFilter,
+        p_dataset_name: datasetFilter,
+        p_search: deferredSearchQuery.trim(),
+        p_matching_contributor_ids: matchingContributorIds,
+        p_sort_order: sortOrder,
+        p_limit: MAX_BULK_SELECT_MATCHING,
+      });
+      if (error) throw error;
+      const allIds = ((data || []) as { id: string }[]).map((row) => row.id);
+      setSelectedIds(new Set(allIds));
+    } catch (err) {
+      console.error('Select all matching error:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to select matching archives.'
+      );
+    } finally {
+      setIsSelectingAllMatching(false);
+    }
+  }, [
+    filteredTotal,
+    isSelectingAllMatching,
+    visibleIds,
+    allMatchingSelected,
+    effectiveViewScope,
+    isAdmin,
+    adminFilterMineOnly,
+    canManageTraining,
+    contributorFilter,
+    statusFilter,
+    datasetFilter,
+    deferredSearchQuery,
+    matchingContributorIds,
+    sortOrder,
+  ]);
 
   const handleToggleRowSelection = useCallback((id: string) => {
     setSelectedIds((prev) => toggleSingleSelection(prev, id));
@@ -2933,7 +3043,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                         : 'My Upload History'}
               </h2>
               <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold tabular-nums bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
-                {filteredUploads.length} {filteredUploads.length === 1 ? 'archive' : 'archives'}
+                {filteredTotal.toLocaleString()} {filteredTotal === 1 ? 'archive' : 'archives'}
               </span>
             </div>
             <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">
@@ -2953,7 +3063,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             <button
               type="button"
-              onClick={fetchUploads}
+              onClick={handleManualRefresh}
               disabled={loading || isRefreshing}
               className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
               title={isRefreshing ? 'Syncing latest archives...' : 'Refresh uploads'}
@@ -3056,7 +3166,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadAll}
-                disabled={loading || filteredUploads.length === 0}
+                disabled={loading || filteredTotal === 0}
                 className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                 title="Bundle and download all listed corpus ZIPs in one .zip archive"
               >
@@ -3075,7 +3185,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(0);
+                setMatchingSelectionHint(null);
+              }}
               placeholder="Search contributor, email, ID, file..."
               aria-label="Search contributor, email, ID, or filename"
               className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
@@ -3083,7 +3197,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(0);
+                  setMatchingSelectionHint(null);
+                }}
                 className="absolute right-2 top-2 text-zinc-400 hover:text-black transition-colors"
                 title="Clear search"
                 aria-label="Clear search"
@@ -3138,6 +3256,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       aria-selected={contributorFilter === 'all'}
                       onClick={() => {
                         setContributorFilter('all');
+                        setCurrentPage(0);
+                        setMatchingSelectionHint(null);
                         setIsContributorMenuOpen(false);
                       }}
                       className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
@@ -3186,6 +3306,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                                 aria-selected={isSelected}
                                 onClick={() => {
                                   setContributorFilter(c.id);
+                                  setCurrentPage(0);
+                                  setMatchingSelectionHint(null);
                                   setIsContributorMenuOpen(false);
                                 }}
                                 className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
@@ -3243,7 +3365,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           {/* Sort Order Toggle */}
           <button
             type="button"
-            onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+            onClick={() => {
+              setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+              setCurrentPage(0);
+              setMatchingSelectionHint(null);
+            }}
             className="inline-flex items-center space-x-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
             title={
               sortOrder === 'desc'
@@ -3298,6 +3424,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       aria-selected={isSelected}
                       onClick={() => {
                         setStatusFilter(opt.value);
+                        setCurrentPage(0);
+                        setMatchingSelectionHint(null);
                         setIsStatusMenuOpen(false);
                       }}
                       className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
@@ -3369,6 +3497,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                         aria-selected={isSelected}
                         onClick={() => {
                           setDatasetFilter(ds);
+                          setCurrentPage(0);
+                          setMatchingSelectionHint(null);
                           setIsDatasetMenuOpen(false);
                         }}
                         className={`w-full px-3 py-1.5 text-left text-xs flex items-center gap-2 hover:bg-zinc-100 transition-colors ${
@@ -3655,15 +3785,30 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={handleToggleSelectAllVisible}
-              disabled={filteredUploads.length === 0 || Boolean(deleteProgress)}
+              onClick={() => void handleToggleSelectAllVisible()}
+              disabled={filteredTotal === 0 || Boolean(deleteProgress) || isSelectingAllMatching}
               className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-zinc-800 hover:text-black font-medium transition-colors disabled:opacity-50"
             >
-              <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
-              <span className="font-mono text-[11px] text-zinc-500">
-                ({filteredUploads.length})
-              </span>
+              {isSelectingAllMatching ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin text-black" />
+                  <span>Selecting...</span>
+                </>
+              ) : (
+                <>
+                  <span>{allMatchingSelected ? 'Deselect All' : 'Select All'}</span>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    ({filteredTotal.toLocaleString()})
+                  </span>
+                </>
+              )}
             </button>
+
+            {matchingSelectionHint && (
+              <span className="text-[11px] font-mono text-zinc-600">
+                {matchingSelectionHint}
+              </span>
+            )}
 
             {selectedIds.size > 0 ? (
               <>
@@ -3954,9 +4099,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     ref={selectAllCheckboxRef}
                     type="checkbox"
                     checked={allVisibleSelected}
-                    onChange={handleToggleSelectAllVisible}
+                    onChange={handleToggleSelectCurrentPage}
                     disabled={filteredUploads.length === 0 || Boolean(deleteProgress)}
-                    aria-label="Select all visible archives"
+                    aria-label="Select all visible archives on this page"
                     className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
                   />
                 </th>
@@ -4026,6 +4171,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                           setContributorFilter('all');
                           setStatusFilter('all');
                           setDatasetFilter('all');
+                          setCurrentPage(0);
+                          setMatchingSelectionHint(null);
                         }}
                         className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
                       >
@@ -4112,6 +4259,83 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Server-Side Pagination Footer (1M+ scale) */}
+      {filteredTotal > 0 && (
+        <div className="mt-3 pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="font-mono text-[11px] text-zinc-600">
+            Showing{' '}
+            <span className="font-semibold text-black tabular-nums">
+              {(currentPage * SERVER_PAGE_SIZE + 1).toLocaleString()}–
+              {Math.min((currentPage + 1) * SERVER_PAGE_SIZE, filteredTotal).toLocaleString()}
+            </span>{' '}
+            of{' '}
+            <span className="font-semibold text-black tabular-nums">
+              {filteredTotal.toLocaleString()}
+            </span>{' '}
+            {filteredTotal === 1 ? 'archive' : 'archives'}
+          </div>
+          {totalPages > 1 && (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentPage(0);
+                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+                  setScrollTop(0);
+                }}
+                disabled={currentPage === 0 || isRefreshing}
+                className="h-7 px-2 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
+              >
+                First
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentPage((p) => Math.max(0, p - 1));
+                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+                  setScrollTop(0);
+                }}
+                disabled={currentPage === 0 || isRefreshing}
+                className="h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span className="px-2 font-mono text-[11px] text-zinc-700 tabular-nums">
+                Page{' '}
+                <span className="font-semibold text-black">
+                  {(currentPage + 1).toLocaleString()}
+                </span>{' '}
+                / {totalPages.toLocaleString()}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentPage((p) => Math.min(totalPages - 1, p + 1));
+                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+                  setScrollTop(0);
+                }}
+                disabled={currentPage >= totalPages - 1 || isRefreshing}
+                className="h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
+              >
+                Next
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentPage(totalPages - 1);
+                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+                  setScrollTop(0);
+                }}
+                disabled={currentPage >= totalPages - 1 || isRefreshing}
+                className="h-7 px-2 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
+              >
+                Last
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Portal Popover Menu for Row Status Updates (never clipped by scroll container) */}
       {canManageTraining &&

@@ -3574,16 +3574,156 @@ async function runTests() {
       ),
       'utf8'
     );
+    const scale1mMigrationSrc = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        'supabase/migrations/20261205120000_scale_1m_indexes_counters_and_pagination.sql'
+      ),
+      'utf8'
+    );
+    const corpusUploadLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
+      'utf8'
+    );
     assert.equal(authContextLatestSrc.includes('clearUploadsSnapshots'), true);
     assert.equal(authContextLatestSrc.includes('if (hasCachedProfile)'), true);
     assert.equal(uploadsTableLatestSrc.includes('readUploadsSnapshot'), true);
     assert.equal(uploadsTableLatestSrc.includes('writeUploadsSnapshot'), true);
-    assert.equal(uploadsTableLatestSrc.includes('fetchAllUploadPages()'), true);
+    assert.equal(uploadsTableLatestSrc.includes('fetchCurrentUploadPage()'), true);
     assert.equal(uploadsTableLatestSrc.includes('fetchContributorDirectory()'), true);
     assert.equal(schemaLatestSrc.includes('get_corpus_contributor_stats'), true);
     assert.equal(schemaLatestSrc.includes('idx_corpus_uploads_active_uploader_bytes'), true);
     assert.equal(fastMigrationSrc.includes('get_corpus_contributor_stats'), true);
     assert.equal(fastMigrationSrc.includes('idx_audit_reference_archives_uploaded_by'), true);
+
+    // ------------------------------------------------------------------
+    // Scenario 31: 1M+ Scale Server-Side Pagination, O(1) Oversight Counters,
+    // Trigram/Composite Indexes & Bounded SWR Cache
+    // ------------------------------------------------------------------
+    const oneMillionTotal = 1_000_000;
+    const page1Ids = Array.from({ length: bulkMod.SERVER_PAGE_SIZE }, (_, i) => ({
+      id: `p1-${i}`,
+    }));
+    const page2Ids = Array.from({ length: bulkMod.SERVER_PAGE_SIZE }, (_, i) => ({
+      id: `p2-${i}`,
+    }));
+    const lastPartialPageIds = Array.from({ length: 50 }, (_, i) => ({
+      id: `plast-${i}`,
+    }));
+
+    const descPage1Serials = bulkMod.computePaginatedSerialMap(
+      page1Ids,
+      oneMillionTotal,
+      0,
+      'desc'
+    );
+    assert.equal(descPage1Serials.get('p1-0'), 1_000_000);
+    assert.equal(descPage1Serials.get('p1-99'), 999_901);
+
+    const descPage2Serials = bulkMod.computePaginatedSerialMap(
+      page2Ids,
+      oneMillionTotal,
+      100,
+      'desc'
+    );
+    assert.equal(descPage2Serials.get('p2-0'), 999_900);
+    assert.equal(descPage2Serials.get('p2-99'), 999_801);
+
+    const descLastSerials = bulkMod.computePaginatedSerialMap(
+      lastPartialPageIds,
+      oneMillionTotal,
+      999_950,
+      'desc'
+    );
+    assert.equal(descLastSerials.get('plast-0'), 50);
+    assert.equal(descLastSerials.get('plast-49'), 1);
+
+    const ascPage3Serials = bulkMod.computePaginatedSerialMap(
+      page2Ids,
+      oneMillionTotal,
+      200,
+      'asc'
+    );
+    assert.equal(ascPage3Serials.get('p2-0'), 201);
+    assert.equal(ascPage3Serials.get('p2-99'), 300);
+
+    // Bounded v2 SWR cache must never persist more than SERVER_PAGE_SIZE (100) rows
+    const oversizedRows = Array.from({ length: 250 }, (_, i) => ({
+      ...syntheticUploads[0],
+      id: `scale-row-${i}`,
+      uploaded_by: contribUid,
+    }));
+    const oneMillionSummary = {
+      tab_counts: {
+        active: 1_000_000,
+        quality_check: 250,
+        training: 1500,
+        trashed: 42,
+      },
+      status_counts: {
+        all: 1_000_000,
+        queued: 999_500,
+        in_quality_check: 0,
+        needs_fix: 100,
+        quality_passed: 300,
+        in_training: 0,
+        completed: 95,
+        failed: 5,
+      },
+      filtered_total: 1_000_000,
+      datasets: ['default-corpus'],
+    };
+    const scaleCacheStorage = createMockStorage();
+    assert.equal(
+      cacheMod.writeUploadsSnapshot(
+        {
+          userId: adminUid,
+          scope: 'admin_all',
+          isAdmin: true,
+          uploads: oversizedRows,
+          contributors: sampleContributors,
+          summary: oneMillionSummary,
+          now: 1_700_000_000_000,
+        },
+        scaleCacheStorage
+      ),
+      true
+    );
+    const rawScalePayload = JSON.parse(
+      scaleCacheStorage.getItem(cacheMod.buildUploadsCacheKey(adminUid, 'admin_all'))
+    );
+    assert.equal(rawScalePayload.version, 2);
+    assert.equal(rawScalePayload.uploads.length, bulkMod.SERVER_PAGE_SIZE);
+    const hydratedScaleSnap = cacheMod.readUploadsSnapshot(adminUid, 'admin_all', true, {
+      storage: scaleCacheStorage,
+      now: 1_700_000_010_000,
+    });
+    assert.ok(hydratedScaleSnap);
+    assert.equal(hydratedScaleSnap.uploads.length, bulkMod.SERVER_PAGE_SIZE);
+    assert.equal(hydratedScaleSnap.summary?.tab_counts.active, 1_000_000);
+    assert.equal(hydratedScaleSnap.summary?.filtered_total, 1_000_000);
+
+    // Contract checks for 1M+ SQL migration, schema.sql, Edge Function & UI pagination
+    for (const sqlDoc of [schemaLatestSrc, scale1mMigrationSrc]) {
+      assert.equal(sqlDoc.includes('pg_trgm'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_filename_trgm'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_active_tab_created_at'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_qc_tab_sort'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_training_tab_sort'), true);
+      assert.equal(sqlDoc.includes('idx_corpus_uploads_trash_tab_sort'), true);
+      assert.equal(sqlDoc.includes('corpus_oversight_counters'), true);
+      assert.equal(sqlDoc.includes('trg_corpus_uploads_counters_ins'), true);
+      assert.equal(sqlDoc.includes('list_corpus_uploads_page'), true);
+      assert.equal(sqlDoc.includes('list_corpus_upload_ids'), true);
+      assert.equal(sqlDoc.includes('get_corpus_oversight_summary'), true);
+      assert.equal(sqlDoc.includes('run_corpus_storage_and_index_audit'), true);
+    }
+    assert.equal(corpusUploadLatestSrc.includes("rpc('run_corpus_storage_and_index_audit')"), true);
+    assert.equal(uploadsTableLatestSrc.includes("rpc('list_corpus_uploads_page'"), true);
+    assert.equal(uploadsTableLatestSrc.includes("rpc('get_corpus_oversight_summary'"), true);
+    assert.equal(uploadsTableLatestSrc.includes("rpc('list_corpus_upload_ids'"), true);
+    assert.equal(uploadsTableLatestSrc.includes('computePaginatedSerialMap'), true);
+    assert.equal(uploadsTableLatestSrc.includes('SERVER_PAGE_SIZE'), true);
 
     console.log(
       JSON.stringify(
@@ -3618,6 +3758,7 @@ async function runTests() {
           isolated_audit_reference_and_guides_verified: true,
           clock_skew_session_calibration_verified: true,
           instant_swr_cache_and_parallel_oversight_verified: true,
+          scale_1m_indexes_counters_and_pagination_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

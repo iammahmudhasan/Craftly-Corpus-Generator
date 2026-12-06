@@ -703,3 +703,72 @@ export async function runChunkedDelete(
     errors,
   };
 }
+
+export const SERVER_PAGE_SIZE = 100;
+export const MAX_BULK_SELECT_MATCHING = 5000;
+export const MAX_DOWNLOAD_ALL_ARCHIVES = 2000;
+
+export interface OversightSummary {
+  tab_counts: {
+    active: number;
+    quality_check: number;
+    training: number;
+    trashed: number;
+  };
+  status_counts: {
+    all: number;
+    queued: number;
+    in_quality_check: number;
+    needs_fix: number;
+    quality_passed: number;
+    in_training: number;
+    completed: number;
+    failed: number;
+  };
+  filtered_total: number;
+  datasets: string[];
+}
+
+export const EMPTY_OVERSIGHT_SUMMARY: OversightSummary = {
+  tab_counts: {
+    active: 0,
+    quality_check: 0,
+    training: 0,
+    trashed: 0,
+  },
+  status_counts: {
+    all: 0,
+    queued: 0,
+    in_quality_check: 0,
+    needs_fix: 0,
+    quality_passed: 0,
+    in_training: 0,
+    completed: 0,
+    failed: 0,
+  },
+  filtered_total: 0,
+  datasets: [],
+};
+
+/**
+ * Computes sequential `#1..#N` display numbers for a server-paginated slice
+ * in O(pageSize) time, supporting up to millions of rows without full scans.
+ */
+export function computePaginatedSerialMap(
+  pageUploads: Pick<CorpusUpload, 'id'>[],
+  totalCount: number,
+  offset: number,
+  sortOrder: UploadSortOrder = 'desc'
+): Map<string, number> {
+  const map = new Map<string, number>();
+  const safeTotal = Math.max(pageUploads.length + offset, Math.floor(totalCount));
+  const safeOffset = Math.max(0, Math.floor(offset));
+  for (let i = 0; i < pageUploads.length; i += 1) {
+    const serial =
+      sortOrder === 'asc'
+        ? safeOffset + i + 1
+        : Math.max(1, safeTotal - safeOffset - i);
+    map.set(pageUploads[i].id, serial);
+  }
+  return map;
+}

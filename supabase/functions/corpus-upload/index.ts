@@ -518,6 +518,16 @@ async function auditStorageAndIndexReadOnly(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ): Promise<void> {
+  // Prefer pure-SQL Postgres audit RPC so 1M+ rows never transfer into Edge Function memory
+  try {
+    const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('run_corpus_storage_and_index_audit');
+    if (!rpcErr && rpcRes?.ok) {
+      return;
+    }
+  } catch {
+    // Fallback below if SQL audit RPC is not yet installed
+  }
+
   const [allUploads, indexedBatches] = await Promise.all([
     fetchAllRows<ReconcileUploadRow & { is_trashed?: boolean }>((from, to) =>
       supabaseAdmin
