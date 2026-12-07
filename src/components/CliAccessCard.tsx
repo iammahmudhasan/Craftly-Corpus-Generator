@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl } from '../lib/supabase';
 import { buildTrainingGuideSnippets } from '../lib/agentGuides';
+import { fetchWithNetworkRetry, formatNetworkAwareError } from '../lib/networkRetry';
 import type { CliApiKey } from '../types/database';
 import {
   Terminal,
@@ -22,21 +23,35 @@ import {
   Lock,
 } from 'lucide-react';
 
-function formatSupabaseError(err: unknown, fallback: string): string {
-  if (err instanceof Error) {
-    return err.message || fallback;
+async function postCliKeysAction<T extends Record<string, unknown>>(
+  uploadBaseUrl: string,
+  action: 'cli_keys_create' | 'cli_keys_copy' | 'cli_keys_revoke' | 'cli_keys_delete',
+  body: Record<string, unknown>,
+  options: { retries?: number; fallbackError: string }
+): Promise<T> {
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionErr || !accessToken || !supabaseUrl) {
+    throw new Error('Your session has expired or Supabase URL is missing. Please sign in again.');
   }
-  if (err && typeof err === 'object') {
-    const e = err as { message?: string; code?: string; details?: string; hint?: string };
-    const parts = [
-      e.code ? `[${e.code}]` : null,
-      e.message || fallback,
-      e.details ? `Details: ${e.details}` : null,
-      e.hint ? `Hint: ${e.hint}` : null,
-    ].filter(Boolean);
-    if (parts.length > 0) return parts.join(' — ');
+
+  const res = await fetchWithNetworkRetry(
+    `${uploadBaseUrl}?action=${action}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    },
+    { retries: options.retries ?? 2 }
+  );
+  const payload = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(payload.error || `${options.fallbackError} (HTTP ${res.status}).`);
   }
-  return fallback;
+  return payload;
 }
 
 export const CliAccessCard: React.FC = () => {
@@ -206,20 +221,30 @@ export const CliAccessCard: React.FC = () => {
     if (!user || !isAdmin) return;
     setLoadingKeys(true);
     setErrorMessage(null);
+    let edgeFetchError: unknown = null;
     try {
       if (supabaseUrl) {
         const { data: sessionData } = await supabase.auth.getSession();
         const accessToken = sessionData?.session?.access_token;
         if (accessToken) {
-          const res = await fetch(`${uploadBaseUrl}?action=cli_keys`, {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-            },
-          });
-          if (res.ok) {
-            const payload = (await res.json()) as { keys?: CliApiKey[] };
-            setKeys(Array.isArray(payload.keys) ? payload.keys : []);
-            return;
+          try {
+            const res = await fetchWithNetworkRetry(
+              `${uploadBaseUrl}?action=cli_keys`,
+              {
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                },
+              },
+              { retries: 2 }
+            );
+            if (res.ok) {
+              const payload = (await res.json()) as { keys?: CliApiKey[] };
+              setKeys(Array.isArray(payload.keys) ? payload.keys : []);
+              return;
+            }
+          } catch (edgeErr) {
+            edgeFetchError = edgeErr;
+            console.warn('Edge Function CLI key fetch failed, trying direct DB fallback:', edgeErr);
           }
         }
       }
@@ -231,7 +256,7 @@ export const CliAccessCard: React.FC = () => {
 
       if (error) {
         console.error('CLI keys fetch error:', error);
-        setErrorMessage(formatSupabaseError(error, 'Failed to load CLI keys.'));
+        setErrorMessage(formatNetworkAwareError(edgeFetchError ?? error, 'Failed to load CLI keys.'));
         return;
       }
 
@@ -243,7 +268,7 @@ export const CliAccessCard: React.FC = () => {
       setKeys(rows);
     } catch (err) {
       console.error('Error fetching CLI keys:', err);
-      setErrorMessage(formatSupabaseError(err, 'Failed to load CLI keys.'));
+      setErrorMessage(formatNetworkAwareError(edgeFetchError ?? err, 'Failed to load CLI keys.'));
     } finally {
       setLoadingKeys(false);
     }
@@ -252,6 +277,16 @@ export const CliAccessCard: React.FC = () => {
   useEffect(() => {
     fetchKeys();
   }, [fetchKeys]);
+
+  // Automatically recover when browser network comes back online after a transient drop
+  useEffect(() => {
+    if (typeof window === 'undefined' || !errorMessage) return;
+    const handleOnline = () => {
+      void fetchKeys();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [errorMessage, fetchKeys]);
 
   if (!isAdmin || !user) {
     return null;
@@ -265,28 +300,15 @@ export const CliAccessCard: React.FC = () => {
 
     try {
       const name = keyLabel.trim() || 'CLI Agent Key';
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionErr || !accessToken || !supabaseUrl) {
-        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
-        return;
-      }
-
-      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_create`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        error?: string;
-      };
-      if (!res.ok || !payload.token) {
-        setErrorMessage(payload.error || `Failed to generate CLI key (HTTP ${res.status}).`);
-        return;
+      // Non-idempotent POST: do not blindly retry creation to avoid duplicate keys on dropped responses
+      const payload = await postCliKeysAction<{ token?: string }>(
+        uploadBaseUrl,
+        'cli_keys_create',
+        { name },
+        { retries: 0, fallbackError: 'Failed to generate CLI key' }
+      );
+      if (!payload.token) {
+        throw new Error('Failed to generate CLI key.');
       }
 
       setGeneratedToken(payload.token);
@@ -294,7 +316,7 @@ export const CliAccessCard: React.FC = () => {
       await fetchKeys();
     } catch (err) {
       console.error('Error generating CLI key:', err);
-      setErrorMessage(formatSupabaseError(err, 'Failed to generate CLI key.'));
+      setErrorMessage(formatNetworkAwareError(err, 'Failed to generate CLI key.'));
     } finally {
       setIsGenerating(false);
     }
@@ -307,26 +329,14 @@ export const CliAccessCard: React.FC = () => {
     setCopyingKeyId(keyItem.id);
     setErrorMessage(null);
     try {
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionErr || !accessToken || !supabaseUrl) {
-        throw new Error('Your session has expired. Please sign in again.');
-      }
-
-      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_copy`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ keyId: keyItem.id }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        error?: string;
-      };
-      if (!res.ok || !payload.token) {
-        throw new Error(payload.error || `Failed to retrieve key (HTTP ${res.status}).`);
+      const payload = await postCliKeysAction<{ token?: string }>(
+        uploadBaseUrl,
+        'cli_keys_copy',
+        { keyId: keyItem.id },
+        { retries: 2, fallbackError: 'Failed to retrieve key' }
+      );
+      if (!payload.token) {
+        throw new Error('Failed to retrieve key.');
       }
 
       await navigator.clipboard.writeText(payload.token);
@@ -336,7 +346,7 @@ export const CliAccessCard: React.FC = () => {
       }, 2000);
     } catch (err) {
       console.error('Error copying CLI key:', err);
-      setErrorMessage(formatSupabaseError(err, 'Failed to copy CLI key.'));
+      setErrorMessage(formatNetworkAwareError(err, 'Failed to copy CLI key.'));
     } finally {
       setCopyingKeyId(null);
     }
@@ -347,33 +357,19 @@ export const CliAccessCard: React.FC = () => {
     setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionErr || !accessToken || !supabaseUrl) {
-        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
-        return;
-      }
-
-      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_revoke`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ keyId: keyItem.id }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setErrorMessage(payload.error || `Failed to revoke CLI key (HTTP ${res.status}).`);
-        return;
-      }
+      await postCliKeysAction<Record<string, unknown>>(
+        uploadBaseUrl,
+        'cli_keys_revoke',
+        { keyId: keyItem.id },
+        { retries: 2, fallbackError: 'Failed to revoke CLI key' }
+      );
 
       setKeys((prev) =>
         prev.map((k) => (k.id === keyItem.id ? { ...k, is_active: false } : k))
       );
     } catch (err) {
       console.error('Error revoking CLI key:', err);
-      setErrorMessage(formatSupabaseError(err, 'Failed to revoke CLI key.'));
+      setErrorMessage(formatNetworkAwareError(err, 'Failed to revoke CLI key.'));
     } finally {
       setActionId(null);
     }
@@ -384,31 +380,17 @@ export const CliAccessCard: React.FC = () => {
     setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionErr || !accessToken || !supabaseUrl) {
-        setErrorMessage('Your session has expired or Supabase URL is missing. Please sign in again.');
-        return;
-      }
-
-      const res = await fetch(`${uploadBaseUrl}?action=cli_keys_delete`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ keyId: keyItem.id }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setErrorMessage(payload.error || `Failed to delete CLI key (HTTP ${res.status}).`);
-        return;
-      }
+      await postCliKeysAction<Record<string, unknown>>(
+        uploadBaseUrl,
+        'cli_keys_delete',
+        { keyId: keyItem.id },
+        { retries: 2, fallbackError: 'Failed to delete CLI key' }
+      );
 
       setKeys((prev) => prev.filter((k) => k.id !== keyItem.id));
     } catch (err) {
       console.error('Error deleting CLI key:', err);
-      setErrorMessage(formatSupabaseError(err, 'Failed to delete CLI key.'));
+      setErrorMessage(formatNetworkAwareError(err, 'Failed to delete CLI key.'));
     } finally {
       setActionId(null);
     }
@@ -545,17 +527,28 @@ export const CliAccessCard: React.FC = () => {
       {/* Error Alert */}
       {errorMessage && (
         <div className="mb-5 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 text-black" />
             <span>{errorMessage}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="text-zinc-500 hover:text-black"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void fetchKeys()}
+              disabled={loadingKeys}
+              className="px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black transition-colors disabled:opacity-50"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => setErrorMessage(null)}
+              className="text-zinc-500 hover:text-black"
+              aria-label="Dismiss error"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

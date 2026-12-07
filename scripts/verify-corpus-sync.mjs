@@ -3725,6 +3725,85 @@ async function runTests() {
     assert.equal(uploadsTableLatestSrc.includes('computePaginatedSerialMap'), true);
     assert.equal(uploadsTableLatestSrc.includes('SERVER_PAGE_SIZE'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 32: Transient Network Retry & Friendly Error Formatting (CliAccessCard)
+    // ------------------------------------------------------------------
+    const networkRetryBundle = path.join(tempRoot, 'networkRetry.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/networkRetry.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: networkRetryBundle,
+    });
+    const retryMod = await import(pathToFileURL(networkRetryBundle).href);
+
+    // Retries transient "Failed to fetch" and HTTP 503, then succeeds on 3rd attempt
+    let attemptCount = 0;
+    const retryRes = await retryMod.fetchWithNetworkRetry(
+      'https://example.supabase.co/functions/v1/corpus-upload?action=cli_keys',
+      {},
+      {
+        retries: 2,
+        retryDelaysMs: [1, 1],
+        sleepImpl: async () => {},
+        fetchImpl: async () => {
+          attemptCount += 1;
+          if (attemptCount === 1) throw new TypeError('Failed to fetch');
+          if (attemptCount === 2) return new Response('gateway busy', { status: 503 });
+          return new Response(JSON.stringify({ keys: [] }), { status: 200 });
+        },
+      }
+    );
+    assert.equal(attemptCount, 3);
+    assert.equal(retryRes.status, 200);
+
+    // Does NOT retry non-transient errors (e.g. validation/auth errors)
+    let authFailAttempts = 0;
+    await assert.rejects(
+      () =>
+        retryMod.fetchWithNetworkRetry(
+          'https://example.supabase.co/functions/v1/corpus-upload?action=cli_keys',
+          {},
+          {
+            retries: 2,
+            retryDelaysMs: [1, 1],
+            sleepImpl: async () => {},
+            fetchImpl: async () => {
+              authFailAttempts += 1;
+              throw new Error('Unauthorized CLI session');
+            },
+          }
+        ),
+      /Unauthorized CLI session/
+    );
+    assert.equal(authFailAttempts, 1);
+
+    // Translates raw "Failed to fetch" / offline / timeout errors into actionable guidance
+    const offlineMsg = retryMod.formatNetworkAwareError(
+      new TypeError('Failed to fetch'),
+      'Fallback',
+      { isOnline: false }
+    );
+    assert.equal(offlineMsg.includes('offline'), true);
+    assert.equal(offlineMsg, 'Your browser appears to be offline. Reconnect to the internet and click Retry.');
+
+    const socketResetMsg = retryMod.formatNetworkAwareError(
+      new TypeError('Failed to fetch'),
+      'Fallback',
+      { isOnline: true }
+    );
+    assert.equal(socketResetMsg.includes('Network connection interrupted'), true);
+    assert.equal(socketResetMsg === 'Failed to fetch', false);
+
+    const cliAccessLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
+      'utf8'
+    );
+    assert.equal(cliAccessLatestSrc.includes('fetchWithNetworkRetry'), true);
+    assert.equal(cliAccessLatestSrc.includes('formatNetworkAwareError'), true);
+    assert.equal(cliAccessLatestSrc.includes('postCliKeysAction'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -3759,6 +3838,7 @@ async function runTests() {
           clock_skew_session_calibration_verified: true,
           instant_swr_cache_and_parallel_oversight_verified: true,
           scale_1m_indexes_counters_and_pagination_verified: true,
+          cli_network_retry_and_error_formatting_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -1,0 +1,153 @@
+export const DEFAULT_FETCH_TIMEOUT_MS = 12_000;
+export const DEFAULT_RETRY_DELAYS_MS = [300, 800] as const;
+
+const TRANSIENT_NETWORK_PATTERNS = [
+  /failed to fetch/i,
+  /networkerror when attempting to fetch resource/i,
+  /load failed/i,
+  /the internet connection appears to be offline/i,
+  /network request failed/i,
+  /err_network/i,
+  /fetch failed/i,
+  /connection reset/i,
+  /socket hang up/i,
+];
+
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+export function isTransientNetworkError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof Error) {
+    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
+      return true;
+    }
+    const msg = err.message || '';
+    if (TRANSIENT_NETWORK_PATTERNS.some((rx) => rx.test(msg))) {
+      return true;
+    }
+  }
+  if (typeof err === 'object' && 'message' in err) {
+    const msg = String((err as { message?: unknown }).message || '');
+    return TRANSIENT_NETWORK_PATTERNS.some((rx) => rx.test(msg));
+  }
+  return false;
+}
+
+export function formatNetworkAwareError(
+  err: unknown,
+  fallback: string,
+  options: { isOnline?: boolean } = {}
+): string {
+  const browserOnline =
+    options.isOnline ??
+    (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+      ? navigator.onLine
+      : true);
+
+  if (err instanceof Error) {
+    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
+      return 'Request to Supabase timed out after waiting for a response. Please check your connection and retry.';
+    }
+    if (isTransientNetworkError(err)) {
+      if (!browserOnline) {
+        return 'Your browser appears to be offline. Reconnect to the internet and click Retry.';
+      }
+      return 'Network connection interrupted before reaching Supabase (Wi-Fi/VPN switch or idle socket reset). Please check your connection and try again.';
+    }
+    return err.message || fallback;
+  }
+
+  if (err && typeof err === 'object') {
+    const e = err as { message?: string; code?: string; details?: string; hint?: string };
+    if (e.message && isTransientNetworkError(e)) {
+      if (!browserOnline) {
+        return 'Your browser appears to be offline. Reconnect to the internet and click Retry.';
+      }
+      return 'Network connection interrupted before reaching Supabase. Please check your connection and try again.';
+    }
+    const parts = [
+      e.code ? `[${e.code}]` : null,
+      e.message || fallback,
+      e.details ? `Details: ${e.details}` : null,
+      e.hint ? `Hint: ${e.hint}` : null,
+    ].filter(Boolean);
+    if (parts.length > 0) return parts.join(' — ');
+  }
+
+  return fallback;
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export interface FetchRetryOptions {
+  retries?: number;
+  retryDelaysMs?: readonly number[];
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Executes a `fetch` call with per-attempt timeout and automatic retry on transient
+ * browser network failures (e.g. `Failed to fetch` after sleep/network switch) or 502/503/504 responses.
+ */
+export async function fetchWithNetworkRetry(
+  url: string,
+  init: RequestInit = {},
+  options: FetchRetryOptions = {}
+): Promise<Response> {
+  const maxRetries = Math.max(0, Math.floor(options.retries ?? 2));
+  const retryDelays = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const timeoutMs = Math.max(500, Math.floor(options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS));
+  const doFetch = options.fetchImpl ?? fetch;
+  const doSleep = options.sleepImpl ?? waitMs;
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    const externalSignal = init.signal;
+    const abortFromExternal = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timeoutId);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      externalSignal.addEventListener('abort', abortFromExternal, { once: true });
+    }
+
+    try {
+      const response = await doFetch(url, {
+        ...init,
+        signal: controller.signal,
+      });
+
+      if (RETRYABLE_HTTP_STATUSES.has(response.status) && attempt < maxRetries) {
+        const delay = retryDelays[Math.min(attempt, retryDelays.length - 1)] ?? 500;
+        await doSleep(delay);
+        continue;
+      }
+
+      return response;
+    } catch (err) {
+      lastError = err;
+      const callerAborted = Boolean(externalSignal?.aborted);
+      if (callerAborted || !isTransientNetworkError(err) || attempt >= maxRetries) {
+        throw err;
+      }
+      const delay = retryDelays[Math.min(attempt, retryDelays.length - 1)] ?? 500;
+      await doSleep(delay);
+    } finally {
+      clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', abortFromExternal);
+      }
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('Network request failed');
+}
