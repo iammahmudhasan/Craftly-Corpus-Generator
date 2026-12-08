@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -16,6 +16,7 @@ import {
   Send,
   Settings,
   Terminal,
+  Upload,
 } from 'lucide-react';
 import {
   buildAttendanceSummary,
@@ -27,7 +28,11 @@ import {
   type WorkspaceUploadSummaryRow,
 } from '../lib/workspaceNav';
 import {
+  buildDepartmentAnalytics,
+  buildDepartmentHandbookPdfBytes,
   buildDepartmentMembersForView,
+  buildDepartmentPlaybookStoragePath,
+  buildDepartmentPlaybookView,
   buildDepartmentResourcesForView,
   getDepartmentDefinition,
   resolveDepartmentAccess,
@@ -35,6 +40,7 @@ import {
   type DepartmentResourceItem,
   type DepartmentResourceType,
   type LiveDepartmentMemberRow,
+  type LiveDepartmentPlaybookRow,
 } from '../lib/workspaceDepartments';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { UserProfile } from '../types/database';
@@ -913,8 +919,14 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
   const [liveMembers, setLiveMembers] = useState<LiveDepartmentMemberRow[]>([]);
   const [liveResources, setLiveResources] = useState<DepartmentResourceItem[]>([]);
+  const [livePlaybook, setLivePlaybook] = useState<LiveDepartmentPlaybookRow | null>(null);
+  const [playbookDownloading, setPlaybookDownloading] = useState(false);
+  const [playbookUploading, setPlaybookUploading] = useState(false);
+  const [playbookStatusNote, setPlaybookStatusNote] = useState<string | null>(null);
+  const playbookInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    setPlaybookStatusNote(null);
     if (!isSupabaseConfigured || !userId) return;
     let cancelled = false;
 
@@ -944,7 +956,7 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
           const mapped = (
             resQuery.data as Array<{
               id: string;
-              resource_type: Exclude<DepartmentResourceType, 'members'>;
+              resource_type: Exclude<DepartmentResourceType, 'analytics' | 'members'>;
               title: string;
               summary: string;
               status: string;
@@ -966,6 +978,22 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
         }
       } catch {
         if (!cancelled) setLiveResources([]);
+      }
+
+      try {
+        const playbookRes = await supabase
+          .from('department_playbooks')
+          .select('department_id, title, subtitle, filename, storage_path, file_size_bytes, updated_at')
+          .eq('department_id', effectiveDepartmentId)
+          .maybeSingle();
+
+        if (!cancelled && !playbookRes.error && playbookRes.data) {
+          setLivePlaybook(playbookRes.data as LiveDepartmentPlaybookRow);
+        } else if (!cancelled) {
+          setLivePlaybook(null);
+        }
+      } catch {
+        if (!cancelled) setLivePlaybook(null);
       }
     };
 
@@ -1032,6 +1060,129 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
 
   const activeResourceLabel =
     access.allowedResourceTabs.find((tab) => tab.id === effectiveResource)?.label ?? 'Resources';
+
+  const playbookView = useMemo(
+    () =>
+      buildDepartmentPlaybookView({
+        departmentId: effectiveDepartmentId,
+        livePlaybook,
+      }),
+    [effectiveDepartmentId, livePlaybook]
+  );
+
+  const analyticsSummary = useMemo(
+    () =>
+      buildDepartmentAnalytics({
+        departmentId: effectiveDepartmentId,
+        members,
+        resources: resourceItems,
+      }),
+    [effectiveDepartmentId, members, resourceItems]
+  );
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  };
+
+  const handleDownloadPlaybookPdf = async () => {
+    if (playbookDownloading) return;
+    setPlaybookDownloading(true);
+    setPlaybookStatusNote(null);
+
+    try {
+      if (playbookView.storagePath && isSupabaseConfigured) {
+        const { data: downloadedBlob, error: dlErr } = await supabase.storage
+          .from('department-playbooks')
+          .download(playbookView.storagePath);
+        if (!dlErr && downloadedBlob) {
+          triggerBlobDownload(downloadedBlob, playbookView.filename);
+          return;
+        }
+      }
+
+      const fallbackBytes = buildDepartmentHandbookPdfBytes(effectiveDepartmentId);
+      const fallbackCopy = new Uint8Array(fallbackBytes.length);
+      fallbackCopy.set(fallbackBytes);
+      triggerBlobDownload(
+        new Blob([fallbackCopy.buffer], { type: 'application/pdf' }),
+        playbookView.filename
+      );
+    } catch {
+      setPlaybookStatusNote('Unable to download handbook PDF right now.');
+    } finally {
+      setPlaybookDownloading(false);
+    }
+  };
+
+  const handleUploadPlaybookPdf = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !access.canManageResources || !userId) return;
+
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setPlaybookStatusNote('Please select a valid .PDF document.');
+      return;
+    }
+
+    setPlaybookUploading(true);
+    setPlaybookStatusNote(null);
+    const storagePath = buildDepartmentPlaybookStoragePath(effectiveDepartmentId, file.name);
+
+    try {
+      const { error: uploadErr } = await supabase.storage
+        .from('department-playbooks')
+        .upload(storagePath, file, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+
+      if (uploadErr) {
+        throw new Error(uploadErr.message);
+      }
+
+      const nextRow: LiveDepartmentPlaybookRow = {
+        department_id: effectiveDepartmentId,
+        title: `${activeDeptDef.label} Executive Handbook`,
+        subtitle: `Workspace product manual for ${activeDeptDef.label} executives.`,
+        filename: file.name,
+        storage_path: storagePath,
+        file_size_bytes: file.size,
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error: upsertErr } = await supabase
+        .from('department_playbooks')
+        .upsert(
+          {
+            ...nextRow,
+            updated_by: userId,
+          },
+          { onConflict: 'department_id' }
+        );
+
+      if (upsertErr) {
+        throw new Error(upsertErr.message);
+      }
+
+      setLivePlaybook(nextRow);
+      setPlaybookStatusNote(`Updated ${activeDeptDef.label} handbook PDF.`);
+    } catch (err) {
+      setPlaybookStatusNote(
+        err instanceof Error ? err.message : 'Unable to upload department playbook PDF.'
+      );
+    } finally {
+      setPlaybookUploading(false);
+    }
+  };
 
   return (
     <div>
@@ -1121,73 +1272,219 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
             </div>
           </div>
 
-          {/* MEMBERS Directory inside Left Sub-Sidebar */}
-          <div className="pt-5 border-t border-zinc-100">
-            <div className="flex items-center justify-between px-1 mb-2">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                MEMBERS
-              </p>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-zinc-500 tabular-nums">
-                  {filteredMembers.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMemberSearchOpen((prev) => !prev)}
-                  title="Search department members"
-                  aria-label="Search department members"
-                  className="text-zinc-500 hover:text-black transition-colors cursor-pointer"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                </button>
+          {/* MEMBERS Directory inside Left Sub-Sidebar when Members is active */}
+          {effectiveResource === 'members' && (
+            <div className="pt-5 border-t border-zinc-100">
+              <div className="flex items-center justify-between px-1 mb-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                  MEMBERS
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-zinc-500 tabular-nums">
+                    {filteredMembers.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMemberSearchOpen((prev) => !prev)}
+                    title="Search department members"
+                    aria-label="Search department members"
+                    className="text-zinc-500 hover:text-black transition-colors cursor-pointer"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {memberSearchOpen && (
-              <div className="mb-2">
-                <input
-                  type="text"
-                  value={memberSearchQuery}
-                  onChange={(e) => setMemberSearchQuery(e.target.value)}
-                  placeholder="Filter members..."
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
-                />
-              </div>
-            )}
-
-            <div className="max-h-[220px] overflow-y-auto space-y-0.5 pr-1">
-              {filteredMembers.length === 0 ? (
-                <p className="px-2 py-2 text-xs text-zinc-400">No matching members.</p>
-              ) : (
-                filteredMembers.map((member) => {
-                  const isActive =
-                    effectiveResource === 'members' && selectedMember?.id === member.id;
-                  return (
-                    <button
-                      key={member.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedResource('members');
-                        setSelectedMemberId(member.id);
-                      }}
-                      className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors truncate cursor-pointer ${
-                        isActive
-                          ? 'bg-[#09090B] text-white'
-                          : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
-                      }`}
-                    >
-                      {member.name}
-                    </button>
-                  );
-                })
+              {memberSearchOpen && (
+                <div className="mb-2">
+                  <input
+                    type="text"
+                    value={memberSearchQuery}
+                    onChange={(e) => setMemberSearchQuery(e.target.value)}
+                    placeholder="Filter members..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                  />
+                </div>
               )}
+
+              <div className="max-h-[220px] overflow-y-auto space-y-0.5 pr-1">
+                {filteredMembers.length === 0 ? (
+                  <p className="px-2 py-2 text-xs text-zinc-400">No matching members.</p>
+                ) : (
+                  filteredMembers.map((member) => {
+                    const isActive =
+                      effectiveResource === 'members' && selectedMember?.id === member.id;
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedResource('members');
+                          setSelectedMemberId(member.id);
+                        }}
+                        className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors truncate cursor-pointer ${
+                          isActive
+                            ? 'bg-[#09090B] text-white'
+                            : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                        }`}
+                      >
+                        {member.name}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Right Detail Pane */}
         <div className="flex-1 min-w-0 py-6 lg:pl-8">
-          {effectiveResource === 'members' && selectedMember ? (
+          {effectiveResource === 'analytics' ? (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black">
+                  {analyticsSummary.departmentLabel}
+                </h2>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Department performance cadence, member readiness, and operational throughput.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Avg Performance</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {analyticsSummary.avgPerformanceScore}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Across {analyticsSummary.memberCount} member(s)</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Avg Attendance</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {analyticsSummary.avgAttendancePct.toFixed(1)}%
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">14-day window presence</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Verified Work Days</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {analyticsSummary.totalAcceptedWorkDays}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Accepted evidence count</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Open Blockers</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {analyticsSummary.openBlockersCount}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">
+                    {analyticsSummary.activeProjectsCount} active project(s)
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-xl border border-zinc-200 bg-white space-y-3">
+                <p className="text-xs font-bold text-black">Department Readiness Summary</p>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-zinc-600">
+                    <span>Attendance Consistency</span>
+                    <span className="tabular-nums font-medium text-black">
+                      {analyticsSummary.avgAttendancePct.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-zinc-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#09090B]"
+                      style={{ width: `${Math.min(100, Math.max(4, analyticsSummary.avgAttendancePct))}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-zinc-600">
+                    <span>Performance Index</span>
+                    <span className="tabular-nums font-medium text-black">
+                      {analyticsSummary.avgPerformanceScore}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-zinc-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-zinc-600"
+                      style={{ width: `${Math.min(100, Math.max(4, analyticsSummary.avgPerformanceScore))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : effectiveResource === 'playbook' ? (
+            <div>
+              {/* Playbook Header matching reference screenshot */}
+              <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black leading-tight">
+                {playbookView.departmentLabel}
+              </h2>
+              <p className="mt-1 text-xs text-zinc-500">{playbookView.pageSubtitle}</p>
+
+              {/* Executive Handbook Card matching reference screenshot 1:1 */}
+              <div className="mt-5 rounded-xl border border-zinc-200 bg-white p-6">
+                <h3 className="text-base sm:text-[17px] font-bold tracking-tight text-black">
+                  {playbookView.handbookTitle}
+                </h3>
+                <p className="mt-1 text-xs text-zinc-500">{playbookView.handbookSubtitle}</p>
+
+                <div className="mt-6 flex items-center justify-between gap-4 text-[11px] text-zinc-500">
+                  <span className="font-medium text-zinc-600 truncate">
+                    {playbookView.filename}
+                  </span>
+                  <span className="tabular-nums shrink-0">{playbookView.fileSizeLabel}</span>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPlaybookPdf}
+                    disabled={playbookDownloading}
+                    className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {playbookDownloading ? 'Preparing PDF...' : 'Download PDF'}
+                  </button>
+
+                  {access.canManageResources && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={playbookInputRef}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={handleUploadPlaybookPdf}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => playbookInputRef.current?.click()}
+                        disabled={playbookUploading}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:border-black text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {playbookUploading
+                            ? 'Uploading...'
+                            : playbookView.isCustomUploaded
+                            ? 'Replace PDF'
+                            : 'Upload PDF'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {playbookStatusNote && (
+                  <p className="mt-3 text-xs text-zinc-600">{playbookStatusNote}</p>
+                )}
+              </div>
+            </div>
+          ) : effectiveResource === 'members' && selectedMember ? (
             <div>
               {/* Member Identity + Rank */}
               <div className="flex items-start justify-between gap-4">

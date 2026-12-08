@@ -4873,9 +4873,80 @@ async function runTests() {
     assert.equal(scopedContribRoster.length, 1);
     assert.equal(scopedContribRoster[0].departmentId, 'marketing');
 
+    assert.deepEqual(
+      deptMod.DEPARTMENT_RESOURCE_TABS.map((t) => t.label),
+      ['Analytics', 'Members', 'Projects', 'Applicants', 'Playbook', 'Blockers']
+    );
+    assert.equal(
+      contributorAccess.allowedResourceTabs.map((t) => t.label).includes('Analytics'),
+      true
+    );
+    assert.equal(
+      contributorAccess.allowedResourceTabs.map((t) => t.label).includes('Playbook'),
+      true
+    );
+
+    // Per-department Executive Handbook & generated valid %PDF-1.4 verification across all 5 departments
+    for (const dept of deptMod.CANONICAL_DEPARTMENTS) {
+      const pbView = deptMod.buildDepartmentPlaybookView({ departmentId: dept.id });
+      assert.equal(pbView.handbookTitle, `${dept.label} Executive Handbook`);
+      assert.equal(pbView.handbookSubtitle, `Workspace product manual for ${dept.label} executives.`);
+      assert.equal(pbView.filename, `${dept.label} Department - Executive.PDF`);
+      assert.equal(pbView.isCustomUploaded, false);
+
+      const pdfBytes = deptMod.buildDepartmentHandbookPdfBytes(dept.id);
+      const pdfText = Buffer.from(pdfBytes).toString('utf8');
+      assert.equal(pdfText.startsWith('%PDF-1.4\n'), true);
+      assert.equal(pdfText.includes(`${dept.label} Executive Handbook`), true);
+      assert.equal(pdfText.trimEnd().endsWith('%%EOF'), true);
+    }
+
+    const customOpsPlaybook = deptMod.buildDepartmentPlaybookView({
+      departmentId: 'operations',
+      livePlaybook: {
+        department_id: 'operations',
+        title: 'Operations Executive Handbook',
+        subtitle: 'Workspace product manual for Operations executives.',
+        filename: 'Operations Department - Executive.PDF',
+        storage_path: 'operations/Operations-Department-Executive.pdf',
+        file_size_bytes: 39014,
+      },
+    });
+    assert.equal(customOpsPlaybook.isCustomUploaded, true);
+    assert.equal(customOpsPlaybook.fileSizeLabel, '38.1 KB');
+    assert.equal(
+      deptMod.buildDepartmentPlaybookStoragePath('human_resources', 'HR Guide.pdf'),
+      'human_resources/HR-Guide.pdf'
+    );
+
+    const opsAnalytics = deptMod.buildDepartmentAnalytics({
+      departmentId: 'operations',
+      members: deptMod.buildDepartmentMembersForView({
+        departmentId: 'operations',
+        access: cooAccess,
+        currentUserId: 'coo-1',
+        currentUserName: 'Mahmud Hasan',
+      }),
+      resources: deptMod.buildDepartmentResourcesForView({
+        departmentId: 'operations',
+        access: cooAccess,
+      }),
+    });
+    assert.equal(opsAnalytics.memberCount >= 1, true);
+    assert.equal(opsAnalytics.activeProjectsCount >= 1, true);
+
+    const deptLibSrc = fs.readFileSync(path.resolve('src/lib/workspaceDepartments.ts'), 'utf8');
+    assert.equal(deptLibSrc.includes('Department operating guidance and field resources.'), true);
+    assert.equal(sectionsSrc.includes('playbookView.pageSubtitle'), true);
+    assert.equal(sectionsSrc.includes('Download PDF'), true);
+
     const latestSchemaWithDepts = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
     const deptMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209010000_departments_and_ceo_access.sql'),
+      'utf8'
+    );
+    const playbookMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209020000_department_playbooks_storage.sql'),
       'utf8'
     );
     for (const sqlDoc of [latestSchemaWithDepts, deptMigrationSrc]) {
@@ -4886,6 +4957,10 @@ async function runTests() {
       assert.equal(sqlDoc.includes('public.get_department_members'), true);
       assert.equal(sqlDoc.includes('public_relations'), true);
       assert.equal(sqlDoc.includes("raw_user_meta_data->>'role'"), false);
+    }
+    for (const pbSqlDoc of [latestSchemaWithDepts, playbookMigrationSrc]) {
+      assert.equal(pbSqlDoc.includes('public.department_playbooks'), true);
+      assert.equal(pbSqlDoc.includes("'department-playbooks'"), true);
     }
 
     console.log(
@@ -4932,6 +5007,7 @@ async function runTests() {
           leaked_password_hibp_check_verified: true,
           bw_sidebar_workspace_verified: true,
           departments_and_ceo_access_verified: true,
+          department_analytics_and_playbook_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -8,6 +8,7 @@ import {
 export type { DepartmentId };
 
 export type DepartmentResourceType =
+  | 'analytics'
   | 'members'
   | 'projects'
   | 'applicants'
@@ -70,6 +71,7 @@ export const DEPARTMENT_RESOURCE_TABS: readonly {
   id: DepartmentResourceType;
   label: string;
 }[] = [
+  { id: 'analytics', label: 'Analytics' },
   { id: 'members', label: 'Members' },
   { id: 'projects', label: 'Projects' },
   { id: 'applicants', label: 'Applicants' },
@@ -198,7 +200,7 @@ export interface DepartmentMemberRecord {
 
 export interface DepartmentResourceItem {
   id: string;
-  resourceType: Exclude<DepartmentResourceType, 'members'>;
+  resourceType: Exclude<DepartmentResourceType, 'analytics' | 'members'>;
   title: string;
   summary: string;
   status: string;
@@ -724,4 +726,188 @@ export function buildDepartmentResourcesForView(options: {
   }
 
   return filtered;
+}
+
+export interface LiveDepartmentPlaybookRow {
+  department_id: DepartmentId;
+  title?: string | null;
+  subtitle?: string | null;
+  filename?: string | null;
+  storage_path?: string | null;
+  file_size_bytes?: number | null;
+  updated_at?: string | null;
+}
+
+export interface DepartmentPlaybookView {
+  departmentId: DepartmentId;
+  departmentLabel: string;
+  pageSubtitle: string;
+  handbookTitle: string;
+  handbookSubtitle: string;
+  filename: string;
+  fileSizeBytes: number;
+  fileSizeLabel: string;
+  storagePath: string | null;
+  isCustomUploaded: boolean;
+}
+
+function formatPlaybookFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '38.1 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function escapePdfText(text: string): string {
+  return String(text || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(/[^\x20-\x7E]/g, ' ');
+}
+
+export function buildDepartmentPlaybookStoragePath(
+  departmentId: DepartmentId,
+  filename: string
+): string {
+  const safeBase =
+    filename
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || `${departmentId}-Executive.pdf`;
+  const normalized = safeBase.toLowerCase().endsWith('.pdf') ? safeBase : `${safeBase}.pdf`;
+  return `${departmentId}/${normalized}`;
+}
+
+export function buildDepartmentHandbookPdfBytes(departmentId: DepartmentId): Uint8Array {
+  const dept = getDepartmentDefinition(departmentId);
+  const lines = [
+    `Craftly Workspace - ${dept.label} Executive Handbook`,
+    `Workspace product manual for ${dept.label} executives.`,
+    `Department Lead Title: ${dept.leadTitle}`,
+    `Scope: ${dept.description}`,
+    `Review Cadence: 14-day attendance & verified work evidence.`,
+    `Resource Views: Analytics, Members, Projects, Applicants, Playbook, Blockers.`,
+    `Permissions: CEO has visibility across all 5 departments; department members work within assigned scope.`,
+  ];
+
+  const textOps = lines
+    .map((line, index) => {
+      const y = 740 - index * 24;
+      const fontSize = index === 0 ? 15 : 11;
+      return `BT /F1 ${fontSize} Tf 54 ${y} Td (${escapePdfText(line)}) Tj ET`;
+    })
+    .join('\n');
+
+  const contentStream = `${textOps}\n`;
+  const encoder = new TextEncoder();
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${encoder.encode(contentStream).length} >>\nstream\n${contentStream}endstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(encoder.encode(pdf).length);
+    pdf += obj;
+  }
+
+  const xrefOffset = encoder.encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return encoder.encode(pdf);
+}
+
+export function buildDepartmentPlaybookView(options: {
+  departmentId: DepartmentId;
+  livePlaybook?: LiveDepartmentPlaybookRow | null;
+}): DepartmentPlaybookView {
+  const dept = getDepartmentDefinition(options.departmentId);
+  const generatedBytes = buildDepartmentHandbookPdfBytes(options.departmentId).length;
+  const live =
+    options.livePlaybook && options.livePlaybook.department_id === options.departmentId
+      ? options.livePlaybook
+      : null;
+
+  const handbookTitle =
+    (live?.title && live.title.trim()) || `${dept.label} Executive Handbook`;
+  const handbookSubtitle =
+    (live?.subtitle && live.subtitle.trim()) ||
+    `Workspace product manual for ${dept.label} executives.`;
+  const filename =
+    (live?.filename && live.filename.trim()) || `${dept.label} Department - Executive.PDF`;
+  const fileSizeBytes =
+    typeof live?.file_size_bytes === 'number' && live.file_size_bytes > 0
+      ? live.file_size_bytes
+      : generatedBytes;
+
+  return {
+    departmentId: options.departmentId,
+    departmentLabel: dept.label,
+    pageSubtitle: 'Department operating guidance and field resources.',
+    handbookTitle,
+    handbookSubtitle,
+    filename,
+    fileSizeBytes,
+    fileSizeLabel: formatPlaybookFileSize(fileSizeBytes),
+    storagePath: live?.storage_path?.trim() || null,
+    isCustomUploaded: Boolean(live?.storage_path?.trim()),
+  };
+}
+
+export interface DepartmentAnalyticsSummary {
+  departmentLabel: string;
+  memberCount: number;
+  avgPerformanceScore: number;
+  avgAttendancePct: number;
+  totalAcceptedWorkDays: number;
+  activeProjectsCount: number;
+  openBlockersCount: number;
+  applicantsCount: number;
+}
+
+export function buildDepartmentAnalytics(options: {
+  departmentId: DepartmentId;
+  members: DepartmentMemberRecord[];
+  resources: DepartmentResourceItem[];
+}): DepartmentAnalyticsSummary {
+  const dept = getDepartmentDefinition(options.departmentId);
+  const count = options.members.length;
+  const avgPerformanceScore =
+    count > 0
+      ? Math.round(
+          options.members.reduce((sum, m) => sum + m.performanceScore, 0) / count
+        )
+      : 0;
+  const avgAttendancePct =
+    count > 0
+      ? Number(
+          (
+            options.members.reduce((sum, m) => sum + m.attendancePct, 0) / count
+          ).toFixed(1)
+        )
+      : 0;
+  const totalAcceptedWorkDays = options.members.reduce(
+    (sum, m) => sum + m.acceptedWorkDays,
+    0
+  );
+
+  return {
+    departmentLabel: dept.label,
+    memberCount: count,
+    avgPerformanceScore,
+    avgAttendancePct,
+    totalAcceptedWorkDays,
+    activeProjectsCount: options.resources.filter((r) => r.resourceType === 'projects').length,
+    openBlockersCount: options.resources.filter((r) => r.resourceType === 'blockers').length,
+    applicantsCount: options.resources.filter((r) => r.resourceType === 'applicants').length,
+  };
 }
