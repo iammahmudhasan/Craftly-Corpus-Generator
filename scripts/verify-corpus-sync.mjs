@@ -3879,12 +3879,55 @@ async function runTests() {
       path.resolve(process.cwd(), 'src/components/ProfileModal.tsx'),
       'utf8'
     );
+    const cropEditorSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/AvatarCropEditor.tsx'),
+      'utf8'
+    );
     assert.equal(authContextLatestSrc2.includes('updateProfile'), true);
     assert.equal(authContextLatestSrc2.includes('avatar_url'), true);
     assert.equal(navbarLatestSrc.includes('onOpenProfileModal'), true);
     assert.equal(navbarLatestSrc.includes('UserAvatar'), true);
     assert.equal(appLatestSrc.includes('ProfileModal'), true);
     assert.equal(profileModalSrc.includes('Profile Settings'), true);
+    assert.equal(profileModalSrc.includes('Edit / Crop'), true);
+    assert.equal(profileModalSrc.includes('AvatarCropEditor'), true);
+    assert.equal(cropEditorSrc.includes('exportCroppedAvatarFile'), true);
+    assert.equal(cropEditorSrc.includes('renderAvatarToCanvas'), true);
+
+    // Interactive Crop, Rotation, Zoom & Filter transform math checks
+    assert.equal(profileMod.normalizeRotationDeg(-90), 270);
+    assert.equal(profileMod.normalizeRotationDeg(450), 90);
+    assert.deepEqual(profileMod.getEffectiveImageDimensions(1200, 800, 0), { width: 1200, height: 800 });
+    assert.deepEqual(profileMod.getEffectiveImageDimensions(1200, 800, 90), { width: 800, height: 1200 });
+
+    // 448x224 landscape in 224x224 crop: baseScale = 1, dispW = 448, dispH = 224 -> maxOffsetX = 112, maxOffsetY = 0
+    const landscapeClamp = profileMod.clampCropOffsets({
+      offsetX: 999,
+      offsetY: 50,
+      naturalWidth: 448,
+      naturalHeight: 224,
+      cropSize: 224,
+      zoom: 1,
+      rotationDeg: 0,
+    });
+    assert.equal(landscapeClamp.offsetX, 112);
+    assert.equal(landscapeClamp.offsetY, 0);
+
+    // At 2x zoom on a rotated 90deg image: dispW = 224*2 = 448, dispH = 448*2 = 896 -> maxOffsetX = 112, maxOffsetY = 336
+    const rotatedZoomClamp = profileMod.clampCropOffsets({
+      offsetX: -500,
+      offsetY: -500,
+      naturalWidth: 448,
+      naturalHeight: 224,
+      cropSize: 224,
+      zoom: 2,
+      rotationDeg: 90,
+    });
+    assert.equal(rotatedZoomClamp.offsetX, -112);
+    assert.equal(rotatedZoomClamp.offsetY, -336);
+    assert.equal(profileMod.buildCssFilterString('original', 100), 'none');
+    assert.equal(profileMod.buildCssFilterString('bw', 110).includes('grayscale(1)'), true);
+    assert.equal(profileMod.buildCssFilterString('bw', 110).includes('brightness(1.10)'), true);
 
     console.log(
       JSON.stringify(

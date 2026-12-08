@@ -7,10 +7,12 @@ import {
   validateAvatarFile,
 } from '../lib/profileHelpers';
 import { UserAvatar } from './UserAvatar';
+import { AvatarCropEditor } from './AvatarCropEditor';
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  Crop,
   Loader2,
   Shield,
   Trash2,
@@ -39,8 +41,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     '';
 
   const [fullName, setFullName] = useState(initialName);
+  const [rawSourceFile, setRawSourceFile] = useState<File | null>(null);
+  const [rawSourceUrl, setRawSourceUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(profile?.avatar_url ?? null);
+  const [isEditingPhoto, setIsEditingPhoto] = useState(false);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,12 +59,26 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         user?.email?.split('@')[0] ||
         ''
     );
+    setRawSourceFile(null);
     setSelectedFile(null);
     setPreviewUrl(profile?.avatar_url ?? null);
+    setIsEditingPhoto(false);
     setRemoveAvatar(false);
     setErrorMessage(null);
     setSuccessMessage(null);
   }, [isOpen, profile?.full_name, profile?.avatar_url, user?.email, user?.user_metadata?.full_name]);
+
+  useEffect(() => {
+    if (!rawSourceFile) {
+      setRawSourceUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(rawSourceFile);
+    setRawSourceUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [rawSourceFile]);
 
   useEffect(() => {
     if (!selectedFile) return;
@@ -74,12 +93,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
-        onClose();
+        if (isEditingPhoto) {
+          setIsEditingPhoto(false);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, saving, onClose]);
+  }, [isOpen, saving, isEditingPhoto, onClose]);
 
   if (!isOpen || !user) return null;
 
@@ -90,6 +113,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const hasNameChanged = normalizedInput.value !== (profile?.full_name || '').trim();
   const hasAvatarChanged = Boolean(selectedFile) || (removeAvatar && Boolean(profile?.avatar_url));
   const hasChanges = hasNameChanged || hasAvatarChanged;
+
+  const editorImageSrc = rawSourceUrl ?? displayedAvatarUrl;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,14 +129,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setErrorMessage(null);
     setSuccessMessage(null);
     setRemoveAvatar(false);
-    setSelectedFile(file);
+    setRawSourceFile(file);
+    setIsEditingPhoto(true);
   };
 
   const handleClearPhoto = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
-    if (selectedFile) {
+    if (selectedFile || rawSourceFile) {
       setSelectedFile(null);
+      setRawSourceFile(null);
       setPreviewUrl(profile?.avatar_url ?? null);
       if (profile?.avatar_url) {
         setRemoveAvatar(false);
@@ -175,24 +202,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-md rounded-xl bg-white border border-zinc-300 shadow-xl overflow-hidden">
+      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-xl">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-[#FAFAFA]">
+        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-[#FAFAFA] sticky top-0 z-10">
           <div className="flex items-center gap-2.5">
             <h2 id="profile-settings-title" className="text-base font-bold text-black">
-              Profile Settings
+              {isEditingPhoto ? 'Edit Profile Picture' : 'Profile Settings'}
             </h2>
-            {isAdmin ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white">
-                <Shield className="w-2.5 h-2.5" />
-                <span>Admin</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-white text-zinc-900 border border-zinc-300">
-                <User className="w-2.5 h-2.5 text-zinc-600" />
-                <span>Contributor</span>
-              </span>
-            )}
+            {!isEditingPhoto &&
+              (isAdmin ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white">
+                  <Shield className="w-2.5 h-2.5" />
+                  <span>Admin</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-white text-zinc-900 border border-zinc-300">
+                  <User className="w-2.5 h-2.5 text-zinc-600" />
+                  <span>Contributor</span>
+                </span>
+              ))}
           </div>
           <button
             type="button"
@@ -205,7 +233,27 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </button>
         </div>
 
-        {/* Form Body */}
+        {/* Body: Interactive Photo Crop/Edit Mode vs Profile Form */}
+        {isEditingPhoto && editorImageSrc ? (
+          <div className="p-6">
+            <AvatarCropEditor
+              imageSrc={editorImageSrc}
+              originalFile={rawSourceFile}
+              disabled={saving}
+              onCancel={() => {
+                setIsEditingPhoto(false);
+                if (!selectedFile) {
+                  setRawSourceFile(null);
+                }
+              }}
+              onApply={(editedFile) => {
+                setSelectedFile(editedFile);
+                setRemoveAvatar(false);
+                setIsEditingPhoto(false);
+              }}
+            />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
           {errorMessage && (
             <div className="p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-start gap-2">
@@ -265,15 +313,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <span>{hasExistingOrStagedAvatar ? 'Change Photo' : 'Upload Photo'}</span>
                 </button>
                 {hasExistingOrStagedAvatar && (
-                  <button
-                    type="button"
-                    onClick={handleClearPhoto}
-                    disabled={saving}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-zinc-200 hover:border-red-400 bg-white text-xs font-medium text-zinc-600 hover:text-red-700 transition-colors disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>{selectedFile ? 'Revert' : 'Remove'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setSuccessMessage(null);
+                        setIsEditingPhoto(true);
+                      }}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-zinc-300 hover:border-black bg-zinc-50 hover:bg-zinc-100 text-xs font-medium text-black transition-colors disabled:opacity-50"
+                      title="Crop, zoom, rotate, or apply filters to this photo"
+                    >
+                      <Crop className="w-3 h-3" />
+                      <span>Edit / Crop</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearPhoto}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-zinc-200 hover:border-red-400 bg-white text-xs font-medium text-zinc-600 hover:text-red-700 transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{selectedFile ? 'Revert' : 'Remove'}</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -339,6 +403,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );
