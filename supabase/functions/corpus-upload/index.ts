@@ -171,7 +171,35 @@ async function loadCoverageContext(
   supabaseAdmin: any,
   options: { limit?: number; afterFamily?: string; afterDomain?: string } = {}
 ) {
-  const [targets, activeBatches, cases, recState] = await Promise.all([
+  const [rpcCoverage, recState] = await Promise.all([
+    supabaseAdmin.rpc('get_corpus_coverage_snapshot', {
+      p_limit: options.limit ?? 12,
+      p_after_family: options.afterFamily ?? '',
+      p_after_domain: options.afterDomain ?? '',
+    }),
+    supabaseAdmin
+      .from('corpus_reconciliation_state')
+      .select('*')
+      .eq('id', 'primary')
+      .maybeSingle(),
+  ]);
+
+  if (!rpcCoverage.error && rpcCoverage.data && typeof rpcCoverage.data === 'object') {
+    const coverage = rpcCoverage.data as ReturnType<typeof buildCoverageSnapshot>;
+    const stateRow = recState.data ?? {
+      index_status: 'ready',
+      last_reconciled_at: null,
+      storage_objects_count: 0,
+      indexed_archives_count: coverage.archives,
+      missing_archives: [],
+      unindexed_archives: [],
+      removed_archives: [],
+      audit_summary: {},
+    };
+    return { coverage, stateRow };
+  }
+
+  const [targets, activeBatches, cases] = await Promise.all([
     fetchAllRows<{ id: string; where_clause: Record<string, string>; min_roots: number }>(
       (from, to) =>
         supabaseAdmin.from('corpus_coverage_targets').select('id, where_clause, min_roots').range(from, to)
@@ -200,11 +228,6 @@ async function loadCoverageContext(
         .select('cid, is_root, norm_sha256, track, language, difficulty, family, domain, keywords')
         .range(from, to)
     ),
-    supabaseAdmin
-      .from('corpus_reconciliation_state')
-      .select('*')
-      .eq('id', 'primary')
-      .maybeSingle(),
   ]);
 
   const coverage = buildCoverageSnapshot(cases, targets as CoverageTargetRow[], activeBatches.length, options);
