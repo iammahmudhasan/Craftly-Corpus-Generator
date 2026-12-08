@@ -16,6 +16,7 @@ import {
   type WorkspacePrimaryNavSection,
   type WorkspaceSection,
 } from '../lib/workspaceNav';
+import { UserAvatar } from './UserAvatar';
 
 interface WorkspaceSidebarProps {
   activeSection: WorkspaceSection;
@@ -47,26 +48,14 @@ function ProfileAvatarChip({
   avatarUrl?: string | null;
   inverted?: boolean;
 }) {
-  const [imgFailed, setImgFailed] = React.useState(false);
-  const initial = (name.trim().charAt(0) || 'M').toUpperCase();
-
   return (
-    <div
-      className={`w-9 h-9 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 overflow-hidden select-none transition-colors ${
-        inverted ? 'bg-white text-black' : 'bg-[#18181B] text-white'
-      }`}
-    >
-      {avatarUrl && !imgFailed ? (
-        <img
-          src={avatarUrl}
-          alt={name}
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <span>{initial}</span>
-      )}
-    </div>
+    <UserAvatar
+      name={name}
+      avatarUrl={avatarUrl}
+      size="sidebar"
+      tone={inverted ? 'inverted' : 'dark'}
+      priority
+    />
   );
 }
 

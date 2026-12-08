@@ -5220,6 +5220,11 @@ async function runTests() {
     assert.equal(accountComponentSrc.includes('Security & Workspace Credentials'), true);
     assert.equal(latestSidebarForAccountSrc.includes("onSelectSection('account')"), true);
     assert.equal(latestSidebarForAccountSrc.includes("activeSection === 'account'"), true);
+    assert.equal(latestSidebarForAccountSrc.includes('<UserAvatar'), true);
+    assert.equal(accountComponentSrc.includes('<UserAvatar'), true);
+    const latestUserAvatarSrc = fs.readFileSync(path.resolve('src/components/UserAvatar.tsx'), 'utf8');
+    assert.equal(latestUserAvatarSrc.includes('(!hasValidImg || !imgLoaded)'), true);
+    assert.equal(latestUserAvatarSrc.includes('e.currentTarget.naturalWidth > 0'), true);
 
     const shiftMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209040000_account_profile_credentials_and_shifts.sql'),

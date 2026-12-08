@@ -33,6 +33,7 @@ import {
   getDepartmentDefinition,
   resolveDepartmentAccess,
 } from '../lib/workspaceDepartments';
+import { UserAvatar } from './UserAvatar';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { DepartmentId, UserProfile } from '../types/database';
 
@@ -88,9 +89,6 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
     (typeof metadataPhone === 'string' && metadataPhone.trim()) ||
     'Not registered';
 
-  const initial = (displayName.trim().charAt(0) || 'M').toUpperCase();
-  const [imgFailed, setImgFailed] = useState(false);
-
   const [activeModal, setActiveModal] = useState<SecurityCredentialActionId | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -122,10 +120,6 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
   useEffect(() => {
     setTargetShiftDept(shiftTargets[0]?.id ?? 'marketing');
   }, [shiftTargets]);
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [avatarUrl]);
 
   useEffect(() => {
     if (activeModal !== 'department_shift' || !isSupabaseConfigured || !userId) return;
@@ -369,18 +363,13 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
         {/* Left Identity Summary Card */}
         <div className="rounded-2xl border border-zinc-200 bg-white p-7 sm:p-8">
           <div className="flex flex-col items-center text-center pb-6 border-b border-zinc-100">
-            <div className="w-[76px] h-[76px] rounded-full bg-[#09090B] text-white text-2xl font-bold flex items-center justify-center overflow-hidden select-none">
-              {avatarUrl && !imgFailed ? (
-                <img
-                  src={avatarUrl}
-                  alt={displayName}
-                  onError={() => setImgFailed(true)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span>{initial}</span>
-              )}
-            </div>
+            <UserAvatar
+              name={displayName}
+              avatarUrl={avatarUrl}
+              size="profile"
+              tone="dark"
+              priority
+            />
 
             <h2 className="mt-4 text-lg font-bold tracking-tight text-black">{displayName}</h2>
 
