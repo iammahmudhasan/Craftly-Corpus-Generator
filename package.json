@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
     "test:sync": "node scripts/verify-corpus-sync.mjs",
     "test:gate": "node scripts/verify-static-upload-gate.mjs",
     "check:api": "node scripts/check-api-health.mjs",
