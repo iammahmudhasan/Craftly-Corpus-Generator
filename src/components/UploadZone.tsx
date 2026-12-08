@@ -69,7 +69,10 @@ interface UploadZoneProps {
 }
 
 export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
-  const { user, session } = useAuth();
+  const { user, profile, session, isProfileLoading } = useAuth();
+  const isAdmin =
+    !(isProfileLoading && !profile) &&
+    String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -696,7 +699,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         return (
           <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
             <CheckCircle2 className="w-2.5 h-2.5 text-white" />
-            <span>{item.corpusSeq != null ? `Uploaded #${item.corpusSeq}` : 'Uploaded'}</span>
+            <span>
+              {isAdmin && item.corpusSeq != null ? `Uploaded #${item.corpusSeq}` : 'Uploaded'}
+            </span>
           </span>
         );
       case 'skipped_duplicate':
@@ -983,14 +988,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                         >
                           {item.file.name}
                         </span>
-                        {item.status === 'uploaded' && formatSerialArchiveFilename(item.corpusSeq) && (
-                          <span
-                            className="text-[10px] font-mono font-semibold text-zinc-700 bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded shrink-0"
-                            title={item.storagePath || undefined}
-                          >
-                            &rarr; {formatSerialArchiveFilename(item.corpusSeq)}
-                          </span>
-                        )}
+                        {isAdmin &&
+                          item.status === 'uploaded' &&
+                          formatSerialArchiveFilename(item.corpusSeq) && (
+                            <span
+                              className="text-[10px] font-mono font-semibold text-zinc-700 bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded shrink-0"
+                              title={item.storagePath || undefined}
+                            >
+                              &rarr; {formatSerialArchiveFilename(item.corpusSeq)}
+                            </span>
+                          )}
                         <span className="text-[10px] font-mono text-zinc-500 shrink-0 whitespace-nowrap">
                           {formatBytes(item.file.size)}
                         </span>

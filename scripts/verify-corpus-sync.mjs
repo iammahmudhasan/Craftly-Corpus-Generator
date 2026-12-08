@@ -4102,6 +4102,60 @@ async function runTests() {
     assert.equal(uploadZoneLatestSrc.includes('.staging_'), true);
     assert.equal(uploadsTableLatestSrc.includes('corpus_${String(corpusSeq).padStart(6, \'0\')}.zip'), true);
 
+    // Scenario 35: Million-scale Global Disk Serials, Admin Global View vs Contributor 1..K View
+    assert.equal(bulkMod.formatGlobalSerialFilename(1), 'corpus_000001.zip');
+    assert.equal(bulkMod.formatGlobalSerialFilename(3647), 'corpus_003647.zip');
+    assert.equal(bulkMod.formatGlobalSerialFilename(999999), 'corpus_999999.zip');
+    assert.equal(bulkMod.formatGlobalSerialFilename(1000000), 'corpus_1000000.zip');
+    assert.equal(bulkMod.formatGlobalSerialFilename(2500000), 'corpus_2500000.zip');
+    assert.equal(serialMod.formatCanonicalSerialFilename(1000000), 'corpus_1000000.zip');
+
+    // Admin Oversight view displays global #corpus_seq & canonical corpus_XXXXXX.zip while keeping orig name
+    const adminRowView = bulkMod.resolveArchiveDisplayInfo(
+      {
+        id: 'row-700',
+        corpus_seq: 3647,
+        contributor_seq: null,
+        original_filename: 'my custom archive (48).zip',
+      },
+      { isAdminOversight: true, fallbackSerial: 1 }
+    );
+    assert.equal(adminRowView.displaySerial, 3647);
+    assert.equal(adminRowView.primaryFilename, 'corpus_003647.zip');
+    assert.equal(adminRowView.secondaryOriginalFilename, 'my custom archive (48).zip');
+    assert.equal(adminRowView.downloadFilename, 'corpus_003647.zip');
+
+    // Contributor Dashboard view shows strict per-contributor 1..K serial (e.g. 700 / 800) without global seq leak
+    const contrib700View = bulkMod.resolveArchiveDisplayInfo(
+      {
+        id: 'row-700',
+        corpus_seq: 3647,
+        contributor_seq: 700,
+        original_filename: 'my custom archive (48).zip',
+      },
+      { isAdminOversight: false, fallbackSerial: 1 }
+    );
+    assert.equal(contrib700View.displaySerial, 700);
+    assert.equal(contrib700View.primaryFilename, 'my custom archive (48).zip');
+    assert.equal(contrib700View.secondaryOriginalFilename, null);
+    assert.equal(contrib700View.downloadFilename, 'my custom archive (48).zip');
+
+    const globalContribMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208150000_global_admin_and_contributor_serials.sql'),
+      'utf8'
+    );
+    const cliAccessCardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
+      'utf8'
+    );
+    assert.equal(globalContribMigrationSql.includes('WHEN length(p_seq::text) >= 6'), true);
+    assert.equal(globalContribMigrationSql.includes('contributor_seq BIGINT'), true);
+    assert.equal(globalContribMigrationSql.includes('mine_serials AS ('), true);
+    assert.equal(schemaLatestSrc.includes('WHEN length(p_seq::text) >= 6'), true);
+    assert.equal(schemaLatestSrc.includes('contributor_seq BIGINT'), true);
+    assert.equal(uploadsTableLatestSrc.includes('resolveArchiveDisplayInfo'), true);
+    assert.equal(cliAccessCardSrc.includes('backfill_serial_storage'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -4139,6 +4193,7 @@ async function runTests() {
           cli_network_retry_and_error_formatting_verified: true,
           profile_name_and_avatar_editing_verified: true,
           canonical_serial_storage_naming_verified: true,
+          admin_global_and_contributor_serial_views_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

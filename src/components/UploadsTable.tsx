@@ -14,6 +14,7 @@ import {
   isAdminContributor,
   MAX_BULK_SELECT_MATCHING,
   MAX_DOWNLOAD_ALL_ARCHIVES,
+  resolveArchiveDisplayInfo,
   runChunkedDelete,
   runChunkedQualityAction,
   runChunkedTrainingAction,
@@ -214,6 +215,8 @@ interface UploadTableRowProps {
   id: string;
   serialNumber: number;
   corpusSeq: number | null;
+  primaryFilename: string;
+  secondaryOriginalFilename: string | null;
   originalFilename: string;
   batchId: string;
   storagePath: string;
@@ -275,6 +278,8 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   id,
   serialNumber,
   corpusSeq,
+  primaryFilename,
+  secondaryOriginalFilename,
   originalFilename,
   batchId,
   storagePath,
@@ -365,12 +370,20 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                 #{serialNumber}
               </span>
               <span
-                className="font-semibold text-black font-mono truncate max-w-[100px] xl:max-w-[132px]"
-                title={originalFilename}
+                className="font-semibold text-black font-mono truncate max-w-[110px] xl:max-w-[144px]"
+                title={secondaryOriginalFilename ? `${primaryFilename} (Original: ${secondaryOriginalFilename})` : primaryFilename}
               >
-                {originalFilename}
+                {primaryFilename}
               </span>
             </div>
+            {secondaryOriginalFilename && (
+              <div
+                className="text-[10px] font-mono text-zinc-500 truncate max-w-[155px] xl:max-w-[190px] mt-0.5"
+                title={`Original upload filename: ${secondaryOriginalFilename}`}
+              >
+                orig: {secondaryOriginalFilename}
+              </div>
+            )}
             <div className="flex items-center space-x-1.5 mt-0.5">
               <span
                 className="text-[10px] font-mono text-zinc-500 truncate max-w-[96px]"
@@ -1536,7 +1549,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         }
         const blob = await response.blob();
         const downloadName =
-          typeof corpusSeq === 'number' && Number.isInteger(corpusSeq) && corpusSeq > 0
+          canManageTraining &&
+          typeof corpusSeq === 'number' &&
+          Number.isInteger(corpusSeq) &&
+          corpusSeq > 0
             ? `corpus_${String(corpusSeq).padStart(6, '0')}.zip`
             : originalFilename;
         triggerBlobDownload(blob, downloadName);
@@ -1551,7 +1567,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         setDownloadingId(null);
       }
     },
-    [isAdmin, user]
+    [isAdmin, canManageTraining, user]
   );
 
   const handleCancelDownloadAll = () => {
@@ -1686,7 +1702,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         const bytes = downloadedBytes[idx];
         if (!bytes) continue;
         const upload = targets[idx];
-        const serial = downloadSerialById.get(upload.id);
+        const serial = canManageTraining
+          ? typeof upload.corpus_seq === 'number' && upload.corpus_seq > 0
+            ? upload.corpus_seq
+            : downloadSerialById.get(upload.id)
+          : typeof upload.contributor_seq === 'number' && upload.contributor_seq > 0
+            ? upload.contributor_seq
+            : downloadSerialById.get(upload.id);
         let entryName =
           typeof serial === 'number' && serial > 0
             ? `corpus_${String(serial).padStart(6, '0')}.zip`
@@ -1843,9 +1865,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   // Precompute display labels once per uploads fetch so selection toggles never re-run Date/Intl formatters
   const uploadDisplayById = useMemo(() => {
+    const paginatedFallback = computePaginatedSerialMap(
+      uploads,
+      oversightSummary.filtered_total,
+      currentPage * SERVER_PAGE_SIZE,
+      sortOrder
+    );
     const map = new Map<
       string,
       {
+        displaySerial: number;
+        primaryFilename: string;
+        secondaryOriginalFilename: string | null;
         uploaderName: string;
         uploaderAvatarUrl: string | null;
         formattedSize: string;
@@ -1860,6 +1891,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       }
     >();
     for (const item of uploads) {
+      const archiveDisplay = resolveArchiveDisplayInfo(item, {
+        isAdminOversight: canManageTraining,
+        fallbackSerial: paginatedFallback.get(item.id) ?? 1,
+      });
       const isLiveCurrentUser = Boolean(currentUserId && item.uploaded_by === currentUserId);
       const uploaderName =
         (isLiveCurrentUser && profile?.full_name) ||
@@ -1876,6 +1911,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         ? formatUploadTimestamp(item.quality_queued_at)
         : null;
       map.set(item.id, {
+        displaySerial: archiveDisplay.displaySerial,
+        primaryFilename: archiveDisplay.primaryFilename,
+        secondaryOriginalFilename: archiveDisplay.secondaryOriginalFilename,
         uploaderName,
         uploaderAvatarUrl,
         formattedSize: formatBytes(item.file_size_bytes),
@@ -1890,7 +1928,16 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       });
     }
     return map;
-  }, [uploads, currentUserId, profile?.full_name, profile?.avatar_url]);
+  }, [
+    uploads,
+    oversightSummary.filtered_total,
+    currentPage,
+    sortOrder,
+    canManageTraining,
+    currentUserId,
+    profile?.full_name,
+    profile?.avatar_url,
+  ]);
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {
@@ -1945,16 +1992,36 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   // Server already filtered & sorted the active page slice (<= SERVER_PAGE_SIZE rows)
   const filteredUploads = uploads;
 
-  const serialById = useMemo(
-    () =>
-      computePaginatedSerialMap(
-        filteredUploads,
-        filteredTotal,
-        currentPage * SERVER_PAGE_SIZE,
-        sortOrder
-      ),
-    [filteredUploads, filteredTotal, currentPage, sortOrder]
-  );
+  const serialById = useMemo(() => {
+    const paginated = computePaginatedSerialMap(
+      filteredUploads,
+      filteredTotal,
+      currentPage * SERVER_PAGE_SIZE,
+      sortOrder
+    );
+    const map = new Map<string, number>();
+    for (const u of filteredUploads) {
+      const fallback = paginated.get(u.id) ?? 1;
+      if (canManageTraining) {
+        map.set(
+          u.id,
+          typeof u.corpus_seq === 'number' && Number.isInteger(u.corpus_seq) && u.corpus_seq > 0
+            ? u.corpus_seq
+            : fallback
+        );
+      } else {
+        map.set(
+          u.id,
+          typeof u.contributor_seq === 'number' &&
+            Number.isInteger(u.contributor_seq) &&
+            u.contributor_seq > 0
+            ? u.contributor_seq
+            : fallback
+        );
+      }
+    }
+    return map;
+  }, [filteredUploads, filteredTotal, currentPage, sortOrder, canManageTraining]);
 
   useEffect(() => {
     if (tableContainerRef.current) {
@@ -4381,8 +4448,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     <UploadTableRow
                       key={upload.id}
                       id={upload.id}
-                      serialNumber={serialById.get(upload.id) ?? 1}
+                      serialNumber={display?.displaySerial ?? serialById.get(upload.id) ?? 1}
                       corpusSeq={upload.corpus_seq ?? null}
+                      primaryFilename={display?.primaryFilename ?? upload.original_filename}
+                      secondaryOriginalFilename={display?.secondaryOriginalFilename ?? null}
                       originalFilename={upload.original_filename}
                       batchId={upload.batch_id}
                       storagePath={upload.storage_path}

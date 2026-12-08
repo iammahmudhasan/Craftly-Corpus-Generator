@@ -773,3 +773,68 @@ export function computePaginatedSerialMap(
   }
   return map;
 }
+
+/**
+ * Formats a global DB serial (`1..N`, including 1M+) into its canonical disk/storage
+ * filename (`corpus_000001.zip`, expanding dynamically past 6 digits at `1,000,000+`).
+ */
+export function formatGlobalSerialFilename(corpusSeq: number | null | undefined): string | null {
+  if (typeof corpusSeq !== 'number' || !Number.isInteger(corpusSeq) || corpusSeq <= 0) {
+    return null;
+  }
+  return `corpus_${String(corpusSeq).padStart(6, '0')}.zip`;
+}
+
+export interface ArchiveDisplayInfo {
+  displaySerial: number;
+  primaryFilename: string;
+  secondaryOriginalFilename: string | null;
+  downloadFilename: string;
+}
+
+/**
+ * Resolves table & download serial/filename labels cleanly per view:
+ * - Admin Oversight (`isAdminOversight = true`): global disk serial (`#corpus_seq`) + `corpus_XXXXXX.zip`
+ *   with original uploaded filename preserved as secondary metadata.
+ * - Contributor Dashboard / My Uploads (`isAdminOversight = false`): strict per-contributor `1..K` serial
+ *   (`contributor_seq` or paginated `1..K` fallback) + uploaded original filename.
+ */
+export function resolveArchiveDisplayInfo(
+  upload: Pick<CorpusUpload, 'id' | 'corpus_seq' | 'contributor_seq' | 'original_filename'>,
+  options: { isAdminOversight: boolean; fallbackSerial: number }
+): ArchiveDisplayInfo {
+  const globalFilename = formatGlobalSerialFilename(upload.corpus_seq);
+  if (options.isAdminOversight) {
+    const hasValidGlobalSeq =
+      typeof upload.corpus_seq === 'number' &&
+      Number.isInteger(upload.corpus_seq) &&
+      upload.corpus_seq > 0;
+    const displaySerial = hasValidGlobalSeq ? (upload.corpus_seq as number) : options.fallbackSerial;
+    const primaryFilename = globalFilename ?? upload.original_filename;
+    const secondaryOriginalFilename =
+      globalFilename &&
+      upload.original_filename &&
+      globalFilename !== upload.original_filename
+        ? upload.original_filename
+        : null;
+    return {
+      displaySerial,
+      primaryFilename,
+      secondaryOriginalFilename,
+      downloadFilename: globalFilename ?? upload.original_filename,
+    };
+  }
+
+  const hasValidContributorSeq =
+    typeof upload.contributor_seq === 'number' &&
+    Number.isInteger(upload.contributor_seq) &&
+    upload.contributor_seq > 0;
+  return {
+    displaySerial: hasValidContributorSeq
+      ? (upload.contributor_seq as number)
+      : options.fallbackSerial,
+    primaryFilename: upload.original_filename,
+    secondaryOriginalFilename: null,
+    downloadFilename: upload.original_filename,
+  };
+}

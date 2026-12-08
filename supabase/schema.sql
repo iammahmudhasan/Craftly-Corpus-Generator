@@ -1058,6 +1058,7 @@ IMMUTABLE
 AS $$
   SELECT CASE
     WHEN p_seq IS NULL OR p_seq < 1 THEN NULL
+    WHEN length(p_seq::text) >= 6 THEN 'corpus_' || p_seq::text || '.zip'
     ELSE 'corpus_' || lpad(p_seq::text, 6, '0') || '.zip'
   END;
 $$;
@@ -2615,6 +2616,10 @@ $$;
 REVOKE ALL ON FUNCTION public.matches_corpus_status_filter(TEXT, TEXT, TEXT, BOOLEAN, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.matches_corpus_status_filter(TEXT, TEXT, TEXT, BOOLEAN, TEXT) TO authenticated, service_role;
 
+DROP FUNCTION IF EXISTS public.list_corpus_uploads_page(
+  TEXT, BOOLEAN, BOOLEAN, UUID, TEXT, TEXT, TEXT, UUID[], TEXT, INT, INT
+);
+
 CREATE OR REPLACE FUNCTION public.list_corpus_uploads_page(
   p_scope TEXT DEFAULT 'active',
   p_mine_only BOOLEAN DEFAULT false,
@@ -2631,6 +2636,7 @@ CREATE OR REPLACE FUNCTION public.list_corpus_uploads_page(
 RETURNS TABLE (
   id UUID,
   corpus_seq INTEGER,
+  contributor_seq BIGINT,
   batch_id UUID,
   uploaded_by UUID,
   original_filename TEXT,
@@ -2667,82 +2673,173 @@ DECLARE
   v_offset INT := GREATEST(COALESCE(p_offset, 0), 0);
   v_search TEXT := trim(COALESCE(p_search, ''));
   v_search_nohash TEXT := CASE WHEN v_search LIKE '#%' THEN substr(v_search, 2) ELSE v_search END;
-  v_seq_target INTEGER := CASE WHEN v_search_nohash ~ '^[0-9]{1,9}$' THEN v_search_nohash::INTEGER ELSE NULL END;
+  v_search_serial_token TEXT := CASE
+    WHEN v_search_nohash ~* '^corpus_0*([0-9]{1,9})(\.zip)?$'
+      THEN regexp_replace(v_search_nohash, '^corpus_0*([0-9]{1,9})(\.zip)?$', '\1', 'i')
+    ELSE v_search_nohash
+  END;
+  v_seq_target INTEGER := CASE WHEN v_search_serial_token ~ '^[0-9]{1,9}$' THEN v_search_serial_token::INTEGER ELSE NULL END;
   v_search_like TEXT := CASE WHEN v_search <> '' THEN '%' || replace(replace(replace(v_search, '\', '\\'), '%', '\%'), '_', '\_') || '%' ELSE NULL END;
   v_sha_prefix TEXT := CASE WHEN length(v_search) >= 4 AND v_search ~ '^[0-9a-fA-F]+$' THEN lower(v_search) || '%' ELSE NULL END;
   v_status TEXT := COALESCE(NULLIF(trim(p_status_filter), ''), 'all');
   v_dataset TEXT := COALESCE(NULLIF(trim(p_dataset_name), ''), 'all');
   v_uid UUID := auth.uid();
 BEGIN
-  RETURN QUERY
-  SELECT
-    cu.id,
-    cu.corpus_seq,
-    cu.batch_id,
-    cu.uploaded_by,
-    cu.original_filename,
-    cu.storage_path,
-    cu.file_size_bytes,
-    cu.sha256,
-    cu.mime_type,
-    cu.dataset_name,
-    cu.model_version,
-    cu.status,
-    cu.error_message,
-    cu.is_trashed,
-    cu.trashed_at,
-    cu.trashed_by,
-    cu.training_status,
-    cu.training_queued_at,
-    cu.in_quality_queue,
-    cu.quality_status,
-    cu.quality_notes,
-    cu.quality_queued_at,
-    cu.quality_checked_at,
-    cu.completed_at,
-    cu.created_at
-  FROM public.corpus_uploads cu
-  WHERE
-    (NOT p_mine_only OR cu.uploaded_by = v_uid)
-    AND (p_contributor_id IS NULL OR cu.uploaded_by = p_contributor_id)
-    AND (v_dataset = 'all' OR cu.dataset_name = v_dataset)
-    AND (
-      CASE v_scope
-        WHEN 'trash' THEN cu.is_trashed = true
-        WHEN 'quality_check' THEN cu.is_trashed = false AND cu.in_quality_queue = true
-        WHEN 'training' THEN cu.is_trashed = false AND cu.in_quality_queue = false AND cu.training_status = 'in_training'
-        ELSE
-          cu.is_trashed = false
-          AND (p_include_all_non_trashed_in_active OR (cu.in_quality_queue = false AND cu.training_status <> 'in_training'))
-      END
+  IF p_mine_only THEN
+    RETURN QUERY
+    WITH mine_serials AS (
+      SELECT
+        m.id AS upload_id,
+        ROW_NUMBER() OVER (
+          ORDER BY m.created_at ASC, m.id ASC
+        )::BIGINT AS c_seq
+      FROM public.corpus_uploads m
+      WHERE m.uploaded_by = v_uid
+        AND m.is_trashed = (v_scope = 'trash')
+        AND m.status <> 'failed'
     )
-    AND (
-      v_status = 'all'
-      OR public.matches_corpus_status_filter(cu.status, cu.training_status, cu.quality_status, cu.in_quality_queue, v_status)
-    )
-    AND (
-      v_search = ''
-      OR (v_seq_target IS NOT NULL AND cu.corpus_seq = v_seq_target)
-      OR (v_sha_prefix IS NOT NULL AND lower(cu.sha256) LIKE v_sha_prefix)
-      OR cu.original_filename ILIKE v_search_like ESCAPE '\'
-      OR (cu.batch_id::text) ILIKE v_search_like ESCAPE '\'
-      OR cu.dataset_name ILIKE v_search_like ESCAPE '\'
-      OR (cu.quality_notes IS NOT NULL AND cu.quality_notes ILIKE v_search_like ESCAPE '\')
-      OR (p_matching_contributor_ids IS NOT NULL AND cu.uploaded_by = ANY(p_matching_contributor_ids))
-    )
-  ORDER BY
-    CASE WHEN v_sort = 'asc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END ASC NULLS LAST,
-    CASE WHEN v_sort = 'asc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END ASC NULLS LAST,
-    CASE WHEN v_sort = 'asc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END ASC NULLS LAST,
-    CASE WHEN v_sort = 'asc' AND v_scope = 'active' THEN cu.created_at END ASC,
-    CASE WHEN v_sort = 'desc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END DESC NULLS LAST,
-    CASE WHEN v_sort = 'desc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END DESC NULLS LAST,
-    CASE WHEN v_sort = 'desc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END DESC NULLS LAST,
-    CASE WHEN v_sort = 'desc' AND v_scope = 'active' THEN cu.created_at END DESC,
-    CASE WHEN v_sort = 'asc' THEN cu.id END ASC,
-    CASE WHEN v_sort = 'desc' THEN cu.id END DESC
-  LIMIT v_limit
-  OFFSET v_offset;
+    SELECT
+      cu.id,
+      cu.corpus_seq,
+      ms.c_seq AS contributor_seq,
+      cu.batch_id,
+      cu.uploaded_by,
+      cu.original_filename,
+      cu.storage_path,
+      cu.file_size_bytes,
+      cu.sha256,
+      cu.mime_type,
+      cu.dataset_name,
+      cu.model_version,
+      cu.status,
+      cu.error_message,
+      cu.is_trashed,
+      cu.trashed_at,
+      cu.trashed_by,
+      cu.training_status,
+      cu.training_queued_at,
+      cu.in_quality_queue,
+      cu.quality_status,
+      cu.quality_notes,
+      cu.quality_queued_at,
+      cu.quality_checked_at,
+      cu.completed_at,
+      cu.created_at
+    FROM public.corpus_uploads cu
+    LEFT JOIN mine_serials ms ON ms.upload_id = cu.id
+    WHERE
+      cu.uploaded_by = v_uid
+      AND (p_contributor_id IS NULL OR cu.uploaded_by = p_contributor_id)
+      AND (v_dataset = 'all' OR cu.dataset_name = v_dataset)
+      AND (
+        CASE v_scope
+          WHEN 'trash' THEN cu.is_trashed = true
+          WHEN 'quality_check' THEN cu.is_trashed = false AND cu.in_quality_queue = true
+          WHEN 'training' THEN cu.is_trashed = false AND cu.in_quality_queue = false AND cu.training_status = 'in_training'
+          ELSE
+            cu.is_trashed = false
+            AND (p_include_all_non_trashed_in_active OR (cu.in_quality_queue = false AND cu.training_status <> 'in_training'))
+        END
+      )
+      AND (
+        v_status = 'all'
+        OR public.matches_corpus_status_filter(cu.status, cu.training_status, cu.quality_status, cu.in_quality_queue, v_status)
+      )
+      AND (
+        v_search = ''
+        OR (v_seq_target IS NOT NULL AND ms.c_seq = v_seq_target::BIGINT)
+        OR (v_sha_prefix IS NOT NULL AND lower(cu.sha256) LIKE v_sha_prefix)
+        OR cu.original_filename ILIKE v_search_like ESCAPE '\'
+        OR (cu.batch_id::text) ILIKE v_search_like ESCAPE '\'
+        OR cu.dataset_name ILIKE v_search_like ESCAPE '\'
+        OR (cu.quality_notes IS NOT NULL AND cu.quality_notes ILIKE v_search_like ESCAPE '\')
+        OR (p_matching_contributor_ids IS NOT NULL AND cu.uploaded_by = ANY(p_matching_contributor_ids))
+      )
+    ORDER BY
+      CASE WHEN v_sort = 'asc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'active' THEN cu.created_at END ASC,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'active' THEN cu.created_at END DESC,
+      CASE WHEN v_sort = 'asc' THEN cu.id END ASC,
+      CASE WHEN v_sort = 'desc' THEN cu.id END DESC
+    LIMIT v_limit
+    OFFSET v_offset;
+  ELSE
+    RETURN QUERY
+    SELECT
+      cu.id,
+      cu.corpus_seq,
+      NULL::BIGINT AS contributor_seq,
+      cu.batch_id,
+      cu.uploaded_by,
+      cu.original_filename,
+      cu.storage_path,
+      cu.file_size_bytes,
+      cu.sha256,
+      cu.mime_type,
+      cu.dataset_name,
+      cu.model_version,
+      cu.status,
+      cu.error_message,
+      cu.is_trashed,
+      cu.trashed_at,
+      cu.trashed_by,
+      cu.training_status,
+      cu.training_queued_at,
+      cu.in_quality_queue,
+      cu.quality_status,
+      cu.quality_notes,
+      cu.quality_queued_at,
+      cu.quality_checked_at,
+      cu.completed_at,
+      cu.created_at
+    FROM public.corpus_uploads cu
+    WHERE
+      (p_contributor_id IS NULL OR cu.uploaded_by = p_contributor_id)
+      AND (v_dataset = 'all' OR cu.dataset_name = v_dataset)
+      AND (
+        CASE v_scope
+          WHEN 'trash' THEN cu.is_trashed = true
+          WHEN 'quality_check' THEN cu.is_trashed = false AND cu.in_quality_queue = true
+          WHEN 'training' THEN cu.is_trashed = false AND cu.in_quality_queue = false AND cu.training_status = 'in_training'
+          ELSE
+            cu.is_trashed = false
+            AND (p_include_all_non_trashed_in_active OR (cu.in_quality_queue = false AND cu.training_status <> 'in_training'))
+        END
+      )
+      AND (
+        v_status = 'all'
+        OR public.matches_corpus_status_filter(cu.status, cu.training_status, cu.quality_status, cu.in_quality_queue, v_status)
+      )
+      AND (
+        v_search = ''
+        OR (v_seq_target IS NOT NULL AND cu.corpus_seq = v_seq_target)
+        OR (v_sha_prefix IS NOT NULL AND lower(cu.sha256) LIKE v_sha_prefix)
+        OR cu.original_filename ILIKE v_search_like ESCAPE '\'
+        OR cu.storage_path ILIKE v_search_like ESCAPE '\'
+        OR (cu.batch_id::text) ILIKE v_search_like ESCAPE '\'
+        OR cu.dataset_name ILIKE v_search_like ESCAPE '\'
+        OR (cu.quality_notes IS NOT NULL AND cu.quality_notes ILIKE v_search_like ESCAPE '\')
+        OR (p_matching_contributor_ids IS NOT NULL AND cu.uploaded_by = ANY(p_matching_contributor_ids))
+      )
+    ORDER BY
+      CASE WHEN v_sort = 'asc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END ASC NULLS LAST,
+      CASE WHEN v_sort = 'asc' AND v_scope = 'active' THEN cu.created_at END ASC,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'trash' THEN COALESCE(cu.trashed_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'quality_check' THEN COALESCE(cu.quality_queued_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'training' THEN COALESCE(cu.training_queued_at, cu.created_at) END DESC NULLS LAST,
+      CASE WHEN v_sort = 'desc' AND v_scope = 'active' THEN cu.created_at END DESC,
+      CASE WHEN v_sort = 'asc' THEN cu.id END ASC,
+      CASE WHEN v_sort = 'desc' THEN cu.id END DESC
+    LIMIT v_limit
+    OFFSET v_offset;
+  END IF;
 END;
 $$;
 
