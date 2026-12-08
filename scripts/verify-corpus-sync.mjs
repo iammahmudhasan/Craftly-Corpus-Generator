@@ -953,6 +953,35 @@ async function runTests() {
       target: 'node20',
     });
     const workerMod = await import(pathToFileURL(workerBundle).href);
+
+    // Legacy baseline fallback test for historical pre-gate ZIP archives during reconcile
+    const legacyZip = await workerMod.buildCanonicalZip(
+      new Map([['CASES.jsonl', new TextEncoder().encode('{"case_id":"legacy-1"}\n')]])
+    );
+    const legacyRow = makeMockUpload(9999);
+    legacyRow.row.sha256 = sha256BufferHex(Buffer.from(legacyZip));
+    const legacyCommitted = [];
+    const legacyBaselineRes = await reconcileMod.runBoundedReconcile(
+      {
+        candidateBatch: [legacyRow.row],
+        hasMoreAfterBatch: false,
+        totalUnindexedBefore: 1,
+        indexedCountBefore: 0,
+        adapter: {
+          downloadArchive: async () => ({ bytes: legacyZip }),
+          commitBaseline: async (payload) => {
+            legacyCommitted.push(payload);
+            return { ok: true, idempotent: false };
+          },
+          saveReconciliationState: async () => {},
+        },
+      },
+      { limit: 1, allowLegacyBaseline: true }
+    );
+    assert.deepEqual(legacyBaselineRes.errors, []);
+    assert.equal(legacyBaselineRes.reconciled_count, 1);
+    assert.equal(legacyCommitted[0]?.batch_id, legacyRow.row.batch_id);
+    assert.equal(legacyCommitted[0]?.mode, 'baseline');
     const bigPayload = 'A123456789'.repeat(16000); // 160 KB > 64 KB Web Stream buffer
     const bigMembers = {
       'MANIFEST.json': JSON.stringify({ batch_id: 'big_1', partition: 'train', track: 'office' }),
@@ -4495,6 +4524,22 @@ async function runTests() {
           { status: 200 }
         );
       }
+      if (u.includes('/corpus-upload?action=reconcile')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            index_status: 'ready',
+            processed_count: 2,
+            reconciled_count: 2,
+            skipped_count: 0,
+            deferred_count: 0,
+            remaining_unindexed: 0,
+            has_more: false,
+            errors: [],
+          }),
+          { status: 200 }
+        );
+      }
       return new Response(JSON.stringify({ error: 'Unexpected URL' }), { status: 404 });
     };
 
@@ -4512,6 +4557,7 @@ async function runTests() {
       env: { VITE_SUPABASE_URL: 'https://demo.supabase.co', CRAFTLY_CLI_KEY: sampleCliSecret },
       fetchImpl: mockMaintainFetch,
       pruneOrphans: true,
+      reconcile: true,
       dryRun: false,
     });
     assert.equal(fullMaintain.ok, true);
@@ -4526,11 +4572,19 @@ async function runTests() {
     assert.equal(fullMaintain.prune_orphans.deleted, 4);
     assert.equal(fullMaintain.prune_orphans.remaining_orphans, 0);
     assert.equal(fullMaintain.prune_orphans.done, true);
+    assert.equal(fullMaintain.reconcile_index.reconciled, 2);
+    assert.equal(fullMaintain.reconcile_index.index_status, 'ready');
+    assert.equal(fullMaintain.reconcile_index.done, true);
     const orphanMigrationSql = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/migrations/20261208175500_orphaned_storage_cleanup_rpc.sql'),
       'utf8'
     );
     assert.equal(orphanMigrationSql.includes('list_orphaned_corpus_storage_objects'), true);
+    const auditReadySql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208181000_promote_ready_on_zero_drift_audit.sql'),
+      'utf8'
+    );
+    assert.equal(auditReadySql.includes("ELSE 'ready'"), true);
     const latestUploadFnSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
       'utf8'

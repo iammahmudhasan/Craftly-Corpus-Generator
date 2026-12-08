@@ -321,7 +321,8 @@ async function fetchUnindexedSlice(
   supabaseAdmin: any,
   limit: number,
   cursor: string | null,
-  offset: number
+  offset: number,
+  rangeFilter: { seqMin?: number; seqMax?: number } = {}
 ): Promise<{
   candidateBatch: ReconcileUploadRow[];
   hasMoreAfterBatch: boolean;
@@ -329,6 +330,9 @@ async function fetchUnindexedSlice(
   indexedCountBefore: number;
 }> {
   const decoded = cursor ? decodeReconcileCursor(cursor) : null;
+  const hasSeqRange =
+    (typeof rangeFilter.seqMin === 'number' && Number.isInteger(rangeFilter.seqMin) && rangeFilter.seqMin >= 1) ||
+    (typeof rangeFilter.seqMax === 'number' && Number.isInteger(rangeFilter.seqMax) && rangeFilter.seqMax >= 1);
 
   try {
     const { data: rpcSlice, error: rpcErr } = await supabaseAdmin.rpc('get_unindexed_corpus_uploads', {
@@ -337,6 +341,8 @@ async function fetchUnindexedSlice(
       p_after_created_at: decoded?.t ?? null,
       p_after_id: decoded?.i && UUID_REGEX.test(decoded.i) ? decoded.i : null,
       p_offset: decoded ? 0 : offset,
+      p_min_seq: typeof rangeFilter.seqMin === 'number' ? rangeFilter.seqMin : null,
+      p_max_seq: typeof rangeFilter.seqMax === 'number' ? rangeFilter.seqMax : null,
     });
     if (!rpcErr && rpcSlice && typeof rpcSlice === 'object') {
       const res = rpcSlice as {
@@ -356,18 +362,31 @@ async function fetchUnindexedSlice(
     // Fallback to chunked PostgREST slice lookup if RPC is not yet installed
   }
 
+  let pubCountQ = supabaseAdmin
+    .from('corpus_uploads')
+    .select('id', { count: 'exact', head: true })
+    .eq('is_trashed', false)
+    .neq('status', 'failed')
+    .not('corpus_seq', 'is', null)
+    .gte('corpus_seq', rangeFilter.seqMin ?? 1);
+  if (typeof rangeFilter.seqMax === 'number') {
+    pubCountQ = pubCountQ.lte('corpus_seq', rangeFilter.seqMax);
+  }
+
+  let idxCountQ = supabaseAdmin
+    .from('corpus_index_batches')
+    .select('batch_id', { count: 'exact', head: true })
+    .eq('indexed_active', true);
+  if (hasSeqRange) {
+    idxCountQ = idxCountQ.gte('published_corpus_seq', rangeFilter.seqMin ?? 1);
+    if (typeof rangeFilter.seqMax === 'number') {
+      idxCountQ = idxCountQ.lte('published_corpus_seq', rangeFilter.seqMax);
+    }
+  }
+
   const [{ count: publishedCountRaw }, { count: indexedCountRaw }] = await Promise.all([
-    supabaseAdmin
-      .from('corpus_uploads')
-      .select('id', { count: 'exact', head: true })
-      .eq('is_trashed', false)
-      .neq('status', 'failed')
-      .not('corpus_seq', 'is', null)
-      .gte('corpus_seq', 1),
-    supabaseAdmin
-      .from('corpus_index_batches')
-      .select('batch_id', { count: 'exact', head: true })
-      .eq('indexed_active', true),
+    pubCountQ,
+    idxCountQ,
   ]);
 
   const publishedCount = typeof publishedCountRaw === 'number' ? publishedCountRaw : 0;
@@ -388,10 +407,14 @@ async function fetchUnindexedSlice(
       .eq('is_trashed', false)
       .neq('status', 'failed')
       .not('corpus_seq', 'is', null)
-      .gte('corpus_seq', 1)
+      .gte('corpus_seq', rangeFilter.seqMin ?? 1)
       .order('corpus_seq', { ascending: true })
       .order('created_at', { ascending: true })
       .order('id', { ascending: true });
+
+    if (typeof rangeFilter.seqMax === 'number') {
+      query = query.lte('corpus_seq', rangeFilter.seqMax);
+    }
 
     if (decoded && typeof decoded.s === 'number') {
       if (decoded.t && decoded.i && UUID_REGEX.test(decoded.i)) {
@@ -478,15 +501,19 @@ async function fetchUnindexedSlice(
 async function runSliceReconcile(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any,
-  reconcileOptions: ReconcileOptions = {}
+  reconcileOptions: ReconcileOptions & { seqMin?: number; seqMax?: number } = {}
 ): Promise<ReconcileSummary> {
   const limit = clampReconcileLimit(reconcileOptions.limit);
   const slice = await fetchUnindexedSlice(
     supabaseAdmin,
     limit,
     reconcileOptions.cursor ?? null,
-    reconcileOptions.offset ?? 0
+    reconcileOptions.offset ?? 0,
+    { seqMin: reconcileOptions.seqMin, seqMax: reconcileOptions.seqMax }
   );
+
+  const hasSeqRange =
+    typeof reconcileOptions.seqMin === 'number' || typeof reconcileOptions.seqMax === 'number';
 
   return await runBoundedReconcile(
     {
@@ -515,11 +542,14 @@ async function runSliceReconcile(
           };
         },
         saveReconciliationState: async (patch) => {
+          if (hasSeqRange && patch.index_status === 'ready') {
+            return;
+          }
           await supabaseAdmin.from('corpus_reconciliation_state').update(patch).eq('id', 'primary');
         },
       },
     },
-    reconcileOptions
+    { concurrency: 3, allowLegacyBaseline: true, ...reconcileOptions }
   );
 }
 
@@ -1967,12 +1997,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const rawBudget = url.searchParams.get('budget_ms') ?? bodyParams.budget_ms;
       const rawPerItemBudget = url.searchParams.get('per_item_budget_ms') ?? bodyParams.per_item_budget_ms;
       const rawMaxItemBytes = url.searchParams.get('max_item_bytes') ?? bodyParams.max_item_bytes;
+      const rawSeqMin = url.searchParams.get('seq_min') ?? bodyParams.seq_min;
+      const rawSeqMax = url.searchParams.get('seq_max') ?? bodyParams.seq_max;
       const limit = clampReconcileLimit(rawLimit);
       const budgetMs = clampReconcileBudgetMs(rawBudget);
       const perItemBudgetMs = clampPerItemBudgetMs(rawPerItemBudget);
       const maxItemBytes =
         rawMaxItemBytes !== null && rawMaxItemBytes !== undefined && Number(rawMaxItemBytes) > 0
           ? Number(rawMaxItemBytes)
+          : undefined;
+      const seqMin =
+        rawSeqMin !== null && rawSeqMin !== undefined && Number(rawSeqMin) >= 1
+          ? Math.trunc(Number(rawSeqMin))
+          : undefined;
+      const seqMax =
+        rawSeqMax !== null && rawSeqMax !== undefined && Number(rawSeqMax) >= 1
+          ? Math.trunc(Number(rawSeqMax))
           : undefined;
 
       const summary = await runSliceReconcile(supabaseAdmin, {
@@ -1982,7 +2022,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         budgetMs,
         perItemBudgetMs,
         maxItemBytes,
+        seqMin,
+        seqMax,
       });
+
+      if (!summary.has_more && summary.remaining_unindexed === 0 && !seqMin && !seqMax) {
+        await auditStorageAndIndexReadOnly(supabaseAdmin).catch(() => null);
+      }
 
       const includeCoverage =
         (url.searchParams.get('include_coverage') === '1' || bodyParams.include_coverage === true) &&
@@ -2104,27 +2150,77 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
 
-      // Auto-populate missing SHA-256 on finalized uploads <= 10 MiB so checksums never stay null
+      // Auto-populate missing SHA-256 & index newly finalized V21 upload (<= 4 MiB guard)
       const finalPath = result.storage_path || String(targetRow.storage_path || '');
-      if (
+      const shouldComputeSha =
         result.ok &&
         !targetRow.sha256 &&
         !/^[a-f0-9]{64}$/.test(providedSha) &&
         finalPath &&
-        Number(targetRow.file_size_bytes || 0) <= 10 * 1024 * 1024
-      ) {
+        Number(targetRow.file_size_bytes || 0) <= 10 * 1024 * 1024;
+      const shouldBaselineIndex =
+        result.ok &&
+        bodyParams.reconcile !== false &&
+        finalPath &&
+        Number(targetRow.file_size_bytes || 0) > 0 &&
+        Number(targetRow.file_size_bytes || 0) <= 4 * 1024 * 1024;
+
+      if (shouldComputeSha || shouldBaselineIndex) {
         try {
+          const { data: fullMeta } = await supabaseAdmin
+            .from('corpus_uploads')
+            .select('id, batch_id, uploaded_by, original_filename, dataset_name, model_version, corpus_seq, sha256')
+            .eq('id', targetRow.id)
+            .maybeSingle();
+
           const { data: blob } = await supabaseAdmin.storage.from('corpus-archives').download(finalPath);
           if (blob) {
-            const digest = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
-            await supabaseAdmin
-              .from('corpus_uploads')
-              .update({ sha256: digest })
-              .eq('id', targetRow.id)
-              .is('sha256', null);
+            const rawBytes = new Uint8Array(await blob.arrayBuffer());
+            if (shouldComputeSha) {
+              const digest = await sha256Hex(rawBytes);
+              await supabaseAdmin
+                .from('corpus_uploads')
+                .update({ sha256: digest })
+                .eq('id', targetRow.id)
+                .is('sha256', null);
+            }
+            if (shouldBaselineIndex && fullMeta) {
+              try {
+                const screened = await screenV21Archive(rawBytes, 4 * 1024 * 1024, {
+                  buildRepairedZip: false,
+                });
+                await supabaseAdmin.rpc('commit_screened_corpus_batch', {
+                  p_payload: {
+                    batch_id: screened.batch_id,
+                    upload_batch_uuid: fullMeta.batch_id,
+                    published_corpus_seq: fullMeta.corpus_seq,
+                    source_sha256: screened.source_sha256,
+                    candidate_sha256: screened.candidate_sha256,
+                    projection_hash: screened.projection_hash,
+                    mode: 'baseline',
+                    uploaded_by: fullMeta.uploaded_by,
+                    original_filename: fullMeta.original_filename,
+                    dataset_name: fullMeta.dataset_name,
+                    model_version: fullMeta.model_version,
+                    storage_path: finalPath,
+                    original_storage_path: finalPath,
+                    candidate_storage_path: finalPath,
+                    file_size_bytes: rawBytes.length,
+                    case_count: screened.case_count,
+                    role_row_count: screened.role_row_count,
+                    events: screened.events,
+                    cases: screened.cases,
+                    role_pairs: screened.role_pairs,
+                  },
+                });
+                result.indexed = true;
+              } catch {
+                // Non-V21 or complex archives wait for bounded reconcile
+              }
+            }
           }
         } catch {
-          // Non-fatal: backfill endpoint can fill missed hashes later
+          // Non-fatal: backfill endpoint can fill missed hashes/index later
         }
       }
 

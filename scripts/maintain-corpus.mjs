@@ -35,10 +35,12 @@ export async function runCorpusMaintenance({
   align = true,
   sha256 = true,
   pruneOrphans = false,
+  reconcile = false,
   alignLimit = 100,
   shaLimit = 20,
   orphanLimit = 100,
-  maxRounds = 150,
+  reconcileWorkers = 2,
+  maxRounds = 600,
   dryRun = false,
   onProgress,
 } = {}) {
@@ -84,6 +86,18 @@ export async function runCorpusMaintenance({
           rounds: 0,
           deleted: 0,
           remaining_orphans: 0,
+          done: false,
+        }
+      : null,
+    reconcile_index: reconcile
+      ? {
+          rounds: 0,
+          reconciled: 0,
+          skipped: 0,
+          deferred: 0,
+          errors: 0,
+          remaining_unindexed: 0,
+          index_status: 'unknown',
           done: false,
         }
       : null,
@@ -221,6 +235,125 @@ export async function runCorpusMaintenance({
     }
   }
 
+  if (reconcile && summary.reconcile_index) {
+    if (dryRun) {
+      const planRes = await fetchImpl(`${baseUrl}/corpus-upload`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      const planJson = await planRes.json().catch(() => ({}));
+      const unindexedArr = Array.isArray(planJson?.unindexed_archives) ? planJson.unindexed_archives.length : 0;
+      summary.reconcile_index.index_status = String(planJson?.index_status || (planRes.ok ? 'ready' : 'unknown'));
+      summary.reconcile_index.remaining_unindexed = unindexedArr;
+      summary.reconcile_index.done = planRes.ok && summary.reconcile_index.index_status === 'ready';
+    } else {
+      const statsRes = await fetchImpl(`${baseUrl}/corpus-api?action=stats`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      const statsJson = await statsRes.json().catch(() => ({}));
+      const highestSeq = Math.max(0, Number(statsJson?.highest_corpus_seq || statsJson?.total_count || 0));
+      const workerCount = highestSeq >= 50 ? Math.max(1, Math.min(10, reconcileWorkers)) : 1;
+      const chunkSize = highestSeq > 0 ? Math.ceil(highestSeq / workerCount) : 0;
+
+      const ranges =
+        workerCount > 1 && chunkSize > 0
+          ? Array.from({ length: workerCount }, (_, idx) => ({
+              seqMin: idx * chunkSize + 1,
+              seqMax: Math.min((idx + 1) * chunkSize, highestSeq),
+            })).filter((r) => r.seqMin <= r.seqMax)
+          : [{}];
+
+      await Promise.all(
+        ranges.map(async (range, workerIdx) => {
+          let cursor = null;
+          let offset = 0;
+          for (let round = 0; round < maxRounds; round += 1) {
+            let res = null;
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              try {
+                res = await postJson(
+                  fetchImpl,
+                  `${baseUrl}/corpus-upload?action=reconcile&limit=5`,
+                  apiKey,
+                  {
+                    limit: 5,
+                    budget_ms: 25000,
+                    per_item_budget_ms: 12000,
+                    ...(cursor ? { cursor } : { offset }),
+                    ...(range.seqMin ? { seq_min: range.seqMin, seq_max: range.seqMax } : {}),
+                  },
+                  90000
+                );
+                if (res.ok || (res.status >= 400 && res.status < 500)) break;
+              } catch (err) {
+                if (attempt === 2) {
+                  res = {
+                    ok: false,
+                    status: 0,
+                    json: null,
+                    raw_preview: err instanceof Error ? err.message : String(err),
+                  };
+                }
+              }
+            }
+            if (!res || !res.ok || !res.json) {
+              summary.ok = false;
+              summary.reconcile_index.errors += 1;
+              summary.reconcile_index.last_error = res?.json?.error || res?.raw_preview || `HTTP ${res?.status ?? 0}`;
+              break;
+            }
+            const payload = res.json;
+            const reconciledThisRound = Number(payload.reconciled_count || 0);
+            const deferredThisRound = Number(payload.deferred_count || 0);
+            summary.reconcile_index.rounds += 1;
+            summary.reconcile_index.reconciled += reconciledThisRound;
+            summary.reconcile_index.skipped += Number(payload.skipped_count || 0);
+            summary.reconcile_index.deferred += deferredThisRound;
+            summary.reconcile_index.errors += Array.isArray(payload.errors) ? payload.errors.length : 0;
+            if (typeof onProgress === 'function') {
+              onProgress({
+                stage: 'reconcile_index',
+                worker: workerIdx + 1,
+                round: summary.reconcile_index.rounds,
+                payload,
+              });
+            }
+            if (!payload.has_more || Number(payload.processed_count || 0) === 0) {
+              break;
+            }
+            // Only advance cursor past items if nothing in this slice made progress;
+            // otherwise let get_unindexed_corpus_uploads() re-pick any deferred item cleanly.
+            if (reconciledThisRound === 0) {
+              if (payload.next_cursor) {
+                cursor = payload.next_cursor;
+              } else if (typeof payload.next_offset === 'number') {
+                offset = payload.next_offset;
+              } else {
+                break;
+              }
+            }
+          }
+        })
+      );
+
+      // Final full audit pass without range filter so corpus_reconciliation_state flips cleanly to 'ready'
+      const finalRes = await postJson(
+        fetchImpl,
+        `${baseUrl}/corpus-upload?action=reconcile&limit=5`,
+        apiKey,
+        { limit: 5, budget_ms: 25000, per_item_budget_ms: 10000 },
+        60000
+      );
+      if (finalRes.ok && finalRes.json) {
+        summary.reconcile_index.index_status = String(finalRes.json.index_status || 'unknown');
+        summary.reconcile_index.remaining_unindexed = Number(finalRes.json.remaining_unindexed || 0);
+        summary.reconcile_index.done =
+          finalRes.json.index_status === 'ready' && summary.reconcile_index.remaining_unindexed === 0;
+      }
+    }
+  }
+
   return summary;
 }
 
@@ -228,17 +361,23 @@ async function main() {
   loadEnvFile();
   const args = new Set(process.argv.slice(2));
   const dryRun = args.has('--dry-run');
-  const hasExplicitStage = args.has('--align') || args.has('--sha256') || args.has('--prune-orphans');
+  const hasExplicitStage =
+    args.has('--align') ||
+    args.has('--sha256') ||
+    args.has('--prune-orphans') ||
+    args.has('--reconcile');
   const align = args.has('--all') || args.has('--align') || !hasExplicitStage;
   const sha256 = args.has('--all') || args.has('--sha256') || !hasExplicitStage;
   const pruneOrphans = args.has('--all') || args.has('--prune-orphans');
+  const reconcile = args.has('--all') || args.has('--reconcile');
 
   const result = await runCorpusMaintenance({
     align,
     sha256,
     pruneOrphans,
+    reconcile,
     dryRun,
-    onProgress: ({ stage, round, payload }) => {
+    onProgress: ({ stage, worker, round, payload }) => {
       if (stage === 'align_storage') {
         console.error(
           `[maintain:align] round=${round} renamed=${payload.renamed} parked=${payload.parked} remaining=${payload.remaining_non_canonical}`
@@ -250,6 +389,10 @@ async function main() {
       } else if (stage === 'prune_orphans') {
         console.error(
           `[maintain:orphans] round=${round} deleted=${payload.deleted} remaining=${payload.remaining_orphans}`
+        );
+      } else if (stage === 'reconcile_index') {
+        console.error(
+          `[maintain:reconcile] worker=${worker ?? 1} round=${round} reconciled=${payload.reconciled_count} remaining=${payload.remaining_unindexed} status=${payload.index_status}`
         );
       }
     },

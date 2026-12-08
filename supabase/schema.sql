@@ -1752,7 +1752,9 @@ CREATE OR REPLACE FUNCTION public.get_unindexed_corpus_uploads(
   p_after_seq BIGINT DEFAULT NULL,
   p_after_created_at TIMESTAMPTZ DEFAULT NULL,
   p_after_id UUID DEFAULT NULL,
-  p_offset INT DEFAULT 0
+  p_offset INT DEFAULT 0,
+  p_min_seq BIGINT DEFAULT NULL,
+  p_max_seq BIGINT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1768,15 +1770,18 @@ DECLARE
   v_has_more BOOLEAN := false;
 BEGIN
   SELECT COUNT(*) INTO v_indexed_count
-  FROM public.corpus_index_batches
-  WHERE indexed_active = true;
+  FROM public.corpus_index_batches b
+  WHERE b.indexed_active = true
+    AND (p_min_seq IS NULL OR b.published_corpus_seq >= p_min_seq)
+    AND (p_max_seq IS NULL OR b.published_corpus_seq <= p_max_seq);
 
   SELECT COUNT(*) INTO v_total_unindexed
   FROM public.corpus_uploads u
   WHERE u.is_trashed = false
     AND u.status <> 'failed'
     AND u.corpus_seq IS NOT NULL
-    AND u.corpus_seq >= 1
+    AND u.corpus_seq >= COALESCE(p_min_seq, 1)
+    AND (p_max_seq IS NULL OR u.corpus_seq <= p_max_seq)
     AND NOT EXISTS (
       SELECT 1 FROM public.corpus_index_batches b
       WHERE b.indexed_active = true
@@ -1805,7 +1810,8 @@ BEGIN
     WHERE u.is_trashed = false
       AND u.status <> 'failed'
       AND u.corpus_seq IS NOT NULL
-      AND u.corpus_seq >= 1
+      AND u.corpus_seq >= COALESCE(p_min_seq, 1)
+      AND (p_max_seq IS NULL OR u.corpus_seq <= p_max_seq)
       AND NOT EXISTS (
         SELECT 1 FROM public.corpus_index_batches b
         WHERE b.indexed_active = true
@@ -1844,8 +1850,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT) TO service_role;
+REVOKE ALL ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT, BIGINT, BIGINT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_unindexed_corpus_uploads(INT, BIGINT, TIMESTAMPTZ, UUID, INT, BIGINT, BIGINT) TO service_role;
 
 -- Performance indexes for contributor/batch cleanup & cascade deletions
 CREATE INDEX IF NOT EXISTS idx_corpus_index_batches_published_seq
@@ -3457,7 +3463,7 @@ BEGIN
     index_status = CASE
       WHEN jsonb_array_length(v_missing_from_storage) > 0 THEN 'partial'
       WHEN v_has_drift THEN 'stale'
-      ELSE index_status
+      ELSE 'ready'
     END,
     unindexed_archives = CASE WHEN v_has_drift THEN to_jsonb(v_unindexed_batches) ELSE unindexed_archives END,
     removed_archives = CASE WHEN v_has_drift THEN to_jsonb(v_removed_batches) ELSE removed_archives END,

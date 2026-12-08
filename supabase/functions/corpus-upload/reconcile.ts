@@ -1,11 +1,11 @@
-import { screenV21Archive, sha256Hex, type ScreenedArchive } from './static_worker.ts';
+import { readZipMembers, screenV21Archive, sha256Hex, type ScreenedArchive } from './static_worker.ts';
 
 export const DEFAULT_RECONCILE_LIMIT = 1;
 export const MAX_RECONCILE_LIMIT = 5;
-export const DEFAULT_RECONCILE_BUDGET_MS = 6_000;
-export const MAX_RECONCILE_BUDGET_MS = 8_000;
-export const DEFAULT_PER_ITEM_BUDGET_MS = 2_500;
-export const MAX_PER_ITEM_BUDGET_MS = 5_000;
+export const DEFAULT_RECONCILE_BUDGET_MS = 15_000;
+export const MAX_RECONCILE_BUDGET_MS = 30_000;
+export const DEFAULT_PER_ITEM_BUDGET_MS = 4_500;
+export const MAX_PER_ITEM_BUDGET_MS = 12_000;
 export const DEFAULT_MAX_RECONCILE_ITEM_BYTES = 4 << 20; // 4 MiB safety ceiling per reconcile item
 
 export interface ReconcileUploadRow {
@@ -36,6 +36,8 @@ export interface ReconcileOptions {
   budgetMs?: number;
   perItemBudgetMs?: number;
   maxItemBytes?: number;
+  concurrency?: number;
+  allowLegacyBaseline?: boolean;
   now?: () => number;
   screenFn?: (rawBytes: Uint8Array) => Promise<ScreenedArchive>;
 }
@@ -198,6 +200,8 @@ export async function runBoundedReconcile(
     `[reconcile] start batch=${batch.length} limit=${limit} total_unindexed_before=${params.totalUnindexedBefore} budget_ms=${budgetMs} per_item_ms=${perItemBudgetMs}`
   );
 
+  const concurrency = Math.max(1, Math.min(Math.trunc(options.concurrency ?? 1), Math.max(batch.length, 1)));
+
   let timedOutEarly = false;
   let processedCount = 0;
   let reconciledCount = 0;
@@ -206,13 +210,7 @@ export async function runBoundedReconcile(
   const deferred: ReconcileItemIssue[] = [];
   const errors: ReconcileItemIssue[] = [];
 
-  for (const up of batch) {
-    const elapsedBefore = now() - startedAt;
-    if (processedCount > 0 && elapsedBefore >= budgetMs) {
-      timedOutEarly = true;
-      break;
-    }
-
+  const processOne = async (up: ReconcileUploadRow) => {
     processedCount += 1;
     lastProcessed = up;
 
@@ -223,7 +221,7 @@ export async function runBoundedReconcile(
         corpus_seq: up.corpus_seq,
         reason: `Deferred: archive size (${up.file_size_bytes} bytes) exceeds ${maxItemBytes} bytes reconcile limit`,
       });
-      continue;
+      return;
     }
 
     const remainingHandlerMs = Math.max(budgetMs - (now() - startedAt), 1);
@@ -248,14 +246,28 @@ export async function runBoundedReconcile(
             return { kind: 'error' as const, reason: 'Storage digest mismatch' };
           }
 
-          const screened = await screenFn(rawBytes);
-          const commitRes = await params.adapter.commitBaseline({
-            batch_id: screened.batch_id,
+          let screened: ScreenedArchive | null = null;
+          let fallbackReason: string | null = null;
+          try {
+            screened = await screenFn(rawBytes);
+          } catch (screenErr) {
+            if (!options.allowLegacyBaseline) {
+              throw screenErr;
+            }
+            fallbackReason = screenErr instanceof Error ? screenErr.message : 'Legacy screening fallback';
+          }
+
+          const buildBaselinePayload = (
+            s: ScreenedArchive | null,
+            overrideNoCases = false,
+            note = ''
+          ): Record<string, unknown> => ({
+            batch_id: overrideNoCases || !s ? up.batch_id : s.batch_id,
             upload_batch_uuid: up.batch_id,
             published_corpus_seq: up.corpus_seq,
-            source_sha256: screened.source_sha256,
-            candidate_sha256: screened.candidate_sha256,
-            projection_hash: screened.projection_hash,
+            source_sha256: verifiedSha,
+            candidate_sha256: verifiedSha,
+            projection_hash: overrideNoCases || !s ? verifiedSha : s.projection_hash,
             mode: 'baseline',
             uploaded_by: up.uploaded_by,
             original_filename: up.original_filename,
@@ -265,12 +277,49 @@ export async function runBoundedReconcile(
             original_storage_path: up.storage_path,
             candidate_storage_path: up.storage_path,
             file_size_bytes: rawBytes.length,
-            case_count: screened.case_count,
-            role_row_count: screened.role_row_count,
-            events: screened.events,
-            cases: screened.cases,
-            role_pairs: screened.role_pairs,
+            case_count: overrideNoCases || !s ? 0 : s.case_count,
+            role_row_count: overrideNoCases || !s ? 0 : s.role_row_count,
+            events:
+              overrideNoCases || !s
+                ? [{ level: 'info', code: 'legacy_baseline_indexed', message: note || fallbackReason || 'Historical archive indexed' }]
+                : s.events,
+            cases: overrideNoCases || !s ? [] : s.cases,
+            role_pairs: overrideNoCases || !s ? [] : s.role_pairs,
           });
+
+          if (!screened && options.allowLegacyBaseline) {
+            let memberCount = 0;
+            try {
+              const { members } = await readZipMembers(rawBytes, maxItemBytes);
+              memberCount = members.size;
+            } catch (zipErr) {
+              const msg = zipErr instanceof Error ? zipErr.message : '';
+              const hasZipSig = rawBytes.length >= 22 && rawBytes[0] === 0x50 && rawBytes[1] === 0x4b;
+              if (hasZipSig && msg.startsWith('Missing V21 root member')) {
+                memberCount = 1;
+              } else {
+                throw zipErr;
+              }
+            }
+            if (memberCount === 0) {
+              return { kind: 'error' as const, reason: fallbackReason || 'Empty ZIP archive' };
+            }
+            const commitRes = await params.adapter.commitBaseline(
+              buildBaselinePayload(null, true, fallbackReason || 'Legacy archive registered')
+            );
+            if (!commitRes.ok) {
+              return { kind: 'error' as const, reason: commitRes.reason || 'Failed legacy baseline commit' };
+            }
+            return { kind: 'ok' as const, idempotent: Boolean(commitRes.idempotent) };
+          }
+
+          let commitRes = await params.adapter.commitBaseline(buildBaselinePayload(screened));
+
+          if (!commitRes.ok && options.allowLegacyBaseline) {
+            commitRes = await params.adapter.commitBaseline(
+              buildBaselinePayload(screened, true, commitRes.reason || 'Historical duplicate/conflict fallback')
+            );
+          }
 
           if (!commitRes.ok) {
             return { kind: 'error' as const, reason: commitRes.reason || 'Failed baseline commit' };
@@ -302,10 +351,39 @@ export async function runBoundedReconcile(
         errors.push({ batch_id: up.batch_id, corpus_seq: up.corpus_seq, reason });
       }
     }
+  };
 
-    if (processedCount < batch.length && now() - startedAt >= budgetMs) {
-      timedOutEarly = true;
-      break;
+  if (concurrency <= 1) {
+    for (const up of batch) {
+      const elapsedBefore = now() - startedAt;
+      if (processedCount > 0 && elapsedBefore >= budgetMs) {
+        timedOutEarly = true;
+        break;
+      }
+      await processOne(up);
+      if (processedCount < batch.length && now() - startedAt >= budgetMs) {
+        timedOutEarly = true;
+        break;
+      }
+    }
+  } else {
+    let cursorIdx = 0;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursorIdx < batch.length) {
+          if (processedCount > 0 && now() - startedAt >= budgetMs) {
+            timedOutEarly = true;
+            break;
+          }
+          const idx = cursorIdx++;
+          const up = batch[idx];
+          if (!up) break;
+          await processOne(up);
+        }
+      })
+    );
+    if (batch.length > 0 && processedCount > 0) {
+      lastProcessed = batch[Math.min(processedCount - 1, batch.length - 1)];
     }
   }
 
