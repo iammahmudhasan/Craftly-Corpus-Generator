@@ -534,9 +534,6 @@ export const CliAccessCard: React.FC = () => {
               ADMIN ONLY
             </span>
           </h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Create scoped API keys for training notebooks, GPU workers, and CLI automation.
-          </p>
         </div>
 
         <button

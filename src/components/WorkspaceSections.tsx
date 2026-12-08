@@ -22,8 +22,6 @@ import {
   buildAttendanceSummary,
   buildPerformanceMetrics,
   getGreetingByHour,
-  TRAINING_SUB_OPTIONS,
-  type TrainingSubOption,
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from '../lib/workspaceNav';
@@ -278,8 +276,6 @@ export const TrainingSectionShell: React.FC<{
   onAdminViewModeChange,
   children,
 }) => {
-  const [activeSubOption, setActiveSubOption] = useState<TrainingSubOption>('corpus-generator');
-
   return (
     <div className="space-y-6 min-w-0">
       {/* Training Page Header */}
@@ -333,41 +329,8 @@ export const TrainingSectionShell: React.FC<{
         </div>
       </div>
 
-      {/* Extensible Sub-Options Bar (Corpus Generator active by default) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Training modules"
-          className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl border border-zinc-200 bg-[#F7F7F7]"
-        >
-          {TRAINING_SUB_OPTIONS.map((option) => {
-            const isSelected = activeSubOption === option.id;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setActiveSubOption(option.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#09090B] text-white shadow-xs'
-                    : 'text-zinc-600 hover:text-black hover:bg-white'
-                }`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <span className="text-[11px] font-medium text-zinc-400">
-          Additional training modules can be added here
-        </span>
-      </div>
-
       {/* Active Training Module Content */}
-      {activeSubOption === 'corpus-generator' && <div className="space-y-7 min-w-0">{children}</div>}
+      <div className="space-y-7 min-w-0">{children}</div>
     </div>
   );
 };

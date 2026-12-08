@@ -3884,7 +3884,7 @@ async function runTests() {
     assert.equal(cliAccessLatestSrc.includes('runQueryWithRetry'), true);
     assert.equal(
       cliAccessLatestSrc.includes('Create scoped API keys for training notebooks'),
-      true
+      false
     );
 
     const uploadsTableTimeoutSrc = fs.readFileSync(
