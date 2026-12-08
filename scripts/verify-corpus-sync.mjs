@@ -24,6 +24,11 @@ import {
   verifyZipBuffer,
 } from './craftly-corpus.mjs';
 import {
+  maskSecret,
+  resolveFunctionsBaseUrl,
+  runApiHealthCheck,
+} from './check-api-health.mjs';
+import {
   compareArchiveGroups,
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
@@ -4268,6 +4273,134 @@ async function runTests() {
     assert.equal(schemaLatestSrc.includes('list_non_canonical_storage_uploads'), true);
     assert.equal(uploadsTableLatestSrc.includes('drainRemainingSerialStorageAlignment'), true);
 
+    // -------------------------------------------------------------------------
+    // 25. API Health Check & .env Secret Masking Verification
+    // -------------------------------------------------------------------------
+    const sampleCliSecret = 'cfk_live_supersecret_key_value_987654';
+    const maskedCliSecret = maskSecret(sampleCliSecret);
+    assert.equal(maskedCliSecret.includes('supersecret'), false);
+    assert.equal(maskedCliSecret.startsWith('cfk_live'), true);
+    assert.equal(maskSecret(''), '(empty)');
+    assert.equal(
+      resolveFunctionsBaseUrl({ supabaseUrl: 'https://demo.supabase.co/' }),
+      'https://demo.supabase.co/functions/v1'
+    );
+    assert.equal(
+      resolveFunctionsBaseUrl({ corpusUrl: 'https://demo.supabase.co/functions/v1/corpus-api/' }),
+      'https://demo.supabase.co/functions/v1'
+    );
+
+    const mockEnvFile = path.join(tempRoot, 'health-test.env');
+    fs.writeFileSync(
+      mockEnvFile,
+      [
+        'VITE_SUPABASE_URL=https://demo.supabase.co',
+        'VITE_SUPABASE_ANON_KEY=anon_secret_token_should_be_masked',
+        'CRAFTLY_CLI_KEY=',
+      ].join('\n'),
+      'utf8'
+    );
+
+    const healthFetchCalls = [];
+    const mockHealthFetch = async (url, init = {}) => {
+      const u = String(url);
+      healthFetchCalls.push({ url: u, method: init.method || 'GET', auth: init.headers?.Authorization || '' });
+      if (u.endsWith('/auth/v1/settings')) {
+        return new Response(JSON.stringify({ external: {} }), { status: 200 });
+      }
+      if (u.includes('/corpus-api?action=health')) {
+        if (!init.headers?.Authorization) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+        }
+        return new Response(JSON.stringify({ ok: true, service: 'craftly-corpus-api' }), { status: 200 });
+      }
+      if (u.includes('/corpus-api?action=stats')) {
+        return new Response(
+          JSON.stringify({ total_count: 5, highest_corpus_seq: 5, queued_count: 1, completed_count: 4 }),
+          { status: 200 }
+        );
+      }
+      if (u.includes('/corpus-api?action=list')) {
+        return new Response(
+          JSON.stringify({
+            corpora: [
+              {
+                corpus_seq: 5,
+                filename: 'corpus_000005.zip',
+                storage_path: 'u1/corpus_000005.zip',
+              },
+            ],
+            total_count: 1,
+            has_more: false,
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.includes('/corpus-api?action=get&seq=5')) {
+        return new Response(JSON.stringify({ download_url: 'https://storage.local/signed/corpus_000005.zip' }), {
+          status: 200,
+        });
+      }
+      if (u === 'https://storage.local/signed/corpus_000005.zip') {
+        return new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), { status: 206 });
+      }
+      if (u.includes('/corpus-api?action=training_queue') || u.includes('/corpus-api?action=quality_queue')) {
+        return new Response(JSON.stringify({ corpora: [], total_count: 0, has_more: false }), { status: 200 });
+      }
+      if (u.includes('/corpus-cli?action=latest')) {
+        return new Response(JSON.stringify({ corpus_seq: 5, filename: 'corpus_000005.zip' }), { status: 200 });
+      }
+      if (u.endsWith('/corpus-upload')) {
+        return new Response(JSON.stringify({ code: 'generation_plan', training_authorized: false }), {
+          status: 200,
+        });
+      }
+      if (u.includes('/corpus-upload?action=contributors')) {
+        return new Response(JSON.stringify({ contributors: [{ id: 'u1' }] }), { status: 200 });
+      }
+      if (u.includes('/corpus-upload?action=align_serial_storage')) {
+        return new Response(JSON.stringify({ dry_run: true, pending_count: 0, has_more: false }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Unhandled mock URL' }), { status: 404 });
+    };
+
+    const unconfiguredReport = await runApiHealthCheck({
+      env: {},
+      envPath: mockEnvFile,
+      fetchImpl: mockHealthFetch,
+    });
+    assert.equal(unconfiguredReport.ready_for_authenticated_checks, false);
+    assert.equal(unconfiguredReport.ok, true);
+    assert.equal(unconfiguredReport.warnings.length, 1);
+
+    fs.writeFileSync(
+      mockEnvFile,
+      [
+        'VITE_SUPABASE_URL=https://demo.supabase.co',
+        'VITE_SUPABASE_ANON_KEY=anon_secret_token_should_be_masked',
+        `CRAFTLY_CLI_KEY=${sampleCliSecret}`,
+      ].join('\n'),
+      'utf8'
+    );
+    const fullHealthReport = await runApiHealthCheck({
+      env: {},
+      envPath: mockEnvFile,
+      fetchImpl: mockHealthFetch,
+    });
+    assert.equal(fullHealthReport.ready_for_authenticated_checks, true);
+    assert.equal(fullHealthReport.ok, true);
+    assert.equal(fullHealthReport.warnings.length, 0);
+    assert.equal(fullHealthReport.checks.length, 12);
+    const serializedHealth = JSON.stringify(fullHealthReport);
+    assert.equal(serializedHealth.includes(sampleCliSecret), false);
+    assert.equal(serializedHealth.includes('anon_secret_token_should_be_masked'), false);
+    assert.equal(
+      healthFetchCalls.some((c) => c.url.includes('/corpus-upload?action=align_serial_storage') && c.method === 'POST'),
+      true
+    );
+
     console.log(
       JSON.stringify(
         {
@@ -4307,6 +4440,7 @@ async function runTests() {
           canonical_serial_storage_naming_verified: true,
           admin_global_and_contributor_serial_views_verified: true,
           gapless_serial_compaction_verified: true,
+          api_health_check_and_env_masking_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

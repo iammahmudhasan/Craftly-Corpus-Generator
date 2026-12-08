@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test:sync": "node scripts/verify-corpus-sync.mjs",
-    "test:gate": "node scripts/verify-static-upload-gate.mjs"
+    "test:gate": "node scripts/verify-static-upload-gate.mjs",
+    "check:api": "node scripts/check-api-health.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.1",
