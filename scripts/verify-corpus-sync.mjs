@@ -4144,17 +4144,12 @@ async function runTests() {
       path.resolve(process.cwd(), 'supabase/migrations/20261208150000_global_admin_and_contributor_serials.sql'),
       'utf8'
     );
-    const cliAccessCardSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
-      'utf8'
-    );
     assert.equal(globalContribMigrationSql.includes('WHEN length(p_seq::text) >= 6'), true);
     assert.equal(globalContribMigrationSql.includes('contributor_seq BIGINT'), true);
     assert.equal(globalContribMigrationSql.includes('mine_serials AS ('), true);
     assert.equal(schemaLatestSrc.includes('WHEN length(p_seq::text) >= 6'), true);
     assert.equal(schemaLatestSrc.includes('contributor_seq BIGINT'), true);
     assert.equal(uploadsTableLatestSrc.includes('resolveArchiveDisplayInfo'), true);
-    assert.equal(cliAccessCardSrc.includes('backfill_serial_storage'), true);
 
     console.log(
       JSON.stringify(

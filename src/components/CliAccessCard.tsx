@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl } from '../lib/supabase';
 import { buildTrainingGuideSnippets } from '../lib/agentGuides';
@@ -21,19 +21,13 @@ import {
   ChevronRight,
   Globe,
   Lock,
-  FolderSync,
 } from 'lucide-react';
 
 async function postCliKeysAction<T extends Record<string, unknown>>(
   uploadBaseUrl: string,
-  action:
-    | 'cli_keys_create'
-    | 'cli_keys_copy'
-    | 'cli_keys_revoke'
-    | 'cli_keys_delete'
-    | 'backfill_serial_storage',
+  action: 'cli_keys_create' | 'cli_keys_copy' | 'cli_keys_revoke' | 'cli_keys_delete',
   body: Record<string, unknown>,
-  options: { retries?: number; fallbackError: string; timeoutMs?: number }
+  options: { retries?: number; fallbackError: string }
 ): Promise<T> {
   const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
   const accessToken = sessionData?.session?.access_token;
@@ -51,7 +45,7 @@ async function postCliKeysAction<T extends Record<string, unknown>>(
       },
       body: JSON.stringify(body),
     },
-    { retries: options.retries ?? 2, timeoutMs: options.timeoutMs }
+    { retries: options.retries ?? 2 }
   );
   const payload = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
@@ -80,19 +74,6 @@ export const CliAccessCard: React.FC = () => {
   const [showModalGuide, setShowModalGuide] = useState(false);
   const [showRestApiGuide, setShowRestApiGuide] = useState(false);
   const [showReferenceGuide, setShowReferenceGuide] = useState(false);
-  const [showSerialAlignTool, setShowSerialAlignTool] = useState(false);
-  const [serialBackfillRunning, setSerialBackfillRunning] = useState(false);
-  const [serialDryRunRunning, setSerialDryRunRunning] = useState(false);
-  const [serialBackfillStatus, setSerialBackfillStatus] = useState<{
-    totalPublished: number;
-    remaining: number;
-    renamedTotal: number;
-    failedTotal: number;
-    done: boolean;
-    message?: string;
-    samples?: { corpus_seq: number | null; previous_storage_path?: string; storage_path?: string }[];
-  } | null>(null);
-  const serialBackfillAbortRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const baseSupabaseOrigin = (supabaseUrl || 'https://your-project-id.supabase.co').replace(/\/+$/, '');
@@ -429,110 +410,6 @@ export const CliAccessCard: React.FC = () => {
   };
 
   const activeCount = keys.filter((k) => k.is_active).length;
-
-  const handleRunSerialDryRun = async () => {
-    if (!isAdmin || serialDryRunRunning || serialBackfillRunning) return;
-    setSerialDryRunRunning(true);
-    setErrorMessage(null);
-    try {
-      const res = await postCliKeysAction<{
-        total_published?: number;
-        total_non_canonical_before?: number;
-        remaining_non_canonical?: number;
-        done?: boolean;
-        results?: { corpus_seq: number | null; previous_storage_path?: string; storage_path?: string }[];
-      }>(
-        uploadBaseUrl,
-        'backfill_serial_storage',
-        { dry_run: true, limit: 10 },
-        { retries: 1, timeoutMs: 30000, fallbackError: 'Failed to inspect serial storage status' }
-      );
-      const totalPub = Number(res.total_published || 0);
-      const nonCanon = Number(res.total_non_canonical_before || 0);
-      setSerialBackfillStatus({
-        totalPublished: totalPub,
-        remaining: nonCanon,
-        renamedTotal: 0,
-        failedTotal: 0,
-        done: Boolean(res.done),
-        samples: Array.isArray(res.results) ? res.results.slice(0, 5) : [],
-        message:
-          nonCanon === 0
-            ? `All ${totalPub.toLocaleString()} published archives already use canonical corpus_XXXXXX.zip storage filenames.`
-            : `${nonCanon.toLocaleString()} of ${totalPub.toLocaleString()} published archives are queued for serial storage alignment.`,
-      });
-    } catch (err) {
-      setErrorMessage(formatNetworkAwareError(err, 'Failed to run serial storage dry-run check.'));
-    } finally {
-      setSerialDryRunRunning(false);
-    }
-  };
-
-  const handleRunSerialBackfillAll = async () => {
-    if (!isAdmin || serialBackfillRunning || serialDryRunRunning) return;
-    serialBackfillAbortRef.current = false;
-    setSerialBackfillRunning(true);
-    setErrorMessage(null);
-
-    let cumulativeRenamed = 0;
-    let cumulativeFailed = 0;
-
-    try {
-      while (!serialBackfillAbortRef.current) {
-        const res = await postCliKeysAction<{
-          total_published?: number;
-          renamed?: number;
-          failed?: number;
-          remaining_non_canonical?: number;
-          done?: boolean;
-        }>(
-          uploadBaseUrl,
-          'backfill_serial_storage',
-          { dry_run: false, limit: 100 },
-          { retries: 1, timeoutMs: 60000, fallbackError: 'Serial storage backfill batch failed' }
-        );
-
-        const batchRenamed = Number(res.renamed || 0);
-        const batchFailed = Number(res.failed || 0);
-        const totalPub = Number(res.total_published || 0);
-        const remaining = Number(res.remaining_non_canonical || 0);
-        const done = Boolean(res.done);
-
-        cumulativeRenamed += batchRenamed;
-        cumulativeFailed += batchFailed;
-
-        setSerialBackfillStatus({
-          totalPublished: totalPub,
-          remaining,
-          renamedTotal: cumulativeRenamed,
-          failedTotal: cumulativeFailed,
-          done,
-          message: done
-            ? `Completed! Renamed ${cumulativeRenamed.toLocaleString()} storage objects into canonical corpus_XXXXXX.zip filenames.`
-            : `Renamed ${cumulativeRenamed.toLocaleString()} objects (${remaining.toLocaleString()} remaining)...`,
-        });
-
-        if (done || batchFailed > 0 || batchRenamed === 0) {
-          break;
-        }
-      }
-
-      if (serialBackfillAbortRef.current) {
-        setSerialBackfillStatus((prev) =>
-          prev
-            ? {
-                ...prev,
-                message: `Paused after renaming ${cumulativeRenamed.toLocaleString()} objects (${prev.remaining.toLocaleString()} remaining). You can resume anytime.`,
-              }
-            : null
-        );
-      }
-    } catch (err) {
-      setErrorMessage(formatNetworkAwareError(err, 'Serial storage alignment interrupted.'));
-    } finally {
-      setSerialBackfillRunning(false);
-    }
-  };
 
   const renderGuideSteps = (
     items: { id: string; num: string; title: string; description: string; code: string }[]
@@ -1047,93 +924,6 @@ export const CliAccessCard: React.FC = () => {
               </p>
               {renderGuideSteps(referenceSteps)}
             </>
-          ),
-        })}
-
-        {renderCollapsibleSection({
-          title: 'Storage Serial Alignment & Historical Backfill (Admin Only)',
-          icon: <FolderSync className="w-3.5 h-3.5 text-black shrink-0" />,
-          isOpen: showSerialAlignTool,
-          onToggle: () => setShowSerialAlignTool((prev) => !prev),
-          children: (
-            <div className="space-y-3">
-              <p className="text-xs text-zinc-600">
-                Rename legacy objects in <code className="font-mono text-black">corpus-archives</code> to their immutable canonical serial filenames (<code className="font-mono text-black">&lt;user_id&gt;/corpus_XXXXXX.zip</code>) in safe batches of 100 while preserving <code className="font-mono text-black">corpus_seq</code> and original upload filenames.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleRunSerialDryRun}
-                  disabled={serialDryRunRunning || serialBackfillRunning}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50"
-                >
-                  {serialDryRunRunning ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Checking...</span>
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Check Pending (Dry Run)</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRunSerialBackfillAll}
-                  disabled={serialBackfillRunning || serialDryRunRunning}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50"
-                >
-                  {serialBackfillRunning ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                      <span>Aligning Existing Archives...</span>
-                    </>
-                  ) : (
-                    <>
-                      <FolderSync className="w-3.5 h-3.5 text-white" />
-                      <span>Align All Existing Archives</span>
-                    </>
-                  )}
-                </button>
-
-                {serialBackfillRunning && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      serialBackfillAbortRef.current = true;
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-black border border-zinc-300 hover:bg-zinc-100"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Pause</span>
-                  </button>
-                )}
-              </div>
-
-              {serialBackfillStatus && (
-                <div className="p-3 rounded-lg bg-white border border-zinc-200 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-black">{serialBackfillStatus.message}</span>
-                    <span className="font-mono text-[11px] text-zinc-600">
-                      Remaining: {serialBackfillStatus.remaining.toLocaleString()}
-                    </span>
-                  </div>
-                  {serialBackfillStatus.samples && serialBackfillStatus.samples.length > 0 && (
-                    <div className="pt-2 border-t border-zinc-100 space-y-1 font-mono text-[11px] text-zinc-600">
-                      {serialBackfillStatus.samples.map((s, idx) => (
-                        <div key={`${s.corpus_seq}-${idx}`} className="truncate">
-                          #{s.corpus_seq}: {s.previous_storage_path} &rarr; {s.storage_path}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           ),
         })}
       </div>
