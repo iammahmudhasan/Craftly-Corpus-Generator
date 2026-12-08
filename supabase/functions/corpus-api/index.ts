@@ -1170,26 +1170,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
       let backfilledSha = 0;
       const shaErrors: { batch_id: string; error: string }[] = [];
+      const targetShaRows = missingShaRows.slice(0, batchLimit);
+      const SHA_CONCURRENCY = Math.min(8, Math.max(targetShaRows.length, 1));
+      let shaCursor = 0;
 
-      for (const row of missingShaRows.slice(0, batchLimit)) {
-        const { data: blob, error: dlErr } = await supabaseAdmin.storage
-          .from('corpus-archives')
-          .download(row.storage_path);
-        if (dlErr || !blob) {
-          shaErrors.push({ batch_id: row.batch_id, error: dlErr?.message || 'Download failed' });
-          continue;
-        }
-        const computed = await sha256BytesHex(await blob.arrayBuffer());
-        const { error: saveErr } = await supabaseAdmin
-          .from('corpus_uploads')
-          .update({ sha256: computed })
-          .eq('id', row.id);
-        if (saveErr) {
-          shaErrors.push({ batch_id: row.batch_id, error: saveErr.message });
-        } else {
-          backfilledSha += 1;
-        }
-      }
+      await Promise.all(
+        Array.from({ length: SHA_CONCURRENCY }, async () => {
+          while (shaCursor < targetShaRows.length) {
+            const row = targetShaRows[shaCursor++];
+            if (!row) continue;
+            const { data: blob, error: dlErr } = await supabaseAdmin.storage
+              .from('corpus-archives')
+              .download(row.storage_path);
+            if (dlErr || !blob) {
+              shaErrors.push({ batch_id: row.batch_id, error: dlErr?.message || 'Download failed' });
+              continue;
+            }
+            const computed = await sha256BytesHex(await blob.arrayBuffer());
+            const { error: saveErr } = await supabaseAdmin
+              .from('corpus_uploads')
+              .update({ sha256: computed })
+              .eq('id', row.id);
+            if (saveErr) {
+              shaErrors.push({ batch_id: row.batch_id, error: saveErr.message });
+            } else {
+              backfilledSha += 1;
+            }
+          }
+        })
+      );
 
       return jsonResponse({
         ok: true,

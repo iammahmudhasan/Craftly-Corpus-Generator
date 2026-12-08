@@ -2022,7 +2022,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const uploadId = String(bodyParams.upload_id ?? bodyParams.uploadId ?? '').trim();
       const batchId = String(bodyParams.batch_id ?? bodyParams.batchId ?? '').trim();
       const providedSha = String(bodyParams.sha256 ?? '').trim().toLowerCase();
-      const autoDrain = bodyParams.auto_drain !== false;
+      const autoDrain = bodyParams.auto_drain === true;
       if (!uploadId && !batchId) {
         return jsonResponse({ error: 'Provide upload_id or batch_id.' }, 400);
       }

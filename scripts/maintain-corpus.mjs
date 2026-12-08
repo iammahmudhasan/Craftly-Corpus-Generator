@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { maskSecret, resolveFunctionsBaseUrl } from './check-api-health.mjs';
 import { loadEnvFile } from './craftly-corpus.mjs';
 
-async function postJson(fetchImpl, url, apiKey, body, timeoutMs = 45000) {
+async function postJson(fetchImpl, url, apiKey, body, timeoutMs = 90000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -35,8 +35,8 @@ export async function runCorpusMaintenance({
   align = true,
   sha256 = true,
   alignLimit = 100,
-  shaLimit = 50,
-  maxRounds = 120,
+  shaLimit = 20,
+  maxRounds = 150,
   dryRun = false,
   onProgress,
 } = {}) {
@@ -118,10 +118,14 @@ export async function runCorpusMaintenance({
         break;
       }
 
-      if (Number(payload.renamed || 0) === 0 && Number(payload.parked || 0) === 0) {
+      if (Number(payload.renamed || 0) === 0 && Number(payload.skipped || 0) === 0) {
         stagnantRounds += 1;
         if (stagnantRounds >= 2) {
           summary.ok = false;
+          summary.align_storage.last_error =
+            Number(payload.parked || 0) > 0
+              ? 'Alignment stalled: destination canonical path(s) blocked by existing Storage object(s).'
+              : 'Alignment stalled with 0 renamed items.';
           break;
         }
       } else {
