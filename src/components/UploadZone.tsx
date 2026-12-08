@@ -483,9 +483,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                       Authorization: `Bearer ${token}`,
                       'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({ upload_id: insertedId, batch_id: batchId }),
-                  },
-                  { retries: 2, retryDelaysMs: [250, 750], timeoutMs: 12000 }
+                  body: JSON.stringify({
+                    upload_id: insertedId,
+                    batch_id: batchId,
+                    ...(fileSha256 ? { sha256: fileSha256 } : {}),
+                  }),
+                },
+                { retries: 3, retryDelaysMs: [250, 750, 1500], timeoutMs: 15000 }
                 );
                 if (finalizeRes.ok) {
                   const finalizePayload = (await finalizeRes.json()) as {

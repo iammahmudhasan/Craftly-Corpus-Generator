@@ -906,8 +906,11 @@ function createSupabaseSerialStorageAdapter(
       const { error } = await supabaseAdmin.storage.from('corpus-archives').move(fromPath, toPath);
       if (!error) return { ok: true };
       const msg = String(error.message || 'Storage move failed');
+      const statusCode = String((error as { statusCode?: string | number }).statusCode ?? '');
       const alreadyExists =
-        msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('409');
+        statusCode === '409' ||
+        msg.toLowerCase().includes('already exists') ||
+        msg.toLowerCase().includes('409');
       return { ok: false, alreadyExists, error: msg };
     },
     async storageObjectExists(path: string): Promise<boolean> {
@@ -2018,13 +2021,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       const uploadId = String(bodyParams.upload_id ?? bodyParams.uploadId ?? '').trim();
       const batchId = String(bodyParams.batch_id ?? bodyParams.batchId ?? '').trim();
+      const providedSha = String(bodyParams.sha256 ?? '').trim().toLowerCase();
+      const autoDrain = bodyParams.auto_drain !== false;
       if (!uploadId && !batchId) {
         return jsonResponse({ error: 'Provide upload_id or batch_id.' }, 400);
       }
 
       let targetQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('id, uploaded_by, corpus_seq, storage_path, status')
+        .select('id, uploaded_by, corpus_seq, storage_path, status, sha256, file_size_bytes')
         .limit(1);
       if (uploadId) {
         if (!UUID_REGEX.test(uploadId)) {
@@ -2049,10 +2054,80 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Forbidden: you can only finalize your own upload.' }, 403);
       }
 
-      const result = await finalizeSerialStorageObject(
-        createSupabaseSerialStorageAdapter(supabaseAdmin),
-        String(targetRow.id)
-      );
+      if (!targetRow.sha256 && /^[a-f0-9]{64}$/.test(providedSha)) {
+        await supabaseAdmin
+          .from('corpus_uploads')
+          .update({ sha256: providedSha })
+          .eq('id', targetRow.id)
+          .is('sha256', null);
+      }
+
+      const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
+      let result = await finalizeSerialStorageObject(adapter, String(targetRow.id));
+
+      // Collision self-heal: if target canonical slot was occupied or drift remains, heal bounded batch automatically
+      if (!result.ok || autoDrain) {
+        if (caller.isAdmin) {
+          const healSummary = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: result.ok ? 10 : 25,
+            dryRun: false,
+            includeTrashed: false,
+          }).catch(() => null);
+          if (!result.ok) {
+            result = await finalizeSerialStorageObject(adapter, String(targetRow.id));
+          } else if (healSummary) {
+            result.auto_aligned = healSummary.renamed;
+          }
+        } else {
+          const { data: ownRows } = await supabaseAdmin
+            .from('corpus_uploads')
+            .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+            .eq('uploaded_by', caller.userId)
+            .eq('is_trashed', false)
+            .neq('status', 'failed')
+            .not('corpus_seq', 'is', null)
+            .order('corpus_seq', { ascending: false })
+            .limit(25);
+          const ownDrifted = ((ownRows ?? []) as SerialStorageTargetRow[]).filter((row) => {
+            const expected = buildCanonicalSerialStoragePath(row.uploaded_by, row.corpus_seq);
+            return Boolean(expected && row.storage_path !== expected);
+          });
+          if (ownDrifted.length > 0) {
+            await realignNonCanonicalStorageBatch(adapter, ownDrifted.slice(0, 10), {
+              dryRun: false,
+              concurrency: 4,
+            }).catch(() => null);
+            if (!result.ok) {
+              result = await finalizeSerialStorageObject(adapter, String(targetRow.id));
+            }
+          }
+        }
+      }
+
+      // Auto-populate missing SHA-256 on finalized uploads <= 10 MiB so checksums never stay null
+      const finalPath = result.storage_path || String(targetRow.storage_path || '');
+      if (
+        result.ok &&
+        !targetRow.sha256 &&
+        !/^[a-f0-9]{64}$/.test(providedSha) &&
+        finalPath &&
+        Number(targetRow.file_size_bytes || 0) <= 10 * 1024 * 1024
+      ) {
+        try {
+          const { data: blob } = await supabaseAdmin.storage.from('corpus-archives').download(finalPath);
+          if (blob) {
+            const digest = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
+            await supabaseAdmin
+              .from('corpus_uploads')
+              .update({ sha256: digest })
+              .eq('id', targetRow.id)
+              .is('sha256', null);
+          }
+        } catch {
+          // Non-fatal: backfill endpoint can fill missed hashes later
+        }
+      }
+
       if (!result.ok) {
         return jsonResponse(result, 500);
       }

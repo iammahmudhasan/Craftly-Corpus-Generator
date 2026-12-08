@@ -213,7 +213,7 @@ function renderStatusBadge(
 
 async function drainRemainingSerialStorageAlignment(accessToken: string): Promise<void> {
   if (!supabaseUrl || !accessToken) return;
-  for (let pass = 0; pass < 40; pass += 1) {
+  for (let pass = 0; pass < 80; pass += 1) {
     try {
       const res = await fetchWithNetworkRetry(
         `${supabaseUrl}/functions/v1/corpus-upload?action=align_serial_storage`,
@@ -232,13 +232,14 @@ async function drainRemainingSerialStorageAlignment(accessToken: string): Promis
         done?: boolean;
         remaining_non_canonical?: number;
         renamed?: number;
+        parked?: number;
         failed?: number;
       };
       if (
         payload.done ||
         Number(payload.remaining_non_canonical || 0) <= 0 ||
         Number(payload.failed || 0) > 0 ||
-        Number(payload.renamed || 0) === 0
+        (Number(payload.renamed || 0) === 0 && Number(payload.parked || 0) === 0)
       ) {
         break;
       }
@@ -1460,6 +1461,25 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const handleManualRefresh = useCallback(() => {
     void fetchUploadsCore(true);
   }, [fetchUploadsCore]);
+
+  const autoAlignCheckedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!canManageTraining || loading || effectiveViewScope !== 'active' || uploads.length === 0) {
+      return;
+    }
+    const token = accessTokenRef.current;
+    if (!token || autoAlignCheckedRef.current === currentUserId) return;
+    const hasDriftedRow = uploads.some((row) => {
+      if (row.is_trashed || row.status === 'failed' || !row.corpus_seq || row.corpus_seq < 1) {
+        return false;
+      }
+      const expectedSuffix = `/corpus_${String(row.corpus_seq).padStart(6, '0')}.zip`;
+      return !String(row.storage_path || '').endsWith(expectedSuffix);
+    });
+    if (!hasDriftedRow) return;
+    autoAlignCheckedRef.current = currentUserId || 'admin';
+    void drainRemainingSerialStorageAlignment(token).then(() => fetchUploadsCore(true));
+  }, [canManageTraining, currentUserId, effectiveViewScope, fetchUploadsCore, loading, uploads]);
 
   useEffect(() => {
     fetchUploads();

@@ -34,6 +34,7 @@ export interface FinalizeSerialStorageResult {
   filename: string | null;
   previous_storage_path?: string;
   storage_path?: string;
+  auto_aligned?: number;
   error?: string;
 }
 

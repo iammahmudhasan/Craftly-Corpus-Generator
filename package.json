@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test:sync": "node scripts/verify-corpus-sync.mjs",
     "test:gate": "node scripts/verify-static-upload-gate.mjs",
-    "check:api": "node scripts/check-api-health.mjs"
+    "check:api": "node scripts/check-api-health.mjs",
+    "maintain:corpus": "node scripts/maintain-corpus.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.1",

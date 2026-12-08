@@ -28,6 +28,7 @@ import {
   resolveFunctionsBaseUrl,
   runApiHealthCheck,
 } from './check-api-health.mjs';
+import { runCorpusMaintenance } from './maintain-corpus.mjs';
 import {
   compareArchiveGroups,
   inspectArchiveBytes,
@@ -4410,6 +4411,110 @@ async function runTests() {
       true
     );
 
+    // -------------------------------------------------------------------------
+    // 26. Automated Maintenance Runner & Self-Healing Drain Verification
+    // -------------------------------------------------------------------------
+    let alignRound = 0;
+    let backfillRound = 0;
+    const mockMaintainFetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.includes('/corpus-upload?action=align_serial_storage')) {
+        const body = init.body ? JSON.parse(String(init.body)) : {};
+        if (body.dry_run) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              dry_run: true,
+              renamed: 2,
+              parked: 0,
+              skipped: 0,
+              failed: 0,
+              remaining_non_canonical: 2,
+              done: false,
+            }),
+            { status: 200 }
+          );
+        }
+        alignRound += 1;
+        if (alignRound === 1) {
+          // Simulate collision pass where items park cleanly and must continue
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              dry_run: false,
+              renamed: 0,
+              parked: 2,
+              skipped: 0,
+              failed: 0,
+              remaining_non_canonical: 2,
+              done: false,
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            dry_run: false,
+            renamed: 2,
+            parked: 0,
+            skipped: 0,
+            failed: 0,
+            remaining_non_canonical: 0,
+            done: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.includes('/corpus-api?action=stats')) {
+        return new Response(JSON.stringify({ total_count: 2, missing_sha256_count: 3 }), { status: 200 });
+      }
+      if (u.includes('/corpus-api?action=backfill')) {
+        backfillRound += 1;
+        if (backfillRound === 1) {
+          return new Response(
+            JSON.stringify({ ok: true, backfilled_sha256: 2, remaining_sha256: 1, errors: [] }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({ ok: true, backfilled_sha256: 1, remaining_sha256: 0, errors: [] }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Unexpected URL' }), { status: 404 });
+    };
+
+    const dryMaintain = await runCorpusMaintenance({
+      env: { VITE_SUPABASE_URL: 'https://demo.supabase.co', CRAFTLY_CLI_KEY: sampleCliSecret },
+      fetchImpl: mockMaintainFetch,
+      dryRun: true,
+    });
+    assert.equal(dryMaintain.ok, true);
+    assert.equal(dryMaintain.align_storage.remaining_non_canonical, 2);
+    assert.equal(dryMaintain.backfill_sha256.remaining_sha256, 3);
+    assert.equal(JSON.stringify(dryMaintain).includes(sampleCliSecret), false);
+
+    const fullMaintain = await runCorpusMaintenance({
+      env: { VITE_SUPABASE_URL: 'https://demo.supabase.co', CRAFTLY_CLI_KEY: sampleCliSecret },
+      fetchImpl: mockMaintainFetch,
+      dryRun: false,
+    });
+    assert.equal(fullMaintain.ok, true);
+    assert.equal(fullMaintain.align_storage.rounds, 2);
+    assert.equal(fullMaintain.align_storage.parked, 2);
+    assert.equal(fullMaintain.align_storage.renamed, 2);
+    assert.equal(fullMaintain.align_storage.done, true);
+    assert.equal(fullMaintain.backfill_sha256.rounds, 2);
+    assert.equal(fullMaintain.backfill_sha256.backfilled, 3);
+    assert.equal(fullMaintain.backfill_sha256.remaining_sha256, 0);
+    assert.equal(fullMaintain.backfill_sha256.done, true);
+    const latestUploadFnSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
+      'utf8'
+    );
+    assert.equal(latestUploadFnSrc.includes('auto_drain'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -4450,6 +4555,7 @@ async function runTests() {
           admin_global_and_contributor_serial_views_verified: true,
           gapless_serial_compaction_verified: true,
           api_health_check_and_env_masking_verified: true,
+          auto_rename_and_maintenance_runner_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
