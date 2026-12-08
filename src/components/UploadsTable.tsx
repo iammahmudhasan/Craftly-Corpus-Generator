@@ -3341,17 +3341,22 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 {filteredTotal.toLocaleString()} {filteredTotal === 1 ? 'archive' : 'archives'}
               </span>
             </div>
-            <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">
-              {effectiveViewScope === 'trash'
-                ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
-                : canManageTraining && effectiveViewScope === 'quality_check'
-                  ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API. Send audited archives directly to Training or Move to Active.'
-                  : canManageTraining && effectiveViewScope === 'training'
-                    ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
-                    : canManageTraining
-                      ? 'Showing incoming active contributor uploads. Send selected archives to Quality Check, Training, or Trash.'
-                      : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.'}
-            </p>
+            {(() => {
+              const headerSubtitle =
+                effectiveViewScope === 'trash'
+                  ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
+                  : canManageTraining && effectiveViewScope === 'quality_check'
+                    ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API. Send audited archives directly to Training or Move to Active.'
+                    : canManageTraining && effectiveViewScope === 'training'
+                      ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
+                      : canManageTraining
+                        ? null
+                        : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.';
+
+              return headerSubtitle ? (
+                <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">{headerSubtitle}</p>
+              ) : null;
+            })()}
           </div>
 
           {/* Primary Actions: Refresh, Admin Scope Tabs, Download All */}
