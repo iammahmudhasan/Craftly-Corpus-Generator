@@ -341,10 +341,10 @@ export const TrainingSectionShell: React.FC<{
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
         <div>
           <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black">
-            Training Workspace
+            Data Generation
           </h1>
           <p className="mt-1 text-[13px] text-zinc-500">
-            Select a training module below to prepare datasets, generate corpus archives, and monitor training queues.
+            Prepare datasets, generate corpus archives, and monitor training queues.
           </p>
         </div>
 
