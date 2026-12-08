@@ -4963,6 +4963,121 @@ async function runTests() {
       assert.equal(pbSqlDoc.includes("'department-playbooks'"), true);
     }
 
+    // -------------------------------------------------------------------------
+    // 30. Live Bug Reports, Feature Requests & Realtime Sync Verification
+    // -------------------------------------------------------------------------
+    const feedbackBundle = path.join(tempRoot, 'workspaceFeedback.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceFeedback.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: feedbackBundle,
+    });
+    const feedbackMod = await import(pathToFileURL(feedbackBundle).href);
+
+    assert.deepEqual(
+      feedbackMod.FEEDBACK_KIND_OPTIONS.map((k) => k.label),
+      ['Bug Report', 'Feature Request']
+    );
+    assert.equal(
+      feedbackMod.getFeedbackKindMeta('bug_report').emptyPrompt,
+      'Choose a bug report to review its status.'
+    );
+    assert.equal(
+      feedbackMod.getFeedbackKindMeta('feature_request').emptyPrompt,
+      'Choose a feature request to review its status.'
+    );
+
+    const shortErr = feedbackMod.validateFeedbackDraft({ title: 'ab', description: '' });
+    assert.equal(shortErr.ok, false);
+    const validDraft = feedbackMod.validateFeedbackDraft({
+      title: '  Sidebar active indicator lag  ',
+      description: 'Observed on mobile toggle.',
+    });
+    assert.equal(validDraft.ok, true);
+    assert.equal(validDraft.title, 'Sidebar active indicator lag');
+
+    let fbList = [];
+    const fb1 = {
+      id: 'fb-1',
+      kind: 'bug_report',
+      title: 'Position revoke confirmation missing',
+      description: 'Needs confirmation dialog.',
+      priority: 'high',
+      status: 'open',
+      admin_note: null,
+      department_id: 'operations',
+      submitted_by: 'user-1',
+      submitter_name: 'Mahmud Hasan',
+      submitter_role_title: 'Chief Operational Officer',
+      reviewed_by: null,
+      reviewed_at: null,
+      created_at: '2026-12-09T00:10:00.000Z',
+      updated_at: '2026-12-09T00:10:00.000Z',
+    };
+    const fb2 = {
+      ...fb1,
+      id: 'fb-2',
+      kind: 'feature_request',
+      title: 'Export training CSV summary',
+      priority: 'medium',
+      created_at: '2026-12-09T00:20:00.000Z',
+      updated_at: '2026-12-09T00:20:00.000Z',
+    };
+
+    fbList = feedbackMod.applyFeedbackRealtimeEvent(fbList, {
+      eventType: 'INSERT',
+      newRow: fb1,
+    });
+    fbList = feedbackMod.applyFeedbackRealtimeEvent(fbList, {
+      eventType: 'INSERT',
+      newRow: fb2,
+    });
+    // Duplicate INSERT idempotency
+    fbList = feedbackMod.applyFeedbackRealtimeEvent(fbList, {
+      eventType: 'INSERT',
+      newRow: fb2,
+    });
+    assert.equal(fbList.length, 2);
+    assert.equal(fbList[0].id, 'fb-2');
+
+    fbList = feedbackMod.applyFeedbackRealtimeEvent(fbList, {
+      eventType: 'UPDATE',
+      newRow: {
+        ...fb1,
+        status: 'resolved',
+        admin_note: 'Fixed in release.',
+        updated_at: '2026-12-09T00:30:00.000Z',
+      },
+    });
+    const updatedFb1 = fbList.find((i) => i.id === 'fb-1');
+    assert.equal(updatedFb1.status, 'resolved');
+    assert.equal(updatedFb1.admin_note, 'Fixed in release.');
+
+    fbList = feedbackMod.applyFeedbackRealtimeEvent(fbList, {
+      eventType: 'DELETE',
+      oldRow: { id: 'fb-2' },
+    });
+    assert.equal(fbList.length, 1);
+    assert.equal(fbList[0].id, 'fb-1');
+
+    assert.equal(sectionsSrc.includes('FEEDBACK'), true);
+    assert.equal(sectionsSrc.includes('Bug reports and feature requests.'), true);
+    assert.equal(sectionsSrc.includes('workspace_feedback_realtime'), true);
+    assert.equal(sectionsSrc.includes('postgres_changes'), true);
+
+    const feedbackMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209030000_workspace_feedback_realtime.sql'),
+      'utf8'
+    );
+    for (const fbSqlDoc of [latestSchemaWithDepts, feedbackMigrationSrc]) {
+      assert.equal(fbSqlDoc.includes('public.workspace_feedback'), true);
+      assert.equal(fbSqlDoc.includes('REPLICA IDENTITY FULL'), true);
+      assert.equal(fbSqlDoc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.workspace_feedback'), true);
+      assert.equal(fbSqlDoc.includes('(select auth.uid()) = submitted_by'), true);
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -5008,6 +5123,7 @@ async function runTests() {
           bw_sidebar_workspace_verified: true,
           departments_and_ceo_access_verified: true,
           department_analytics_and_playbook_verified: true,
+          live_feedback_and_realtime_sync_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

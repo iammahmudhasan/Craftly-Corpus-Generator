@@ -12,10 +12,12 @@ import {
   Headphones,
   Lock,
   MessageSquare,
+  Plus,
   Search,
   Send,
   Settings,
   Terminal,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -35,6 +37,7 @@ import {
   buildDepartmentPlaybookView,
   buildDepartmentResourcesForView,
   getDepartmentDefinition,
+  normalizeDepartmentId,
   resolveDepartmentAccess,
   type DepartmentId,
   type DepartmentResourceItem,
@@ -42,6 +45,23 @@ import {
   type LiveDepartmentMemberRow,
   type LiveDepartmentPlaybookRow,
 } from '../lib/workspaceDepartments';
+import {
+  applyFeedbackRealtimeEvent,
+  FEEDBACK_KIND_OPTIONS,
+  FEEDBACK_PRIORITY_OPTIONS,
+  FEEDBACK_STATUS_OPTIONS,
+  formatFeedbackStatusLabel,
+  getFeedbackKindMeta,
+  getFeedbackStatusBadgeClass,
+  readFeedbackCache,
+  sortFeedbackNewestFirst,
+  validateFeedbackDraft,
+  writeFeedbackCache,
+  type FeedbackKind,
+  type FeedbackPriority,
+  type FeedbackStatus,
+  type WorkspaceFeedbackItem,
+} from '../lib/workspaceFeedback';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { UserProfile } from '../types/database';
 
@@ -1773,116 +1793,674 @@ export const AgentSection: React.FC<{
   );
 };
 
-interface FeedbackNote {
-  id: string;
-  category: string;
-  message: string;
-  createdAt: string;
-}
+export const FeedbackSection: React.FC<WorkspaceSectionSharedProps> = ({
+  isAdmin,
+  displayName,
+  roleTitle,
+  userId,
+  profile,
+}) => {
+  const access = useMemo(
+    () =>
+      resolveDepartmentAccess({
+        profile,
+        isAdmin,
+        displayName,
+      }),
+    [profile, isAdmin, displayName]
+  );
+  const canTriage = isAdmin || access.isCeo;
 
-export const FeedbackSection: React.FC = () => {
-  const categories = ['Workspace UI', 'Corpus Generator', 'Training Pipeline', 'Support'];
-  const [category, setCategory] = useState<string>(categories[0]);
-  const [message, setMessage] = useState('');
-  const [submittedNotes, setSubmittedNotes] = useState<FeedbackNote[]>([]);
+  const [items, setItems] = useState<WorkspaceFeedbackItem[]>(() => readFeedbackCache());
+  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [activeKind, setActiveKind] = useState<FeedbackKind>('bug_report');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = message.trim();
-    if (!trimmed) return;
-    setSubmittedNotes((prev) => [
-      {
-        id: `fb-${Date.now()}`,
-        category,
-        message: trimmed,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-      ...prev,
-    ]);
-    setMessage('');
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftDescription, setDraftDescription] = useState('');
+  const [draftPriority, setDraftPriority] = useState<FeedbackPriority>('medium');
+  const [submitting, setSubmitting] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [adminNoteDraft, setAdminNoteDraft] = useState('');
+  const [tableUnavailable, setTableUnavailable] = useState(false);
+
+  const isMissingTableError = (err: unknown): boolean => {
+    if (!err || typeof err !== 'object') return false;
+    const code = String((err as { code?: unknown }).code || '').trim();
+    const msg = String((err as { message?: unknown }).message || '').toLowerCase();
+    return (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      (msg.includes('workspace_feedback') && msg.includes('does not exist'))
+    );
   };
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || !userId) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+
+    const loadFeedback = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('workspace_feedback')
+          .select(
+            'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_by, reviewed_at, created_at, updated_at'
+          )
+          .order('created_at', { ascending: false })
+          .limit(200);
+
+        if (cancelled) return;
+        if (error) {
+          if (isMissingTableError(error)) {
+            setTableUnavailable(true);
+          }
+          return;
+        }
+
+        const fetched = sortFeedbackNewestFirst((data ?? []) as WorkspaceFeedbackItem[]);
+        setItems(fetched);
+        writeFeedbackCache(fetched);
+        setTableUnavailable(false);
+      } catch {
+        // Retain cached view on transient network error
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void loadFeedback();
+
+    const channel = supabase
+      .channel('workspace_feedback_realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'workspace_feedback' },
+        (payload) => {
+          const eventType = payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE';
+          setItems((prev) => {
+            const next = applyFeedbackRealtimeEvent(prev, {
+              eventType,
+              newRow: (payload.new ?? null) as WorkspaceFeedbackItem | null,
+              oldRow: (payload.old ?? null) as { id?: string | null } | null,
+            });
+            writeFeedbackCache(next);
+            return next;
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [userId]);
+
+  const kindMeta = useMemo(() => getFeedbackKindMeta(activeKind), [activeKind]);
+
+  const filteredItems = useMemo(
+    () => items.filter((item) => item.kind === activeKind),
+    [items, activeKind]
+  );
+
+  const selectedItem = useMemo(
+    () => filteredItems.find((item) => item.id === selectedId) ?? null,
+    [filteredItems, selectedId]
+  );
+
+  useEffect(() => {
+    setAdminNoteDraft(selectedItem?.admin_note || '');
+  }, [selectedItem?.id, selectedItem?.admin_note]);
+
+  const handleSwitchKind = (kind: FeedbackKind) => {
+    setActiveKind(kind);
+    setSelectedId(null);
+    setIsCreating(false);
+    setFeedbackError(null);
+  };
+
+  const handleOpenCreate = () => {
+    setIsCreating(true);
+    setSelectedId(null);
+    setDraftTitle('');
+    setDraftDescription('');
+    setDraftPriority('medium');
+    setFeedbackError(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    const validation = validateFeedbackDraft({
+      title: draftTitle,
+      description: draftDescription,
+    });
+    if (!validation.ok) {
+      setFeedbackError(validation.error);
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedbackError(null);
+
+    const nowIso = new Date().toISOString();
+    const departmentId = normalizeDepartmentId(profile?.department);
+    const localId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `fb-${Date.now()}`;
+
+    const optimisticRecord: WorkspaceFeedbackItem = {
+      id: localId,
+      kind: activeKind,
+      title: validation.title,
+      description: validation.description,
+      priority: draftPriority,
+      status: 'open',
+      admin_note: null,
+      department_id: departmentId,
+      submitted_by: userId || 'local-user',
+      submitter_name: displayName,
+      submitter_role_title: roleTitle,
+      reviewed_by: null,
+      reviewed_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    try {
+      let persisted = optimisticRecord;
+      if (isSupabaseConfigured && userId && !tableUnavailable) {
+        const { data: insertedRow, error } = await supabase
+          .from('workspace_feedback')
+          .insert({
+            kind: activeKind,
+            title: validation.title,
+            description: validation.description,
+            priority: draftPriority,
+            department_id: departmentId,
+            submitted_by: userId,
+            submitter_name: displayName,
+            submitter_role_title: roleTitle,
+          })
+          .select(
+            'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_by, reviewed_at, created_at, updated_at'
+          )
+          .single();
+
+        if (error) {
+          if (!isMissingTableError(error)) {
+            throw new Error(error.message);
+          }
+          setTableUnavailable(true);
+        } else if (insertedRow) {
+          persisted = insertedRow as WorkspaceFeedbackItem;
+        }
+      }
+
+      setItems((prev) => {
+        const next = applyFeedbackRealtimeEvent(prev, {
+          eventType: 'INSERT',
+          newRow: persisted,
+        });
+        writeFeedbackCache(next);
+        return next;
+      });
+      setDraftTitle('');
+      setDraftDescription('');
+      setIsCreating(false);
+      setSelectedId(persisted.id);
+    } catch (err) {
+      setFeedbackError(
+        err instanceof Error ? err.message : 'Unable to submit feedback right now.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateStatus = async (
+    targetItem: WorkspaceFeedbackItem,
+    nextStatus: FeedbackStatus,
+    nextNote?: string
+  ) => {
+    if (!canTriage || updatingStatus) return;
+    setUpdatingStatus(true);
+    setFeedbackError(null);
+
+    const resolvedNote =
+      typeof nextNote === 'string' ? (nextNote.trim() || null) : targetItem.admin_note;
+    const nowIso = new Date().toISOString();
+
+    try {
+      let updatedRecord: WorkspaceFeedbackItem = {
+        ...targetItem,
+        status: nextStatus,
+        admin_note: resolvedNote,
+        reviewed_by: userId || targetItem.reviewed_by,
+        reviewed_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      if (isSupabaseConfigured && userId && !tableUnavailable) {
+        const { data: dbUpdated, error } = await supabase
+          .from('workspace_feedback')
+          .update({
+            status: nextStatus,
+            admin_note: resolvedNote,
+            reviewed_by: userId,
+            reviewed_at: nowIso,
+          })
+          .eq('id', targetItem.id)
+          .select(
+            'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_by, reviewed_at, created_at, updated_at'
+          )
+          .single();
+
+        if (error) {
+          if (!isMissingTableError(error)) {
+            throw new Error(error.message);
+          }
+          setTableUnavailable(true);
+        } else if (dbUpdated) {
+          updatedRecord = dbUpdated as WorkspaceFeedbackItem;
+        }
+      }
+
+      setItems((prev) => {
+        const next = applyFeedbackRealtimeEvent(prev, {
+          eventType: 'UPDATE',
+          newRow: updatedRecord,
+        });
+        writeFeedbackCache(next);
+        return next;
+      });
+    } catch (err) {
+      setFeedbackError(
+        err instanceof Error ? err.message : 'Unable to update feedback status.'
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleDeleteItem = async (targetItem: WorkspaceFeedbackItem) => {
+    const canDelete =
+      canTriage || (Boolean(userId && targetItem.submitted_by === userId) && targetItem.status === 'open');
+    if (!canDelete || updatingStatus) return;
+
+    setUpdatingStatus(true);
+    setFeedbackError(null);
+    try {
+      if (isSupabaseConfigured && userId && !tableUnavailable) {
+        const { error } = await supabase
+          .from('workspace_feedback')
+          .delete()
+          .eq('id', targetItem.id);
+        if (error && !isMissingTableError(error)) {
+          throw new Error(error.message);
+        }
+      }
+
+      setItems((prev) => {
+        const next = applyFeedbackRealtimeEvent(prev, {
+          eventType: 'DELETE',
+          oldRow: { id: targetItem.id },
+        });
+        writeFeedbackCache(next);
+        return next;
+      });
+      setSelectedId(null);
+    } catch (err) {
+      setFeedbackError(
+        err instanceof Error ? err.message : 'Unable to delete feedback item.'
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const canDeleteSelected =
+    Boolean(selectedItem) &&
+    (canTriage ||
+      (Boolean(userId && selectedItem?.submitted_by === userId) &&
+        selectedItem?.status === 'open'));
+
   return (
-    <div className="space-y-6">
-      <div className="border-b border-zinc-200 pb-5">
-        <div className="flex items-center gap-2">
-          <Send className="w-4 h-4 text-black shrink-0" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-            Feedback
-          </span>
-        </div>
-        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
-          Workspace Feedback
+    <div>
+      {/* Feedback Page Header matching reference screenshot */}
+      <div className="pb-5 border-b border-zinc-200">
+        <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black leading-tight">
+          Feedback
         </h1>
-        <p className="mt-1 text-[13px] text-zinc-500">
-          Share product notes, UX improvements, or corpus workflow requests.
-        </p>
+        <p className="mt-1 text-[13px] text-zinc-500">Bug reports and feature requests.</p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="p-6 rounded-2xl border border-zinc-200 bg-white space-y-4 max-w-2xl"
-      >
-        <div>
-          <label className="block text-xs font-semibold text-black mb-2">Topic</label>
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                  category === cat
-                    ? 'bg-[#09090B] text-white border-black'
-                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-black'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+      {/* Reference Two-Column Monochrome Split */}
+      <div className="flex flex-col lg:flex-row min-w-0">
+        {/* Left Sub-Sidebar: FEEDBACK Switcher & BUG REPORT / FEATURE REQUEST List */}
+        <div className="w-full lg:w-[248px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-200 py-5 lg:pr-5 space-y-6">
+          {/* FEEDBACK Category Switcher */}
+          <div>
+            <p className="px-1 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              FEEDBACK
+            </p>
+            <div className="space-y-1">
+              {FEEDBACK_KIND_OPTIONS.map((option) => {
+                const isSelected = activeKind === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => handleSwitchKind(option.id)}
+                    className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#09090B] text-white'
+                        : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Items List + Count + Create Trigger */}
+          <div className="pt-5 border-t border-zinc-100">
+            <div className="flex items-center justify-between px-1 mb-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                {kindMeta.listHeading}
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-500 tabular-nums">
+                  {filteredItems.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  title={`New ${kindMeta.label}`}
+                  aria-label={`Create ${kindMeta.label}`}
+                  className="text-zinc-500 hover:text-black transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[380px] overflow-y-auto space-y-0.5 pr-1">
+              {loading && filteredItems.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-zinc-400">Loading...</p>
+              ) : filteredItems.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-zinc-400">
+                  No {kindMeta.pluralTitle.toLowerCase()} yet. Click + to submit one.
+                </p>
+              ) : (
+                filteredItems.map((item) => {
+                  const isSelected = !isCreating && selectedItem?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setIsCreating(false);
+                        setSelectedId(item.id);
+                        setFeedbackError(null);
+                      }}
+                      title={item.title}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium truncate transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#09090B] text-white'
+                          : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                      }`}
+                    >
+                      {item.title}
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
 
-        <div>
-          <label htmlFor="workspace-feedback-input" className="block text-xs font-semibold text-black mb-2">
-            Details
-          </label>
-          <textarea
-            id="workspace-feedback-input"
-            rows={4}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Describe what works well or what should be refined..."
-            className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
-          />
-        </div>
+        {/* Right Detail / Create Pane */}
+        <div className="flex-1 min-w-0 py-6 lg:pl-8">
+          {isCreating ? (
+            <div className="max-w-2xl">
+              <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black">
+                {kindMeta.createHeading}
+              </h2>
+              <p className="mt-1 text-xs text-zinc-500">
+                Submissions sync live across the workspace feedback board.
+              </p>
 
-        <button
-          type="submit"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Submit Feedback</span>
-        </button>
-      </form>
+              <form
+                onSubmit={handleSubmit}
+                className="mt-5 p-6 rounded-xl border border-zinc-200 bg-white space-y-4"
+              >
+                <div>
+                  <label htmlFor="feedback-title-input" className="block text-xs font-semibold text-black mb-1.5">
+                    Summary
+                  </label>
+                  <input
+                    id="feedback-title-input"
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    placeholder={
+                      activeKind === 'bug_report'
+                        ? 'Short description of the issue...'
+                        : 'Short summary of the requested feature...'
+                    }
+                    className="w-full px-3.5 py-2 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                  />
+                </div>
 
-      {submittedNotes.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200 bg-[#FAFAFA] divide-y divide-zinc-200/70 max-w-2xl">
-          {submittedNotes.map((note) => (
-            <div key={note.id} className="p-4 flex items-start justify-between gap-4">
-              <div>
-                <span className="inline-block px-2 py-0.5 rounded bg-white border border-zinc-200 text-[10px] font-semibold text-black">
-                  {note.category}
-                </span>
-                <p className="mt-1.5 text-xs text-zinc-800 leading-relaxed">{note.message}</p>
-              </div>
-              <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
-                Recorded · {note.createdAt}
-              </span>
+                <div>
+                  <label className="block text-xs font-semibold text-black mb-1.5">Priority</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FEEDBACK_PRIORITY_OPTIONS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setDraftPriority(p.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                          draftPriority === p.id
+                            ? 'bg-[#09090B] text-white border-black'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:border-black'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="feedback-desc-input" className="block text-xs font-semibold text-black mb-1.5">
+                    Details
+                  </label>
+                  <textarea
+                    id="feedback-desc-input"
+                    rows={5}
+                    maxLength={4000}
+                    value={draftDescription}
+                    onChange={(e) => setDraftDescription(e.target.value)}
+                    placeholder={
+                      activeKind === 'bug_report'
+                        ? 'Steps to reproduce, expected behavior, and observed behavior...'
+                        : 'Explain the workflow need and expected benefit...'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                {feedbackError && <p className="text-xs text-black font-medium">{feedbackError}</p>}
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{submitting ? 'Submitting...' : kindMeta.submitLabel}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreating(false);
+                      setFeedbackError(null);
+                    }}
+                    className="px-4 py-2 rounded-lg border border-zinc-200 bg-white hover:border-black text-xs font-medium text-zinc-700 hover:text-black transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
-          ))}
+          ) : selectedItem ? (
+            <div className="max-w-3xl space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black leading-snug">
+                    {selectedItem.title}
+                  </h2>
+                  <p className="mt-1.5 text-xs text-zinc-500">
+                    {selectedItem.submitter_name} · {selectedItem.submitter_role_title} ·{' '}
+                    {getDepartmentDefinition(selectedItem.department_id).label} ·{' '}
+                    <span className="tabular-nums">
+                      {new Date(selectedItem.created_at).toLocaleString()}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-zinc-700 capitalize">
+                    {selectedItem.priority}
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${getFeedbackStatusBadgeClass(
+                      selectedItem.status
+                    )}`}
+                  >
+                    {formatFeedbackStatusLabel(selectedItem.status)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-white p-5">
+                <p className="text-xs sm:text-[13px] text-zinc-800 leading-relaxed whitespace-pre-wrap">
+                  {selectedItem.description || 'No additional description provided.'}
+                </p>
+              </div>
+
+              {selectedItem.admin_note && !canTriage && (
+                <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                    REVIEW NOTE
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-800 leading-relaxed">
+                    {selectedItem.admin_note}
+                  </p>
+                </div>
+              )}
+
+              {canTriage && (
+                <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-5 space-y-4">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 mb-2">
+                      UPDATE STATUS
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FEEDBACK_STATUS_OPTIONS.map((opt) => {
+                        const isActiveStatus = selectedItem.status === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={updatingStatus}
+                            onClick={() => handleUpdateStatus(selectedItem, opt.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 ${
+                              isActiveStatus
+                                ? 'bg-[#09090B] text-white border-black'
+                                : 'bg-white text-zinc-700 border-zinc-200 hover:border-black'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="feedback-admin-note"
+                      className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 mb-1.5"
+                    >
+                      RESOLUTION NOTE
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id="feedback-admin-note"
+                        type="text"
+                        value={adminNoteDraft}
+                        onChange={(e) => setAdminNoteDraft(e.target.value)}
+                        placeholder="Add status note for submitter..."
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                      />
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() =>
+                          handleUpdateStatus(selectedItem, selectedItem.status, adminNoteDraft)
+                        }
+                        className="px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        Save Note
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {feedbackError && <p className="text-xs text-black font-medium">{feedbackError}</p>}
+
+              {canDeleteSelected && (
+                <div>
+                  <button
+                    type="button"
+                    disabled={updatingStatus}
+                    onClick={() => handleDeleteItem(selectedItem)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black text-xs font-medium text-zinc-600 hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Empty / Unselected State matching screenshot 1:1 */
+            <div className="pt-8 sm:pt-12">
+              <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black">
+                {kindMeta.pluralTitle}
+              </h2>
+              <p className="mt-1.5 text-xs text-zinc-500">{kindMeta.emptyPrompt}</p>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

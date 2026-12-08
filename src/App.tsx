@@ -233,7 +233,7 @@ export const App: React.FC = () => {
                 <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
               )}
 
-              {activeSection === 'feedback' && <FeedbackSection />}
+              {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}
             </div>
           </main>
         </div>
