@@ -3804,6 +3804,80 @@ async function runTests() {
     assert.equal(cliAccessLatestSrc.includes('formatNetworkAwareError'), true);
     assert.equal(cliAccessLatestSrc.includes('postCliKeysAction'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 33: Profile Name Editing & Avatar Storage Helpers + Policies
+    // ------------------------------------------------------------------
+    const profileHelpersBundle = path.join(tempRoot, 'profileHelpers.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/profileHelpers.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: profileHelpersBundle,
+    });
+    const profileMod = await import(pathToFileURL(profileHelpersBundle).href);
+
+    assert.equal(profileMod.normalizeDisplayName('  Mahmud\n\tHasan  ').value, 'Mahmud Hasan');
+    assert.equal(profileMod.normalizeDisplayName('  Mahmud  ').error, null);
+    assert.ok(profileMod.normalizeDisplayName('   ').error);
+    assert.ok(profileMod.normalizeDisplayName('A'.repeat(100)).error);
+
+    assert.equal(profileMod.validateAvatarFile({ type: 'image/png', size: 120_000 }).ok, true);
+    assert.equal(profileMod.validateAvatarFile({ type: 'image/webp', size: 256_000 }).ok, true);
+    // Reject SVG to prevent stored XSS and oversized files
+    assert.equal(profileMod.validateAvatarFile({ type: 'image/svg+xml', size: 1024 }).ok, false);
+    assert.equal(profileMod.validateAvatarFile({ type: 'image/jpeg', size: 15 * 1024 * 1024 }).ok, false);
+
+    const avatarPath = profileMod.buildAvatarStoragePath(adminUid, 'image/webp', 1_700_000_000, 'abcd1234');
+    assert.equal(avatarPath, `${adminUid}/avatar_1700000000_abcd1234.webp`);
+    const pubAvatarUrl = `https://example.supabase.co/storage/v1/object/public/profile-avatars/${avatarPath}?t=1`;
+    assert.equal(profileMod.extractAvatarStoragePath(pubAvatarUrl), avatarPath);
+    assert.equal(
+      profileMod.extractAvatarStoragePath(
+        'https://example.supabase.co/storage/v1/object/public/profile-avatars/../secret.png'
+      ),
+      null
+    );
+
+    const profileMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208120000_profile_avatar_and_name_editing.sql'),
+      'utf8'
+    );
+    const latestSchemaSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/schema.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [profileMigrationSql, latestSchemaSql]) {
+      assert.equal(sqlDoc.includes('ADD COLUMN IF NOT EXISTS avatar_url'), true);
+      assert.equal(sqlDoc.includes('profile-avatars'), true);
+      assert.equal(sqlDoc.includes('Users upload own avatar objects'), true);
+      assert.equal(sqlDoc.includes('Users update own avatar objects'), true);
+      assert.equal(sqlDoc.includes('Users delete own avatar objects or admins delete any'), true);
+    }
+
+    const authContextLatestSrc2 = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+      'utf8'
+    );
+    const navbarLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/Navbar.tsx'),
+      'utf8'
+    );
+    const appLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8'
+    );
+    const profileModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ProfileModal.tsx'),
+      'utf8'
+    );
+    assert.equal(authContextLatestSrc2.includes('updateProfile'), true);
+    assert.equal(authContextLatestSrc2.includes('avatar_url'), true);
+    assert.equal(navbarLatestSrc.includes('onOpenProfileModal'), true);
+    assert.equal(navbarLatestSrc.includes('UserAvatar'), true);
+    assert.equal(appLatestSrc.includes('ProfileModal'), true);
+    assert.equal(profileModalSrc.includes('Profile Settings'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -3839,6 +3913,7 @@ async function runTests() {
           instant_swr_cache_and_parallel_oversight_verified: true,
           scale_1m_indexes_counters_and_pagination_verified: true,
           cli_network_retry_and_error_formatting_verified: true,
+          profile_name_and_avatar_editing_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

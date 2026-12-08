@@ -41,6 +41,7 @@ import {
   buildAuditAgentPrompt,
   buildTrainingGuideSnippets,
 } from '../lib/agentGuides';
+import { UserAvatar } from './UserAvatar';
 import type {
   AuditReferenceArchive,
   CliApiKey,
@@ -217,6 +218,7 @@ interface UploadTableRowProps {
   storagePath: string;
   uploaderName: string;
   uploaderEmail: string | null;
+  uploaderAvatarUrl?: string | null;
   isMine: boolean;
   showContributorColumn: boolean;
   datasetName: string;
@@ -271,6 +273,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   storagePath,
   uploaderName,
   uploaderEmail,
+  uploaderAvatarUrl,
   isMine,
   showContributorColumn,
   datasetName,
@@ -389,9 +392,12 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       {showContributorColumn && (
         <td className="py-3 px-2 xl:px-2.5">
           <div className="flex items-center space-x-2">
-            <div className="hidden xl:flex w-6 h-6 rounded-full bg-zinc-100 text-black border border-zinc-300 items-center justify-center text-[10px] font-bold shrink-0">
-              {uploaderName.charAt(0).toUpperCase()}
-            </div>
+            <UserAvatar
+              name={uploaderName}
+              avatarUrl={uploaderAvatarUrl}
+              size="xs"
+              className="hidden xl:flex"
+            />
             <div className="min-w-0">
               <div
                 className="font-medium text-zinc-900 truncate max-w-[100px] xl:max-w-[132px]"
@@ -1091,6 +1097,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               id: c.id,
               email: c.email,
               full_name: c.full_name,
+              avatar_url: c.avatar_url ?? null,
               role: c.role === 'admin' ? 'admin' : 'contributor',
             });
           }
@@ -1137,6 +1144,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 id: c.id,
                 email: c.email,
                 full_name: c.full_name,
+                avatar_url: c.avatar_url ?? null,
                 role: c.role === 'admin' ? 'admin' : 'contributor',
               });
             }
@@ -1258,7 +1266,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           if (missingIds.length > 0) {
             const { data: missingProfiles } = await supabase
               .from('profiles')
-              .select('id, email, full_name, role')
+              .select('id, email, full_name, avatar_url, role')
               .in('id', missingIds);
             if (requestSeq !== fetchSeqRef.current) return;
             for (const p of (missingProfiles || []) as UserProfile[]) {
@@ -1674,20 +1682,36 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return Array.from(merged).sort((a, b) => a.localeCompare(b));
   }, [oversightSummary.datasets, uploads]);
 
+  const effectiveContributors = useMemo(
+    () =>
+      !currentUserId || !profile
+        ? contributors
+        : contributors.map((c) =>
+            c.id === currentUserId
+              ? {
+                  ...c,
+                  full_name: profile.full_name ?? c.full_name,
+                  avatar_url: profile.avatar_url ?? null,
+                }
+              : c
+          ),
+    [contributors, currentUserId, profile]
+  );
+
   const contributorSections = useMemo(() => {
-    const { regularContributors, adminContributors } = groupContributorsByRole(contributors);
+    const { regularContributors, adminContributors } = groupContributorsByRole(effectiveContributors);
     return [
       { key: 'contributors', label: 'Contributors', items: regularContributors, isAdminSection: false },
       { key: 'admins', label: 'Admins', items: adminContributors, isAdminSection: true },
     ].filter((sec) => sec.items.length > 0);
-  }, [contributors]);
+  }, [effectiveContributors]);
 
   const selectedContributor = useMemo(
     () =>
       contributorFilter === 'all'
         ? null
-        : contributors.find((c) => c.id === contributorFilter) ?? null,
-    [contributors, contributorFilter]
+        : effectiveContributors.find((c) => c.id === contributorFilter) ?? null,
+    [effectiveContributors, contributorFilter]
   );
 
   // Precompute display labels once per uploads fetch so selection toggles never re-run Date/Intl formatters
@@ -1696,6 +1720,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       string,
       {
         uploaderName: string;
+        uploaderAvatarUrl: string | null;
         formattedSize: string;
         dateLabel: string;
         timeLabel: string;
@@ -1708,10 +1733,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       }
     >();
     for (const item of uploads) {
+      const isLiveCurrentUser = Boolean(currentUserId && item.uploaded_by === currentUserId);
       const uploaderName =
+        (isLiveCurrentUser && profile?.full_name) ||
         item.uploader_profile?.full_name ||
         item.uploader_profile?.email ||
         `User ${item.uploaded_by.slice(0, 8)}`;
+      const uploaderAvatarUrl = isLiveCurrentUser
+        ? profile?.avatar_url ?? item.uploader_profile?.avatar_url ?? null
+        : item.uploader_profile?.avatar_url ?? null;
       const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
       const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
       const queuedFmt = item.training_queued_at ? formatUploadTimestamp(item.training_queued_at) : null;
@@ -1720,6 +1750,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         : null;
       map.set(item.id, {
         uploaderName,
+        uploaderAvatarUrl,
         formattedSize: formatBytes(item.file_size_bytes),
         dateLabel,
         timeLabel,
@@ -1732,7 +1763,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       });
     }
     return map;
-  }, [uploads]);
+  }, [uploads, currentUserId, profile?.full_name, profile?.avatar_url]);
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {
@@ -4206,6 +4237,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                         display?.uploaderName || `User ${upload.uploaded_by.slice(0, 8)}`
                       }
                       uploaderEmail={upload.uploader_profile?.email ?? null}
+                      uploaderAvatarUrl={display?.uploaderAvatarUrl ?? null}
                       isMine={isMine}
                       showContributorColumn={showContributorColumn}
                       datasetName={upload.dataset_name}

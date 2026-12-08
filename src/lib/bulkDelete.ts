@@ -6,6 +6,7 @@ export interface ContributorSummary {
   id: string;
   email: string | null;
   full_name: string | null;
+  avatar_url?: string | null;
   role: string;
   is_admin?: boolean;
   upload_count: number;

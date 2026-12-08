@@ -45,6 +45,7 @@ function buildProfileMapFromContributors(
       id: c.id,
       email: c.email,
       full_name: c.full_name,
+      avatar_url: c.avatar_url ?? null,
       role: c.role === 'admin' ? 'admin' : 'contributor',
     });
   }

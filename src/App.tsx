@@ -5,9 +5,12 @@ import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
 import { CliAccessCard } from './components/CliAccessCard';
+import { ProfileModal } from './components/ProfileModal';
+import { UserAvatar } from './components/UserAvatar';
 import { 
   Loader2,
-  Download
+  Download,
+  Camera
 } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -17,6 +20,7 @@ export const App: React.FC = () => {
   
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showProfileModal, setShowProfileModal] = useState(false);
 
   const handleUploadSuccess = () => {
     setRefreshKey((prev) => prev + 1);
@@ -48,6 +52,7 @@ export const App: React.FC = () => {
       <Navbar
         adminViewMode={adminViewMode}
         onAdminViewModeChange={setAdminViewMode}
+        onOpenProfileModal={() => setShowProfileModal(true)}
       />
 
       {/* Main Content Area */}
@@ -76,36 +81,64 @@ export const App: React.FC = () => {
             </div>
 
             {/* Contributor / Admin Status Hero */}
-            <div className="p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate max-w-xl">
-                    {isResolvingProfile
-                      ? 'Welcome back'
-                      : `Welcome back, ${profile?.full_name || user.email?.split('@')[0] || 'Member'}`}
+            <div className="p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start sm:items-center gap-4 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  disabled={isResolvingProfile}
+                  title="Edit profile picture & display name"
+                  aria-label="Edit profile picture and display name"
+                  className="relative group shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-black focus:ring-offset-2 disabled:opacity-60"
+                >
+                  <UserAvatar
+                    name={profile?.full_name || user.email}
+                    avatarUrl={profile?.avatar_url}
+                    size="lg"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-black text-white border-2 border-[#FAFAFA] flex items-center justify-center opacity-90 group-hover:scale-105 transition-transform">
+                    <Camera className="w-2.5 h-2.5" />
                   </span>
-                  {isResolvingProfile ? (
-                    <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-zinc-100 text-zinc-500 border border-zinc-200 shrink-0 whitespace-nowrap animate-pulse">
-                      ...
+                </button>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate max-w-xl">
+                      {isResolvingProfile
+                        ? 'Welcome back'
+                        : `Welcome back, ${profile?.full_name || user.email?.split('@')[0] || 'Member'}`}
                     </span>
-                  ) : isAdmin ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0 whitespace-nowrap">
-                      Admin Mode
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black border border-zinc-300 shrink-0 whitespace-nowrap">
-                      Contributor
-                    </span>
-                  )}
+                    {isResolvingProfile ? (
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-zinc-100 text-zinc-500 border border-zinc-200 shrink-0 whitespace-nowrap animate-pulse">
+                        ...
+                      </span>
+                    ) : isAdmin ? (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0 whitespace-nowrap">
+                        Admin Mode
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black border border-zinc-300 shrink-0 whitespace-nowrap">
+                        Contributor
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-600 mt-1 max-w-2xl leading-relaxed">
+                    {isResolvingProfile
+                      ? 'Syncing workspace permissions...'
+                      : isAdmin
+                      ? 'You have administrative oversight to monitor all contributor corpus archives, review queue health, and download ZIPs.'
+                      : 'Upload your corpus.zip directly. Files are strictly organized into your isolated storage path under multi-tenant RLS.'}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-600 mt-1 max-w-2xl leading-relaxed">
-                  {isResolvingProfile
-                    ? 'Syncing workspace permissions...'
-                    : isAdmin
-                    ? 'You have administrative oversight to monitor all contributor corpus archives, review queue health, and download ZIPs.'
-                    : 'Upload your corpus.zip directly. Files are strictly organized into your isolated storage path under multi-tenant RLS.'}
-                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(true)}
+                disabled={isResolvingProfile}
+                className="self-start sm:self-center inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
             </div>
 
             {/* Section 1: Frictionless Upload Zone */}
@@ -139,6 +172,15 @@ export const App: React.FC = () => {
             <span>• From Bangladesh, For the world</span>
           </p>
         </footer>
+      )}
+
+      {/* Profile Settings Modal */}
+      {user && !isPasswordRecovery && (
+        <ProfileModal
+          isOpen={showProfileModal}
+          onClose={() => setShowProfileModal(false)}
+          onProfileSaved={() => setRefreshKey((prev) => prev + 1)}
+        />
       )}
     </div>
   );

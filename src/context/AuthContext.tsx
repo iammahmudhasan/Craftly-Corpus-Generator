@@ -5,8 +5,21 @@ import {
   buildContributorSignupPayload,
   isRecoveryCallbackUrl,
 } from '../lib/authHelpers';
+import {
+  AVATAR_BUCKET_NAME,
+  buildAvatarStoragePath,
+  extractAvatarStoragePath,
+  normalizeDisplayName,
+  prepareAvatarUploadBlob,
+} from '../lib/profileHelpers';
 import { clearUploadsSnapshots } from '../lib/uploadsCache';
 import type { UserProfile, UserRole } from '../types/database';
+
+interface UpdateProfileParams {
+  fullName: string;
+  avatarFile?: File | null;
+  removeAvatar?: boolean;
+}
 
 interface AuthContextType {
   user: User | null;
@@ -24,6 +37,7 @@ interface AuthContextType {
   cancelPasswordReset: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  updateProfile: (params: UpdateProfileParams) => Promise<{ error: Error | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -32,6 +46,7 @@ const PROFILE_CACHE_PREFIX = 'craftly_profile_';
 
 interface CachedProfilePayload {
   full_name: string | null;
+  avatar_url?: string | null;
   role: UserRole;
   updatedAt: string;
 }
@@ -63,6 +78,9 @@ function readCachedProfile(u: User): UserProfile | null {
         u.user_metadata?.full_name ||
         u.email?.split('@')[0] ||
         'Contributor',
+      avatar_url:
+        parsed.avatar_url ??
+        (typeof u.user_metadata?.avatar_url === 'string' ? u.user_metadata.avatar_url : null),
       role: normalizeRole(parsed.role),
       created_at: u.created_at,
     };
@@ -71,10 +89,16 @@ function readCachedProfile(u: User): UserProfile | null {
   }
 }
 
-function writeCachedProfile(userId: string, fullName: string | null, role: UserRole) {
+function writeCachedProfile(
+  userId: string,
+  fullName: string | null,
+  role: UserRole,
+  avatarUrl: string | null = null
+) {
   try {
     const payload: CachedProfilePayload = {
       full_name: fullName,
+      avatar_url: avatarUrl,
       role,
       updatedAt: new Date().toISOString(),
     };
@@ -126,6 +150,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     id: u.id,
     email: u.email || null,
     full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Contributor',
+    avatar_url: typeof u.user_metadata?.avatar_url === 'string' ? u.user_metadata.avatar_url : null,
     role: 'contributor',
     created_at: u.created_at,
   });
@@ -152,13 +177,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Always fetch public.profiles (id, full_name, role) as the single source of truth
+  // Always fetch public.profiles (id, full_name, avatar_url, role) as the single source of truth
   const fetchProfileSafely = async (currentUser: User) => {
     try {
       const { data, error } = await withTimeout(
         supabase
           .from('profiles')
-          .select('id, full_name, role')
+          .select('id, full_name, avatar_url, role')
           .eq('id', currentUser.id)
           .single(),
         6000,
@@ -174,19 +199,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data && isMounted.current) {
-        const row = data as { id: string; full_name?: string | null; role?: string | null };
+        const row = data as {
+          id: string;
+          full_name?: string | null;
+          avatar_url?: string | null;
+          role?: string | null;
+        };
         const normalizedRole = normalizeRole(row.role);
         const resolvedName =
           row.full_name ||
           currentUser.user_metadata?.full_name ||
           currentUser.email?.split('@')[0] ||
           'Contributor';
+        const resolvedAvatarUrl =
+          typeof row.avatar_url === 'string' && row.avatar_url.trim()
+            ? row.avatar_url.trim()
+            : null;
 
-        writeCachedProfile(currentUser.id, resolvedName, normalizedRole);
+        writeCachedProfile(currentUser.id, resolvedName, normalizedRole, resolvedAvatarUrl);
         updateProfileState({
           id: row.id || currentUser.id,
           email: currentUser.email || null,
           full_name: resolvedName,
+          avatar_url: resolvedAvatarUrl,
           role: normalizedRole,
           created_at: currentUser.created_at,
         });
@@ -501,6 +536,116 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateProfile = async ({
+    fullName,
+    avatarFile,
+    removeAvatar = false,
+  }: UpdateProfileParams): Promise<{ error: Error | null }> => {
+    if (!user) {
+      return { error: new Error('You must be signed in to update your profile.') };
+    }
+
+    const nameCheck = normalizeDisplayName(fullName);
+    if (nameCheck.error) {
+      return { error: new Error(nameCheck.error) };
+    }
+
+    const previousAvatarUrl = profileRef.current?.avatar_url ?? null;
+    const previousAvatarPath = extractAvatarStoragePath(previousAvatarUrl);
+    let nextAvatarUrl: string | null = removeAvatar ? null : previousAvatarUrl;
+    let uploadedNewPath: string | null = null;
+
+    try {
+      if (avatarFile) {
+        const prepared = await prepareAvatarUploadBlob(avatarFile);
+        const storagePath = buildAvatarStoragePath(user.id, prepared.mimeType);
+        const { error: uploadErr } = await supabase.storage
+          .from(AVATAR_BUCKET_NAME)
+          .upload(storagePath, prepared.blob, {
+            contentType: prepared.mimeType,
+            cacheControl: '3600',
+            upsert: false,
+          });
+        if (uploadErr) {
+          throw new Error(uploadErr.message || 'Failed to upload profile picture.');
+        }
+        uploadedNewPath = storagePath;
+        const { data: pub } = supabase.storage
+          .from(AVATAR_BUCKET_NAME)
+          .getPublicUrl(storagePath);
+        nextAvatarUrl = pub.publicUrl;
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: updatedRow, error: updateErr } = await supabase
+        .from('profiles')
+        .update({
+          full_name: nameCheck.value,
+          avatar_url: nextAvatarUrl,
+          updated_at: nowIso,
+        })
+        .eq('id', user.id)
+        .select('id, full_name, avatar_url, role')
+        .single();
+
+      if (updateErr || !updatedRow) {
+        // Roll back newly uploaded avatar if DB profile update fails
+        if (uploadedNewPath) {
+          await supabase.storage.from(AVATAR_BUCKET_NAME).remove([uploadedNewPath]).catch(() => {});
+        }
+        throw new Error(updateErr?.message || 'Failed to save profile changes.');
+      }
+
+      const typedRow = updatedRow as {
+        id: string;
+        full_name?: string | null;
+        avatar_url?: string | null;
+        role?: string | null;
+      };
+      const normalizedRole = normalizeRole(typedRow.role ?? profileRef.current?.role);
+      const savedName = typedRow.full_name || nameCheck.value;
+      const savedAvatar = typedRow.avatar_url ?? null;
+
+      if (isMounted.current) {
+        writeCachedProfile(user.id, savedName, normalizedRole, savedAvatar);
+        updateProfileState({
+          id: user.id,
+          email: user.email || null,
+          full_name: savedName,
+          avatar_url: savedAvatar,
+          role: normalizedRole,
+          created_at: user.created_at,
+          updated_at: nowIso,
+        });
+      }
+
+      // Clean up replaced or removed avatar file belonging strictly to this user
+      const ownedPrefix = `${user.id.toLowerCase()}/`;
+      if (
+        previousAvatarPath &&
+        previousAvatarPath !== uploadedNewPath &&
+        previousAvatarPath.toLowerCase().startsWith(ownedPrefix) &&
+        (uploadedNewPath !== null || removeAvatar)
+      ) {
+        void supabase.storage.from(AVATAR_BUCKET_NAME).remove([previousAvatarPath]).catch(() => {});
+      }
+
+      // Sync Auth metadata quietly so fallback names/avatars match across sessions
+      void supabase.auth
+        .updateUser({
+          data: {
+            full_name: savedName,
+            avatar_url: savedAvatar,
+          },
+        })
+        .catch(() => {});
+
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err : new Error('Failed to update profile.') };
+    }
+  };
+
   const role: UserRole = normalizeRole(profile?.role);
 
   return (
@@ -521,6 +666,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cancelPasswordReset,
         signOut,
         refreshProfile,
+        updateProfile,
       }}
     >
       {children}

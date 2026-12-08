@@ -1,15 +1,18 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, Shield, User } from 'lucide-react';
+import { UserAvatar } from './UserAvatar';
+import { LogOut, Pencil, Shield, User } from 'lucide-react';
 
 interface NavbarProps {
   adminViewMode?: 'all' | 'mine';
   onAdminViewModeChange?: (mode: 'all' | 'mine') => void;
+  onOpenProfileModal?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   adminViewMode = 'all',
   onAdminViewModeChange,
+  onOpenProfileModal,
 }) => {
   const { user, profile, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
 
@@ -58,11 +61,20 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* User profile & Role Badge with generous spacing */}
           {!isPasswordRecovery && user && (
-            <div className={`flex items-center space-x-3 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3 sm:border-l sm:border-zinc-200' : ''}`}>
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-300 flex items-center justify-center text-xs font-bold text-black shrink-0">
-                  {displayName.charAt(0).toUpperCase()}
-                </div>
+            <div className={`flex items-center space-x-2 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3 sm:border-l sm:border-zinc-200' : ''}`}>
+              <button
+                type="button"
+                onClick={onOpenProfileModal}
+                disabled={isResolvingProfile}
+                title="Edit display name & profile picture"
+                aria-label="Edit display name and profile picture"
+                className="group flex items-center space-x-2.5 min-w-0 px-2 py-1.5 rounded-lg border border-transparent hover:border-zinc-200 hover:bg-zinc-50 transition-colors disabled:opacity-60"
+              >
+                <UserAvatar
+                  name={displayName}
+                  avatarUrl={profile?.avatar_url}
+                  size="sm"
+                />
 
                 <div className="hidden sm:flex flex-col min-w-0 text-left">
                   <div className="flex items-center gap-2">
@@ -98,7 +110,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {displayEmail}
                   </p>
                 </div>
-              </div>
+
+                {!isResolvingProfile && (
+                  <Pencil className="hidden md:block w-3 h-3 text-zinc-400 group-hover:text-black shrink-0 transition-colors" />
+                )}
+              </button>
 
               {/* Logout button */}
               <button

@@ -680,7 +680,7 @@ async function listContributorsSummary(
   };
 
   const [profilesRes, statsByUser, authDirectory] = await Promise.all([
-    supabaseAdmin.from('profiles').select('id, full_name, role, created_at'),
+    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, role, created_at'),
     fetchStatsByUser(),
     fetchAuthUsersDirectory(),
   ]);
@@ -697,6 +697,7 @@ async function listContributorsSummary(
       id: string;
       email: string | null;
       full_name: string | null;
+      avatar_url: string | null;
       role: string;
       is_admin: boolean;
       upload_count: number;
@@ -707,6 +708,7 @@ async function listContributorsSummary(
   for (const p of (profilesRes.data ?? []) as {
     id: string;
     full_name: string | null;
+    avatar_url?: string | null;
     role: string;
   }[]) {
     const stats = statsByUser.get(p.id) ?? { upload_count: 0, total_size_bytes: 0 };
@@ -715,6 +717,7 @@ async function listContributorsSummary(
       id: p.id,
       email: emailById.get(p.id) ?? null,
       full_name: p.full_name || metaNameById.get(p.id) || null,
+      avatar_url: p.avatar_url ?? null,
       role: normalizedRole,
       is_admin: normalizedRole === 'admin',
       upload_count: stats.upload_count,
@@ -728,6 +731,7 @@ async function listContributorsSummary(
         id: uid,
         email: emailById.get(uid) ?? null,
         full_name: metaNameById.get(uid) ?? null,
+        avatar_url: null,
         role: 'contributor',
         is_admin: false,
         upload_count: stats.upload_count,
