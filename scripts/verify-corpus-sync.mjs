@@ -4718,7 +4718,7 @@ async function runTests() {
         isResolvingProfile: false,
         displayName: 'Mahmud Hasan',
       }),
-      'Chief Operational Officer'
+      'Interim CEO'
     );
     assert.equal(
       workspaceNavMod.resolveWorkspaceRoleTitle({
@@ -4865,6 +4865,34 @@ async function runTests() {
       ceoAccess.allowedResourceTabs.map((t) => t.id).includes('applicants'),
       true
     );
+
+    assert.equal(deptMod.isCeoPosition('Interim CEO'), true);
+    const interimCeoAccess = deptMod.resolveDepartmentAccess({
+      profile: {
+        id: 'interim-ceo-1',
+        email: 'iammahmudhasanofficial@gmail.com',
+        full_name: 'Mahmud Hasan',
+        role: 'admin',
+        department: 'operations',
+        position_title: 'Interim CEO',
+        is_ceo: true,
+      },
+      isAdmin: true,
+      displayName: 'Mahmud Hasan',
+    });
+    assert.equal(interimCeoAccess.isCeo, true);
+    assert.equal(interimCeoAccess.positionTitle, 'Interim CEO');
+    assert.equal(interimCeoAccess.canAccessAllDepartments, true);
+    assert.equal(interimCeoAccess.canManageResources, true);
+    assert.equal(interimCeoAccess.visibleDepartments.length, 5);
+
+    const interimCeoMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209050000_interim_ceo_full_access.sql'),
+      'utf8'
+    );
+    assert.equal(interimCeoMigrationSrc.includes("'interim ceo'"), true);
+    assert.equal(interimCeoMigrationSrc.includes("position_title = 'Interim CEO'"), true);
+    assert.equal(schemaLatestSrc.includes("'interim ceo'"), true);
 
     // Non-CEO COO / Admin scoped strictly to their assigned department
     const cooAccess = deptMod.resolveDepartmentAccess({

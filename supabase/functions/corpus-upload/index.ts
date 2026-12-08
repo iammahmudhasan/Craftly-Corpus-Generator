@@ -96,6 +96,20 @@ async function authenticateCaller(
     return jsonResponse({ error: 'Missing Authorization Bearer token.' }, 401);
   }
 
+  const isProfileAdminOrCeo = (
+    p: { role?: string | null; is_ceo?: boolean | null; position_title?: string | null } | null | undefined
+  ): boolean => {
+    const normalizedRole = String(p?.role || '').trim().toLowerCase();
+    const normalizedTitle = String(p?.position_title || '').trim().toLowerCase();
+    return (
+      normalizedRole === 'admin' ||
+      Boolean(p?.is_ceo) ||
+      normalizedTitle === 'ceo' ||
+      normalizedTitle === 'chief executive officer' ||
+      normalizedTitle === 'interim ceo'
+    );
+  };
+
   // Path 1: Admin CLI API key (`cfk_...`)
   if (token.startsWith('cfk_')) {
     const keyHash = await sha256Hex(token);
@@ -118,11 +132,11 @@ async function authenticateCaller(
 
     const { data: profile } = await supabaseAdmin
       .from('profiles')
-      .select('role')
+      .select('role, is_ceo, position_title')
       .eq('id', keyRow.created_by)
       .maybeSingle();
-    if (String(profile?.role || '').trim().toLowerCase() !== 'admin') {
-      return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin role.' }, 403);
+    if (!isProfileAdminOrCeo(profile)) {
+      return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin or CEO role.' }, 403);
     }
 
     await supabaseAdmin
@@ -141,10 +155,10 @@ async function authenticateCaller(
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
-    .select('role')
+    .select('role, is_ceo, position_title')
     .eq('id', authData.user.id)
     .maybeSingle();
-  const isAdmin = String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const isAdmin = isProfileAdminOrCeo(profile);
   return { userId: authData.user.id, isAdmin, authMethod: 'jwt' };
 }
 

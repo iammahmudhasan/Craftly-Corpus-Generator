@@ -91,7 +91,7 @@ export function resolveWorkspaceRoleTitle(options: {
   if (options.isCeo) {
     return dbTitle && dbTitle.toLowerCase() !== 'contributor'
       ? dbTitle
-      : 'Chief Executive Officer';
+      : 'Interim CEO';
   }
   if (dbTitle && dbTitle.toLowerCase() !== 'contributor') {
     return dbTitle;
@@ -102,7 +102,7 @@ export function resolveWorkspaceRoleTitle(options: {
   if (options.isAdmin) {
     const normalizedName = String(options.displayName || '').trim().toLowerCase();
     if (normalizedName.includes('mahmud')) {
-      return 'Chief Operational Officer';
+      return 'Interim CEO';
     }
     return 'Administrator';
   }

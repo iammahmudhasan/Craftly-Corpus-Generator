@@ -102,7 +102,11 @@ export function isCeoPosition(positionTitle: unknown): boolean {
   const normalized = String(positionTitle || '')
     .trim()
     .toLowerCase();
-  return normalized === 'ceo' || normalized === 'chief executive officer';
+  return (
+    normalized === 'ceo' ||
+    normalized === 'chief executive officer' ||
+    normalized === 'interim ceo'
+  );
 }
 
 export function isLeadershipPosition(positionTitle: unknown): boolean {
@@ -143,12 +147,12 @@ export function resolveDepartmentAccess(options: {
   let positionTitle = rawTitle;
   if (!positionTitle || positionTitle.toLowerCase() === 'contributor') {
     if (rawIsCeo) {
-      positionTitle = 'Chief Executive Officer';
+      positionTitle = 'Interim CEO';
     } else if (options.isAdmin) {
       const lowerName = String(options.displayName || options.profile?.full_name || '').toLowerCase();
       positionTitle =
         assignedDepartment === 'operations' && lowerName.includes('mahmud')
-          ? 'Chief Operational Officer'
+          ? 'Interim CEO'
           : assignedDef.leadTitle;
     } else {
       positionTitle = 'Contributor';
@@ -216,14 +220,14 @@ const DEFAULT_DEPARTMENT_ROSTER: Record<
     {
       id: 'ops-1',
       name: 'Mahmud Hasan',
-      positionTitle: 'Chief Operational Officer',
+      positionTitle: 'Interim CEO',
       rank: 1,
       performanceScore: 75,
       applicationScore: 49,
       attendancePct: 100.0,
       presentDays: 10,
       acceptedWorkDays: 3,
-      managerName: 'Rayhan Habib Mohammad Shadhin',
+      managerName: 'Board / Executive',
       lastActiveLabel: 'Active today',
       contactLabel: 'WhatsApp',
     },

@@ -25,13 +25,17 @@ import {
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from './lib/workspaceNav';
+import { isCeoPosition } from './lib/workspaceDepartments';
 import { supabase } from './lib/supabase';
 import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
   const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
-  const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
+  const isCeoProfile = Boolean(profile?.is_ceo) || isCeoPosition(profile?.position_title);
+  const isAdmin =
+    !isResolvingProfile &&
+    (String(profile?.role || '').trim().toLowerCase() === 'admin' || isCeoProfile);
 
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -139,7 +143,7 @@ export const App: React.FC = () => {
     isResolvingProfile,
     metadataTitle: user?.user_metadata?.title ?? user?.user_metadata?.job_title,
     profilePositionTitle: profile?.position_title,
-    isCeo: profile?.is_ceo,
+    isCeo: isCeoProfile,
     displayName,
   });
 

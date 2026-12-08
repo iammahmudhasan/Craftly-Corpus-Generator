@@ -764,12 +764,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const preservedPosition = profileRef.current?.position_title ?? null;
         const preservedIsCeo = Boolean(profileRef.current?.is_ceo);
         const preservedReportsTo = profileRef.current?.reports_to ?? null;
+        const preservedPhone = profileRef.current?.phone ?? null;
 
         writeCachedProfile(user.id, savedName, normalizedRole, savedAvatar, {
           department: preservedDepartment,
           position_title: preservedPosition,
           is_ceo: preservedIsCeo,
           reports_to: preservedReportsTo,
+          phone: preservedPhone,
         });
         updateProfileState({
           id: user.id,
@@ -781,6 +783,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           position_title: preservedPosition,
           is_ceo: preservedIsCeo,
           reports_to: preservedReportsTo,
+          phone: preservedPhone,
           created_at: user.created_at,
           updated_at: nowIso,
         });

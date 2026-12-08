@@ -30,19 +30,23 @@ REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
 GRANT ALL ON public.profiles TO service_role;
 
--- Helper in non-exposed schema to check admin role cleanly without RLS recursion or RPC exposure
+-- Helper in non-exposed schema to check admin/CEO role cleanly without RLS recursion or RPC exposure
 CREATE OR REPLACE FUNCTION private.is_current_user_admin()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.profiles
     WHERE id = (select auth.uid())
-      AND lower(trim(role)) = 'admin'
+      AND (
+        lower(trim(role)) = 'admin'
+        OR is_ceo = true
+        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo')
+      )
   );
 $$;
 
@@ -3890,7 +3894,7 @@ AS $$
     WHERE id = (select auth.uid())
       AND (
         is_ceo = true
-        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer')
+        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo')
       )
   );
 $$;
