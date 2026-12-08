@@ -5280,6 +5280,126 @@ async function runTests() {
     const latestUploadZoneSrc = fs.readFileSync(path.resolve('src/components/UploadZone.tsx'), 'utf8');
     assert.equal(latestUploadZoneSrc.includes('const CONCURRENCY_LIMIT = 2;'), true);
 
+    // -------------------------------------------------------------------------
+    // 36. Work View (ACTIONS & MY RECORDS, Submit Task, Attendance, Leave & Home Consistency)
+    // -------------------------------------------------------------------------
+    const workBundle = path.join(tempRoot, 'workspaceWork.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceWork.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: workBundle,
+    });
+    const workMod = await import(pathToFileURL(workBundle).href);
+
+    assert.deepEqual(
+      workMod.WORK_ACTIONS_NAV.map((i) => i.label),
+      ['Submit Task', 'Request Leave']
+    );
+    assert.deepEqual(
+      workMod.WORK_RECORDS_NAV.map((i) => i.label),
+      ['Attendance Marked', 'Task History', 'Attendance History']
+    );
+
+    assert.equal(
+      typeof workMod.validateWorkTaskSubmission({ notes: '   ', files: [] }),
+      'string'
+    );
+    assert.equal(
+      workMod.validateWorkTaskSubmission({ notes: 'Completed audit review', files: [] }),
+      null
+    );
+    assert.equal(
+      workMod.validateWorkTaskSubmission({
+        notes: '',
+        files: [{ name: 'evidence.zip', size: 1024 }],
+      }),
+      null
+    );
+    assert.equal(
+      typeof workMod.validateLeaveRequest({
+        startDate: '2026-12-10',
+        endDate: '2026-12-09',
+        reason: 'Medical appointment',
+      }),
+      'string'
+    );
+    assert.equal(
+      workMod.validateLeaveRequest({
+        startDate: '2026-12-10',
+        endDate: '2026-12-11',
+        reason: 'Family travel',
+      }),
+      null
+    );
+
+    const workFixedNowMs = Date.parse('2026-12-09T10:00:00.000Z');
+    const unifiedWorkMetrics = workMod.mergeWorkIntoHomeMetrics({
+      uploadRows: sampleWorkspaceRows,
+      workTasks: [
+        {
+          id: 'wt-1',
+          submitted_by: 'u1',
+          submitter_name: 'Mahmud Hasan',
+          department_id: 'operations',
+          notes: 'Reviewed queue batch',
+          attachments: [{ name: 'summary.pdf', size_bytes: 2048, mime_type: 'application/pdf' }],
+          status: 'accepted',
+          reviewed_by: 'u1',
+          reviewed_at: '2026-12-09T09:00:00.000Z',
+          created_at: '2026-12-09T08:30:00.000Z',
+          updated_at: '2026-12-09T09:00:00.000Z',
+        },
+      ],
+      attendanceRecords: [
+        {
+          id: 'wa-1',
+          user_id: 'u1',
+          user_name: 'Mahmud Hasan',
+          department_id: 'operations',
+          attendance_date: '2026-12-09',
+          status: 'present',
+          note: 'Online',
+          marked_at: '2026-12-09T08:00:00.000Z',
+        },
+      ],
+      currentUserId: 'u1',
+      nowMs: workFixedNowMs,
+    });
+    assert.equal(unifiedWorkMetrics.totalAttendanceDays, 3);
+    assert.equal(unifiedWorkMetrics.totalTaskDays, 2);
+    assert.equal(unifiedWorkMetrics.acceptedTasksCount, 1);
+    assert.equal(unifiedWorkMetrics.series.length, 14);
+    assert.equal(unifiedWorkMetrics.attendanceHistoryEntries[0].dateKey, '2026-12-09');
+    assert.equal(unifiedWorkMetrics.attendanceHistoryEntries[0].source, 'Check-In + Work');
+
+    const latestWorkSectionsSrc = fs.readFileSync(
+      path.resolve('src/components/WorkspaceSections.tsx'),
+      'utf8'
+    );
+    assert.equal(latestWorkSectionsSrc.includes('ACTIONS'), true);
+    assert.equal(latestWorkSectionsSrc.includes('MY RECORDS'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Submit Task'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Request Leave'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Attendance Marked'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Task History'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Attendance History'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Upload files'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Presence, task submissions, attendance, leave, and personal records.'), true);
+
+    const workMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209060000_work_tasks_attendance_leaves.sql'),
+      'utf8'
+    );
+    const workSchemaSrc = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
+    for (const workSqlDoc of [workSchemaSrc, workMigrationSrc]) {
+      assert.equal(workSqlDoc.includes('public.work_tasks'), true);
+      assert.equal(workSqlDoc.includes('public.work_attendance'), true);
+      assert.equal(workSqlDoc.includes('public.work_leave_requests'), true);
+      assert.equal(workSqlDoc.includes('work-attachments'), true);
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -5327,6 +5447,7 @@ async function runTests() {
           department_analytics_and_playbook_verified: true,
           live_feedback_and_realtime_sync_verified: true,
           account_profile_and_credentials_verified: true,
+          work_actions_records_and_home_sync_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -26,8 +26,15 @@ import {
   type WorkspaceUploadSummaryRow,
 } from './lib/workspaceNav';
 import { isCeoPosition } from './lib/workspaceDepartments';
-import { supabase } from './lib/supabase';
+import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { Loader2 } from 'lucide-react';
+import {
+  readWorkWorkspaceCache,
+  writeWorkWorkspaceCache,
+  type WorkAttendanceRecord,
+  type WorkLeaveRequestRecord,
+  type WorkTaskRecord,
+} from './lib/workspaceWork';
 
 export const App: React.FC = () => {
   const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
@@ -46,6 +53,9 @@ export const App: React.FC = () => {
   const [summaryRows, setSummaryRows] = useState<WorkspaceUploadSummaryRow[]>([]);
   const [summaryTotalCount, setSummaryTotalCount] = useState(0);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [workTasks, setWorkTasks] = useState<WorkTaskRecord[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<WorkAttendanceRecord[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<WorkLeaveRequestRecord[]>([]);
 
   const handleSelectSection = useCallback((section: WorkspaceSection) => {
     setActiveSection(section);
@@ -105,6 +115,131 @@ export const App: React.FC = () => {
     };
   }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, adminViewMode, refreshKey]);
 
+  useEffect(() => {
+    if (!user || isPasswordRecovery || isResolvingProfile) {
+      setWorkTasks([]);
+      setAttendanceRecords([]);
+      setLeaveRequests([]);
+      return;
+    }
+
+    const cached = readWorkWorkspaceCache(user.id);
+    setWorkTasks(cached.tasks);
+    setAttendanceRecords(cached.attendance);
+    setLeaveRequests(cached.leaves);
+
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+
+    const fetchWorkWorkspace = async () => {
+      try {
+        const [tasksRes, attRes, leavesRes] = await Promise.all([
+          supabase
+            .from('work_tasks')
+            .select(
+              'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at'
+            )
+            .order('created_at', { ascending: false })
+            .limit(120),
+          supabase
+            .from('work_attendance')
+            .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
+            .order('attendance_date', { ascending: false })
+            .limit(120),
+          supabase
+            .from('work_leave_requests')
+            .select(
+              'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at'
+            )
+            .order('created_at', { ascending: false })
+            .limit(80),
+        ]);
+
+        if (cancelled) return;
+
+        const nextTasks =
+          !tasksRes.error && Array.isArray(tasksRes.data)
+            ? (tasksRes.data as WorkTaskRecord[])
+            : cached.tasks;
+        const nextAtt =
+          !attRes.error && Array.isArray(attRes.data)
+            ? (attRes.data as WorkAttendanceRecord[])
+            : cached.attendance;
+        const nextLeaves =
+          !leavesRes.error && Array.isArray(leavesRes.data)
+            ? (leavesRes.data as WorkLeaveRequestRecord[])
+            : cached.leaves;
+
+        setWorkTasks(nextTasks);
+        setAttendanceRecords(nextAtt);
+        setLeaveRequests(nextLeaves);
+        writeWorkWorkspaceCache(user.id, {
+          tasks: nextTasks,
+          attendance: nextAtt,
+          leaves: nextLeaves,
+        });
+      } catch {
+        // Keep L1 cached work records on transient errors
+      }
+    };
+
+    void fetchWorkWorkspace();
+
+    const channel = supabase
+      .channel(`work_workspace_sync_${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_tasks' }, () => {
+        void fetchWorkWorkspace();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_attendance' }, () => {
+        void fetchWorkWorkspace();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_leave_requests' }, () => {
+        void fetchWorkWorkspace();
+      })
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, isCeoProfile, refreshKey]);
+
+  const handleWorkTasksChange = useCallback(
+    (next: WorkTaskRecord[]) => {
+      setWorkTasks(next);
+      writeWorkWorkspaceCache(user?.id, {
+        tasks: next,
+        attendance: attendanceRecords,
+        leaves: leaveRequests,
+      });
+    },
+    [user?.id, attendanceRecords, leaveRequests]
+  );
+
+  const handleWorkAttendanceChange = useCallback(
+    (next: WorkAttendanceRecord[]) => {
+      setAttendanceRecords(next);
+      writeWorkWorkspaceCache(user?.id, {
+        tasks: workTasks,
+        attendance: next,
+        leaves: leaveRequests,
+      });
+    },
+    [user?.id, workTasks, leaveRequests]
+  );
+
+  const handleWorkLeavesChange = useCallback(
+    (next: WorkLeaveRequestRecord[]) => {
+      setLeaveRequests(next);
+      writeWorkWorkspaceCache(user?.id, {
+        tasks: workTasks,
+        attendance: attendanceRecords,
+        leaves: next,
+      });
+    },
+    [user?.id, workTasks, attendanceRecords]
+  );
+
   const handleUploadSuccess = () => {
     setRefreshKey((prev) => prev + 1);
   };
@@ -159,6 +294,12 @@ export const App: React.FC = () => {
     userId: user?.id ?? null,
     userEmail: user?.email ?? null,
     profile,
+    workTasks,
+    attendanceRecords,
+    leaveRequests,
+    onWorkTasksChange: handleWorkTasksChange,
+    onWorkAttendanceChange: handleWorkAttendanceChange,
+    onWorkLeavesChange: handleWorkLeavesChange,
     onNavigateSection: handleSelectSection,
   };
 

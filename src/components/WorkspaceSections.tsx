@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Bell,
-  Briefcase,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
   Download,
-  FileArchive,
+  FileText,
   Headphones,
   Lock,
   MessageSquare,
@@ -17,14 +16,37 @@ import {
   Terminal,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
-  buildAttendanceSummary,
-  buildPerformanceMetrics,
   getGreetingByHour,
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from '../lib/workspaceNav';
+import {
+  buildWorkAttachmentStoragePath,
+  formatWorkLeaveStatusLabel,
+  formatWorkLeaveTypeLabel,
+  formatWorkTaskStatusLabel,
+  getTodayDateKey,
+  mergeWorkIntoHomeMetrics,
+  validateLeaveRequest,
+  validateWorkTaskSubmission,
+  WORK_ACTIONS_NAV,
+  WORK_ATTACHMENTS_BUCKET,
+  WORK_ATTENDANCE_STATUS_OPTIONS,
+  WORK_LEAVE_TYPE_OPTIONS,
+  WORK_RECORDS_NAV,
+  WORK_TASK_STATUS_OPTIONS,
+  type WorkAttachmentMeta,
+  type WorkAttendanceRecord,
+  type WorkAttendanceStatus,
+  type WorkLeaveRequestRecord,
+  type WorkLeaveType,
+  type WorkNavTabId,
+  type WorkTaskRecord,
+  type WorkTaskStatus,
+} from '../lib/workspaceWork';
 import {
   buildDepartmentAnalytics,
   buildDepartmentHandbookPdfBytes,
@@ -73,6 +95,12 @@ export interface WorkspaceSectionSharedProps {
   userId?: string | null;
   userEmail?: string | null;
   profile?: UserProfile | null;
+  workTasks?: WorkTaskRecord[];
+  attendanceRecords?: WorkAttendanceRecord[];
+  leaveRequests?: WorkLeaveRequestRecord[];
+  onWorkTasksChange?: (next: WorkTaskRecord[]) => void;
+  onWorkAttendanceChange?: (next: WorkAttendanceRecord[]) => void;
+  onWorkLeavesChange?: (next: WorkLeaveRequestRecord[]) => void;
   onNavigateSection: (section: WorkspaceSection) => void;
 }
 
@@ -135,14 +163,25 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
   loading,
   isResolvingProfile,
   displayName,
+  userId,
+  workTasks = [],
+  attendanceRecords = [],
 }) => {
   const greeting = getGreetingByHour();
-  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
-  const attendance30 = useMemo(() => buildAttendanceSummary(rows, { days: 30 }), [rows]);
+  const unified = useMemo(
+    () =>
+      mergeWorkIntoHomeMetrics({
+        uploadRows: rows,
+        workTasks,
+        attendanceRecords,
+        currentUserId: userId,
+      }),
+    [rows, workTasks, attendanceRecords, userId]
+  );
 
   const seriesValues = useMemo(
-    () => metrics.series.map((point) => point.signal),
-    [metrics.series]
+    () => unified.series.map((point) => point.signal),
+    [unified.series]
   );
   const svgWidth = 840;
   const svgHeight = 170;
@@ -153,32 +192,37 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
 
   const statusBullets = useMemo(() => {
     const bullets: string[] = [];
-    if (attendance30.activeDaysCount >= 5) {
+    if (unified.activeDays30Count >= 5) {
       bullets.push(
-        `Attendance rhythm shows steady submission activity across ${attendance30.activeDaysCount} day(s).`
+        `Attendance rhythm shows steady activity across ${unified.activeDays30Count} day(s).`
       );
     } else {
       bullets.push('Attendance rhythm needs more consistency.');
     }
 
-    if (metrics.distinctTaskDays >= 5) {
+    if (unified.totalTaskDays >= 5) {
       bullets.push(
-        `Task evidence is verified across ${metrics.distinctTaskDays} active completion day(s).`
+        `Task evidence is verified across ${unified.totalTaskDays} active completion day(s).`
       );
     } else {
       bullets.push('Task evidence needs more verified days.');
     }
 
-    if (metrics.totalActive > 0) {
-      bullets.push('Workspace Training pipeline and corpus sync are active.');
+    if (unified.totalActiveUploads > 0 || unified.totalSubmittedTasks > 0) {
+      bullets.push('Workspace Work submissions and Training pipeline sync are active.');
     } else {
       bullets.push('Workspace modules and Training Corpus Generator are ready.');
     }
     return bullets;
-  }, [attendance30.activeDaysCount, metrics.distinctTaskDays, metrics.totalActive]);
+  }, [
+    unified.activeDays30Count,
+    unified.totalTaskDays,
+    unified.totalActiveUploads,
+    unified.totalSubmittedTasks,
+  ]);
 
-  const totalAttendanceValue = metrics.distinctActiveDays;
-  const totalTaskDaysValue = metrics.distinctTaskDays;
+  const totalAttendanceValue = unified.totalAttendanceDays;
+  const totalTaskDaysValue = unified.totalTaskDays;
 
   return (
     <div className="space-y-6">
@@ -211,7 +255,7 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
         <div className="rounded-2xl border border-black bg-[#09090B] px-6 py-5 shadow-sm text-white">
           <p className="text-xs font-medium text-zinc-300">Performance Signal</p>
           <p className="mt-2.5 text-3xl sm:text-[32px] font-bold tracking-tight text-white tabular-nums leading-none">
-            {loading ? '—' : `${metrics.performanceSignalPct}%`}
+            {loading ? '—' : `${unified.performanceSignalPct}%`}
           </p>
         </div>
       </div>
@@ -337,204 +381,998 @@ export const TrainingSectionShell: React.FC<{
 
 export const WorkSection: React.FC<WorkspaceSectionSharedProps> = ({
   rows,
-  loading,
   isAdmin,
-  adminFilterMineOnly,
-  onNavigateSection,
+  displayName,
+  userId,
+  profile,
+  workTasks = [],
+  attendanceRecords = [],
+  leaveRequests = [],
+  onWorkTasksChange,
+  onWorkAttendanceChange,
+  onWorkLeavesChange,
 }) => {
-  const [windowDays, setWindowDays] = useState<7 | 30>(30);
-  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
-  const attendance = useMemo(
-    () => buildAttendanceSummary(rows, { days: windowDays }),
-    [rows, windowDays]
+  const access = useMemo(
+    () =>
+      resolveDepartmentAccess({
+        profile,
+        isAdmin,
+        displayName,
+      }),
+    [profile, isAdmin, displayName]
   );
 
-  const taskItems = [
-    {
-      label: 'Queued Archives Ready for Review or Training',
-      count: metrics.queuedCount,
-      status: metrics.queuedCount > 0 ? 'Pending' : 'Clear',
-    },
-    {
-      label: 'Archives Flagged Needs Fix',
-      count: metrics.needsFixCount,
-      status: metrics.needsFixCount > 0 ? 'Action Needed' : 'Clear',
-    },
-    {
-      label: 'In Quality Check Review',
-      count: metrics.qualityCheckCount,
-      status: metrics.qualityCheckCount > 0 ? 'In Review' : 'Clear',
-    },
-    {
-      label: 'Currently In Training Pipeline',
-      count: metrics.inTrainingCount,
-      status: metrics.inTrainingCount > 0 ? 'Active' : 'Idle',
-    },
-  ];
+  const [activeTab, setActiveTab] = useState<WorkNavTabId>('submit-task');
 
-  const recentRows = rows.slice(0, 6);
+  // Submit Task state
+  const [taskNotes, setTaskNotes] = useState('');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [submittingTask, setSubmittingTask] = useState(false);
+  const [taskBanner, setTaskBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Request Leave state
+  const todayKey = getTodayDateKey();
+  const [leaveType, setLeaveType] = useState<WorkLeaveType>('casual');
+  const [leaveStartDate, setLeaveStartDate] = useState(todayKey);
+  const [leaveEndDate, setLeaveEndDate] = useState(todayKey);
+  const [leaveReason, setLeaveReason] = useState('');
+  const [submittingLeave, setSubmittingLeave] = useState(false);
+  const [leaveBanner, setLeaveBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [updatingLeaveId, setUpdatingLeaveId] = useState<string | null>(null);
+
+  // Attendance state
+  const [attendanceStatus, setAttendanceStatus] = useState<WorkAttendanceStatus>('present');
+  const [attendanceNote, setAttendanceNote] = useState('');
+  const [markingAttendance, setMarkingAttendance] = useState(false);
+  const [attendanceBanner, setAttendanceBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
+  // Task History filter + triage
+  const [taskScopeFilter, setTaskScopeFilter] = useState<'mine' | 'all'>('mine');
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+
+  const unified = useMemo(
+    () =>
+      mergeWorkIntoHomeMetrics({
+        uploadRows: rows,
+        workTasks,
+        attendanceRecords,
+        currentUserId: userId,
+      }),
+    [rows, workTasks, attendanceRecords, userId]
+  );
+
+  const myTodayAttendance = useMemo(
+    () =>
+      attendanceRecords.find(
+        (rec) =>
+          (!userId || rec.user_id === userId) && rec.attendance_date === todayKey
+      ) ?? null,
+    [attendanceRecords, userId, todayKey]
+  );
+
+  const isMarkedToday = Boolean(myTodayAttendance);
+  const canReviewTeamWork = access.isCeo || isAdmin;
+
+  const visibleTasks = useMemo(() => {
+    const base =
+      canReviewTeamWork && taskScopeFilter === 'all'
+        ? workTasks
+        : userId
+        ? workTasks.filter((t) => t.submitted_by === userId)
+        : workTasks;
+    return base;
+  }, [workTasks, canReviewTeamWork, taskScopeFilter, userId]);
+
+  const markAttendanceRecord = async (
+    nextStatus: WorkAttendanceStatus,
+    nextNote: string,
+    silent = false
+  ): Promise<boolean> => {
+    const nowIso = new Date().toISOString();
+    const deptId = access.assignedDepartment;
+    const localRecord: WorkAttendanceRecord = {
+      id: myTodayAttendance?.id || `att-${todayKey}`,
+      user_id: userId || 'local-user',
+      user_name: displayName,
+      department_id: deptId,
+      attendance_date: todayKey,
+      status: nextStatus,
+      note: nextNote.trim(),
+      marked_at: nowIso,
+    };
+
+    try {
+      let persisted = localRecord;
+      if (isSupabaseConfigured && userId) {
+        const { data, error } = await supabase
+          .from('work_attendance')
+          .upsert(
+            {
+              user_id: userId,
+              user_name: displayName,
+              department_id: deptId,
+              attendance_date: todayKey,
+              status: nextStatus,
+              note: nextNote.trim(),
+              marked_at: nowIso,
+            },
+            { onConflict: 'user_id,attendance_date' }
+          )
+          .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
+          .single();
+
+        if (error) {
+          throw new Error(error.message || 'Failed to mark attendance.');
+        }
+        if (data) {
+          persisted = data as WorkAttendanceRecord;
+        }
+      }
+
+      const nextList = [
+        persisted,
+        ...attendanceRecords.filter(
+          (r) => !(r.user_id === persisted.user_id && r.attendance_date === persisted.attendance_date)
+        ),
+      ];
+      onWorkAttendanceChange?.(nextList);
+      if (!silent) {
+        setAttendanceBanner({ kind: 'ok', text: `Attendance marked for ${todayKey}.` });
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        setAttendanceBanner({
+          kind: 'err',
+          text: err instanceof Error ? err.message : 'Unable to mark attendance.',
+        });
+      }
+      return false;
+    }
+  };
+
+  const handleTaskFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const incoming = Array.from(e.target.files ?? []);
+    if (incoming.length === 0) return;
+    setTaskBanner(null);
+    setSelectedFiles((prev) => [...prev, ...incoming].slice(0, 5));
+    e.target.value = '';
+  };
+
+  const handleSubmitTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingTask) return;
+    setTaskBanner(null);
+
+    const validationError = validateWorkTaskSubmission({
+      notes: taskNotes,
+      files: selectedFiles,
+    });
+    if (validationError) {
+      setTaskBanner({ kind: 'err', text: validationError });
+      return;
+    }
+
+    setSubmittingTask(true);
+    const taskId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `task-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const deptId = access.assignedDepartment;
+
+    try {
+      const uploadedAttachments: WorkAttachmentMeta[] = [];
+      for (const file of selectedFiles) {
+        let storagePath: string | null = null;
+        if (isSupabaseConfigured && userId) {
+          const targetPath = buildWorkAttachmentStoragePath(userId, taskId, file.name);
+          const { error: uploadErr } = await supabase.storage
+            .from(WORK_ATTACHMENTS_BUCKET)
+            .upload(targetPath, file, {
+              upsert: true,
+              contentType: file.type || 'application/octet-stream',
+            });
+          if (uploadErr) {
+            throw new Error(`Failed to upload "${file.name}": ${uploadErr.message}`);
+          }
+          storagePath = targetPath;
+        }
+        uploadedAttachments.push({
+          name: file.name,
+          size_bytes: file.size,
+          mime_type: file.type || 'application/octet-stream',
+          storage_path: storagePath,
+        });
+      }
+
+      const localTask: WorkTaskRecord = {
+        id: taskId,
+        submitted_by: userId || 'local-user',
+        submitter_name: displayName,
+        department_id: deptId,
+        notes: taskNotes.trim(),
+        attachments: uploadedAttachments,
+        status: 'submitted',
+        reviewed_by: null,
+        reviewed_at: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      let persisted = localTask;
+      if (isSupabaseConfigured && userId) {
+        const { data, error } = await supabase
+          .from('work_tasks')
+          .insert({
+            id: taskId,
+            submitted_by: userId,
+            submitter_name: displayName,
+            department_id: deptId,
+            notes: taskNotes.trim(),
+            attachments: uploadedAttachments,
+            status: 'submitted',
+          })
+          .select(
+            'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at'
+          )
+          .single();
+
+        if (error) {
+          throw new Error(error.message || 'Failed to submit task.');
+        }
+        if (data) {
+          persisted = data as WorkTaskRecord;
+        }
+      }
+
+      onWorkTasksChange?.([persisted, ...workTasks]);
+      if (!isMarkedToday) {
+        await markAttendanceRecord('present', 'Marked automatically via task submission', true);
+      }
+      setTaskNotes('');
+      setSelectedFiles([]);
+      setTaskBanner({
+        kind: 'ok',
+        text: 'Task submitted and synced with your Home & Work records.',
+      });
+    } catch (err) {
+      setTaskBanner({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Unable to submit task.',
+      });
+    } finally {
+      setSubmittingTask(false);
+    }
+  };
+
+  const handleSubmitLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingLeave) return;
+    setLeaveBanner(null);
+
+    const validationError = validateLeaveRequest({
+      startDate: leaveStartDate,
+      endDate: leaveEndDate,
+      reason: leaveReason,
+    });
+    if (validationError) {
+      setLeaveBanner({ kind: 'err', text: validationError });
+      return;
+    }
+
+    setSubmittingLeave(true);
+    const nowIso = new Date().toISOString();
+    const localId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `leave-${Date.now()}`;
+
+    const localLeave: WorkLeaveRequestRecord = {
+      id: localId,
+      requester_id: userId || 'local-user',
+      requester_name: displayName,
+      department_id: access.assignedDepartment,
+      leave_type: leaveType,
+      start_date: leaveStartDate,
+      end_date: leaveEndDate,
+      reason: leaveReason.trim(),
+      status: 'pending',
+      reviewed_by: null,
+      reviewed_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    try {
+      let persisted = localLeave;
+      if (isSupabaseConfigured && userId) {
+        const { data, error } = await supabase
+          .from('work_leave_requests')
+          .insert({
+            requester_id: userId,
+            requester_name: displayName,
+            department_id: access.assignedDepartment,
+            leave_type: leaveType,
+            start_date: leaveStartDate,
+            end_date: leaveEndDate,
+            reason: leaveReason.trim(),
+            status: 'pending',
+          })
+          .select(
+            'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at'
+          )
+          .single();
+
+        if (error) {
+          throw new Error(error.message || 'Failed to submit leave request.');
+        }
+        if (data) {
+          persisted = data as WorkLeaveRequestRecord;
+        }
+      }
+
+      onWorkLeavesChange?.([persisted, ...leaveRequests]);
+      setLeaveReason('');
+      setLeaveBanner({ kind: 'ok', text: 'Leave request submitted.' });
+    } catch (err) {
+      setLeaveBanner({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Unable to submit leave request.',
+      });
+    } finally {
+      setSubmittingLeave(false);
+    }
+  };
+
+  const handleUpdateLeaveStatus = async (
+    leaveId: string,
+    nextStatus: 'approved' | 'declined' | 'cancelled'
+  ) => {
+    setUpdatingLeaveId(leaveId);
+    const nowIso = new Date().toISOString();
+    try {
+      if (isSupabaseConfigured && userId) {
+        const payload =
+          nextStatus === 'cancelled'
+            ? { status: 'cancelled' }
+            : { status: nextStatus, reviewed_by: userId, reviewed_at: nowIso };
+        const { error } = await supabase
+          .from('work_leave_requests')
+          .update(payload)
+          .eq('id', leaveId);
+        if (error) throw new Error(error.message);
+      }
+
+      const nextList = leaveRequests.map((item) =>
+        item.id === leaveId
+          ? {
+              ...item,
+              status: nextStatus,
+              reviewed_by: nextStatus === 'cancelled' ? null : userId || 'reviewer',
+              reviewed_at: nextStatus === 'cancelled' ? null : nowIso,
+              updated_at: nowIso,
+            }
+          : item
+      );
+      onWorkLeavesChange?.(nextList);
+    } catch (err) {
+      setLeaveBanner({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Unable to update leave status.',
+      });
+    } finally {
+      setUpdatingLeaveId(null);
+    }
+  };
+
+  const handleUpdateTaskStatus = async (taskId: string, nextStatus: WorkTaskStatus) => {
+    setUpdatingTaskId(taskId);
+    const nowIso = new Date().toISOString();
+    try {
+      if (isSupabaseConfigured && userId) {
+        const { error } = await supabase
+          .from('work_tasks')
+          .update({ status: nextStatus, reviewed_by: userId, reviewed_at: nowIso })
+          .eq('id', taskId);
+        if (error) throw new Error(error.message);
+      }
+      const nextList = workTasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status: nextStatus,
+              reviewed_by: userId || 'reviewer',
+              reviewed_at: nowIso,
+              updated_at: nowIso,
+            }
+          : t
+      );
+      onWorkTasksChange?.(nextList);
+    } catch {
+      // Ignore transient UI error
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
+
+  const handleDownloadWorkAttachment = async (attachment: WorkAttachmentMeta) => {
+    if (!attachment.storage_path || !isSupabaseConfigured) return;
+    const { data, error } = await supabase.storage
+      .from(WORK_ATTACHMENTS_BUCKET)
+      .createSignedUrl(attachment.storage_path, 120);
+    if (!error && data?.signedUrl && typeof window !== 'undefined') {
+      window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-black shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-              Work
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
-            Work & Daily Cadence
-          </h1>
-          <p className="mt-1 text-[13px] text-zinc-500">
-            Active operational tasks, quality review status, and submission presence matrix.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigateSection('training')}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
-        >
-          <span>Open Corpus Generator</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+    <div className="min-w-0">
+      {/* Top Page Header matching reference screenshot */}
+      <div className="border-b border-zinc-200 pb-5">
+        <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black">Work</h1>
+        <p className="mt-1 text-[13px] text-zinc-500">
+          Presence, task submissions, attendance, leave, and personal records.
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <p className="text-xs font-medium text-zinc-500">Active Days ({windowDays}d)</p>
-          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${attendance.activeDaysCount} / ${attendance.daysWindow}`}
-          </p>
-        </div>
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <p className="text-xs font-medium text-zinc-500">Current Streak</p>
-          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${attendance.currentStreakDays}d`}
-          </p>
-        </div>
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <p className="text-xs font-medium text-zinc-500">Completion Ratio</p>
-          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${metrics.completionRatePct}%`}
-          </p>
-        </div>
-      </div>
-
-      {/* Queue Task List */}
-      <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
-        {taskItems.map((item) => (
-          <div
-            key={item.label}
-            className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-          >
-            <div className="flex items-start sm:items-center gap-3 min-w-0">
-              {item.count === 0 ? (
-                <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5 sm:mt-0" />
-              ) : (
-                <Clock className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5 sm:mt-0" />
-              )}
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-black">{item.label}</p>
-                <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
-                  {loading ? 'Checking...' : `${item.count.toLocaleString()} item(s) · ${item.status}`}
-                </p>
-              </div>
+      {/* Two-Column Monochrome Layout Matching Reference Screenshot */}
+      <div className="grid grid-cols-1 lg:grid-cols-[224px_minmax(0,1fr)] min-w-0">
+        {/* Secondary Navigation Column */}
+        <aside className="border-b lg:border-b-0 lg:border-r border-zinc-200 lg:pr-4">
+          <div className="py-4 border-b border-zinc-200">
+            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              ACTIONS
+            </p>
+            <div className="space-y-1">
+              {WORK_ACTIONS_NAV.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-lg text-[13px] transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#09090B] text-white font-semibold'
+                        : 'text-zinc-800 hover:bg-zinc-100 font-medium'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateSection('training')}
-              className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] hover:border-black hover:bg-white text-xs font-medium text-black whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-            >
-              Inspect in Training
-            </button>
           </div>
-        ))}
-      </div>
 
-      {/* Presence Matrix */}
-      <div className="p-6 rounded-2xl border border-zinc-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h2 className="text-sm font-bold text-black">Daily Submission Matrix ({windowDays}d)</h2>
-          <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-[#F7F7F7]">
-            {([7, 30] as const).map((days) => (
+          <div className="py-4 border-b lg:border-b-0 border-zinc-200">
+            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              MY RECORDS
+            </p>
+            <div className="space-y-1">
+              {WORK_RECORDS_NAV.map((item) => {
+                const isActive = activeTab === item.id;
+                const isMutedAttendance = item.id === 'attendance-marked' && !isActive && isMarkedToday;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-lg text-[13px] transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#09090B] text-white font-semibold'
+                        : isMutedAttendance
+                        ? 'text-zinc-400 hover:text-black hover:bg-zinc-100 font-medium'
+                        : 'text-zinc-800 hover:bg-zinc-100 font-medium'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Right Pane */}
+        <div className="pt-6 lg:pl-7 min-w-0">
+          {activeTab === 'submit-task' && (
+            <form onSubmit={handleSubmitTask} className="max-w-[660px] min-w-0">
+              <h2 className="text-lg font-bold tracking-tight text-black">Submit Task</h2>
+
+              <label htmlFor="work-task-notes" className="mt-4 block text-xs font-medium text-black">
+                Notes
+              </label>
+              <textarea
+                id="work-task-notes"
+                rows={4}
+                value={taskNotes}
+                onChange={(e) => {
+                  setTaskNotes(e.target.value);
+                  if (taskBanner) setTaskBanner(null);
+                }}
+                placeholder="Write a concise update on completed work or attach deliverables below..."
+                className="mt-2 w-full min-h-[126px] rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 py-3 text-sm text-black placeholder:text-zinc-400 focus:outline-none focus:border-black transition-colors resize-y"
+              />
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                onChange={handleTaskFilesSelected}
+                className="hidden"
+                aria-label="Upload task files"
+              />
+
               <button
-                key={days}
                 type="button"
-                onClick={() => setWindowDays(days)}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                  windowDays === days ? 'bg-[#09090B] text-white' : 'text-zinc-600 hover:text-black'
-                }`}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={submittingTask}
+                className="mt-3 w-full h-11 rounded-xl border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] flex items-center justify-center gap-2 text-xs font-medium text-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
               >
-                {days} Days
+                <Upload className="w-4 h-4 text-zinc-700 shrink-0" />
+                <span>
+                  {selectedFiles.length > 0
+                    ? `Upload files (${selectedFiles.length} selected)`
+                    : 'Upload files'}
+                </span>
               </button>
-            ))}
-          </div>
-        </div>
 
-        <div className="grid grid-cols-7 sm:grid-cols-10 gap-1.5">
-          {attendance.buckets.map((bucket) => {
-            const tone =
-              bucket.count === 0
-                ? 'bg-zinc-50 border-zinc-200 text-zinc-400'
-                : bucket.count >= 5
-                ? 'bg-[#09090B] border-black text-white'
-                : 'bg-zinc-300 border-zinc-400 text-black';
-            return (
-              <div
-                key={bucket.dateKey}
-                title={`${bucket.dateKey}: ${bucket.count} submission(s)`}
-                className={`h-9 rounded-md border flex items-center justify-center text-[10px] font-medium tabular-nums ${tone}`}
-              >
-                {bucket.dateKey.slice(8)}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+              {selectedFiles.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {selectedFiles.map((file, idx) => (
+                    <span
+                      key={`${file.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-black"
+                    >
+                      <FileText className="w-3 h-3 text-zinc-500 shrink-0" />
+                      <span className="max-w-[180px] truncate">{file.name}</span>
+                      <span className="text-zinc-400 tabular-nums">
+                        {formatBytesCompact(file.size)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-zinc-400 hover:text-black cursor-pointer"
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
 
-      {/* Recent Submissions */}
-      <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 bg-[#FAFAFA] flex items-center justify-between">
-          <h2 className="text-sm font-bold text-black">Recent Activity</h2>
-          <span className="text-xs text-zinc-500">Latest canonical uploads</span>
-        </div>
-        {recentRows.length === 0 ? (
-          <div className="p-6 text-xs text-zinc-500">
-            No corpus archives uploaded yet. Visit Training to submit your first archive.
-          </div>
-        ) : (
-          <div className="divide-y divide-zinc-100">
-            {recentRows.map((row) => (
-              <div
-                key={row.id}
-                className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors"
+              <button
+                type="submit"
+                disabled={submittingTask}
+                className="mt-3 w-full h-11 rounded-xl bg-[#09090B] hover:bg-zinc-800 text-white text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileArchive className="w-4 h-4 text-zinc-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-black truncate">
-                      {formatRowDisplayFilename(row, isAdmin, adminFilterMineOnly)}
-                    </p>
-                    <p className="text-[11px] text-zinc-500 tabular-nums">
-                      {new Date(row.created_at).toLocaleString()}
-                    </p>
+                {submittingTask ? 'Submitting...' : 'Submit'}
+              </button>
+
+              {taskBanner && (
+                <div className="mt-3 rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 py-2.5 text-xs text-black flex items-center justify-between gap-2">
+                  <span>{taskBanner.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTaskBanner(null)}
+                    className="text-zinc-400 hover:text-black cursor-pointer"
+                    aria-label="Dismiss message"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
+
+          {activeTab === 'request-leave' && (
+            <div className="max-w-[680px] space-y-6 min-w-0">
+              <form onSubmit={handleSubmitLeave} className="space-y-4">
+                <h2 className="text-lg font-bold tracking-tight text-black">Request Leave</h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label
+                      htmlFor="work-leave-type"
+                      className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1"
+                    >
+                      LEAVE TYPE
+                    </label>
+                    <select
+                      id="work-leave-type"
+                      value={leaveType}
+                      onChange={(e) => setLeaveType(e.target.value as WorkLeaveType)}
+                      className="w-full h-10 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-black focus:outline-none focus:border-black"
+                    >
+                      {WORK_LEAVE_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="work-leave-start"
+                      className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1"
+                    >
+                      START DATE
+                    </label>
+                    <input
+                      id="work-leave-start"
+                      type="date"
+                      value={leaveStartDate}
+                      onChange={(e) => setLeaveStartDate(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-zinc-200 bg-white px-3 text-xs text-black focus:outline-none focus:border-black"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="work-leave-end"
+                      className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1"
+                    >
+                      END DATE
+                    </label>
+                    <input
+                      id="work-leave-end"
+                      type="date"
+                      value={leaveEndDate}
+                      min={leaveStartDate}
+                      onChange={(e) => setLeaveEndDate(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-zinc-200 bg-white px-3 text-xs text-black focus:outline-none focus:border-black"
+                    />
                   </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="text-xs text-zinc-600 tabular-nums">
-                    {formatBytesCompact(row.file_size_bytes)}
-                  </span>
-                  <span className="px-2 py-0.5 rounded border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-zinc-800 capitalize">
-                    {row.status || 'queued'}
+
+                <div>
+                  <label htmlFor="work-leave-reason" className="block text-xs font-medium text-black">
+                    Reason
+                  </label>
+                  <textarea
+                    id="work-leave-reason"
+                    rows={3}
+                    value={leaveReason}
+                    onChange={(e) => {
+                      setLeaveReason(e.target.value);
+                      if (leaveBanner) setLeaveBanner(null);
+                    }}
+                    placeholder="Briefly explain leave dates and handoff coverage..."
+                    className="mt-2 w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 py-3 text-sm text-black placeholder:text-zinc-400 focus:outline-none focus:border-black resize-y"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingLeave}
+                  className="w-full h-11 rounded-xl bg-[#09090B] hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {submittingLeave ? 'Submitting...' : 'Submit Leave Request'}
+                </button>
+
+                {leaveBanner && (
+                  <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 py-2.5 text-xs text-black">
+                    {leaveBanner.text}
+                  </div>
+                )}
+              </form>
+
+              <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-zinc-100 bg-[#FAFAFA] flex items-center justify-between">
+                  <span className="text-xs font-bold text-black">Leave Requests</span>
+                  <span className="text-[11px] text-zinc-500 tabular-nums">
+                    {leaveRequests.length} record{leaveRequests.length === 1 ? '' : 's'}
                   </span>
                 </div>
+                {leaveRequests.length === 0 ? (
+                  <div className="p-5 text-xs text-zinc-500">No leave requests submitted yet.</div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {leaveRequests.map((req) => {
+                      const isOwn = Boolean(userId && req.requester_id === userId);
+                      return (
+                        <div key={req.id} className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-black">
+                              {formatWorkLeaveTypeLabel(req.leave_type)} · {req.start_date} → {req.end_date}
+                            </p>
+                            <p className="mt-0.5 text-xs text-zinc-600">{req.reason}</p>
+                            <p className="mt-1 text-[11px] text-zinc-400">
+                              {req.requester_name} · {formatWorkLeaveStatusLabel(req.status)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {req.status === 'pending' && canReviewTeamWork && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={updatingLeaveId === req.id}
+                                  onClick={() => void handleUpdateLeaveStatus(req.id, 'approved')}
+                                  className="px-2.5 py-1 rounded-md bg-[#09090B] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updatingLeaveId === req.id}
+                                  onClick={() => void handleUpdateLeaveStatus(req.id, 'declined')}
+                                  className="px-2.5 py-1 rounded-md border border-zinc-300 bg-white text-[11px] font-medium text-black cursor-pointer disabled:opacity-50"
+                                >
+                                  Decline
+                                </button>
+                              </>
+                            )}
+                            {req.status === 'pending' && isOwn && (
+                              <button
+                                type="button"
+                                disabled={updatingLeaveId === req.id}
+                                onClick={() => void handleUpdateLeaveStatus(req.id, 'cancelled')}
+                                className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-zinc-700 hover:text-black cursor-pointer disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          )}
+
+          {activeTab === 'attendance-marked' && (
+            <div className="max-w-[660px] space-y-5 min-w-0">
+              <h2 className="text-lg font-bold tracking-tight text-black">Attendance Marked</h2>
+
+              <div className="rounded-2xl border border-zinc-200 bg-white p-6 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    {isMarkedToday ? (
+                      <CheckCircle2 className="w-5 h-5 text-black shrink-0" />
+                    ) : (
+                      <Clock className="w-5 h-5 text-zinc-500 shrink-0" />
+                    )}
+                    <div>
+                      <p className="text-sm font-bold text-black">
+                        {isMarkedToday ? `Marked for ${todayKey}` : `Not yet marked for ${todayKey}`}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        {myTodayAttendance
+                          ? `Status: ${myTodayAttendance.status.replace('_', ' ')} · Recorded at ${new Date(
+                              myTodayAttendance.marked_at
+                            ).toLocaleTimeString()}`
+                          : 'Mark your presence for today or submit a task to log attendance.'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${
+                      isMarkedToday
+                        ? 'bg-[#09090B] text-white'
+                        : 'border border-zinc-200 bg-[#FAFAFA] text-zinc-600'
+                    }`}
+                  >
+                    {isMarkedToday ? 'Marked' : 'Pending'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3 pt-2 border-t border-zinc-100">
+                  <select
+                    value={attendanceStatus}
+                    onChange={(e) => setAttendanceStatus(e.target.value as WorkAttendanceStatus)}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-black focus:outline-none focus:border-black"
+                    aria-label="Attendance status"
+                  >
+                    {WORK_ATTENDANCE_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={attendanceNote}
+                    onChange={(e) => setAttendanceNote(e.target.value)}
+                    placeholder="Optional focus note for today..."
+                    className="h-10 rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={markingAttendance}
+                  onClick={async () => {
+                    setMarkingAttendance(true);
+                    await markAttendanceRecord(attendanceStatus, attendanceNote);
+                    setMarkingAttendance(false);
+                  }}
+                  className="w-full h-11 rounded-xl bg-[#09090B] hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {markingAttendance
+                    ? 'Saving...'
+                    : isMarkedToday
+                    ? 'Update Today’s Attendance'
+                    : 'Mark Attendance Today'}
+                </button>
+
+                {attendanceBanner && (
+                  <p className="text-xs text-zinc-700">{attendanceBanner.text}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'task-history' && (
+            <div className="max-w-[740px] space-y-4 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold tracking-tight text-black">Task History</h2>
+                {canReviewTeamWork && (
+                  <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-[#F7F7F7]">
+                    {(['mine', 'all'] as const).map((scope) => (
+                      <button
+                        key={scope}
+                        type="button"
+                        onClick={() => setTaskScopeFilter(scope)}
+                        className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                          taskScopeFilter === scope
+                            ? 'bg-[#09090B] text-white'
+                            : 'text-zinc-600 hover:text-black'
+                        }`}
+                      >
+                        {scope === 'mine' ? 'My Tasks' : 'All Submissions'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+                {visibleTasks.length === 0 ? (
+                  <div className="p-6 text-xs text-zinc-500">
+                    No tasks submitted yet. Open Submit Task to log your first update.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {visibleTasks.map((task) => (
+                      <div key={task.id} className="p-5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-semibold text-black">
+                            {task.submitter_name} ·{' '}
+                            <span className="font-normal text-zinc-500 tabular-nums">
+                              {new Date(task.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-black">
+                            {formatWorkTaskStatusLabel(task.status)}
+                          </span>
+                        </div>
+
+                        {task.notes && (
+                          <p className="text-xs text-zinc-700 whitespace-pre-wrap leading-relaxed">
+                            {task.notes}
+                          </p>
+                        )}
+
+                        {Array.isArray(task.attachments) && task.attachments.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            {task.attachments.map((att, idx) => (
+                              <button
+                                key={`${att.name}-${idx}`}
+                                type="button"
+                                onClick={() => void handleDownloadWorkAttachment(att)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-200 bg-[#FAFAFA] hover:border-black text-[11px] font-medium text-black cursor-pointer"
+                              >
+                                <Download className="w-3 h-3 text-zinc-600 shrink-0" />
+                                <span className="max-w-[180px] truncate">{att.name}</span>
+                                <span className="text-zinc-400 tabular-nums">
+                                  {formatBytesCompact(att.size_bytes)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {canReviewTeamWork && (
+                          <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                            {WORK_TASK_STATUS_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={updatingTaskId === task.id || task.status === opt.id}
+                                onClick={() => void handleUpdateTaskStatus(task.id, opt.id)}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors disabled:opacity-50 ${
+                                  task.status === opt.id
+                                    ? 'bg-[#09090B] text-white'
+                                    : 'border border-zinc-200 bg-white text-zinc-700 hover:border-black'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'attendance-history' && (
+            <div className="max-w-[740px] space-y-5 min-w-0">
+              <h2 className="text-lg font-bold tracking-tight text-black">Attendance History</h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="p-4 rounded-2xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Total Attendance</p>
+                  <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
+                    {unified.totalAttendanceDays}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Total Task Days</p>
+                  <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
+                    {unified.totalTaskDays}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Current Streak</p>
+                  <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
+                    {unified.currentStreakDays}d
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-zinc-100 bg-[#FAFAFA] flex items-center justify-between">
+                  <span className="text-xs font-bold text-black">Daily Attendance Log</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                    <Calendar className="w-3 h-3" />
+                    <span>Synced with Home overview</span>
+                  </span>
+                </div>
+                {unified.attendanceHistoryEntries.length === 0 ? (
+                  <div className="p-6 text-xs text-zinc-500">
+                    No attendance records yet. Mark attendance or submit a task to record your first day.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {unified.attendanceHistoryEntries.map((entry) => (
+                      <div
+                        key={entry.dateKey}
+                        className="px-5 py-3 flex items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-black tabular-nums">
+                            {entry.dateKey}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 truncate mt-0.5">{entry.detail}</p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-zinc-400">{entry.source}</span>
+                          <span className="px-2 py-0.5 rounded border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-black">
+                            {entry.statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
