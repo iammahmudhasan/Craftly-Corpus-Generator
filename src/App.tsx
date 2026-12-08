@@ -234,16 +234,6 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Footer */}
-      {user && !isPasswordRecovery && (
-        <footer className="border-t border-zinc-200 bg-white py-5 text-center text-xs text-zinc-500">
-          <p className="flex items-center justify-center space-x-1.5">
-            <span className="font-pacifico text-black text-sm select-none">Craftly</span>
-            <span>• From Bangladesh, For the world</span>
-          </p>
-        </footer>
-      )}
-
       {/* Profile Settings Modal */}
       {user && !isPasswordRecovery && (
         <ProfileModal
