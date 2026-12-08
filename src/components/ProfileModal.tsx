@@ -90,6 +90,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   }, [selectedFile]);
 
   useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPaddingRight = body.style.paddingRight;
+
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.paddingRight = prevBodyPaddingRight;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
@@ -192,7 +214,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4 overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-settings-title"
@@ -202,7 +224,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-xl">
+      <div className="w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain rounded-xl bg-white border border-zinc-300 shadow-xl">
         {/* Header */}
         <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-[#FAFAFA] sticky top-0 z-10">
           <div className="flex items-center gap-2.5">
