@@ -1,21 +1,34 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Calendar,
+  Bell,
+  Bot,
+  Briefcase,
+  Building2,
+  Check,
   CheckCircle2,
   Clock,
-  Database,
+  Download,
   FileArchive,
-  TrendingUp,
+  Headphones,
+  MessageSquare,
+  Send,
+  Settings,
+  Shield,
+  Terminal,
+  User,
 } from 'lucide-react';
 import {
   buildAttendanceSummary,
   buildPerformanceMetrics,
+  getGreetingByHour,
+  TRAINING_SUB_OPTIONS,
+  type TrainingSubOption,
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from '../lib/workspaceNav';
 
-interface SharedSectionProps {
+export interface WorkspaceSectionSharedProps {
   rows: WorkspaceUploadSummaryRow[];
   totalCount: number;
   loading: boolean;
@@ -23,6 +36,7 @@ interface SharedSectionProps {
   isResolvingProfile: boolean;
   adminFilterMineOnly: boolean;
   displayName: string;
+  roleTitle: string;
   onNavigateSection: (section: WorkspaceSection) => void;
 }
 
@@ -44,131 +58,464 @@ function formatRowDisplayFilename(
   return row.original_filename || 'corpus.zip';
 }
 
-export const HomeSection: React.FC<SharedSectionProps> = ({
+function buildSmoothSplinePaths(
+  values: number[],
+  width: number,
+  height: number,
+  padY = 16
+): { linePath: string; areaPath: string } {
+  const safeValues = values.length >= 2 ? values : [50, 50, 50, 50, 50, 50];
+  const maxIdx = Math.max(1, safeValues.length - 1);
+  const usableH = Math.max(20, height - padY * 2);
+
+  const coords = safeValues.map((val, idx) => {
+    const x = (idx / maxIdx) * width;
+    const clamped = Math.max(0, Math.min(100, val));
+    const y = padY + ((100 - clamped) / 100) * usableH;
+    return { x, y };
+  });
+
+  let line = `M ${coords[0].x.toFixed(2)} ${coords[0].y.toFixed(2)}`;
+  for (let i = 0; i < coords.length - 1; i += 1) {
+    const p0 = coords[Math.max(0, i - 1)];
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    const p3 = coords[Math.min(coords.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    line += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+
+  const area = `${line} L ${width.toFixed(2)} ${height.toFixed(2)} L 0 ${height.toFixed(2)} Z`;
+  return { linePath: line, areaPath: area };
+}
+
+export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
   rows,
-  totalCount,
   loading,
-  isAdmin,
   isResolvingProfile,
-  adminFilterMineOnly,
   displayName,
-  onNavigateSection,
 }) => {
-  const metrics = buildPerformanceMetrics(rows);
-  const attendance = buildAttendanceSummary(rows, { days: 30 });
-  const recentRows = rows.slice(0, 5);
-  const displayTotal = totalCount > 0 ? totalCount : metrics.totalActive;
+  const greeting = getGreetingByHour();
+  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
+  const attendance30 = useMemo(() => buildAttendanceSummary(rows, { days: 30 }), [rows]);
+
+  const seriesValues = useMemo(
+    () => metrics.series.map((point) => point.signal),
+    [metrics.series]
+  );
+  const svgWidth = 840;
+  const svgHeight = 170;
+  const { linePath, areaPath } = useMemo(
+    () => buildSmoothSplinePaths(seriesValues, svgWidth, svgHeight, 18),
+    [seriesValues]
+  );
+
+  const statusBullets = useMemo(() => {
+    const bullets: string[] = [];
+    if (attendance30.activeDaysCount >= 5) {
+      bullets.push(
+        `Attendance rhythm shows steady submission activity across ${attendance30.activeDaysCount} day(s).`
+      );
+    } else {
+      bullets.push('Attendance rhythm needs more consistency.');
+    }
+
+    if (metrics.distinctTaskDays >= 5) {
+      bullets.push(
+        `Task evidence is verified across ${metrics.distinctTaskDays} active completion day(s).`
+      );
+    } else {
+      bullets.push('Task evidence needs more verified days.');
+    }
+
+    if (metrics.totalActive > 0) {
+      bullets.push('Workspace Training pipeline and corpus sync are active.');
+    } else {
+      bullets.push('Workspace modules and Training Corpus Generator are ready.');
+    }
+    return bullets;
+  }, [attendance30.activeDaysCount, metrics.distinctTaskDays, metrics.totalActive]);
+
+  const totalAttendanceValue = metrics.distinctActiveDays;
+  const totalTaskDaysValue = metrics.distinctTaskDays;
 
   return (
     <div className="space-y-6">
-      {/* Monochrome Welcome Header Card (no dark or colorful promotional banner) */}
-      <div className="p-6 rounded-xl bg-[#FAFAFA] border border-zinc-200 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-black truncate">
-              {isResolvingProfile ? 'Welcome back' : `Welcome back, ${displayName}`}
-            </h1>
-            {isResolvingProfile ? (
-              <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-zinc-100 text-zinc-500 border border-zinc-200 shrink-0 whitespace-nowrap animate-pulse">
-                ...
-              </span>
-            ) : isAdmin ? (
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0 whitespace-nowrap">
-                Admin Mode
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-white text-black border border-zinc-300 shrink-0 whitespace-nowrap">
-                Contributor
-              </span>
-            )}
+      {/* Greeting Header matching reference 1:1 */}
+      <div>
+        <h1 className="text-[26px] sm:text-[30px] font-bold tracking-tight text-black leading-tight">
+          {isResolvingProfile ? `${greeting}.` : `${greeting}, ${displayName}.`}
+        </h1>
+        <p className="mt-1.5 text-[13px] sm:text-sm text-zinc-500">
+          Here is your workspace overview
+        </p>
+      </div>
+
+      {/* Three Summary Metric Cards matching reference */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+        <div className="rounded-2xl border border-zinc-200/90 bg-white px-6 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+          <p className="text-xs font-medium text-zinc-500">Total Attendance</p>
+          <p className="mt-2.5 text-3xl sm:text-[32px] font-bold tracking-tight text-black tabular-nums leading-none">
+            {loading ? '—' : totalAttendanceValue.toLocaleString()}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-zinc-200/90 bg-white px-6 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+          <p className="text-xs font-medium text-zinc-500">Total Task Days</p>
+          <p className="mt-2.5 text-3xl sm:text-[32px] font-bold tracking-tight text-black tabular-nums leading-none">
+            {loading ? '—' : totalTaskDaysValue.toLocaleString()}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-black bg-[#09090B] px-6 py-5 shadow-sm text-white">
+          <p className="text-xs font-medium text-zinc-300">Performance Signal</p>
+          <p className="mt-2.5 text-3xl sm:text-[32px] font-bold tracking-tight text-white tabular-nums leading-none">
+            {loading ? '—' : `${metrics.performanceSignalPct}%`}
+          </p>
+        </div>
+      </div>
+
+      {/* Performance Graph Card matching reference */}
+      <div className="rounded-2xl border border-zinc-200/90 bg-white p-6 sm:p-7 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+        <h2 className="text-sm font-bold text-black">Performance Graph</h2>
+
+        <div className="mt-5 w-full overflow-hidden">
+          <svg
+            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            preserveAspectRatio="none"
+            className="w-full h-36 sm:h-44 block"
+            role="img"
+            aria-label="14-day workspace performance signal curve"
+          >
+            <defs>
+              <linearGradient id="workspacePerfAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#18181B" stopOpacity="0.06" />
+                <stop offset="100%" stopColor="#18181B" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <path d={areaPath} fill="url(#workspacePerfAreaFill)" />
+            <path
+              d={linePath}
+              fill="none"
+              stroke="#09090B"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        </div>
+
+        <ul className="mt-5 space-y-2">
+          {statusBullets.map((item) => (
+            <li
+              key={item}
+              className="flex items-start gap-2.5 text-[12.5px] text-zinc-700 leading-relaxed"
+            >
+              <span className="mt-[7px] w-1 h-1 rounded-full bg-black shrink-0" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+};
+
+export const TrainingSectionShell: React.FC<{
+  isAdmin: boolean;
+  isResolvingProfile: boolean;
+  adminViewMode: 'all' | 'mine';
+  onAdminViewModeChange: (mode: 'all' | 'mine') => void;
+  children: React.ReactNode;
+}> = ({
+  isAdmin,
+  isResolvingProfile,
+  adminViewMode,
+  onAdminViewModeChange,
+  children,
+}) => {
+  const [activeSubOption, setActiveSubOption] = useState<TrainingSubOption>('corpus-generator');
+
+  return (
+    <div className="space-y-6 min-w-0">
+      {/* Training Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <Settings className="w-4 h-4 text-black shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Training
+            </span>
           </div>
-          <p className="text-xs text-zinc-600 mt-1 max-w-2xl leading-relaxed">
-            {isResolvingProfile
-              ? 'Syncing workspace permissions...'
-              : isAdmin
-              ? 'Monitor all contributor corpus archives, review queue pipeline status, and manage training exports.'
-              : 'Upload corpus archives cleanly and track your submission cadence, quality status, and completion metrics.'}
+          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+            Training Workspace
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Select a training module below to prepare datasets, generate corpus archives, and monitor training queues.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isResolvingProfile && isAdmin && (
+            <div className="inline-flex items-center p-0.5 bg-[#F7F7F7] rounded-lg border border-zinc-200 text-xs">
+              <button
+                type="button"
+                onClick={() => onAdminViewModeChange('all')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  adminViewMode === 'all'
+                    ? 'bg-[#09090B] text-white'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                All Uploads
+              </button>
+              <button
+                type="button"
+                onClick={() => onAdminViewModeChange('mine')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  adminViewMode === 'mine'
+                    ? 'bg-[#09090B] text-white'
+                    : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                My Uploads
+              </button>
+            </div>
+          )}
+
+          <a
+            href="/Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+            download="Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] text-xs font-medium text-black whitespace-nowrap transition-colors"
+            title="Download Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>Prompt V22 (.md)</span>
+          </a>
+        </div>
+      </div>
+
+      {/* Extensible Sub-Options Bar (Corpus Generator active by default) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Training modules"
+          className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl border border-zinc-200 bg-[#F7F7F7]"
+        >
+          {TRAINING_SUB_OPTIONS.map((option) => {
+            const isSelected = activeSubOption === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setActiveSubOption(option.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#09090B] text-white shadow-xs'
+                    : 'text-zinc-600 hover:text-black hover:bg-white'
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[11px] font-medium text-zinc-400">
+          Additional training modules can be added here
+        </span>
+      </div>
+
+      {/* Active Training Module Content */}
+      {activeSubOption === 'corpus-generator' && <div className="space-y-7 min-w-0">{children}</div>}
+    </div>
+  );
+};
+
+export const WorkSection: React.FC<WorkspaceSectionSharedProps> = ({
+  rows,
+  loading,
+  isAdmin,
+  adminFilterMineOnly,
+  onNavigateSection,
+}) => {
+  const [windowDays, setWindowDays] = useState<7 | 30>(30);
+  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
+  const attendance = useMemo(
+    () => buildAttendanceSummary(rows, { days: windowDays }),
+    [rows, windowDays]
+  );
+
+  const taskItems = [
+    {
+      label: 'Queued Archives Ready for Review or Training',
+      count: metrics.queuedCount,
+      status: metrics.queuedCount > 0 ? 'Pending' : 'Clear',
+    },
+    {
+      label: 'Archives Flagged Needs Fix',
+      count: metrics.needsFixCount,
+      status: metrics.needsFixCount > 0 ? 'Action Needed' : 'Clear',
+    },
+    {
+      label: 'In Quality Check Review',
+      count: metrics.qualityCheckCount,
+      status: metrics.qualityCheckCount > 0 ? 'In Review' : 'Clear',
+    },
+    {
+      label: 'Currently In Training Pipeline',
+      count: metrics.inTrainingCount,
+      status: metrics.inTrainingCount > 0 ? 'Active' : 'Idle',
+    },
+  ];
+
+  const recentRows = rows.slice(0, 6);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-black shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Work
+            </span>
+          </div>
+          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+            Work & Daily Cadence
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Active operational tasks, quality review status, and submission presence matrix.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => onNavigateSection('corpus')}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-black text-white text-xs font-semibold hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          onClick={() => onNavigateSection('training')}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
         >
-          <Database className="w-3.5 h-3.5 shrink-0" />
-          <span>Open Corpus</span>
-          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          <span>Open Corpus Generator</span>
+          <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Monochrome Summary Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Active Archives</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-tight text-black tabular-nums">
-            {loading ? '—' : displayTotal.toLocaleString()}
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">Contiguous 1..N sequence</p>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Last 7 Days</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-tight text-black tabular-nums">
-            {loading ? '—' : metrics.last7DaysCount.toLocaleString()}
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">Recent window submissions</p>
-        </div>
-
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">30-Day Active Days</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-tight text-black tabular-nums">
-            {loading ? '—' : `${attendance.activeDaysCount} / 30`}
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">
-            Streak: {attendance.currentStreakDays} day{attendance.currentStreakDays === 1 ? '' : 's'}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <p className="text-xs font-medium text-zinc-500">Active Days ({windowDays}d)</p>
+          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
+            {loading ? '—' : `${attendance.activeDaysCount} / ${attendance.daysWindow}`}
           </p>
         </div>
-
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Completed</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-tight text-black tabular-nums">
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <p className="text-xs font-medium text-zinc-500">Current Streak</p>
+          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
+            {loading ? '—' : `${attendance.currentStreakDays}d`}
+          </p>
+        </div>
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <p className="text-xs font-medium text-zinc-500">Completion Ratio</p>
+          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
             {loading ? '—' : `${metrics.completionRatePct}%`}
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">
-            {metrics.completedCount.toLocaleString()} completed in sampled window
           </p>
         </div>
       </div>
 
-      {/* Recent Corpus Submissions Table */}
-      <div className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-zinc-200 bg-[#FAFAFA] flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-black">Recent Corpus Activity</h2>
-            <p className="text-xs text-zinc-500">Latest canonical archives in your active scope</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('corpus')}
-            className="text-xs font-medium text-zinc-700 hover:text-black underline underline-offset-4 cursor-pointer whitespace-nowrap"
+      {/* Queue Task List */}
+      <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+        {taskItems.map((item) => (
+          <div
+            key={item.label}
+            className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
           >
-            View all in Corpus
-          </button>
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              {item.count === 0 ? (
+                <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5 sm:mt-0" />
+              ) : (
+                <Clock className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5 sm:mt-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-black">{item.label}</p>
+                <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
+                  {loading ? 'Checking...' : `${item.count.toLocaleString()} item(s) · ${item.status}`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateSection('training')}
+              className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] hover:border-black hover:bg-white text-xs font-medium text-black whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+            >
+              Inspect in Training
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Presence Matrix */}
+      <div className="p-6 rounded-2xl border border-zinc-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-sm font-bold text-black">Daily Submission Matrix ({windowDays}d)</h2>
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-[#F7F7F7]">
+            {([7, 30] as const).map((days) => (
+              <button
+                key={days}
+                type="button"
+                onClick={() => setWindowDays(days)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  windowDays === days ? 'bg-[#09090B] text-white' : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                {days} Days
+              </button>
+            ))}
+          </div>
         </div>
 
-        {loading && recentRows.length === 0 ? (
-          <div className="p-6 text-xs text-zinc-500">Loading recent activity...</div>
-        ) : recentRows.length === 0 ? (
+        <div className="grid grid-cols-7 sm:grid-cols-10 gap-1.5">
+          {attendance.buckets.map((bucket) => {
+            const tone =
+              bucket.count === 0
+                ? 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                : bucket.count >= 5
+                ? 'bg-[#09090B] border-black text-white'
+                : 'bg-zinc-300 border-zinc-400 text-black';
+            return (
+              <div
+                key={bucket.dateKey}
+                title={`${bucket.dateKey}: ${bucket.count} submission(s)`}
+                className={`h-9 rounded-md border flex items-center justify-center text-[10px] font-medium tabular-nums ${tone}`}
+              >
+                {bucket.dateKey.slice(8)}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Recent Submissions */}
+      <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 bg-[#FAFAFA] flex items-center justify-between">
+          <h2 className="text-sm font-bold text-black">Recent Activity</h2>
+          <span className="text-xs text-zinc-500">Latest canonical uploads</span>
+        </div>
+        {recentRows.length === 0 ? (
           <div className="p-6 text-xs text-zinc-500">
-            No corpus archives uploaded yet. Switch to Corpus to upload your first ZIP.
+            No corpus archives uploaded yet. Visit Training to submit your first archive.
           </div>
         ) : (
           <div className="divide-y divide-zinc-100">
             {recentRows.map((row) => (
               <div
                 key={row.id}
-                className="px-5 py-3 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors"
+                className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <FileArchive className="w-4 h-4 text-zinc-500 shrink-0" />
@@ -198,208 +545,329 @@ export const HomeSection: React.FC<SharedSectionProps> = ({
   );
 };
 
-export const AttendanceSection: React.FC<SharedSectionProps> = ({ rows, loading }) => {
-  const [windowDays, setWindowDays] = React.useState<7 | 30>(30);
-  const summary = buildAttendanceSummary(rows, { days: windowDays });
-  const nonZeroDays = [...summary.buckets].filter((b) => b.count > 0).reverse();
+export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
+  rows,
+  isAdmin,
+  adminFilterMineOnly,
+  onNavigateSection,
+}) => {
+  const [filter, setFilter] = useState<'all' | 'pipeline' | 'system'>('all');
+  const [readIds, setReadIds] = useState<Record<string, boolean>>({});
+
+  const items = useMemo(() => {
+    const pipelineItems = rows.slice(0, 8).map((row) => ({
+      id: `upload-${row.id}`,
+      category: 'pipeline' as const,
+      title: `Archive ${formatRowDisplayFilename(row, isAdmin, adminFilterMineOnly)} · ${
+        row.status || 'queued'
+      }`,
+      detail: `Training: ${row.training_status || 'none'} · Quality: ${
+        row.quality_status || 'unchecked'
+      } (${formatBytesCompact(row.file_size_bytes)})`,
+      time: new Date(row.created_at).toLocaleString(),
+    }));
+
+    const systemItems = [
+      {
+        id: 'sys-corpus-host',
+        category: 'system' as const,
+        title: 'Corpus Generator workspace ready inside Training',
+        detail: 'All uploads preserve contiguous disk serial 1..N and per-contributor 1..K views.',
+        time: 'Active',
+      },
+      {
+        id: 'sys-canonical-sync',
+        category: 'system' as const,
+        title: 'Automatic canonical serial storage naming active',
+        detail: 'New ZIP uploads normalize automatically on publish with background compaction.',
+        time: 'Active',
+      },
+    ];
+
+    const combined = [...systemItems, ...pipelineItems];
+    if (filter === 'all') return combined;
+    return combined.filter((item) => item.category === filter);
+  }, [rows, isAdmin, adminFilterMineOnly, filter]);
+
+  const unreadCount = items.filter((item) => !readIds[item.id]).length;
+
+  const markAllRead = () => {
+    const next: Record<string, boolean> = { ...readIds };
+    for (const item of items) next[item.id] = true;
+    setReadIds(next);
+  };
 
   return (
     <div className="space-y-6">
-      <div className="p-5 rounded-xl bg-[#FAFAFA] border border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-black">Attendance</h1>
-          <p className="text-xs text-zinc-600 mt-0.5">
-            Daily submission presence and active contribution streak derived from corpus uploads.
-          </p>
-        </div>
-        <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-white self-start sm:self-auto">
-          {([7, 30] as const).map((days) => (
-            <button
-              key={days}
-              type="button"
-              onClick={() => setWindowDays(days)}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                windowDays === days ? 'bg-black text-white' : 'text-zinc-600 hover:text-black'
-              }`}
-            >
-              {days} Days
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Active Days</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${summary.activeDaysCount} / ${summary.daysWindow}`}
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Current Streak</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${summary.currentStreakDays}d`}
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Window Submissions</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : summary.totalSubmissions.toLocaleString()}
-          </p>
-        </div>
-      </div>
-
-      {/* Monochrome Activity Grid */}
-      <div className="p-5 rounded-xl bg-white border border-zinc-200 shadow-xs">
-        <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-black" />
-            <h2 className="text-sm font-semibold text-black">
-              Daily Presence Matrix ({windowDays}d)
-            </h2>
+            <Bell className="w-4 h-4 text-black shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Notifications
+            </span>
           </div>
-          <span className="text-[11px] text-zinc-500">White = 0 · Gray = Active · Black = 5+</span>
+          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+            Activity & Alerts
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Pipeline status transitions and workspace announcements ({unreadCount} unread).
+          </p>
         </div>
 
-        <div className="grid grid-cols-7 sm:grid-cols-10 gap-1.5">
-          {summary.buckets.map((bucket) => {
-            const tone =
-              bucket.count === 0
-                ? 'bg-zinc-50 border-zinc-200 text-zinc-400'
-                : bucket.count >= 5
-                ? 'bg-black border-black text-white'
-                : 'bg-zinc-300 border-zinc-400 text-black';
-            return (
-              <div
-                key={bucket.dateKey}
-                title={`${bucket.dateKey}: ${bucket.count} submission(s)`}
-                className={`h-9 rounded-md border flex flex-col items-center justify-center text-[10px] font-medium tabular-nums ${tone}`}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-[#F7F7F7]">
+            {(['all', 'pipeline', 'system'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                  filter === tab ? 'bg-[#09090B] text-white' : 'text-zinc-600 hover:text-black'
+                }`}
               >
-                <span>{bucket.dateKey.slice(8)}</span>
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={markAllRead}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:border-black text-xs font-medium text-black cursor-pointer"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>Mark all read</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+        {items.map((item) => {
+          const isRead = Boolean(readIds[item.id]);
+          return (
+            <div
+              key={item.id}
+              onClick={() => setReadIds((prev) => ({ ...prev, [item.id]: true }))}
+              className="px-6 py-4 flex items-start justify-between gap-4 hover:bg-zinc-50/70 transition-colors cursor-pointer"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                    isRead ? 'bg-zinc-200' : 'bg-[#09090B]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm ${
+                      isRead ? 'font-medium text-zinc-700' : 'font-semibold text-black'
+                    }`}
+                  >
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-zinc-500 mt-0.5">{item.detail}</p>
+                </div>
               </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
+                  {item.time}
+                </span>
+                {item.category === 'pipeline' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNavigateSection('training');
+                    }}
+                    className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white hover:border-black text-[11px] font-medium text-black cursor-pointer"
+                  >
+                    Open
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+interface ChatThreadMessage {
+  id: string;
+  sender: string;
+  role: string;
+  body: string;
+  time: string;
+}
+
+const INITIAL_CHAT_CHANNELS: Record<string, ChatThreadMessage[]> = {
+  '#general': [
+    {
+      id: 'm1',
+      sender: 'Craftly Ops',
+      role: 'System',
+      body: 'Workspace hierarchy channels are active. Use #corpus-ops for training dataset reviews.',
+      time: '09:00',
+    },
+    {
+      id: 'm2',
+      sender: 'Quality Desk',
+      role: 'Operations',
+      body: 'Canonical archive sequencing 1..N verified across recent uploads.',
+      time: '11:20',
+    },
+  ],
+  '#corpus-ops': [
+    {
+      id: 'm3',
+      sender: 'Training Coordinator',
+      role: 'Admin',
+      body: 'Remember to validate ZIP manifests against Prompt V22 before marking batches completed.',
+      time: '14:15',
+    },
+  ],
+  '#quality-review': [
+    {
+      id: 'm4',
+      sender: 'QA Lead',
+      role: 'Reviewer',
+      body: 'Flagged items appear inside Training → Corpus Generator under the Needs Fix tab.',
+      time: '16:40',
+    },
+  ],
+};
+
+export const ChatSection: React.FC<WorkspaceSectionSharedProps> = ({ displayName, roleTitle }) => {
+  const channelNames = Object.keys(INITIAL_CHAT_CHANNELS);
+  const [activeChannel, setActiveChannel] = useState<string>(channelNames[0]);
+  const [messagesByChannel, setMessagesByChannel] =
+    useState<Record<string, ChatThreadMessage[]>>(INITIAL_CHAT_CHANNELS);
+  const [draft, setDraft] = useState('');
+
+  const messages = messagesByChannel[activeChannel] ?? [];
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setMessagesByChannel((prev) => ({
+      ...prev,
+      [activeChannel]: [
+        ...(prev[activeChannel] ?? []),
+        {
+          id: `local-${Date.now()}`,
+          sender: displayName,
+          role: roleTitle,
+          body: text,
+          time: nowLabel,
+        },
+      ],
+    }));
+    setDraft('');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-zinc-200 pb-5">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="w-4 h-4 text-black shrink-0" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+            Chat
+          </span>
+        </div>
+        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+          Workspace Chat
+        </h1>
+        <p className="mt-1 text-[13px] text-zinc-500">
+          Direct operational channels for workspace contributors and reviewers.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-zinc-200 bg-white grid grid-cols-1 md:grid-cols-[210px_1fr] overflow-hidden min-h-[380px]">
+        <div className="border-b md:border-b-0 md:border-r border-zinc-200 bg-[#F7F7F7] p-3 space-y-1">
+          <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            Channels
+          </p>
+          {channelNames.map((channel) => {
+            const isSelected = activeChannel === channel;
+            return (
+              <button
+                key={channel}
+                type="button"
+                onClick={() => setActiveChannel(channel)}
+                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#09090B] text-white'
+                    : 'text-zinc-700 hover:text-black hover:bg-zinc-200/60'
+                }`}
+              >
+                {channel}
+              </button>
             );
           })}
         </div>
-      </div>
 
-      <div className="rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden">
-        <div className="px-5 py-3 border-b border-zinc-200 bg-[#FAFAFA]">
-          <h2 className="text-sm font-semibold text-black">Active Days Log</h2>
-        </div>
-        {nonZeroDays.length === 0 ? (
-          <div className="p-5 text-xs text-zinc-500">No submissions recorded in this window.</div>
-        ) : (
-          <div className="divide-y divide-zinc-100">
-            {nonZeroDays.slice(0, 12).map((day) => (
-              <div key={day.dateKey} className="px-5 py-2.5 flex items-center justify-between text-xs">
-                <span className="font-medium text-black tabular-nums">{day.dateKey}</span>
-                <div className="flex items-center gap-4 text-zinc-600 tabular-nums">
-                  <span>{day.count} archive{day.count === 1 ? '' : 's'}</span>
-                  <span>{formatBytesCompact(day.totalBytes)}</span>
+        <div className="flex flex-col min-w-0">
+          <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between">
+            <span className="text-sm font-bold text-black">{activeChannel}</span>
+            <span className="text-[11px] text-zinc-400">Workspace session thread</span>
+          </div>
+
+          <div className="flex-1 p-5 space-y-4 overflow-y-auto">
+            {messages.map((msg) => (
+              <div key={msg.id} className="space-y-1">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-black">{msg.sender}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 text-[10px]">
+                    {msg.role}
+                  </span>
+                  <span className="text-zinc-400 text-[11px] tabular-nums">{msg.time}</span>
                 </div>
+                <p className="text-sm text-zinc-700 leading-relaxed">{msg.body}</p>
               </div>
             ))}
           </div>
-        )}
-      </div>
-    </div>
-  );
-};
 
-export const TasksSection: React.FC<SharedSectionProps> = ({
-  rows,
-  loading,
-  onNavigateSection,
-}) => {
-  const metrics = buildPerformanceMetrics(rows);
-  const taskCards = [
-    {
-      label: 'Queued Archives Ready for Review or Training',
-      count: metrics.queuedCount,
-      status: metrics.queuedCount > 0 ? 'Pending' : 'Clear',
-      actionLabel: 'Manage Queue in Corpus',
-    },
-    {
-      label: 'Archives Flagged Needs Fix',
-      count: metrics.needsFixCount,
-      status: metrics.needsFixCount > 0 ? 'Action Needed' : 'Clear',
-      actionLabel: 'Inspect Quality Tab',
-    },
-    {
-      label: 'In Quality Check Review',
-      count: metrics.qualityCheckCount,
-      status: metrics.qualityCheckCount > 0 ? 'In Review' : 'Clear',
-      actionLabel: 'Open Quality Queue',
-    },
-    {
-      label: 'Currently In Training Pipeline',
-      count: metrics.inTrainingCount,
-      status: metrics.inTrainingCount > 0 ? 'Active' : 'Idle',
-      actionLabel: 'View Training Tab',
-    },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div className="p-5 rounded-xl bg-[#FAFAFA] border border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-black">Tasks</h1>
-          <p className="text-xs text-zinc-600 mt-0.5">
-            Live workflow items across queued uploads, quality checks, and training batches.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigateSection('corpus')}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:border-black text-xs font-semibold text-black self-start sm:self-auto cursor-pointer"
-        >
-          <span>Go to Corpus Controls</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100 shadow-xs">
-        {taskCards.map((item) => (
-          <div
-            key={item.label}
-            className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          <form
+            onSubmit={handleSend}
+            className="p-3.5 border-t border-zinc-200 bg-[#FAFAFA] flex items-center gap-2"
           >
-            <div className="flex items-start sm:items-center gap-3 min-w-0">
-              {item.count === 0 ? (
-                <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5 sm:mt-0" />
-              ) : (
-                <Clock className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5 sm:mt-0" />
-              )}
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-black">{item.label}</p>
-                <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
-                  {loading ? 'Checking...' : `${item.count.toLocaleString()} item(s) · ${item.status}`}
-                </p>
-              </div>
-            </div>
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={`Message ${activeChannel}...`}
+              className="flex-1 min-w-0 px-3.5 py-2 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+            />
             <button
-              type="button"
-              onClick={() => onNavigateSection('corpus')}
-              className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] hover:border-black hover:bg-white text-xs font-medium text-black whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
             >
-              {item.actionLabel}
+              <Send className="w-3.5 h-3.5" />
+              <span>Send</span>
             </button>
-          </div>
-        ))}
+          </form>
+        </div>
       </div>
     </div>
   );
 };
 
-export const PerformanceSection: React.FC<SharedSectionProps> = ({
+export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
   rows,
   totalCount,
   loading,
+  isAdmin,
+  displayName,
+  roleTitle,
+  onNavigateSection,
 }) => {
-  const metrics = buildPerformanceMetrics(rows);
+  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
   const displayTotal = totalCount > 0 ? totalCount : metrics.totalActive;
   const distribution = [
-    { label: 'Completed', count: metrics.completedCount, barClass: 'bg-black' },
+    { label: 'Completed', count: metrics.completedCount, barClass: 'bg-[#09090B]' },
     { label: 'In Training', count: metrics.inTrainingCount, barClass: 'bg-zinc-600' },
     { label: 'Queued', count: metrics.queuedCount, barClass: 'bg-zinc-400' },
   ];
@@ -407,45 +875,65 @@ export const PerformanceSection: React.FC<SharedSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="p-5 rounded-xl bg-[#FAFAFA] border border-zinc-200">
+      <div className="border-b border-zinc-200 pb-5">
         <div className="flex items-center gap-2">
-          <TrendingUp className="w-4 h-4 text-black" />
-          <h1 className="text-xl font-bold tracking-tight text-black">Performance</h1>
+          <Building2 className="w-4 h-4 text-black shrink-0" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+            Department
+          </span>
         </div>
-        <p className="text-xs text-zinc-600 mt-0.5">
-          Neutral monochrome breakdown of archive volume, average payload size, and pipeline completion.
+        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+          Department & Role Scope
+        </h1>
+        <p className="mt-1 text-[13px] text-zinc-500">
+          Operational division overview, permission boundaries, and archive throughput.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Total Corpus Items</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-zinc-500">Active Profile</span>
+            {isAdmin ? (
+              <Shield className="w-4 h-4 text-black" />
+            ) : (
+              <User className="w-4 h-4 text-zinc-600" />
+            )}
+          </div>
+          <p className="mt-2 text-base font-bold text-black truncate">{displayName}</p>
+          <p className="text-xs text-zinc-500 mt-0.5 truncate">{roleTitle}</p>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <p className="text-xs font-medium text-zinc-500">Division Focus</p>
+          <p className="mt-2 text-base font-bold text-black">Corpus & Training Ops</p>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            {isAdmin ? 'Organization-wide serial 1..N' : 'Contributor isolated 1..K'}
+          </p>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
+          <p className="text-xs font-medium text-zinc-500">Active Volume</p>
+          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
             {loading ? '—' : displayTotal.toLocaleString()}
           </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Sampled Volume</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : formatBytesCompact(metrics.totalBytes)}
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Avg Archive Size</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : formatBytesCompact(metrics.avgBytes)}
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-white border border-zinc-200 shadow-xs">
-          <p className="text-xs font-medium text-zinc-500">Completion Ratio</p>
-          <p className="mt-1.5 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : `${metrics.completionRatePct}%`}
+          <p className="text-xs text-zinc-500 mt-0.5">
+            {formatBytesCompact(metrics.totalBytes)} sampled
           </p>
         </div>
       </div>
 
-      <div className="p-5 rounded-xl bg-white border border-zinc-200 shadow-xs space-y-4">
-        <h2 className="text-sm font-semibold text-black">Pipeline Distribution</h2>
+      <div className="p-6 rounded-2xl border border-zinc-200 bg-white space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-black">Pipeline Throughput Breakdown</h2>
+          <button
+            type="button"
+            onClick={() => onNavigateSection('training')}
+            className="text-xs font-semibold text-black underline underline-offset-4 cursor-pointer"
+          >
+            View Training Queue
+          </button>
+        </div>
         {distribution.map((row) => {
           const pct = Math.round((row.count / sampleBase) * 100);
           return (
@@ -466,6 +954,265 @@ export const PerformanceSection: React.FC<SharedSectionProps> = ({
           );
         })}
       </div>
+    </div>
+  );
+};
+
+export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection) => void }> = ({
+  onNavigateSection,
+}) => {
+  const guides = [
+    {
+      title: 'Corpus Archive Packaging (.zip)',
+      detail:
+        'Upload valid .zip archives via Training → Corpus Generator. Multiple ZIPs can be selected at once without filename restrictions.',
+    },
+    {
+      title: 'Canonical Disk Serial (1..N) & Contributor Index (1..K)',
+      detail:
+        'Uploads normalize automatically onto canonical disk serial names and compact gaplessly whenever rows are removed.',
+    },
+    {
+      title: 'Prompt V22 Reference Specification',
+      detail:
+        'Download the official Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md specification for dataset generation rules.',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <Headphones className="w-4 h-4 text-black shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Support
+            </span>
+          </div>
+          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+            Documentation & Support
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Operational guides, specification downloads, and corpus workflow instructions.
+          </p>
+        </div>
+
+        <a
+          href="/Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+          download="Craftly-Alphabet-R11.4-Corpus-Generator-Prompt-V22.md"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors self-start sm:self-auto whitespace-nowrap"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Download Prompt V22 (.md)</span>
+        </a>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {guides.map((guide) => (
+          <div key={guide.title} className="p-5 rounded-2xl border border-zinc-200 bg-white space-y-2">
+            <h2 className="text-sm font-bold text-black">{guide.title}</h2>
+            <p className="text-xs text-zinc-600 leading-relaxed">{guide.detail}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="p-5 rounded-2xl border border-zinc-200 bg-[#FAFAFA] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-black">Need to submit a corpus archive right now?</p>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Open Training to launch the Corpus Generator uploader and queue inspector.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigateSection('training')}
+          className="px-4 py-2 rounded-lg border border-zinc-300 bg-white hover:border-black text-xs font-semibold text-black cursor-pointer self-start sm:self-auto whitespace-nowrap"
+        >
+          Go to Training
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const AgentSection: React.FC<{
+  isAdmin: boolean;
+  onNavigateSection: (s: WorkspaceSection) => void;
+}> = ({ isAdmin, onNavigateSection }) => {
+  const capabilities = [
+    {
+      title: 'Canonical Storage Renamer',
+      status: 'Active',
+      detail: 'Normalizes uploaded archives onto gapless 1..N disk serial filenames automatically.',
+    },
+    {
+      title: '1M-Scale SWR Snapshot Sync',
+      status: 'Active',
+      detail: 'Maintains instant cached dashboard state with delta keyset synchronization.',
+    },
+    {
+      title: 'CLI API Key Provisioning',
+      status: isAdmin ? 'Admin Ready' : 'Admin Only',
+      detail:
+        'Scoped SHA-256 CLI tokens for automated training downloaders live inside Training → Corpus Generator.',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <Bot className="w-4 h-4 text-black shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+              Agent
+            </span>
+          </div>
+          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+            Agent & Automation
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Background reconciliation workers, CLI automation access, and pipeline guards.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateSection('training')}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
+        >
+          <Terminal className="w-3.5 h-3.5" />
+          <span>{isAdmin ? 'Manage CLI Keys in Training' : 'Open Training'}</span>
+        </button>
+      </div>
+
+      <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+        {capabilities.map((cap) => (
+          <div key={cap.title} className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-black">{cap.title}</p>
+              <p className="text-xs text-zinc-500 mt-0.5">{cap.detail}</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-semibold text-black self-start sm:self-auto shrink-0">
+              {cap.status}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+interface FeedbackNote {
+  id: string;
+  category: string;
+  message: string;
+  createdAt: string;
+}
+
+export const FeedbackSection: React.FC = () => {
+  const categories = ['Workspace UI', 'Corpus Generator', 'Training Pipeline', 'Support'];
+  const [category, setCategory] = useState<string>(categories[0]);
+  const [message, setMessage] = useState('');
+  const [submittedNotes, setSubmittedNotes] = useState<FeedbackNote[]>([]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = message.trim();
+    if (!trimmed) return;
+    setSubmittedNotes((prev) => [
+      {
+        id: `fb-${Date.now()}`,
+        category,
+        message: trimmed,
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+      ...prev,
+    ]);
+    setMessage('');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-zinc-200 pb-5">
+        <div className="flex items-center gap-2">
+          <Send className="w-4 h-4 text-black shrink-0" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+            Feedback
+          </span>
+        </div>
+        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+          Workspace Feedback
+        </h1>
+        <p className="mt-1 text-[13px] text-zinc-500">
+          Share product notes, UX improvements, or corpus workflow requests.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="p-6 rounded-2xl border border-zinc-200 bg-white space-y-4 max-w-2xl"
+      >
+        <div>
+          <label className="block text-xs font-semibold text-black mb-2">Topic</label>
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  category === cat
+                    ? 'bg-[#09090B] text-white border-black'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-black'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="workspace-feedback-input" className="block text-xs font-semibold text-black mb-2">
+            Details
+          </label>
+          <textarea
+            id="workspace-feedback-input"
+            rows={4}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="Describe what works well or what should be refined..."
+            className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>Submit Feedback</span>
+        </button>
+      </form>
+
+      {submittedNotes.length > 0 && (
+        <div className="rounded-2xl border border-zinc-200 bg-[#FAFAFA] divide-y divide-zinc-200/70 max-w-2xl">
+          {submittedNotes.map((note) => (
+            <div key={note.id} className="p-4 flex items-start justify-between gap-4">
+              <div>
+                <span className="inline-block px-2 py-0.5 rounded bg-white border border-zinc-200 text-[10px] font-semibold text-black">
+                  {note.category}
+                </span>
+                <p className="mt-1.5 text-xs text-zinc-800 leading-relaxed">{note.message}</p>
+              </div>
+              <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                Recorded · {note.createdAt}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

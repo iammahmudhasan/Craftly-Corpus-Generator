@@ -8,12 +8,18 @@ import { CliAccessCard } from './components/CliAccessCard';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import {
-  AttendanceSection,
+  AgentSection,
+  ChatSection,
+  DepartmentSection,
+  FeedbackSection,
   HomeSection,
-  PerformanceSection,
-  TasksSection,
+  NotificationsSection,
+  SupportSection,
+  TrainingSectionShell,
+  WorkSection,
 } from './components/WorkspaceSections';
 import {
+  resolveWorkspaceRoleTitle,
   resolveWorkspaceSectionFromHash,
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
@@ -22,7 +28,7 @@ import { supabase } from './lib/supabase';
 import { Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { user, profile, loading, isProfileLoading, isPasswordRecovery } = useAuth();
+  const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
 
@@ -70,7 +76,7 @@ export const App: React.FC = () => {
           .eq('is_trashed', false)
           .neq('status', 'failed')
           .order('created_at', { ascending: false })
-          .limit(250);
+          .limit(500);
 
         if (!isAdmin || adminViewMode === 'mine') {
           query = query.eq('uploaded_by', user.id);
@@ -121,119 +127,116 @@ export const App: React.FC = () => {
     user?.email?.split('@')[0] ||
     'Member';
 
+  const displayAvatarUrl =
+    profile?.avatar_url ??
+    (typeof user?.user_metadata?.avatar_url === 'string' && user.user_metadata.avatar_url.trim()
+      ? user.user_metadata.avatar_url.trim()
+      : null);
+
+  const roleTitle = resolveWorkspaceRoleTitle({
+    isAdmin,
+    isResolvingProfile,
+    metadataTitle: user?.user_metadata?.title ?? user?.user_metadata?.job_title,
+    displayName,
+  });
+
+  const sharedSectionProps = {
+    rows: summaryRows,
+    totalCount: summaryTotalCount,
+    loading: summaryLoading,
+    isAdmin,
+    isResolvingProfile,
+    adminFilterMineOnly: adminViewMode === 'mine',
+    displayName,
+    roleTitle,
+    onNavigateSection: handleSelectSection,
+  };
+
   return (
     <div
       className={`${
         isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'
       } bg-white text-zinc-900 flex flex-col font-sans`}
     >
-      {/* Top Navigation Bar */}
-      <Navbar
-        adminViewMode={adminViewMode}
-        onAdminViewModeChange={setAdminViewMode}
-        onOpenProfileModal={() => setShowProfileModal(true)}
-      />
+      {!user || isPasswordRecovery ? (
+        <>
+          <Navbar
+            adminViewMode={adminViewMode}
+            onAdminViewModeChange={setAdminViewMode}
+            onOpenProfileModal={() => setShowProfileModal(true)}
+          />
+          <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 min-h-0 flex items-center justify-center overflow-hidden">
+            <AuthScreen />
+          </main>
+        </>
+      ) : (
+        <div className="flex-1 flex flex-col lg:flex-row min-w-0">
+          <WorkspaceSidebar
+            activeSection={activeSection}
+            onSelectSection={handleSelectSection}
+            displayName={displayName}
+            roleTitle={roleTitle}
+            avatarUrl={displayAvatarUrl}
+            onSignOut={signOut}
+          />
 
-      {/* Main Content Area */}
-      <main
-        className={`flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${
-          isAuthView
-            ? 'min-h-0 flex items-center justify-center overflow-hidden'
-            : 'py-6 lg:py-8'
-        }`}
-      >
-        {!user || isPasswordRecovery ? (
-          <AuthScreen />
-        ) : (
-          <div className="flex flex-col lg:flex-row lg:items-start gap-6 min-w-0 animate-in fade-in duration-200">
-            <WorkspaceSidebar
-              activeSection={activeSection}
-              onSelectSection={handleSelectSection}
-              isAdmin={isAdmin}
-              isResolvingProfile={isResolvingProfile}
-            />
+          <main className="flex-1 min-w-0 bg-white">
+            <div className="w-full max-w-[1160px] mx-auto px-5 sm:px-8 lg:px-12 py-8 sm:py-10 min-w-0 animate-in fade-in duration-200">
+            {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
-            <div className="flex-1 min-w-0">
-              {activeSection === 'home' && (
-                <HomeSection
-                  rows={summaryRows}
-                  totalCount={summaryTotalCount}
-                  loading={summaryLoading}
-                  isAdmin={isAdmin}
-                  isResolvingProfile={isResolvingProfile}
-                  adminFilterMineOnly={adminViewMode === 'mine'}
-                  displayName={displayName}
-                  onNavigateSection={handleSelectSection}
-                />
-              )}
+            {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
 
-              {activeSection === 'attendance' && (
-                <AttendanceSection
-                  rows={summaryRows}
-                  totalCount={summaryTotalCount}
-                  loading={summaryLoading}
-                  isAdmin={isAdmin}
-                  isResolvingProfile={isResolvingProfile}
-                  adminFilterMineOnly={adminViewMode === 'mine'}
-                  displayName={displayName}
-                  onNavigateSection={handleSelectSection}
-                />
-              )}
+            {activeSection === 'notifications' && (
+              <NotificationsSection {...sharedSectionProps} />
+            )}
 
-              {activeSection === 'tasks' && (
-                <TasksSection
-                  rows={summaryRows}
-                  totalCount={summaryTotalCount}
-                  loading={summaryLoading}
-                  isAdmin={isAdmin}
-                  isResolvingProfile={isResolvingProfile}
-                  adminFilterMineOnly={adminViewMode === 'mine'}
-                  displayName={displayName}
-                  onNavigateSection={handleSelectSection}
-                />
-              )}
+            {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
 
-              {activeSection === 'performance' && (
-                <PerformanceSection
-                  rows={summaryRows}
-                  totalCount={summaryTotalCount}
-                  loading={summaryLoading}
-                  isAdmin={isAdmin}
-                  isResolvingProfile={isResolvingProfile}
-                  adminFilterMineOnly={adminViewMode === 'mine'}
-                  displayName={displayName}
-                  onNavigateSection={handleSelectSection}
-                />
-              )}
+            {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
 
-              {activeSection === 'corpus' && (
-                <div className="space-y-7 min-w-0">
-                  <section aria-label="Upload Corpus Archive">
-                    <UploadZone onUploadSuccess={handleUploadSuccess} />
+            {activeSection === 'support' && (
+              <SupportSection onNavigateSection={handleSelectSection} />
+            )}
+
+            {activeSection === 'training' && (
+              <TrainingSectionShell
+                isAdmin={isAdmin}
+                isResolvingProfile={isResolvingProfile}
+                adminViewMode={adminViewMode}
+                onAdminViewModeChange={setAdminViewMode}
+              >
+                <section aria-label="Upload Corpus Archive">
+                  <UploadZone onUploadSuccess={handleUploadSuccess} />
+                </section>
+
+                <section aria-label="Corpus Upload History">
+                  <UploadsTable
+                    adminFilterMineOnly={adminViewMode === 'mine'}
+                    refreshTrigger={refreshKey}
+                  />
+                </section>
+
+                {isAdmin && (
+                  <section aria-label="CLI and Agent Access">
+                    <CliAccessCard />
                   </section>
+                )}
+              </TrainingSectionShell>
+            )}
 
-                  <section aria-label="Corpus Upload History">
-                    <UploadsTable
-                      adminFilterMineOnly={adminViewMode === 'mine'}
-                      refreshTrigger={refreshKey}
-                    />
-                  </section>
-
-                  {isAdmin && (
-                    <section aria-label="CLI and Agent Access">
-                      <CliAccessCard />
-                    </section>
-                  )}
-                </div>
+              {activeSection === 'agent' && (
+                <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
               )}
+
+              {activeSection === 'feedback' && <FeedbackSection />}
             </div>
-          </div>
-        )}
-      </main>
+          </main>
+        </div>
+      )}
 
-      {/* Footer (Dashboard only — hidden on login/recovery page) */}
+      {/* Footer */}
       {user && !isPasswordRecovery && (
-        <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-500">
+        <footer className="border-t border-zinc-200 bg-white py-5 text-center text-xs text-zinc-500">
           <p className="flex items-center justify-center space-x-1.5">
             <span className="font-pacifico text-black text-sm select-none">Craftly</span>
             <span>• From Bangladesh, For the world</span>

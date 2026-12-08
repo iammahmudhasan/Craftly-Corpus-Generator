@@ -4643,12 +4643,45 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
-      ['Home', 'Attendance', 'Tasks', 'Performance', 'Corpus']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Agent', 'Feedback']
     );
-    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#corpus'), 'corpus');
-    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#Attendance'), 'attendance');
+    assert.deepEqual(
+      workspaceNavMod.TRAINING_SUB_OPTIONS.map((o) => o.label),
+      ['Corpus Generator']
+    );
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#training'), 'training');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#corpus'), 'training');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#Feedback'), 'feedback');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#unknown'), 'home');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash(''), 'home');
+    assert.equal(workspaceNavMod.getGreetingByHour(9), 'Good Morning');
+    assert.equal(workspaceNavMod.getGreetingByHour(14), 'Good Afternoon');
+    assert.equal(workspaceNavMod.getGreetingByHour(20), 'Good Evening');
+    assert.equal(
+      workspaceNavMod.resolveWorkspaceRoleTitle({
+        isAdmin: true,
+        isResolvingProfile: false,
+        displayName: 'Mahmud Hasan',
+      }),
+      'Chief Operational Officer'
+    );
+    assert.equal(
+      workspaceNavMod.resolveWorkspaceRoleTitle({
+        isAdmin: false,
+        isResolvingProfile: false,
+        displayName: 'Alex Contributor',
+      }),
+      'Contributor'
+    );
+    assert.equal(
+      workspaceNavMod.resolveWorkspaceRoleTitle({
+        isAdmin: true,
+        isResolvingProfile: false,
+        metadataTitle: 'Operations Lead',
+        displayName: 'Alex Admin',
+      }),
+      'Operations Lead'
+    );
 
     const fixedNowMs = Date.parse('2026-12-08T12:00:00.000Z');
     const sampleWorkspaceRows = [
@@ -4709,6 +4742,10 @@ async function runTests() {
     assert.equal(perfSummary.queuedCount, 1);
     assert.equal(perfSummary.needsFixCount, 1);
     assert.equal(perfSummary.completionRatePct, 50);
+    assert.equal(perfSummary.distinctActiveDays, 2);
+    assert.equal(perfSummary.distinctTaskDays, 1);
+    assert.equal(perfSummary.performanceSignalPct > 0, true);
+    assert.equal(perfSummary.series.length, 14);
     assert.equal(perfSummary.totalBytes, 4000);
     assert.equal(perfSummary.avgBytes, 2000);
 
@@ -4718,7 +4755,13 @@ async function runTests() {
     for (const uiSrc of [sidebarSrc, sectionsSrc]) {
       assert.equal(/bg-gradient-|from-|to-|indigo-|purple-|pink-|emerald-|sky-/.test(uiSrc), false);
     }
+    assert.equal(sidebarSrc.includes('WORKSPACE'), true);
+    assert.equal(sectionsSrc.includes('Total Attendance'), true);
+    assert.equal(sectionsSrc.includes('Total Task Days'), true);
+    assert.equal(sectionsSrc.includes('Performance Signal'), true);
+    assert.equal(sectionsSrc.includes('Performance Graph'), true);
     assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
+    assert.equal(appUpdatedSrc.includes('TrainingSectionShell'), true);
     assert.equal(appUpdatedSrc.includes('min-w-0'), true);
 
     console.log(
