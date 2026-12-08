@@ -1051,6 +1051,110 @@ ALTER TABLE public.corpus_intake_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.corpus_intake_events FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.corpus_intake_events TO service_role;
 
+CREATE OR REPLACE FUNCTION public.format_corpus_serial_filename(p_seq BIGINT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_seq IS NULL OR p_seq < 1 THEN NULL
+    ELSE 'corpus_' || lpad(p_seq::text, 6, '0') || '.zip'
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.canonical_corpus_storage_path(
+  p_uploaded_by UUID,
+  p_seq BIGINT
+)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_uploaded_by IS NULL OR p_seq IS NULL OR p_seq < 1 THEN NULL
+    ELSE p_uploaded_by::text || '/' || public.format_corpus_serial_filename(p_seq)
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.update_corpus_serial_storage_path(
+  p_upload_id UUID,
+  p_new_storage_path TEXT,
+  p_expected_old_path TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_row RECORD;
+  v_expected_canonical TEXT;
+BEGIN
+  IF p_upload_id IS NULL OR NULLIF(trim(COALESCE(p_new_storage_path, '')), '') IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Missing upload_id or new storage_path');
+  END IF;
+
+  SELECT id, batch_id, uploaded_by, corpus_seq, storage_path, status
+  INTO v_row
+  FROM public.corpus_uploads
+  WHERE id = p_upload_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Corpus upload row not found');
+  END IF;
+
+  IF v_row.status = 'failed' OR v_row.corpus_seq IS NULL OR v_row.corpus_seq < 1 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Upload has no valid published serial number');
+  END IF;
+
+  v_expected_canonical := public.canonical_corpus_storage_path(v_row.uploaded_by, v_row.corpus_seq);
+  IF p_new_storage_path <> v_expected_canonical THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error', 'Requested storage_path does not match canonical serial path'
+    );
+  END IF;
+
+  IF v_row.storage_path = v_expected_canonical THEN
+    RETURN jsonb_build_object(
+      'ok', true,
+      'already_canonical', true,
+      'storage_path', v_expected_canonical,
+      'corpus_seq', v_row.corpus_seq
+    );
+  END IF;
+
+  IF p_expected_old_path IS NOT NULL AND v_row.storage_path <> p_expected_old_path THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error', 'Concurrent storage_path change detected'
+    );
+  END IF;
+
+  UPDATE public.corpus_uploads
+  SET
+    storage_path = v_expected_canonical,
+    updated_at = now()
+  WHERE id = v_row.id;
+
+  UPDATE public.corpus_index_batches
+  SET candidate_storage_path = v_expected_canonical
+  WHERE batch_id = v_row.batch_id::text;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'id', v_row.id,
+    'corpus_seq', v_row.corpus_seq,
+    'previous_storage_path', v_row.storage_path,
+    'storage_path', v_expected_canonical
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_corpus_serial_storage_path(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.update_corpus_serial_storage_path(UUID, TEXT, TEXT) TO service_role;
+
 -- Concurrency-safe, idempotent admission commit RPC (called by service_role Edge Function)
 CREATE OR REPLACE FUNCTION public.commit_screened_corpus_batch(p_payload JSONB)
 RETURNS JSONB
@@ -1195,6 +1299,11 @@ BEGIN
       'queued'
     )
     RETURNING id, corpus_seq INTO v_upload_id, v_seq;
+
+    v_storage_path := public.canonical_corpus_storage_path(v_uploaded_by, v_seq);
+    UPDATE public.corpus_uploads
+    SET storage_path = v_storage_path
+    WHERE id = v_upload_id;
   END IF;
 
   INSERT INTO public.corpus_index_batches (
@@ -1224,7 +1333,7 @@ BEGIN
     v_source_sha,
     v_candidate_sha,
     v_orig_storage_path,
-    v_cand_storage_path,
+    COALESCE(v_storage_path, v_cand_storage_path),
     'train',
     v_mode,
     'PASS',
@@ -1317,6 +1426,7 @@ BEGIN
     'code', CASE WHEN v_mode = 'baseline' THEN 'historical_index_only' ELSE 'screened_candidate' END,
     'upload_id', v_upload_id,
     'corpus_seq', v_seq,
+    'storage_path', v_storage_path,
     'event_id', v_event_id
   );
 END;

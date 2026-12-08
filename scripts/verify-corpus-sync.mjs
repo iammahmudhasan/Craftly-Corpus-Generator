@@ -3952,6 +3952,156 @@ async function runTests() {
     assert.equal(profileMod.buildCssFilterString('bw', 110).includes('grayscale(1)'), true);
     assert.equal(profileMod.buildCssFilterString('bw', 110).includes('brightness(1.10)'), true);
 
+    // ------------------------------------------------------------------
+    // Scenario 34: Canonical Serial Storage Naming, Staging Move & Rollback
+    // ------------------------------------------------------------------
+    const serialStorageBundle = path.join(tempRoot, 'serial_storage.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/serial_storage.ts')],
+      outfile: serialStorageBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const serialMod = await import(pathToFileURL(serialStorageBundle).href);
+
+    assert.equal(serialMod.formatCanonicalSerialFilename(1), 'corpus_000001.zip');
+    assert.equal(serialMod.formatCanonicalSerialFilename(3646), 'corpus_003646.zip');
+    assert.equal(serialMod.formatCanonicalSerialFilename(0), null);
+    assert.equal(
+      serialMod.buildCanonicalSerialStoragePath(contribA, 42),
+      `${contribA}/corpus_000042.zip`
+    );
+    assert.equal(
+      serialMod.isCanonicalSerialStoragePath(`${contribA}/corpus_000042.zip`, contribA, 42),
+      true
+    );
+    assert.equal(
+      serialMod.isCanonicalSerialStoragePath(`${contribA}/1796712795033_corpus.zip`, contribA, 42),
+      false
+    );
+
+    const mockBucketObjects = new Set([
+      `${contribA}/.staging_batch-1.zip`,
+      `${contribB}/old_name.zip`,
+    ]);
+    const mockDbSerialRows = new Map([
+      [
+        'u-1',
+        {
+          id: 'u-1',
+          batch_id: 'batch-1',
+          uploaded_by: contribA,
+          corpus_seq: 12,
+          original_filename: 'custom name (final).zip',
+          storage_path: `${contribA}/.staging_batch-1.zip`,
+          status: 'queued',
+        },
+      ],
+      [
+        'u-2',
+        {
+          id: 'u-2',
+          batch_id: 'batch-2',
+          uploaded_by: contribB,
+          corpus_seq: 13,
+          original_filename: 'old_name.zip',
+          storage_path: `${contribB}/old_name.zip`,
+          status: 'queued',
+        },
+      ],
+      [
+        'u-3',
+        {
+          id: 'u-3',
+          batch_id: 'batch-3',
+          uploaded_by: contribA,
+          corpus_seq: null,
+          original_filename: 'bad.zip',
+          storage_path: `${contribA}/.staging_bad.zip`,
+          status: 'failed',
+        },
+      ],
+    ]);
+
+    let failDbUpdateOnce = false;
+    const mockSerialAdapter = {
+      async fetchUploadById(id) {
+        return mockDbSerialRows.get(id) ?? null;
+      },
+      async moveStorageObject(fromPath, toPath) {
+        if (!mockBucketObjects.has(fromPath)) {
+          return { ok: false, error: 'Source not found' };
+        }
+        if (mockBucketObjects.has(toPath)) {
+          return { ok: false, alreadyExists: true, error: 'Destination already exists' };
+        }
+        mockBucketObjects.delete(fromPath);
+        mockBucketObjects.add(toPath);
+        return { ok: true };
+      },
+      async storageObjectExists(p) {
+        return mockBucketObjects.has(p);
+      },
+      async updateStoragePathInDb(id, newPath, expectedOldPath) {
+        if (failDbUpdateOnce) {
+          return { ok: false, error: 'Simulated DB update failure' };
+        }
+        const row = mockDbSerialRows.get(id);
+        if (!row || row.storage_path !== expectedOldPath) {
+          return { ok: false, error: 'Row mismatch' };
+        }
+        row.storage_path = newPath;
+        return { ok: true };
+      },
+    };
+
+    const fin1 = await serialMod.finalizeSerialStorageObject(mockSerialAdapter, 'u-1');
+    assert.equal(fin1.ok, true);
+    assert.equal(fin1.storage_path, `${contribA}/corpus_000012.zip`);
+    assert.equal(mockBucketObjects.has(`${contribA}/corpus_000012.zip`), true);
+    assert.equal(mockBucketObjects.has(`${contribA}/.staging_batch-1.zip`), false);
+    assert.equal(mockDbSerialRows.get('u-1').original_filename, 'custom name (final).zip');
+
+    // Rollback check if DB update fails after storage move
+    failDbUpdateOnce = true;
+    const fin2Fail = await serialMod.finalizeSerialStorageObject(mockSerialAdapter, 'u-2');
+    assert.equal(fin2Fail.ok, false);
+    assert.equal(mockBucketObjects.has(`${contribB}/old_name.zip`), true);
+    assert.equal(mockBucketObjects.has(`${contribB}/corpus_000013.zip`), false);
+    failDbUpdateOnce = false;
+
+    const fin2Ok = await serialMod.finalizeSerialStorageObject(mockSerialAdapter, 'u-2');
+    assert.equal(fin2Ok.ok, true);
+    assert.equal(fin2Ok.storage_path, `${contribB}/corpus_000013.zip`);
+
+    // Failed row must be safely skipped
+    const fin3 = await serialMod.finalizeSerialStorageObject(mockSerialAdapter, 'u-3');
+    assert.equal(fin3.ok, true);
+    assert.equal(fin3.skipped, true);
+
+    const serialMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208140000_canonical_serial_storage_paths.sql'),
+      'utf8'
+    );
+    const uploadZoneLatestSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadZone.tsx'),
+      'utf8'
+    );
+    const corpusUploadLatestSrc2 = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
+      'utf8'
+    );
+    assert.equal(serialMigrationSql.includes('canonical_corpus_storage_path'), true);
+    assert.equal(serialMigrationSql.includes('update_corpus_serial_storage_path'), true);
+    assert.equal(schemaLatestSrc.includes('canonical_corpus_storage_path'), true);
+    assert.equal(corpusUploadLatestSrc2.includes("action === 'finalize_serial_storage'"), true);
+    assert.equal(corpusUploadLatestSrc2.includes("action === 'backfill_serial_storage'"), true);
+    assert.equal(uploadZoneLatestSrc.includes('finalize_serial_storage'), true);
+    assert.equal(uploadZoneLatestSrc.includes('.staging_'), true);
+    assert.equal(uploadsTableLatestSrc.includes('corpus_${String(corpusSeq).padStart(6, \'0\')}.zip'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -3988,6 +4138,7 @@ async function runTests() {
           scale_1m_indexes_counters_and_pagination_verified: true,
           cli_network_retry_and_error_formatting_verified: true,
           profile_name_and_avatar_editing_verified: true,
+          canonical_serial_storage_naming_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

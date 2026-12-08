@@ -213,6 +213,7 @@ function renderStatusBadge(
 interface UploadTableRowProps {
   id: string;
   serialNumber: number;
+  corpusSeq: number | null;
   originalFilename: string;
   batchId: string;
   storagePath: string;
@@ -253,7 +254,12 @@ interface UploadTableRowProps {
     currentValue: RowStatusChoice,
     anchorEl: HTMLButtonElement
   ) => void;
-  onDownload: (id: string, storagePath: string, originalFilename: string) => void;
+  onDownload: (
+    id: string,
+    storagePath: string,
+    originalFilename: string,
+    corpusSeq: number | null
+  ) => void;
   onSendToQualityCheck: (id: string) => void;
   onMarkQualityPassed: (id: string) => void;
   onMoveQcToActive: (id: string) => void;
@@ -268,6 +274,7 @@ interface UploadTableRowProps {
 const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   id,
   serialNumber,
+  corpusSeq,
   originalFilename,
   batchId,
   storagePath,
@@ -542,7 +549,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             <div className="inline-flex items-center justify-end gap-1.5">
               <button
                 type="button"
-                onClick={() => onDownload(id, storagePath, originalFilename)}
+                onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
                 disabled={isDownloading}
                 className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Generate 60-second signed URL and download"
@@ -610,7 +617,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
             <div className="inline-flex items-center justify-end gap-1.5">
               <button
                 type="button"
-                onClick={() => onDownload(id, storagePath, originalFilename)}
+                onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
                 disabled={isDownloading}
                 className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
                 title="Generate 60-second signed URL and download"
@@ -665,7 +672,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
           <div className="inline-flex items-center justify-end gap-1.5">
             <button
               type="button"
-              onClick={() => onDownload(id, storagePath, originalFilename)}
+              onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
               disabled={isDownloading}
               className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
               title="Generate 60-second signed URL and download"
@@ -1497,7 +1504,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   // Download ZIP using Supabase createSignedUrl(storage_path, 60)
   const handleDownloadRow = useCallback(
-    async (uploadId: string, storagePath: string, originalFilename: string) => {
+    async (
+      uploadId: string,
+      storagePath: string,
+      originalFilename: string,
+      corpusSeq: number | null = null
+    ) => {
       setDownloadingId(uploadId);
       setErrorMessage(null);
 
@@ -1523,7 +1535,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           throw new Error(`HTTP ${response.status} while downloading archive`);
         }
         const blob = await response.blob();
-        triggerBlobDownload(blob, originalFilename);
+        const downloadName =
+          typeof corpusSeq === 'number' && Number.isInteger(corpusSeq) && corpusSeq > 0
+            ? `corpus_${String(corpusSeq).padStart(6, '0')}.zip`
+            : originalFilename;
+        triggerBlobDownload(blob, downloadName);
       } catch (err) {
         console.error('Download error:', err);
         setErrorMessage(
@@ -4366,6 +4382,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       key={upload.id}
                       id={upload.id}
                       serialNumber={serialById.get(upload.id) ?? 1}
+                      corpusSeq={upload.corpus_seq ?? null}
                       originalFilename={upload.original_filename}
                       batchId={upload.batch_id}
                       storagePath={upload.storage_path}

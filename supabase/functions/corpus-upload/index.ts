@@ -48,6 +48,13 @@ import {
   listAdminCliKeys,
   revokeOwnedCliKey,
 } from './cli_keys_handler.ts';
+import {
+  buildCanonicalSerialStoragePath,
+  finalizeSerialStorageObject,
+  isCanonicalSerialStoragePath,
+  type SerialStorageAdapter,
+  type SerialStorageTargetRow,
+} from './serial_storage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -875,6 +882,55 @@ function createSupabaseQualityStatusAdapter(
         updatedIds: Array.isArray(res.updated_ids) ? res.updated_ids : [],
         updatedCount: Number(res.updated_count || 0),
       };
+    },
+  };
+}
+
+function createSupabaseSerialStorageAdapter(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+): SerialStorageAdapter {
+  return {
+    async fetchUploadById(uploadId: string): Promise<SerialStorageTargetRow | null> {
+      const { data, error } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+        .eq('id', uploadId)
+        .maybeSingle();
+      if (error || !data) return null;
+      return data as SerialStorageTargetRow;
+    },
+    async moveStorageObject(fromPath: string, toPath: string) {
+      const { error } = await supabaseAdmin.storage.from('corpus-archives').move(fromPath, toPath);
+      if (!error) return { ok: true };
+      const msg = String(error.message || 'Storage move failed');
+      const alreadyExists =
+        msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('409');
+      return { ok: false, alreadyExists, error: msg };
+    },
+    async storageObjectExists(path: string): Promise<boolean> {
+      const slashIdx = path.lastIndexOf('/');
+      const folder = slashIdx > 0 ? path.slice(0, slashIdx) : '';
+      const filename = slashIdx >= 0 ? path.slice(slashIdx + 1) : path;
+      const { data, error } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .list(folder, { limit: 1, search: filename });
+      if (error || !Array.isArray(data)) return false;
+      return data.some((item: { name?: string }) => item.name === filename);
+    },
+    async updateStoragePathInDb(uploadId: string, newStoragePath: string, expectedOldPath: string) {
+      const { data, error } = await supabaseAdmin.rpc('update_corpus_serial_storage_path', {
+        p_upload_id: uploadId,
+        p_new_storage_path: newStoragePath,
+        p_expected_old_path: expectedOldPath,
+      });
+      if (error) {
+        return { ok: false, error: error.message || 'update_corpus_serial_storage_path RPC failed' };
+      }
+      if (!data || data.ok !== true) {
+        return { ok: false, error: String(data?.error || 'Failed to persist serial storage_path') };
+      }
+      return { ok: true };
     },
   };
 }
@@ -1812,6 +1868,166 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=finalize_serial_storage -> Rename
+    // a newly uploaded staging object to `<uploaded_by>/corpus_XXXXXX.zip`
+    // -------------------------------------------------------------------------
+    if (action === 'finalize_serial_storage') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const uploadId = String(bodyParams.upload_id ?? bodyParams.uploadId ?? '').trim();
+      const batchId = String(bodyParams.batch_id ?? bodyParams.batchId ?? '').trim();
+      if (!uploadId && !batchId) {
+        return jsonResponse({ error: 'Provide upload_id or batch_id.' }, 400);
+      }
+
+      let targetQuery = supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, uploaded_by, corpus_seq, storage_path, status')
+        .limit(1);
+      if (uploadId) {
+        if (!UUID_REGEX.test(uploadId)) {
+          return jsonResponse({ error: 'Invalid upload_id UUID.' }, 400);
+        }
+        targetQuery = targetQuery.eq('id', uploadId);
+      } else {
+        if (!UUID_REGEX.test(batchId)) {
+          return jsonResponse({ error: 'Invalid batch_id UUID.' }, 400);
+        }
+        targetQuery = targetQuery.eq('batch_id', batchId);
+      }
+
+      const { data: targetRow, error: targetErr } = await targetQuery.maybeSingle();
+      if (targetErr) {
+        return jsonResponse({ error: targetErr.message }, 500);
+      }
+      if (!targetRow) {
+        return jsonResponse({ error: 'Corpus upload record not found.' }, 404);
+      }
+      if (!caller.isAdmin && String(targetRow.uploaded_by || '').toLowerCase() !== caller.userId.toLowerCase()) {
+        return jsonResponse({ error: 'Forbidden: you can only finalize your own upload.' }, 403);
+      }
+
+      const result = await finalizeSerialStorageObject(
+        createSupabaseSerialStorageAdapter(supabaseAdmin),
+        String(targetRow.id)
+      );
+      if (!result.ok) {
+        return jsonResponse(result, 500);
+      }
+      return jsonResponse(result, 200);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /functions/v1/corpus-upload?action=backfill_serial_storage -> Admin
+    // bounded batch rename of historical archives into canonical serial filenames
+    // -------------------------------------------------------------------------
+    if (action === 'backfill_serial_storage') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: backfill_serial_storage requires admin role.' }, 403);
+      }
+
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const rawLimit = Number(url.searchParams.get('limit') ?? bodyParams.limit ?? 50);
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+      const dryRun =
+        url.searchParams.get('dry_run') === '1' ||
+        bodyParams.dry_run === true ||
+        bodyParams.dryRun === true;
+      const includeTrashed = bodyParams.include_trashed !== false;
+
+      const allPublished = await fetchAllRows<SerialStorageTargetRow>((from, to) => {
+        let q = supabaseAdmin
+          .from('corpus_uploads')
+          .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+          .neq('status', 'failed')
+          .not('corpus_seq', 'is', null)
+          .gte('corpus_seq', 1)
+          .order('corpus_seq', { ascending: true })
+          .range(from, to);
+        if (!includeTrashed) {
+          q = q.eq('is_trashed', false);
+        }
+        return q;
+      });
+
+      const nonCanonical = allPublished.filter(
+        (r) => !isCanonicalSerialStoragePath(r.storage_path, r.uploaded_by, r.corpus_seq)
+      );
+      const slice = nonCanonical.slice(0, limit);
+      const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
+
+      const results = new Array<Awaited<ReturnType<typeof finalizeSerialStorageObject>>>(slice.length);
+      let cursor = 0;
+      const CONCURRENCY = Math.min(8, Math.max(slice.length, 1));
+      await Promise.all(
+        Array.from({ length: CONCURRENCY }, async () => {
+          while (cursor < slice.length) {
+            const idx = cursor++;
+            const row = slice[idx];
+            if (!row) continue;
+            results[idx] = await finalizeSerialStorageObject(adapter, row.id, { dryRun });
+          }
+        })
+      );
+
+      let renamed = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const r of results) {
+        if (!r || !r.ok) failed += 1;
+        else if (r.skipped || r.alreadyCanonical) skipped += 1;
+        else renamed += 1;
+      }
+
+      const remaining = dryRun
+        ? nonCanonical.length
+        : Math.max(nonCanonical.length - renamed - skipped, 0);
+
+      return jsonResponse({
+        ok: failed === 0,
+        dry_run: dryRun,
+        total_published: allPublished.length,
+        total_non_canonical_before: nonCanonical.length,
+        processed: slice.length,
+        renamed,
+        skipped,
+        failed,
+        remaining_non_canonical: remaining,
+        done: remaining === 0,
+        results: results.slice(0, 25),
+      });
+    }
+
+    // -------------------------------------------------------------------------
     // POST /functions/v1/corpus-upload -> Staged ZIP Screening, Repairs & Publish
     // -------------------------------------------------------------------------
     const contentType = (req.headers.get('Content-Type') || '').toLowerCase();
@@ -2195,10 +2411,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // Upload repaired candidate archive into published corpus-archives bucket; roll back DB commit if interrupted!
+    // Upload repaired candidate archive into canonical serial path inside corpus-archives bucket
+    const targetPublishPath =
+      typeof rpcResult.storage_path === 'string' && rpcResult.storage_path.trim()
+        ? rpcResult.storage_path.trim()
+        : buildCanonicalSerialStoragePath(caller.userId, rpcResult.corpus_seq) || publishedStoragePath;
+
     const { error: pubErr } = await supabaseAdmin.storage
       .from('corpus-archives')
-      .upload(publishedStoragePath, screened.repaired_bytes, {
+      .upload(targetPublishPath, screened.repaired_bytes, {
         contentType: 'application/zip',
         upsert: false,
       });

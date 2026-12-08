@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { supabase, BUCKET_NAME, formatBytes } from '../lib/supabase';
+import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
+import { fetchWithNetworkRetry } from '../lib/networkRetry';
 import {
   chunkArray,
   classifyIncomingFilesByHash,
@@ -29,6 +30,11 @@ const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
 const CONCURRENCY_LIMIT = 6;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
+
+function formatSerialArchiveFilename(seq: number | null | undefined): string | null {
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) return null;
+  return `corpus_${String(seq).padStart(6, '0')}.zip`;
+}
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
   return Promise.race([
@@ -63,7 +69,7 @@ interface UploadZoneProps {
 }
 
 export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
 
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -307,13 +313,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         try {
           const uploadFile = memoryFiles.get(item.id) ?? item.file;
           const safeMimeType = normalizeZipMimeType(uploadFile.type);
-          const sanitizedBase = uploadFile.name
-            .replace(/[^a-zA-Z0-9._-]/g, '_')
-            .replace(/\.+/g, '.');
-          const sanitizedName = sanitizedBase.toLowerCase().endsWith('.zip')
-            ? sanitizedBase
-            : `${sanitizedBase}.zip`;
-          let storagePath = `${userId}/${Date.now()}_${sanitizedName}`;
+          const batchId = crypto.randomUUID();
+          pendingBatchId = batchId;
+          // Stage under a unique per-batch key in the user's folder, then immediately
+          // finalize to the DB-assigned canonical serial filename (`corpus_XXXXXX.zip`).
+          let storagePath = `${userId}/.staging_${batchId}.zip`;
 
           const attemptStorageUpload = async (targetPath: string) => {
             const bytes = await uploadFile.arrayBuffer();
@@ -333,13 +337,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           let { error: storageError } = await attemptStorageUpload(storagePath);
 
-          // If two different requests hit same timestamp key, retry with incremented timestamp
+          // Retry with unique suffix on unlikely staging collision
           if (
             storageError &&
             (storageError.message.toLowerCase().includes('already exists') ||
               (storageError as { statusCode?: string }).statusCode === '409')
           ) {
-            storagePath = `${userId}/${Date.now() + 1}_${item.id.slice(0, 6)}_${sanitizedName}`;
+            storagePath = `${userId}/.staging_${batchId}_${Date.now()}.zip`;
             const retryRes = await attemptStorageUpload(storagePath);
             storageError = retryRes.error;
           }
@@ -374,8 +378,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           uploadedStoragePath = storagePath;
 
-          const batchId = crypto.randomUUID();
-          pendingBatchId = batchId;
           const uploadRecord = {
             batch_id: batchId,
             uploaded_by: userId,
@@ -450,10 +452,52 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           dbCommitted = true;
           anyUploaded = true;
+          const insertedId =
+            typeof (insertedRow as { id?: unknown })?.id === 'string'
+              ? (insertedRow as { id: string }).id
+              : null;
           const corpusSeq =
             typeof (insertedRow as { corpus_seq?: unknown })?.corpus_seq === 'number'
               ? (insertedRow as { corpus_seq: number }).corpus_seq
               : null;
+
+          let finalStoragePath = storagePath;
+          if (insertedId && supabaseUrl) {
+            try {
+              let token = session?.access_token ?? null;
+              if (!token) {
+                const { data: latestSession } = await supabase.auth.getSession().catch(() => ({
+                  data: { session: null },
+                }));
+                token = latestSession?.session?.access_token ?? null;
+              }
+              if (token) {
+                const finalizeRes = await fetchWithNetworkRetry(
+                  `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
+                  {
+                    method: 'POST',
+                    headers: {
+                      Authorization: `Bearer ${token}`,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ upload_id: insertedId, batch_id: batchId }),
+                  },
+                  { retries: 2, retryDelaysMs: [250, 750], timeoutMs: 12000 }
+                );
+                if (finalizeRes.ok) {
+                  const finalizePayload = (await finalizeRes.json()) as {
+                    ok?: boolean;
+                    storage_path?: string;
+                  };
+                  if (finalizePayload.ok && typeof finalizePayload.storage_path === 'string') {
+                    finalStoragePath = finalizePayload.storage_path;
+                  }
+                }
+              }
+            } catch (finalizeErr) {
+              console.warn('Could not finalize serial storage path immediately:', finalizeErr);
+            }
+          }
 
           updateItem(item.id, {
             status: 'uploaded',
@@ -461,7 +505,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             sha256: fileSha256,
             corpusSeq,
             batchId,
-            storagePath,
+            storagePath: finalStoragePath,
           });
         } catch (err) {
           if (uploadedStoragePath && !dbCommitted) {
@@ -939,6 +983,14 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                         >
                           {item.file.name}
                         </span>
+                        {item.status === 'uploaded' && formatSerialArchiveFilename(item.corpusSeq) && (
+                          <span
+                            className="text-[10px] font-mono font-semibold text-zinc-700 bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded shrink-0"
+                            title={item.storagePath || undefined}
+                          >
+                            &rarr; {formatSerialArchiveFilename(item.corpusSeq)}
+                          </span>
+                        )}
                         <span className="text-[10px] font-mono text-zinc-500 shrink-0 whitespace-nowrap">
                           {formatBytes(item.file.size)}
                         </span>
