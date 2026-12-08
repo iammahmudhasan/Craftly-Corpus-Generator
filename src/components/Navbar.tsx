@@ -62,19 +62,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* User profile, Role Badge & polished account actions */}
           {!isPasswordRecovery && user && (
             <div className={`flex items-center gap-2 sm:gap-2.5 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3.5 sm:border-l sm:border-zinc-200/80' : ''}`}>
-              <button
-                type="button"
-                onClick={onOpenProfileModal}
-                disabled={isResolvingProfile}
-                title="Open Profile Settings"
-                aria-label="Open Profile Settings"
-                className="group flex items-center gap-2.5 min-w-0 px-2 py-1 rounded-lg hover:bg-zinc-100/75 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15"
-              >
+              <div className="flex items-center gap-2.5 min-w-0 px-1.5 py-1">
                 <UserAvatar
                   name={displayName}
                   avatarUrl={profile?.avatar_url}
                   size="sm"
-                  className="ring-1 ring-black/5 transition-transform duration-150 group-hover:scale-[1.03]"
+                  className="ring-1 ring-black/5"
                 />
 
                 <div className="hidden sm:flex flex-col min-w-0 text-left">
@@ -88,7 +81,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </>
                     ) : (
                       <>
-                        <span className="text-xs font-semibold text-zinc-900 group-hover:text-black truncate max-w-[130px] md:max-w-[160px] transition-colors">
+                        <span className="text-xs font-semibold text-zinc-900 truncate max-w-[130px] md:max-w-[160px]">
                           {displayName}
                         </span>
 
@@ -111,7 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {displayEmail}
                   </p>
                 </div>
-              </button>
+              </div>
 
               <div className="hidden sm:block h-5 w-px bg-zinc-200/80 shrink-0" aria-hidden="true" />
 
