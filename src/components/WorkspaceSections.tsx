@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
-  Bot,
   Briefcase,
   Check,
   CheckCircle2,
@@ -15,7 +14,6 @@ import {
   Plus,
   Search,
   Send,
-  Settings,
   Terminal,
   Trash2,
   Upload,
@@ -287,13 +285,7 @@ export const TrainingSectionShell: React.FC<{
       {/* Training Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-black shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-              Training
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black">
             Training Workspace
           </h1>
           <p className="mt-1 text-[13px] text-zinc-500">
@@ -1752,13 +1744,7 @@ export const AgentSection: React.FC<{
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 border-b border-zinc-200 pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <Bot className="w-4 h-4 text-black shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-              Agent
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black">
             Agent & Automation
           </h1>
           <p className="mt-1 text-[13px] text-zinc-500">
