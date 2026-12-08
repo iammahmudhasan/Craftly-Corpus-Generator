@@ -34,8 +34,10 @@ export async function runCorpusMaintenance({
   fetchImpl = globalThis.fetch,
   align = true,
   sha256 = true,
+  pruneOrphans = false,
   alignLimit = 100,
   shaLimit = 20,
+  orphanLimit = 100,
   maxRounds = 150,
   dryRun = false,
   onProgress,
@@ -74,6 +76,14 @@ export async function runCorpusMaintenance({
           backfilled: 0,
           remaining_sha256: 0,
           errors: [],
+          done: false,
+        }
+      : null,
+    prune_orphans: pruneOrphans
+      ? {
+          rounds: 0,
+          deleted: 0,
+          remaining_orphans: 0,
           done: false,
         }
       : null,
@@ -181,6 +191,36 @@ export async function runCorpusMaintenance({
     }
   }
 
+  if (pruneOrphans && summary.prune_orphans) {
+    for (let round = 0; round < maxRounds; round += 1) {
+      const res = await postJson(
+        fetchImpl,
+        `${baseUrl}/corpus-upload?action=cleanup_orphaned_storage`,
+        apiKey,
+        { dry_run: dryRun, limit: orphanLimit }
+      );
+      if (!res.ok || !res.json) {
+        summary.ok = false;
+        summary.prune_orphans.last_error = res.json?.error || res.raw_preview || `HTTP ${res.status}`;
+        break;
+      }
+      const payload = res.json;
+      const deleted = Number(payload.deleted || 0);
+      const remaining = Number(payload.remaining_orphans || 0);
+      summary.prune_orphans.rounds += 1;
+      summary.prune_orphans.deleted += deleted;
+      summary.prune_orphans.remaining_orphans = remaining;
+      summary.prune_orphans.done = Boolean(payload.done) || remaining <= 0;
+
+      if (typeof onProgress === 'function') {
+        onProgress({ stage: 'prune_orphans', round: summary.prune_orphans.rounds, payload });
+      }
+      if (dryRun || summary.prune_orphans.done || deleted === 0) {
+        break;
+      }
+    }
+  }
+
   return summary;
 }
 
@@ -188,14 +228,15 @@ async function main() {
   loadEnvFile();
   const args = new Set(process.argv.slice(2));
   const dryRun = args.has('--dry-run');
-  const alignOnly = args.has('--align') && !args.has('--sha256');
-  const shaOnly = args.has('--sha256') && !args.has('--align');
-  const align = !shaOnly;
-  const sha256 = !alignOnly;
+  const hasExplicitStage = args.has('--align') || args.has('--sha256') || args.has('--prune-orphans');
+  const align = args.has('--all') || args.has('--align') || !hasExplicitStage;
+  const sha256 = args.has('--all') || args.has('--sha256') || !hasExplicitStage;
+  const pruneOrphans = args.has('--all') || args.has('--prune-orphans');
 
   const result = await runCorpusMaintenance({
     align,
     sha256,
+    pruneOrphans,
     dryRun,
     onProgress: ({ stage, round, payload }) => {
       if (stage === 'align_storage') {
@@ -205,6 +246,10 @@ async function main() {
       } else if (stage === 'backfill_sha256') {
         console.error(
           `[maintain:sha256] round=${round} backfilled=${payload.backfilled_sha256} remaining=${payload.remaining_sha256}`
+        );
+      } else if (stage === 'prune_orphans') {
+        console.error(
+          `[maintain:orphans] round=${round} deleted=${payload.deleted} remaining=${payload.remaining_orphans}`
         );
       }
     },

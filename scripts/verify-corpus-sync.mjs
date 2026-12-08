@@ -4482,6 +4482,19 @@ async function runTests() {
           { status: 200 }
         );
       }
+      if (u.includes('/corpus-upload?action=cleanup_orphaned_storage')) {
+        const body = init.body ? JSON.parse(String(init.body)) : {};
+        if (body.dry_run) {
+          return new Response(
+            JSON.stringify({ ok: true, dry_run: true, total_orphans_before: 4, deleted: 0, remaining_orphans: 4, done: false }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({ ok: true, dry_run: false, total_orphans_before: 4, deleted: 4, remaining_orphans: 0, done: true }),
+          { status: 200 }
+        );
+      }
       return new Response(JSON.stringify({ error: 'Unexpected URL' }), { status: 404 });
     };
 
@@ -4498,6 +4511,7 @@ async function runTests() {
     const fullMaintain = await runCorpusMaintenance({
       env: { VITE_SUPABASE_URL: 'https://demo.supabase.co', CRAFTLY_CLI_KEY: sampleCliSecret },
       fetchImpl: mockMaintainFetch,
+      pruneOrphans: true,
       dryRun: false,
     });
     assert.equal(fullMaintain.ok, true);
@@ -4509,6 +4523,14 @@ async function runTests() {
     assert.equal(fullMaintain.backfill_sha256.backfilled, 3);
     assert.equal(fullMaintain.backfill_sha256.remaining_sha256, 0);
     assert.equal(fullMaintain.backfill_sha256.done, true);
+    assert.equal(fullMaintain.prune_orphans.deleted, 4);
+    assert.equal(fullMaintain.prune_orphans.remaining_orphans, 0);
+    assert.equal(fullMaintain.prune_orphans.done, true);
+    const orphanMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208175500_orphaned_storage_cleanup_rpc.sql'),
+      'utf8'
+    );
+    assert.equal(orphanMigrationSql.includes('list_orphaned_corpus_storage_objects'), true);
     const latestUploadFnSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
       'utf8'
