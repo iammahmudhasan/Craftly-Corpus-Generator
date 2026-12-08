@@ -396,7 +396,7 @@ BEGIN
   END IF;
 
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status = 'failed' THEN
+    IF NEW.status = 'failed' OR COALESCE(NEW.is_trashed, false) = true THEN
       NEW.corpus_seq := NULL;
       RETURN NEW;
     END IF;
@@ -412,17 +412,16 @@ BEGIN
   END IF;
 
   IF TG_OP = 'UPDATE' THEN
-    -- Preserve valid permanent serial once assigned; assign one if missing/invalid on any non-failed row
-    IF OLD.corpus_seq IS NOT NULL AND OLD.corpus_seq >= 1 THEN
+    IF NEW.status = 'failed' OR COALESCE(NEW.is_trashed, false) = true THEN
+      NEW.corpus_seq := NULL;
+    ELSIF OLD.corpus_seq IS NOT NULL AND OLD.corpus_seq >= 1 THEN
       NEW.corpus_seq := OLD.corpus_seq;
-    ELSIF NEW.status <> 'failed' THEN
+    ELSE
       PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
       SELECT COALESCE(MAX(corpus_seq), 0) + 1 INTO next_serial
       FROM public.corpus_uploads
       WHERE corpus_seq IS NOT NULL;
       NEW.corpus_seq := next_serial;
-    ELSE
-      NEW.corpus_seq := NULL;
     END IF;
     RETURN NEW;
   END IF;
@@ -431,16 +430,17 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
--- Service-role RPC to safely repair NULL, <1, or duplicate corpus_seq values without renumbering valid unique serials
-CREATE OR REPLACE FUNCTION public.repair_corpus_upload_sequences()
+-- Service-role RPC for collision-free two-phase gapless compaction (`1..M`)
+CREATE OR REPLACE FUNCTION public.compact_corpus_upload_sequences()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_cleared_failed INT := 0;
-  v_repaired_count INT := 0;
+  v_cleared_inactive INT := 0;
+  v_compacted_count INT := 0;
+  v_active_count BIGINT := 0;
   v_seq_name TEXT;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
@@ -448,60 +448,113 @@ BEGIN
 
   UPDATE public.corpus_uploads
   SET corpus_seq = NULL
-  WHERE status = 'failed' AND corpus_seq IS NOT NULL;
-  GET DIAGNOSTICS v_cleared_failed = ROW_COUNT;
+  WHERE corpus_seq IS NOT NULL
+    AND (status = 'failed' OR is_trashed = true);
+  GET DIAGNOSTICS v_cleared_inactive = ROW_COUNT;
 
-  -- Null out duplicate positive serials (keeping earliest row per corpus_seq) and <1 serials
-  WITH ranked AS (
+  CREATE TEMP TABLE IF NOT EXISTS _tmp_corpus_compact_diff (
+    id UUID PRIMARY KEY,
+    batch_id UUID NOT NULL,
+    target_seq BIGINT NOT NULL
+  ) ON COMMIT DROP;
+  TRUNCATE _tmp_corpus_compact_diff;
+
+  INSERT INTO _tmp_corpus_compact_diff (id, batch_id, target_seq)
+  SELECT
+    ranked.id,
+    ranked.batch_id,
+    ranked.target_seq
+  FROM (
     SELECT
-      id,
-      ROW_NUMBER() OVER (PARTITION BY corpus_seq ORDER BY created_at ASC, id ASC) AS dup_rank
-    FROM public.corpus_uploads
-    WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq >= 1
-  )
-  UPDATE public.corpus_uploads u
-  SET corpus_seq = NULL
-  FROM ranked r
-  WHERE u.id = r.id AND r.dup_rank > 1;
+      u.id,
+      u.batch_id,
+      u.corpus_seq,
+      ROW_NUMBER() OVER (ORDER BY u.created_at ASC, u.id ASC)::BIGINT AS target_seq
+    FROM public.corpus_uploads u
+    WHERE u.is_trashed = false
+      AND u.status <> 'failed'
+  ) ranked
+  WHERE ranked.corpus_seq IS DISTINCT FROM ranked.target_seq;
 
-  UPDATE public.corpus_uploads
-  SET corpus_seq = NULL
-  WHERE status <> 'failed' AND corpus_seq IS NOT NULL AND corpus_seq < 1;
+  GET DIAGNOSTICS v_compacted_count = ROW_COUNT;
 
-  WITH base AS (
-    SELECT COALESCE(MAX(corpus_seq), 0) AS max_seq
-    FROM public.corpus_uploads
-    WHERE corpus_seq IS NOT NULL
-  ),
-  missing AS (
-    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS rn
-    FROM public.corpus_uploads
-    WHERE status <> 'failed' AND corpus_seq IS NULL
-  )
-  UPDATE public.corpus_uploads u
-  SET corpus_seq = base.max_seq + missing.rn
-  FROM base, missing
-  WHERE u.id = missing.id;
-  GET DIAGNOSTICS v_repaired_count = ROW_COUNT;
+  IF v_compacted_count > 0 THEN
+    UPDATE public.corpus_uploads u
+    SET corpus_seq = NULL
+    FROM _tmp_corpus_compact_diff d
+    WHERE u.id = d.id;
+
+    UPDATE public.corpus_uploads u
+    SET
+      corpus_seq = d.target_seq,
+      updated_at = now()
+    FROM _tmp_corpus_compact_diff d
+    WHERE u.id = d.id;
+
+    UPDATE public.corpus_index_batches b
+    SET
+      published_corpus_seq = d.target_seq,
+      receipt = jsonb_set(COALESCE(b.receipt, '{}'::jsonb), '{corpus_seq}', to_jsonb(d.target_seq), true)
+    FROM _tmp_corpus_compact_diff d
+    WHERE b.batch_id = d.batch_id::text;
+  END IF;
+
+  SELECT COUNT(*) INTO v_active_count
+  FROM public.corpus_uploads
+  WHERE is_trashed = false AND status <> 'failed';
 
   v_seq_name := pg_get_serial_sequence('public.corpus_uploads', 'corpus_seq');
   IF v_seq_name IS NOT NULL THEN
     PERFORM setval(
       v_seq_name,
-      GREATEST((SELECT COALESCE(MAX(corpus_seq), 1) FROM public.corpus_uploads), 1),
-      EXISTS (SELECT 1 FROM public.corpus_uploads WHERE corpus_seq IS NOT NULL)
+      GREATEST(v_active_count, 1),
+      v_active_count > 0
     );
   END IF;
 
   RETURN jsonb_build_object(
-    'cleared_failed', v_cleared_failed,
-    'repaired_serials', v_repaired_count
+    'cleared_inactive', v_cleared_inactive,
+    'compacted_count', v_compacted_count,
+    'active_count', v_active_count
   );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.compact_corpus_upload_sequences() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.compact_corpus_upload_sequences() TO service_role;
+
+-- Service-role RPC to compact active non-failed serials into strict 1..M
+CREATE OR REPLACE FUNCTION public.repair_corpus_upload_sequences()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN public.compact_corpus_upload_sequences();
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.repair_corpus_upload_sequences() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.repair_corpus_upload_sequences() TO service_role;
+
+CREATE OR REPLACE FUNCTION public.trigger_compact_corpus_seq_stmt()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF current_setting('craftly.repairing_seq', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.compact_corpus_upload_sequences();
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.trigger_compact_corpus_seq_stmt() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.trigger_compact_corpus_seq_stmt() TO service_role;
 
 DROP TRIGGER IF EXISTS trg_assign_corpus_serial ON public.corpus_uploads;
 DROP FUNCTION IF EXISTS public.assign_corpus_serial();
@@ -510,6 +563,12 @@ DROP TRIGGER IF EXISTS trg_assign_corpus_upload_serial ON public.corpus_uploads;
 CREATE TRIGGER trg_assign_corpus_upload_serial
   BEFORE INSERT OR UPDATE ON public.corpus_uploads
   FOR EACH ROW EXECUTE FUNCTION public.assign_corpus_upload_serial();
+
+DROP TRIGGER IF EXISTS trg_compact_corpus_seq_on_change ON public.corpus_uploads;
+CREATE TRIGGER trg_compact_corpus_seq_on_change
+  AFTER DELETE OR UPDATE OF is_trashed, status ON public.corpus_uploads
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION public.trigger_compact_corpus_seq_stmt();
 
 REVOKE ALL ON FUNCTION public.assign_corpus_upload_serial() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.assign_corpus_upload_serial() TO service_role;
@@ -1090,12 +1149,15 @@ AS $$
 DECLARE
   v_row RECORD;
   v_expected_canonical TEXT;
+  v_expected_park TEXT;
+  v_expected_trashed TEXT;
+  v_is_valid_target BOOLEAN := false;
 BEGIN
   IF p_upload_id IS NULL OR NULLIF(trim(COALESCE(p_new_storage_path, '')), '') IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Missing upload_id or new storage_path');
   END IF;
 
-  SELECT id, batch_id, uploaded_by, corpus_seq, storage_path, status
+  SELECT id, batch_id, uploaded_by, corpus_seq, storage_path, status, is_trashed
   INTO v_row
   FROM public.corpus_uploads
   WHERE id = p_upload_id
@@ -1105,23 +1167,30 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Corpus upload row not found');
   END IF;
 
-  IF v_row.status = 'failed' OR v_row.corpus_seq IS NULL OR v_row.corpus_seq < 1 THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'Upload has no valid published serial number');
+  v_expected_park := v_row.uploaded_by::text || '/.compact_' || v_row.batch_id::text || '.zip';
+  v_expected_trashed := v_row.uploaded_by::text || '/.trashed_' || v_row.batch_id::text || '.zip';
+
+  IF p_new_storage_path = v_expected_park OR p_new_storage_path = v_expected_trashed THEN
+    v_is_valid_target := true;
+  ELSIF v_row.status <> 'failed' AND COALESCE(v_row.is_trashed, false) = false AND v_row.corpus_seq IS NOT NULL AND v_row.corpus_seq >= 1 THEN
+    v_expected_canonical := public.canonical_corpus_storage_path(v_row.uploaded_by, v_row.corpus_seq);
+    IF p_new_storage_path = v_expected_canonical THEN
+      v_is_valid_target := true;
+    END IF;
   END IF;
 
-  v_expected_canonical := public.canonical_corpus_storage_path(v_row.uploaded_by, v_row.corpus_seq);
-  IF p_new_storage_path <> v_expected_canonical THEN
+  IF NOT v_is_valid_target THEN
     RETURN jsonb_build_object(
       'ok', false,
-      'error', 'Requested storage_path does not match canonical serial path'
+      'error', 'Requested storage_path does not match canonical serial or authorized park/trash path'
     );
   END IF;
 
-  IF v_row.storage_path = v_expected_canonical THEN
+  IF v_row.storage_path = p_new_storage_path THEN
     RETURN jsonb_build_object(
       'ok', true,
       'already_canonical', true,
-      'storage_path', v_expected_canonical,
+      'storage_path', p_new_storage_path,
       'corpus_seq', v_row.corpus_seq
     );
   END IF;
@@ -1135,12 +1204,12 @@ BEGIN
 
   UPDATE public.corpus_uploads
   SET
-    storage_path = v_expected_canonical,
+    storage_path = p_new_storage_path,
     updated_at = now()
   WHERE id = v_row.id;
 
   UPDATE public.corpus_index_batches
-  SET candidate_storage_path = v_expected_canonical
+  SET candidate_storage_path = p_new_storage_path
   WHERE batch_id = v_row.batch_id::text;
 
   RETURN jsonb_build_object(
@@ -1148,13 +1217,91 @@ BEGIN
     'id', v_row.id,
     'corpus_seq', v_row.corpus_seq,
     'previous_storage_path', v_row.storage_path,
-    'storage_path', v_expected_canonical
+    'storage_path', p_new_storage_path
   );
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.update_corpus_serial_storage_path(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.update_corpus_serial_storage_path(UUID, TEXT, TEXT) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.list_non_canonical_storage_uploads(
+  p_limit INT DEFAULT 100,
+  p_include_trashed BOOLEAN DEFAULT false
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_limit INT := LEAST(GREATEST(COALESCE(p_limit, 100), 1), 500);
+  v_total_published BIGINT := 0;
+  v_non_canonical_count BIGINT := 0;
+  v_rows JSONB := '[]'::jsonb;
+BEGIN
+  SELECT COUNT(*) INTO v_total_published
+  FROM public.corpus_uploads u
+  WHERE u.status <> 'failed'
+    AND u.corpus_seq IS NOT NULL
+    AND u.corpus_seq >= 1
+    AND (p_include_trashed OR u.is_trashed = false);
+
+  SELECT COUNT(*) INTO v_non_canonical_count
+  FROM public.corpus_uploads u
+  WHERE u.status <> 'failed'
+    AND u.corpus_seq IS NOT NULL
+    AND u.corpus_seq >= 1
+    AND (p_include_trashed OR u.is_trashed = false)
+    AND u.storage_path IS DISTINCT FROM public.canonical_corpus_storage_path(u.uploaded_by, u.corpus_seq);
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', sub.id,
+        'batch_id', sub.batch_id,
+        'uploaded_by', sub.uploaded_by,
+        'corpus_seq', sub.corpus_seq,
+        'original_filename', sub.original_filename,
+        'storage_path', sub.storage_path,
+        'status', sub.status,
+        'is_trashed', sub.is_trashed
+      )
+      ORDER BY sub.corpus_seq ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_rows
+  FROM (
+    SELECT
+      u.id,
+      u.batch_id,
+      u.uploaded_by,
+      u.corpus_seq,
+      u.original_filename,
+      u.storage_path,
+      u.status,
+      u.is_trashed
+    FROM public.corpus_uploads u
+    WHERE u.status <> 'failed'
+      AND u.corpus_seq IS NOT NULL
+      AND u.corpus_seq >= 1
+      AND (p_include_trashed OR u.is_trashed = false)
+      AND u.storage_path IS DISTINCT FROM public.canonical_corpus_storage_path(u.uploaded_by, u.corpus_seq)
+    ORDER BY u.corpus_seq ASC
+    LIMIT v_limit
+  ) sub;
+
+  RETURN jsonb_build_object(
+    'total_published', v_total_published,
+    'total_non_canonical', v_non_canonical_count,
+    'rows', v_rows
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_non_canonical_storage_uploads(INT, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.list_non_canonical_storage_uploads(INT, BOOLEAN) TO service_role;
 
 -- Concurrency-safe, idempotent admission commit RPC (called by service_role Edge Function)
 CREATE OR REPLACE FUNCTION public.commit_screened_corpus_batch(p_payload JSONB)
@@ -1659,6 +1806,7 @@ DECLARE
   v_deleted_ids UUID[] := ARRAY[]::UUID[];
   v_db_deleted_count INT := 0;
   v_index_batches_deleted INT := 0;
+  v_compact_result JSONB := '{}'::jsonb;
 BEGIN
   IF p_upload_ids IS NULL OR COALESCE(array_length(p_upload_ids, 1), 0) = 0 THEN
     RETURN jsonb_build_object(
@@ -1669,6 +1817,7 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
 
   WITH target_uploads AS (
     SELECT id, batch_id, corpus_seq, uploaded_by, storage_path, sha256
@@ -1706,6 +1855,10 @@ BEGIN
     (SELECT COUNT(*)::INT FROM deleted_batches)
   INTO v_deleted_ids, v_db_deleted_count, v_index_batches_deleted;
 
+  IF v_db_deleted_count > 0 THEN
+    v_compact_result := public.compact_corpus_upload_sequences();
+  END IF;
+
   IF v_index_batches_deleted > 0 THEN
     UPDATE public.corpus_reconciliation_state
     SET
@@ -1728,7 +1881,8 @@ BEGIN
       jsonb_build_object(
         'db_deleted_count', v_db_deleted_count,
         'index_batches_deleted_count', v_index_batches_deleted,
-        'upload_ids', to_jsonb(v_deleted_ids)
+        'upload_ids', to_jsonb(v_deleted_ids),
+        'compaction', v_compact_result
       )
     );
   END IF;
@@ -1736,7 +1890,8 @@ BEGIN
   RETURN jsonb_build_object(
     'deleted_ids', to_jsonb(v_deleted_ids),
     'db_deleted_count', v_db_deleted_count,
-    'index_batches_deleted_count', v_index_batches_deleted
+    'index_batches_deleted_count', v_index_batches_deleted,
+    'compaction', v_compact_result
   );
 END;
 $$;
@@ -2067,6 +2222,7 @@ DECLARE
   v_updated_ids UUID[] := ARRAY[]::UUID[];
   v_updated_count INT := 0;
   v_index_batches_updated INT := 0;
+  v_compact_result JSONB := '{}'::jsonb;
 BEGIN
   IF p_upload_ids IS NULL OR COALESCE(array_length(p_upload_ids, 1), 0) = 0 THEN
     RETURN jsonb_build_object(
@@ -2077,11 +2233,13 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('public.corpus_index.admit_lock'));
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
 
   WITH updated_uploads AS (
     UPDATE public.corpus_uploads u
     SET
       is_trashed = p_is_trashed,
+      corpus_seq = CASE WHEN p_is_trashed THEN NULL ELSE u.corpus_seq END,
       trashed_at = CASE WHEN p_is_trashed THEN COALESCE(u.trashed_at, now()) ELSE NULL END,
       trashed_by = CASE WHEN p_is_trashed THEN p_actor_id ELSE NULL END,
       training_status = CASE WHEN p_is_trashed THEN 'none' ELSE u.training_status END,
@@ -2124,6 +2282,10 @@ BEGIN
     (SELECT COUNT(*)::INT FROM updated_batches)
   INTO v_updated_ids, v_updated_count, v_index_batches_updated;
 
+  IF v_updated_count > 0 THEN
+    v_compact_result := public.compact_corpus_upload_sequences();
+  END IF;
+
   IF v_index_batches_updated > 0 THEN
     UPDATE public.corpus_reconciliation_state
     SET
@@ -2146,7 +2308,8 @@ BEGIN
       jsonb_build_object(
         'updated_count', v_updated_count,
         'index_batches_updated_count', v_index_batches_updated,
-        'upload_ids', to_jsonb(v_updated_ids)
+        'upload_ids', to_jsonb(v_updated_ids),
+        'compaction', v_compact_result
       )
     );
   END IF;
@@ -2154,7 +2317,8 @@ BEGIN
   RETURN jsonb_build_object(
     'updated_ids', to_jsonb(v_updated_ids),
     'updated_count', v_updated_count,
-    'index_batches_updated_count', v_index_batches_updated
+    'index_batches_updated_count', v_index_batches_updated,
+    'compaction', v_compact_result
   );
 END;
 $$;

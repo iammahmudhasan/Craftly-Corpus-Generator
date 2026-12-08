@@ -4151,6 +4151,123 @@ async function runTests() {
     assert.equal(schemaLatestSrc.includes('contributor_seq BIGINT'), true);
     assert.equal(uploadsTableLatestSrc.includes('resolveArchiveDisplayInfo'), true);
 
+    // Scenario 36: Gapless Compaction & Collision-Free Two-Phase Storage Re-Alignment
+    const compactBucket = new Set([
+      `${contribA}/corpus_000004.zip`,
+      `${contribA}/corpus_000005.zip`,
+      `${contribA}/corpus_000006.zip`,
+    ]);
+    const compactRows = new Map([
+      [
+        'c-4',
+        {
+          id: 'c-4',
+          batch_id: 'b-4',
+          uploaded_by: contribA,
+          corpus_seq: 4,
+          original_filename: 'f4.zip',
+          storage_path: `${contribA}/corpus_000004.zip`,
+          status: 'queued',
+          is_trashed: false,
+        },
+      ],
+      [
+        'c-5',
+        {
+          id: 'c-5',
+          batch_id: 'b-5',
+          uploaded_by: contribA,
+          corpus_seq: 5,
+          original_filename: 'f5.zip',
+          storage_path: `${contribA}/corpus_000005.zip`,
+          status: 'queued',
+          is_trashed: false,
+        },
+      ],
+      [
+        'c-6',
+        {
+          id: 'c-6',
+          batch_id: 'b-6',
+          uploaded_by: contribA,
+          corpus_seq: 6,
+          original_filename: 'f6.zip',
+          storage_path: `${contribA}/corpus_000006.zip`,
+          status: 'queued',
+          is_trashed: false,
+        },
+      ],
+    ]);
+
+    const compactAdapter = {
+      async fetchUploadById(id) {
+        return compactRows.get(id) ?? null;
+      },
+      async moveStorageObject(fromPath, toPath) {
+        if (!compactBucket.has(fromPath)) return { ok: false, error: 'Missing source' };
+        if (compactBucket.has(toPath)) return { ok: false, alreadyExists: true, error: 'Already exists' };
+        compactBucket.delete(fromPath);
+        compactBucket.add(toPath);
+        return { ok: true };
+      },
+      async storageObjectExists(p) {
+        return compactBucket.has(p);
+      },
+      async updateStoragePathInDb(id, newPath, expectedOldPath) {
+        const row = compactRows.get(id);
+        if (!row || row.storage_path !== expectedOldPath) return { ok: false, error: 'Mismatch' };
+        row.storage_path = newPath;
+        return { ok: true };
+      },
+    };
+
+    // Trash item #2 (`c-5`) -> parks to `.trashed_b-5.zip`, then compact `c-6` down to #2 (corpus_000002.zip) and `c-4` to #1 (corpus_000001.zip)
+    const parkRes = await serialMod.parkTrashedStorageObjects(compactAdapter, [compactRows.get('c-5')]);
+    assert.equal(parkRes.parkedCount, 1);
+    assert.equal(compactRows.get('c-5').storage_path, `${contribA}/.trashed_b-5.zip`);
+    compactRows.get('c-5').is_trashed = true;
+    compactRows.get('c-5').corpus_seq = null;
+    compactRows.get('c-4').corpus_seq = 1;
+    compactRows.get('c-6').corpus_seq = 2;
+
+    const shiftDownRes = await serialMod.realignNonCanonicalStorageBatch(
+      compactAdapter,
+      [compactRows.get('c-4'), compactRows.get('c-6')],
+      { concurrency: 2 }
+    );
+    assert.equal(shiftDownRes.ok, true);
+    assert.equal(shiftDownRes.failed, 0);
+    assert.equal(compactRows.get('c-4').storage_path, `${contribA}/corpus_000001.zip`);
+    assert.equal(compactRows.get('c-6').storage_path, `${contribA}/corpus_000002.zip`);
+
+    // Simulate shift-up / swap cycle (e.g. Restore pushes #1->#2 and #2->#3 while destinations are occupied)
+    compactRows.get('c-6').corpus_seq = 1; // currently at corpus_000002.zip -> wants corpus_000001.zip (occupied!)
+    compactRows.get('c-4').corpus_seq = 2; // currently at corpus_000001.zip -> wants corpus_000002.zip (occupied!)
+    const swapRes = await serialMod.realignNonCanonicalStorageBatch(
+      compactAdapter,
+      [compactRows.get('c-6'), compactRows.get('c-4')],
+      { concurrency: 2 }
+    );
+    assert.equal(swapRes.ok, true);
+    assert.equal(swapRes.failed, 0);
+    assert.equal(compactRows.get('c-6').storage_path, `${contribA}/corpus_000001.zip`);
+    assert.equal(compactRows.get('c-4').storage_path, `${contribA}/corpus_000002.zip`);
+
+    const compactMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208160000_gapless_serial_compaction.sql'),
+      'utf8'
+    );
+    const lookupMigrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208161500_non_canonical_storage_lookup_rpc.sql'),
+      'utf8'
+    );
+    assert.equal(compactMigrationSql.includes('compact_corpus_upload_sequences'), true);
+    assert.equal(compactMigrationSql.includes('trg_compact_corpus_seq_on_change'), true);
+    assert.equal(lookupMigrationSql.includes('list_non_canonical_storage_uploads'), true);
+    assert.equal(schemaLatestSrc.includes('compact_corpus_upload_sequences'), true);
+    assert.equal(schemaLatestSrc.includes('list_non_canonical_storage_uploads'), true);
+    assert.equal(uploadsTableLatestSrc.includes('drainRemainingSerialStorageAlignment'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -4189,6 +4306,7 @@ async function runTests() {
           profile_name_and_avatar_editing_verified: true,
           canonical_serial_storage_naming_verified: true,
           admin_global_and_contributor_serial_views_verified: true,
+          gapless_serial_compaction_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -25,6 +25,7 @@ import {
 import {
   type DeleteHandlerAdapter,
   type DeleteTargetRow,
+  normalizeDeleteUploadIds,
   runBatchDeleteUploads,
 } from './delete_handler.ts';
 import {
@@ -51,7 +52,8 @@ import {
 import {
   buildCanonicalSerialStoragePath,
   finalizeSerialStorageObject,
-  isCanonicalSerialStoragePath,
+  parkTrashedStorageObjects,
+  realignNonCanonicalStorageBatch,
   type SerialStorageAdapter,
   type SerialStorageTargetRow,
 } from './serial_storage.ts';
@@ -935,6 +937,75 @@ function createSupabaseSerialStorageAdapter(
   };
 }
 
+async function runBoundedStorageAlignment(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any,
+  options: { limit?: number; dryRun?: boolean; includeTrashed?: boolean } = {}
+) {
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 200);
+  const dryRun = Boolean(options.dryRun);
+  const includeTrashed = Boolean(options.includeTrashed);
+
+  const { data: lookupData, error: lookupErr } = await supabaseAdmin.rpc(
+    'list_non_canonical_storage_uploads',
+    {
+      p_limit: limit,
+      p_include_trashed: includeTrashed,
+    }
+  );
+  if (lookupErr) {
+    throw new Error(lookupErr.message || 'list_non_canonical_storage_uploads failed');
+  }
+
+  const parsed = (lookupData ?? {}) as {
+    total_published?: number;
+    total_non_canonical?: number;
+    rows?: SerialStorageTargetRow[];
+  };
+  const totalPublished = Number(parsed.total_published || 0);
+  const totalNonCanonicalBefore = Number(parsed.total_non_canonical || 0);
+  const slice = Array.isArray(parsed.rows) ? parsed.rows : [];
+
+  if (slice.length === 0) {
+    return {
+      ok: true,
+      dry_run: dryRun,
+      total_published: totalPublished,
+      total_non_canonical_before: totalNonCanonicalBefore,
+      processed: 0,
+      renamed: 0,
+      skipped: 0,
+      parked: 0,
+      failed: 0,
+      remaining_non_canonical: 0,
+      done: true,
+      results: [],
+    };
+  }
+
+  const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
+  const batchRes = await realignNonCanonicalStorageBatch(adapter, slice, { dryRun, concurrency: 8 });
+  const completedInSlice = batchRes.renamed + batchRes.skipped;
+  const remaining = dryRun
+    ? totalNonCanonicalBefore
+    : Math.max(totalNonCanonicalBefore - completedInSlice, 0);
+
+  return {
+    ok: batchRes.ok,
+    dry_run: dryRun,
+    total_published: totalPublished,
+    total_non_canonical_before: totalNonCanonicalBefore,
+    processed: batchRes.processed,
+    renamed: batchRes.renamed,
+    skipped: batchRes.skipped,
+    parked: batchRes.parked,
+    failed: batchRes.failed,
+    remaining_non_canonical: remaining,
+    done: remaining === 0,
+    results: batchRes.results.slice(0, 25),
+  };
+}
+
 function createSupabaseDeleteAdapter(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
@@ -1605,12 +1676,51 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       const uploadIds = bodyParams.uploadIds ?? bodyParams.upload_ids;
+      const isTrashing = action === 'trash';
+
+      // When trashing, first vacate canonical `corpus_XXXXXX.zip` keys by parking
+      // objects at `<uploaded_by>/.trashed_<batch_id>.zip` so compaction can reuse slots cleanly.
+      if (isTrashing) {
+        const parsedIds = normalizeDeleteUploadIds(uploadIds);
+        if (!parsedIds.error && parsedIds.ids.length > 0) {
+          const { data: parkTargets } = await supabaseAdmin
+            .from('corpus_uploads')
+            .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+            .in('id', parsedIds.ids)
+            .eq('is_trashed', false);
+          if (Array.isArray(parkTargets) && parkTargets.length > 0) {
+            await parkTrashedStorageObjects(
+              createSupabaseSerialStorageAdapter(supabaseAdmin),
+              parkTargets as SerialStorageTargetRow[]
+            );
+          }
+        }
+      }
+
       const result = await runBatchTrashUploads(createSupabaseTrashAdapter(supabaseAdmin), {
         uploadIds,
         callerUserId: caller.userId,
         isAdmin: caller.isAdmin,
-        isTrashed: action === 'trash',
+        isTrashed: isTrashing,
       });
+
+      if (
+        result.httpStatus === 200 &&
+        'updatedCount' in result.body &&
+        result.body.updatedCount > 0
+      ) {
+        try {
+          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: 100,
+            dryRun: false,
+            includeTrashed: false,
+          });
+          return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
+        } catch (alignErr) {
+          console.warn('[corpus-upload] Post-trash storage alignment deferred:', alignErr);
+        }
+      }
+
       return jsonResponse(result.body, result.httpStatus);
     }
 
@@ -1782,6 +1892,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
         callerUserId: caller.userId,
         isAdmin: caller.isAdmin,
       });
+
+      if (
+        result.httpStatus === 200 &&
+        'dbDeletedCount' in result.body &&
+        result.body.dbDeletedCount > 0
+      ) {
+        try {
+          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: 100,
+            dryRun: false,
+            includeTrashed: false,
+          });
+          return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
+        } catch (alignErr) {
+          console.warn('[corpus-upload] Post-delete storage alignment deferred:', alignErr);
+        }
+      }
+
       return jsonResponse(result.body, result.httpStatus);
     }
 
@@ -1932,15 +2060,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // -------------------------------------------------------------------------
-    // POST /functions/v1/corpus-upload?action=backfill_serial_storage -> Admin
-    // bounded batch rename of historical archives into canonical serial filenames
+    // POST /functions/v1/corpus-upload?action=backfill_serial_storage|align_serial_storage -> Admin
+    // bounded two-phase compaction + batch rename of archives into canonical serial filenames
     // -------------------------------------------------------------------------
-    if (action === 'backfill_serial_storage') {
+    if (action === 'backfill_serial_storage' || action === 'align_serial_storage') {
       if (req.method !== 'POST') {
         return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
       }
       if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: backfill_serial_storage requires admin role.' }, 403);
+        return jsonResponse({ error: `Forbidden: ${action} requires admin role.` }, 403);
       }
 
       let bodyParams: Record<string, unknown> = {};
@@ -1956,75 +2084,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
 
-      const rawLimit = Number(url.searchParams.get('limit') ?? bodyParams.limit ?? 50);
-      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+      const rawLimit = Number(url.searchParams.get('limit') ?? bodyParams.limit ?? 100);
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
       const dryRun =
         url.searchParams.get('dry_run') === '1' ||
         bodyParams.dry_run === true ||
         bodyParams.dryRun === true;
-      const includeTrashed = bodyParams.include_trashed !== false;
+      const includeTrashed = bodyParams.include_trashed === true;
 
-      const allPublished = await fetchAllRows<SerialStorageTargetRow>((from, to) => {
-        let q = supabaseAdmin
-          .from('corpus_uploads')
-          .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
-          .neq('status', 'failed')
-          .not('corpus_seq', 'is', null)
-          .gte('corpus_seq', 1)
-          .order('corpus_seq', { ascending: true })
-          .range(from, to);
-        if (!includeTrashed) {
-          q = q.eq('is_trashed', false);
+      if (!dryRun) {
+        const { error: compactErr } = await supabaseAdmin.rpc('compact_corpus_upload_sequences');
+        if (compactErr) {
+          return jsonResponse({ error: compactErr.message || 'Sequence compaction failed' }, 500);
         }
-        return q;
-      });
-
-      const nonCanonical = allPublished.filter(
-        (r) => !isCanonicalSerialStoragePath(r.storage_path, r.uploaded_by, r.corpus_seq)
-      );
-      const slice = nonCanonical.slice(0, limit);
-      const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
-
-      const results = new Array<Awaited<ReturnType<typeof finalizeSerialStorageObject>>>(slice.length);
-      let cursor = 0;
-      const CONCURRENCY = Math.min(8, Math.max(slice.length, 1));
-      await Promise.all(
-        Array.from({ length: CONCURRENCY }, async () => {
-          while (cursor < slice.length) {
-            const idx = cursor++;
-            const row = slice[idx];
-            if (!row) continue;
-            results[idx] = await finalizeSerialStorageObject(adapter, row.id, { dryRun });
-          }
-        })
-      );
-
-      let renamed = 0;
-      let skipped = 0;
-      let failed = 0;
-      for (const r of results) {
-        if (!r || !r.ok) failed += 1;
-        else if (r.skipped || r.alreadyCanonical) skipped += 1;
-        else renamed += 1;
       }
 
-      const remaining = dryRun
-        ? nonCanonical.length
-        : Math.max(nonCanonical.length - renamed - skipped, 0);
-
-      return jsonResponse({
-        ok: failed === 0,
-        dry_run: dryRun,
-        total_published: allPublished.length,
-        total_non_canonical_before: nonCanonical.length,
-        processed: slice.length,
-        renamed,
-        skipped,
-        failed,
-        remaining_non_canonical: remaining,
-        done: remaining === 0,
-        results: results.slice(0, 25),
+      const summary = await runBoundedStorageAlignment(supabaseAdmin, {
+        limit,
+        dryRun,
+        includeTrashed,
       });
+      return jsonResponse(summary);
     }
 
     // -------------------------------------------------------------------------

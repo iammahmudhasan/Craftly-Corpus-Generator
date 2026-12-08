@@ -211,6 +211,43 @@ function renderStatusBadge(
   );
 }
 
+async function drainRemainingSerialStorageAlignment(accessToken: string): Promise<void> {
+  if (!supabaseUrl || !accessToken) return;
+  for (let pass = 0; pass < 40; pass += 1) {
+    try {
+      const res = await fetchWithNetworkRetry(
+        `${supabaseUrl}/functions/v1/corpus-upload?action=align_serial_storage`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ dry_run: false, limit: 100 }),
+        },
+        { retries: 1, retryDelaysMs: [400], timeoutMs: 30000 }
+      );
+      if (!res.ok) break;
+      const payload = (await res.json().catch(() => ({}))) as {
+        done?: boolean;
+        remaining_non_canonical?: number;
+        renamed?: number;
+        failed?: number;
+      };
+      if (
+        payload.done ||
+        Number(payload.remaining_non_canonical || 0) <= 0 ||
+        Number(payload.failed || 0) > 0 ||
+        Number(payload.renamed || 0) === 0
+      ) {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+}
+
 interface UploadTableRowProps {
   id: string;
   serialNumber: number;
@@ -2196,6 +2233,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
         const actionName = isTrashed ? 'trash' : 'restore';
         const nowIso = new Date().toISOString();
+        let remainingStorageAlignment = 0;
         const summary = await runChunkedTrashAction(
           targetIds,
           async (chunk) => {
@@ -2209,9 +2247,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             });
             const payload = (await res.json().catch(() => ({}))) as Partial<TrashBatchApiResponse> & {
               error?: string;
+              storageAlignment?: { remaining_non_canonical?: number; done?: boolean };
             };
             if (!res.ok) {
               throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
+            }
+            if (payload.storageAlignment) {
+              remainingStorageAlignment = Number(
+                payload.storageAlignment.remaining_non_canonical || 0
+              );
             }
             return {
               ok: Boolean(payload.ok),
@@ -2284,6 +2328,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         }
 
         await fetchUploads();
+        if (remainingStorageAlignment > 0 && !controller.signal.aborted) {
+          void drainRemainingSerialStorageAlignment(accessToken).then(() => fetchUploads());
+        }
       } catch (err) {
         console.error('Trash/Restore error:', err);
         setErrorMessage(
@@ -3112,6 +3159,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         throw new Error('Your session has expired. Please sign in again.');
       }
 
+      let remainingStorageAlignment = 0;
       const summary = await runChunkedDelete(
         targetIds,
         async (chunk) => {
@@ -3125,9 +3173,15 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           });
           const payload = (await res.json().catch(() => ({}))) as Partial<DeleteBatchApiResponse> & {
             error?: string;
+            storageAlignment?: { remaining_non_canonical?: number; done?: boolean };
           };
           if (!res.ok) {
             throw new Error(payload.error || `Delete request failed with HTTP ${res.status}`);
+          }
+          if (payload.storageAlignment) {
+            remainingStorageAlignment = Number(
+              payload.storageAlignment.remaining_non_canonical || 0
+            );
           }
           return {
             ok: Boolean(payload.ok),
@@ -3185,6 +3239,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       }
 
       await fetchUploads();
+      if (remainingStorageAlignment > 0 && !controller.signal.aborted) {
+        void drainRemainingSerialStorageAlignment(accessToken).then(() => fetchUploads());
+      }
     } catch (err) {
       console.error('Bulk delete error:', err);
       setErrorMessage(err instanceof Error ? err.message : 'Bulk delete failed.');
