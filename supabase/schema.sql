@@ -1114,6 +1114,7 @@ CREATE OR REPLACE FUNCTION public.format_corpus_serial_filename(p_seq BIGINT)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
+SET search_path = public
 AS $$
   SELECT CASE
     WHEN p_seq IS NULL OR p_seq < 1 THEN NULL
@@ -1129,6 +1130,7 @@ CREATE OR REPLACE FUNCTION public.canonical_corpus_storage_path(
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
+SET search_path = public
 AS $$
   SELECT CASE
     WHEN p_uploaded_by IS NULL OR p_seq IS NULL OR p_seq < 1 THEN NULL
