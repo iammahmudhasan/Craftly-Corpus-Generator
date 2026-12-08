@@ -5400,6 +5400,142 @@ async function runTests() {
       assert.equal(workSqlDoc.includes('work-attachments'), true);
     }
 
+    // -------------------------------------------------------------------------
+    // 37. Hierarchical Unit Chat (Default Superior Unit + Down Arrow to Own Unit)
+    // -------------------------------------------------------------------------
+    const chatBundle = path.join(tempRoot, 'workspaceChat.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceChat.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: chatBundle,
+    });
+    const chatMod = await import(pathToFileURL(chatBundle).href);
+
+    assert.equal(chatMod.getInitialChatUnitIndex(), 0);
+    const ceoChatUnits = chatMod.resolveUserChatUnits({
+      userId: 'ceo-uid-1',
+      displayName: 'Mahmud Hasan',
+      isAdmin: true,
+      profile: {
+        id: 'ceo-uid-1',
+        full_name: 'Mahmud Hasan',
+        role: 'admin',
+        department: 'operations',
+        position_title: 'Interim CEO',
+        is_ceo: true,
+      },
+      teamProfiles: [
+        {
+          id: 'ceo-uid-1',
+          full_name: 'Mahmud Hasan',
+          role: 'admin',
+          department: 'operations',
+          position_title: 'Interim CEO',
+          is_ceo: true,
+        },
+        {
+          id: 'wasif-uid',
+          full_name: 'Wasif Abdullah Musa',
+          role: 'admin',
+          department: 'operations',
+          position_title: 'Contributor',
+          is_ceo: false,
+        },
+        {
+          id: 'contrib-uid-1',
+          full_name: 'Towfiq Ahmed Bhuiyan',
+          role: 'contributor',
+          department: 'operations',
+          position_title: 'Contributor',
+          is_ceo: false,
+        },
+      ],
+    });
+
+    assert.equal(ceoChatUnits.length, 2);
+    // Index 0 = Default Superior Unit: Asif Abdullah Musa's Unit
+    assert.equal(ceoChatUnits[0].title, "Asif Abdullah Musa's Unit");
+    assert.equal(ceoChatUnits[0].level, 'superior');
+    assert.deepEqual(
+      ceoChatUnits[0].members.map((m) => m.roleLabel),
+      ['Chairman', 'Vice Chairman', 'Managing Director', 'Male CEO', 'Female CEO']
+    );
+
+    // Down arrow switches to user's own unit (Mahmud Hasan's Unit)
+    const downIdx = chatMod.stepChatUnitIndex(0, 'down', ceoChatUnits.length);
+    assert.equal(downIdx, 1);
+    assert.equal(ceoChatUnits[downIdx].title, "Mahmud Hasan's Unit");
+    assert.equal(ceoChatUnits[downIdx].level, 'own');
+    assert.equal(
+      ceoChatUnits[downIdx].members.some((m) => m.name === 'Towfiq Ahmed Bhuiyan'),
+      true
+    );
+
+    // Up arrow navigates cleanly back to superior unit
+    const upIdx = chatMod.stepChatUnitIndex(downIdx, 'up', ceoChatUnits.length);
+    assert.equal(upIdx, 0);
+    assert.equal(ceoChatUnits[upIdx].title, "Asif Abdullah Musa's Unit");
+
+    // Per-unit Realtime isolation check
+    const chairMsg = {
+      id: 'chat-m1',
+      unit_key: chatMod.CHAIRMAN_UNIT_KEY,
+      unit_title: "Asif Abdullah Musa's Unit",
+      sender_id: 'ceo-uid-1',
+      sender_name: 'Mahmud Hasan',
+      sender_avatar_url: null,
+      sender_role_title: 'Interim CEO',
+      body: 'Quarterly executive briefing posted.',
+      reply_to_id: null,
+      reply_preview: null,
+      bump_count: 0,
+      bumped_by: [],
+      seen_by: ['ceo-uid-1'],
+      bumped_at: null,
+      created_at: '2026-12-09T02:00:00.000Z',
+      updated_at: '2026-12-09T02:00:00.000Z',
+    };
+    const otherUnitMsg = {
+      ...chairMsg,
+      id: 'chat-m2',
+      unit_key: chatMod.EXECUTIVE_OPS_UNIT_KEY,
+      body: 'Ops team update',
+    };
+    const afterChairInsert = chatMod.applyUnitChatRealtimeEvent(
+      [],
+      { eventType: 'INSERT', newRow: chairMsg },
+      chatMod.CHAIRMAN_UNIT_KEY
+    );
+    const afterIgnoredCrossUnit = chatMod.applyUnitChatRealtimeEvent(
+      afterChairInsert,
+      { eventType: 'INSERT', newRow: otherUnitMsg },
+      chatMod.CHAIRMAN_UNIT_KEY
+    );
+    assert.equal(afterIgnoredCrossUnit.length, 1);
+    assert.equal(afterIgnoredCrossUnit[0].id, 'chat-m1');
+
+    assert.equal(latestWorkSectionsSrc.includes('Write a message'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Switch up to superior unit'), true);
+    assert.equal(latestWorkSectionsSrc.includes('Switch down to your own unit'), true);
+    assert.equal(latestWorkSectionsSrc.includes('bump_unit_chat_message'), true);
+    assert.equal(latestWorkSectionsSrc.includes('mark_unit_chat_seen'), true);
+
+    const chatMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209070000_unit_hierarchy_chat.sql'),
+      'utf8'
+    );
+    for (const chatSqlDoc of [workSchemaSrc, chatMigrationSrc]) {
+      assert.equal(chatSqlDoc.includes('public.unit_chat_messages'), true);
+      assert.equal(chatSqlDoc.includes('public.bump_unit_chat_message'), true);
+      assert.equal(chatSqlDoc.includes('public.mark_unit_chat_seen'), true);
+      assert.equal(
+        chatSqlDoc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.unit_chat_messages'),
+        true
+      );
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -5448,6 +5584,7 @@ async function runTests() {
           live_feedback_and_realtime_sync_verified: true,
           account_profile_and_credentials_verified: true,
           work_actions_records_and_home_sync_verified: true,
+          hierarchical_unit_chat_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Bell,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
   FileText,
   Headphones,
   Lock,
-  MessageSquare,
   Plus,
   Search,
   Send,
@@ -18,6 +20,19 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  applyUnitChatRealtimeEvent,
+  buildUnitMembersSummaryText,
+  formatChatTimestamp,
+  getInitialChatUnitIndex,
+  readUnitChatCache,
+  resolveUserChatUnits,
+  stepChatUnitIndex,
+  writeUnitChatCache,
+  type ChatTeamProfileRow,
+  type UnitChatMessage,
+} from '../lib/workspaceChat';
+import { UserAvatar } from './UserAvatar';
 import {
   getGreetingByHour,
   type WorkspaceSection,
@@ -1526,163 +1541,510 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
   );
 };
 
-interface ChatThreadMessage {
-  id: string;
-  sender: string;
-  role: string;
-  body: string;
-  time: string;
-}
-
-const INITIAL_CHAT_CHANNELS: Record<string, ChatThreadMessage[]> = {
-  '#general': [
-    {
-      id: 'm1',
-      sender: 'Craftly Ops',
-      role: 'System',
-      body: 'Workspace hierarchy channels are active. Use #corpus-ops for training dataset reviews.',
-      time: '09:00',
-    },
-    {
-      id: 'm2',
-      sender: 'Quality Desk',
-      role: 'Operations',
-      body: 'Canonical archive sequencing 1..N verified across recent uploads.',
-      time: '11:20',
-    },
-  ],
-  '#corpus-ops': [
-    {
-      id: 'm3',
-      sender: 'Training Coordinator',
-      role: 'Admin',
-      body: 'Remember to validate ZIP manifests against Prompt V22 before marking batches completed.',
-      time: '14:15',
-    },
-  ],
-  '#quality-review': [
-    {
-      id: 'm4',
-      sender: 'QA Lead',
-      role: 'Reviewer',
-      body: 'Flagged items appear inside Training → Corpus Generator under the Needs Fix tab.',
-      time: '16:40',
-    },
-  ],
-};
-
-export const ChatSection: React.FC<WorkspaceSectionSharedProps> = ({ displayName, roleTitle }) => {
-  const channelNames = Object.keys(INITIAL_CHAT_CHANNELS);
-  const [activeChannel, setActiveChannel] = useState<string>(channelNames[0]);
-  const [messagesByChannel, setMessagesByChannel] =
-    useState<Record<string, ChatThreadMessage[]>>(INITIAL_CHAT_CHANNELS);
+export const ChatSection: React.FC<WorkspaceSectionSharedProps> = ({
+  displayName,
+  roleTitle,
+  userId,
+  isAdmin,
+  profile,
+}) => {
+  const [teamProfiles, setTeamProfiles] = useState<ChatTeamProfileRow[]>([]);
+  const [unitIndex, setUnitIndex] = useState<number>(() => getInitialChatUnitIndex());
+  const [messages, setMessages] = useState<UnitChatMessage[]>([]);
+  const [loadingThread, setLoadingThread] = useState<boolean>(true);
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<UnitChatMessage | null>(null);
+  const [bumpingId, setBumpingId] = useState<string | null>(null);
+  const [errorNote, setErrorNote] = useState<string | null>(null);
 
-  const messages = messagesByChannel[activeChannel] ?? [];
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSend = (e: React.FormEvent) => {
+  const access = useMemo(
+    () =>
+      resolveDepartmentAccess({
+        profile,
+        isAdmin,
+        displayName,
+      }),
+    [profile, isAdmin, displayName]
+  );
+
+  // Load live hierarchy team profiles (CEO/Admins read full roster, others read scoped dept roster)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !userId) return;
+    let cancelled = false;
+
+    const loadTeamRoster = async () => {
+      try {
+        if (access.isCeo || isAdmin) {
+          const { data, error } = await supabase
+            .from('profiles')
+            .select('id, full_name, email, avatar_url, role, department, position_title, is_ceo, reports_to')
+            .order('created_at', { ascending: true })
+            .limit(200);
+          if (!cancelled && !error && Array.isArray(data)) {
+            setTeamProfiles(data as ChatTeamProfileRow[]);
+            return;
+          }
+        }
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('get_department_members', {
+          target_department: access.assignedDepartment,
+        });
+        if (!cancelled && !rpcErr && Array.isArray(rpcData)) {
+          setTeamProfiles(rpcData as ChatTeamProfileRow[]);
+        }
+      } catch {
+        // Fallback to unit hierarchy defaults
+      }
+    };
+
+    void loadTeamRoster();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isAdmin, access.isCeo, access.assignedDepartment]);
+
+  const units = useMemo(
+    () =>
+      resolveUserChatUnits({
+        userId,
+        displayName,
+        isAdmin,
+        profile,
+        teamProfiles,
+      }),
+    [userId, displayName, isAdmin, profile, teamProfiles]
+  );
+
+  const clampedUnitIndex = Math.min(unitIndex, Math.max(0, units.length - 1));
+  const activeUnit = units[clampedUnitIndex] ?? units[0];
+  const canStepUp = clampedUnitIndex > 0;
+  const canStepDown = clampedUnitIndex < units.length - 1;
+
+  // Load & subscribe live messages for whichever unit is active
+  useEffect(() => {
+    const unitKey = activeUnit.unitKey;
+    const cached = readUnitChatCache(unitKey);
+    setMessages(cached);
+    setReplyingTo(null);
+    setErrorNote(null);
+
+    if (!isSupabaseConfigured || !userId) {
+      setLoadingThread(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingThread(cached.length === 0);
+
+    const loadUnitMessages = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('unit_chat_messages')
+          .select(
+            'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, seen_by, bumped_at, created_at, updated_at'
+          )
+          .eq('unit_key', unitKey)
+          .order('created_at', { ascending: true })
+          .limit(200);
+
+        if (cancelled) return;
+        if (!error && Array.isArray(data)) {
+          const rows = data as UnitChatMessage[];
+          setMessages(rows);
+          writeUnitChatCache(unitKey, rows);
+
+          const hasUnseenIncoming = rows.some(
+            (m) => m.sender_id !== userId && !(m.seen_by ?? []).includes(userId)
+          );
+          if (hasUnseenIncoming) {
+            void supabase.rpc('mark_unit_chat_seen', { target_unit_key: unitKey });
+          }
+        }
+      } catch {
+        // Retain cached thread
+      } finally {
+        if (!cancelled) setLoadingThread(false);
+      }
+    };
+
+    void loadUnitMessages();
+
+    const channel = supabase
+      .channel(`unit_chat_${unitKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'unit_chat_messages',
+          filter: `unit_key=eq.${unitKey}`,
+        },
+        (payload) => {
+          const eventType = payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE';
+          const incomingNew = (payload.new ?? null) as UnitChatMessage | null;
+          setMessages((prev) => {
+            const next = applyUnitChatRealtimeEvent(
+              prev,
+              {
+                eventType,
+                newRow: incomingNew,
+                oldRow: (payload.old ?? null) as { id?: string | null } | null,
+              },
+              unitKey
+            );
+            writeUnitChatCache(unitKey, next);
+            return next;
+          });
+          if (
+            eventType === 'INSERT' &&
+            incomingNew &&
+            incomingNew.sender_id !== userId
+          ) {
+            void supabase.rpc('mark_unit_chat_seen', { target_unit_key: unitKey });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [activeUnit.unitKey, userId]);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length, activeUnit.unitKey]);
+
+  const handleStepUnit = (direction: 'up' | 'down') => {
+    setUnitIndex((prev) => stepChatUnitIndex(prev, direction, units.length));
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setMessagesByChannel((prev) => ({
-      ...prev,
-      [activeChannel]: [
-        ...(prev[activeChannel] ?? []),
-        {
-          id: `local-${Date.now()}`,
-          sender: displayName,
-          role: roleTitle,
-          body: text,
-          time: nowLabel,
-        },
-      ],
-    }));
-    setDraft('');
+    if (!text || sending) return;
+    setErrorNote(null);
+    setSending(true);
+
+    const nowIso = new Date().toISOString();
+    const localId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `msg-${Date.now()}`;
+    const replyPreviewText = replyingTo ? replyingTo.body.slice(0, 140) : null;
+
+    const optimistic: UnitChatMessage = {
+      id: localId,
+      unit_key: activeUnit.unitKey,
+      unit_title: activeUnit.title,
+      sender_id: userId || 'local-user',
+      sender_name: displayName,
+      sender_avatar_url: profile?.avatar_url ?? null,
+      sender_role_title: roleTitle,
+      body: text,
+      reply_to_id: replyingTo?.id ?? null,
+      reply_preview: replyPreviewText,
+      bump_count: 0,
+      bumped_by: [],
+      seen_by: userId ? [userId] : [],
+      bumped_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    try {
+      let saved = optimistic;
+      if (isSupabaseConfigured && userId) {
+        const { data, error } = await supabase
+          .from('unit_chat_messages')
+          .insert({
+            id: localId,
+            unit_key: activeUnit.unitKey,
+            unit_title: activeUnit.title,
+            sender_id: userId,
+            sender_name: displayName,
+            sender_avatar_url: profile?.avatar_url ?? null,
+            sender_role_title: roleTitle,
+            body: text,
+            reply_to_id: replyingTo?.id ?? null,
+            reply_preview: replyPreviewText,
+            seen_by: [userId],
+          })
+          .select(
+            'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, seen_by, bumped_at, created_at, updated_at'
+          )
+          .single();
+
+        if (error) {
+          throw new Error(error.message || 'Failed to send message.');
+        }
+        if (data) {
+          saved = data as UnitChatMessage;
+        }
+      }
+
+      setMessages((prev) => {
+        const next = applyUnitChatRealtimeEvent(
+          prev,
+          { eventType: 'INSERT', newRow: saved },
+          activeUnit.unitKey
+        );
+        writeUnitChatCache(activeUnit.unitKey, next);
+        return next;
+      });
+      setDraft('');
+      setReplyingTo(null);
+    } catch (err) {
+      setErrorNote(err instanceof Error ? err.message : 'Unable to send message.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleBumpMessage = async (msg: UnitChatMessage) => {
+    if (bumpingId) return;
+    setBumpingId(msg.id);
+    try {
+      if (isSupabaseConfigured && userId) {
+        const { data, error } = await supabase.rpc('bump_unit_chat_message', {
+          target_message_id: msg.id,
+        });
+        if (!error && data) {
+          const updated = data as UnitChatMessage;
+          setMessages((prev) => {
+            const next = applyUnitChatRealtimeEvent(
+              prev,
+              { eventType: 'UPDATE', newRow: updated },
+              activeUnit.unitKey
+            );
+            writeUnitChatCache(activeUnit.unitKey, next);
+            return next;
+          });
+          return;
+        }
+      }
+
+      // Offline/optimistic fallback
+      const nowIso = new Date().toISOString();
+      setMessages((prev) => {
+        const next = prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                bump_count: m.bump_count + 1,
+                bumped_at: nowIso,
+                updated_at: nowIso,
+              }
+            : m
+        );
+        writeUnitChatCache(activeUnit.unitKey, next);
+        return next;
+      });
+    } finally {
+      setBumpingId(null);
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="border-b border-zinc-200 pb-5">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-black shrink-0" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
-            Chat
-          </span>
+    <div className="min-w-0 flex flex-col rounded-2xl border border-zinc-200 bg-white overflow-hidden h-[calc(100vh-140px)] min-h-[540px]">
+      {/* Hierarchical Unit Header Matching Reference Screenshot */}
+      <div className="px-6 py-4 border-b border-zinc-200 bg-white flex items-start justify-between gap-4 shrink-0">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-[17px] font-bold tracking-tight text-black leading-snug">
+            {activeUnit.title}
+          </h1>
+          <p className="mt-0.5 text-xs text-zinc-500 leading-relaxed">{activeUnit.subtitle}</p>
+          <p className="mt-1 text-xs text-zinc-600 leading-relaxed break-words">
+            <strong className="font-semibold text-black">{activeUnit.members.length} people:</strong>{' '}
+            {buildUnitMembersSummaryText(activeUnit.members)}
+          </p>
         </div>
-        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
-          Workspace Chat
-        </h1>
-        <p className="mt-1 text-[13px] text-zinc-500">
-          Direct operational channels for workspace contributors and reviewers.
-        </p>
+
+        {/* Up / Down Hierarchy Navigation Arrows */}
+        <div className="flex items-center gap-1 shrink-0 pt-0.5">
+          <button
+            type="button"
+            onClick={() => handleStepUnit('up')}
+            disabled={!canStepUp}
+            aria-label="Switch up to superior unit"
+            title={canStepUp ? `Up to ${units[0]?.title}` : 'Already in superior unit'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+              canStepUp
+                ? 'text-black hover:bg-zinc-100 cursor-pointer'
+                : 'text-zinc-300 cursor-default'
+            }`}
+          >
+            <ChevronUp className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStepUnit('down')}
+            disabled={!canStepDown}
+            aria-label="Switch down to your own unit"
+            title={canStepDown ? `Down to ${units[1]?.title}` : 'Already in your own unit'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+              canStepDown
+                ? 'text-black hover:bg-zinc-100 cursor-pointer'
+                : 'text-zinc-300 cursor-default'
+            }`}
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-zinc-200 bg-white grid grid-cols-1 md:grid-cols-[210px_1fr] overflow-hidden min-h-[380px]">
-        <div className="border-b md:border-b-0 md:border-r border-zinc-200 bg-[#F7F7F7] p-3 space-y-1">
-          <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            Channels
-          </p>
-          {channelNames.map((channel) => {
-            const isSelected = activeChannel === channel;
-            return (
-              <button
-                key={channel}
-                type="button"
-                onClick={() => setActiveChannel(channel)}
-                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#09090B] text-white'
-                    : 'text-zinc-700 hover:text-black hover:bg-zinc-200/60'
-                }`}
-              >
-                {channel}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-col min-w-0">
-          <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center justify-between">
-            <span className="text-sm font-bold text-black">{activeChannel}</span>
-            <span className="text-[11px] text-zinc-400">Workspace session thread</span>
+      {/* Live Unit Conversation Thread */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 bg-white">
+        {loadingThread && messages.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-xs text-zinc-400">
+            Loading {activeUnit.title} conversation...
           </div>
+        ) : messages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4">
+            <p className="text-sm font-semibold text-black">{activeUnit.title}</p>
+            <p className="mt-1 text-xs text-zinc-500 max-w-sm">
+              No messages in this unit yet. Send a message below to start the thread with{' '}
+              {activeUnit.commanderName} and team members.
+            </p>
+          </div>
+        ) : (
+          messages.map((msg) => {
+            const isOwn = Boolean(userId && msg.sender_id === userId) || msg.sender_name === displayName;
+            const seenOthersCount = (msg.seen_by ?? []).filter((id) => id !== msg.sender_id).length;
+            const timeLabel = formatChatTimestamp(msg.created_at);
 
-          <div className="flex-1 p-5 space-y-4 overflow-y-auto">
-            {messages.map((msg) => (
-              <div key={msg.id} className="space-y-1">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-black">{msg.sender}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 text-[10px]">
-                    {msg.role}
-                  </span>
-                  <span className="text-zinc-400 text-[11px] tabular-nums">{msg.time}</span>
+            if (isOwn) {
+              return (
+                <div key={msg.id} className="flex flex-col items-end">
+                  <div className="max-w-[82%] sm:max-w-[66%] rounded-2xl bg-[#09090B] text-white px-4 py-3 text-[13px] leading-relaxed shadow-xs">
+                    {msg.reply_preview && (
+                      <div className="mb-2 border-l-2 border-zinc-500 pl-2.5 text-xs text-zinc-300 line-clamp-2">
+                        {msg.reply_preview}
+                      </div>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                  </div>
+                  <div className="mt-1 flex items-center justify-end gap-2 text-[10px] text-zinc-400 tabular-nums">
+                    <span>{timeLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingTo(msg);
+                        composerInputRef.current?.focus();
+                      }}
+                      className="hover:text-black transition-colors cursor-pointer"
+                    >
+                      Reply
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bumpingId === msg.id}
+                      onClick={() => void handleBumpMessage(msg)}
+                      className="hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Bump{msg.bump_count > 0 ? ` (${msg.bump_count})` : ''}
+                    </button>
+                    <span className={seenOthersCount > 0 ? 'text-zinc-600 font-medium' : ''}>
+                      Seen{seenOthersCount > 0 ? ` (${seenOthersCount})` : ''}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-sm text-zinc-700 leading-relaxed">{msg.body}</p>
-              </div>
-            ))}
-          </div>
+              );
+            }
 
-          <form
-            onSubmit={handleSend}
-            className="p-3.5 border-t border-zinc-200 bg-[#FAFAFA] flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message ${activeChannel}...`}
-              className="flex-1 min-w-0 px-3.5 py-2 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
-            />
+            return (
+              <div key={msg.id} className="flex items-start gap-3">
+                <UserAvatar
+                  name={msg.sender_name}
+                  avatarUrl={msg.sender_avatar_url}
+                  size="sm"
+                  className="mt-4 border-zinc-200 bg-zinc-200 text-zinc-800 shrink-0"
+                />
+                <div className="min-w-0 max-w-[82%] sm:max-w-[66%]">
+                  <p className="text-[11px] text-zinc-500 mb-1 truncate">
+                    {msg.sender_name}
+                    {msg.sender_role_title ? ` · ${msg.sender_role_title}` : ''}
+                  </p>
+                  <div className="rounded-2xl bg-[#F4F4F5] text-zinc-900 px-4 py-2.5 text-[13px] leading-relaxed">
+                    {msg.reply_preview && (
+                      <div className="mb-2 border-l-2 border-zinc-400 pl-2.5 text-xs text-zinc-500 line-clamp-2">
+                        {msg.reply_preview}
+                      </div>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-400 tabular-nums">
+                    <span>{timeLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingTo(msg);
+                        composerInputRef.current?.focus();
+                      }}
+                      className="hover:text-black transition-colors cursor-pointer"
+                    >
+                      Reply
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bumpingId === msg.id}
+                      onClick={() => void handleBumpMessage(msg)}
+                      className="hover:text-black transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Bump{msg.bump_count > 0 ? ` (${msg.bump_count})` : ''}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={threadEndRef} />
+      </div>
+
+      {/* Bottom Message Composer Bar Matching Reference Screenshot */}
+      <div className="border-t border-zinc-200 px-5 py-3.5 bg-white shrink-0 space-y-2">
+        {replyingTo && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs text-zinc-600">
+            <span className="truncate">
+              Replying to <strong className="text-black">{replyingTo.sender_name}</strong>:{' '}
+              {replyingTo.body}
+            </span>
             <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              className="text-zinc-400 hover:text-black cursor-pointer shrink-0"
+              aria-label="Cancel reply"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>Send</span>
+              <X className="w-3.5 h-3.5" />
             </button>
-          </form>
-        </div>
+          </div>
+        )}
+
+        {errorNote && <p className="text-[11px] text-zinc-600">{errorNote}</p>}
+
+        <form onSubmit={handleSend} className="flex items-center gap-3">
+          <input
+            ref={composerInputRef}
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Write a message"
+            className="flex-1 min-w-0 h-11 rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 text-xs sm:text-sm text-black placeholder:text-zinc-400 focus:outline-none focus:border-black transition-colors"
+          />
+          <button
+            type="submit"
+            disabled={sending || !draft.trim()}
+            aria-label="Send message"
+            className="w-10 h-10 rounded-full border border-zinc-200 bg-[#F7F7F7] hover:bg-[#09090B] hover:text-white hover:border-black text-zinc-600 flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-40 disabled:hover:bg-[#F7F7F7] disabled:hover:text-zinc-600"
+          >
+            <ArrowUp className="w-4 h-4" />
+          </button>
+        </form>
       </div>
     </div>
   );
