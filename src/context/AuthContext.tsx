@@ -509,22 +509,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSigningInRef.current = true;
     isExplicitSignOutRef.current = false;
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+      const { data, error } = await withTimeout(
+        supabase.auth.signInWithPassword({
+          email,
+          password,
+        }),
+        15000,
+        'Authentication request timed out (Supabase Auth service unreachable).'
+      );
 
       if (error) {
         return { error };
       }
 
       if (data.user) {
-        const hasCachedProfile = hydrateSessionUser(data.user, data.session);
-        if (hasCachedProfile) {
-          void fetchProfileSafely(data.user);
-        } else {
-          await fetchProfileSafely(data.user);
-        }
+        hydrateSessionUser(data.user, data.session);
+        void fetchProfileSafely(data.user);
       }
 
       return { error: null };

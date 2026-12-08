@@ -5078,6 +5078,20 @@ async function runTests() {
       assert.equal(fbSqlDoc.includes('(select auth.uid()) = submitted_by'), true);
     }
 
+    const latestAuthCtxSrc = fs.readFileSync(path.resolve('src/context/AuthContext.tsx'), 'utf8');
+    const latestAuthScreenSrc = fs.readFileSync(path.resolve('src/components/AuthScreen.tsx'), 'utf8');
+    assert.equal(
+      latestAuthCtxSrc.includes('Authentication request timed out (Supabase Auth service unreachable).'),
+      true
+    );
+    const signInBlock = latestAuthCtxSrc.slice(
+      latestAuthCtxSrc.indexOf('const signIn ='),
+      latestAuthCtxSrc.indexOf('const signUp =')
+    );
+    assert.equal(signInBlock.includes('await fetchProfileSafely'), false);
+    assert.equal(signInBlock.includes('void fetchProfileSafely(data.user)'), true);
+    assert.equal(latestAuthScreenSrc.includes('HTTP 522/544'), true);
+
     console.log(
       JSON.stringify(
         {

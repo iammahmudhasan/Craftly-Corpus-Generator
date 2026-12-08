@@ -25,6 +25,16 @@ function formatAuthError(err: unknown, fallback: string): string {
     return 'An account with this email already exists. Please switch to Sign In.';
   }
 
+  if (
+    lower.includes('timed out') ||
+    lower.includes('522') ||
+    lower.includes('544') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror')
+  ) {
+    return 'Authentication server timed out or is unreachable (HTTP 522/544). If the Supabase database was under heavy load or paused, restart the project in Supabase Dashboard and retry.';
+  }
+
   return raw || fallback;
 }
 
