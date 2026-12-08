@@ -72,12 +72,12 @@ export const App: React.FC = () => {
           .from('corpus_uploads')
           .select(
             'id, batch_id, uploaded_by, original_filename, storage_path, corpus_seq, file_size_bytes, status, training_status, quality_status, is_trashed, created_at',
-            { count: 'exact' }
+            { count: 'estimated' }
           )
           .eq('is_trashed', false)
           .neq('status', 'failed')
           .order('created_at', { ascending: false })
-          .limit(500);
+          .limit(150);
 
         if (!isAdmin || adminViewMode === 'mine') {
           query = query.eq('uploaded_by', user.id);

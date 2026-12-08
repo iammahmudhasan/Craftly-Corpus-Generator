@@ -2,7 +2,12 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl } from '../lib/supabase';
 import { buildTrainingGuideSnippets } from '../lib/agentGuides';
-import { fetchWithNetworkRetry, formatNetworkAwareError } from '../lib/networkRetry';
+import {
+  fetchWithNetworkRetry,
+  formatNetworkAwareError,
+  isRetryableDatabaseTimeoutError,
+  runQueryWithRetry,
+} from '../lib/networkRetry';
 import type { CliApiKey } from '../types/database';
 import {
   Terminal,
@@ -228,20 +233,31 @@ export const CliAccessCard: React.FC = () => {
         const accessToken = sessionData?.session?.access_token;
         if (accessToken) {
           try {
-            const res = await fetchWithNetworkRetry(
-              `${uploadBaseUrl}?action=cli_keys`,
-              {
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                },
+            const payload = await runQueryWithRetry(
+              async () => {
+                const res = await fetchWithNetworkRetry(
+                  `${uploadBaseUrl}?action=cli_keys`,
+                  {
+                    headers: {
+                      Authorization: `Bearer ${accessToken}`,
+                    },
+                  },
+                  { retries: 2 }
+                );
+                const body = (await res.json().catch(() => ({}))) as {
+                  keys?: CliApiKey[];
+                  error?: string;
+                };
+                if (!res.ok) {
+                  const errMsg = body.error || `Failed to load CLI keys (HTTP ${res.status}).`;
+                  throw new Error(errMsg);
+                }
+                return body;
               },
-              { retries: 2 }
+              { retries: 2, retryDelaysMs: [600, 1400] }
             );
-            if (res.ok) {
-              const payload = (await res.json()) as { keys?: CliApiKey[] };
-              setKeys(Array.isArray(payload.keys) ? payload.keys : []);
-              return;
-            }
+            setKeys(Array.isArray(payload.keys) ? payload.keys : []);
+            return;
           } catch (edgeErr) {
             edgeFetchError = edgeErr;
             console.warn('Edge Function CLI key fetch failed, trying direct DB fallback:', edgeErr);
@@ -249,16 +265,22 @@ export const CliAccessCard: React.FC = () => {
         }
       }
 
-      const { data, error } = await supabase
-        .from('cli_api_keys')
-        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('CLI keys fetch error:', error);
-        setErrorMessage(formatNetworkAwareError(edgeFetchError ?? error, 'Failed to load CLI keys.'));
-        return;
-      }
+      const data = await runQueryWithRetry(
+        async () => {
+          const { data: rowsData, error } = await supabase
+            .from('cli_api_keys')
+            .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+            .order('created_at', { ascending: false });
+          if (error) {
+            if (!isRetryableDatabaseTimeoutError(error)) {
+              throw error;
+            }
+            throw error;
+          }
+          return rowsData;
+        },
+        { retries: 2, retryDelaysMs: [600, 1400] }
+      );
 
       const rows = ((data || []) as CliApiKey[]).map((k) => ({
         ...k,
@@ -501,22 +523,27 @@ export const CliAccessCard: React.FC = () => {
   );
 
   return (
-    <div className="w-full bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
+    <div className="w-full bg-white border border-zinc-200/90 rounded-2xl p-6 sm:p-7 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-zinc-200/80">
-        <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
-          <Terminal className="w-4 h-4 text-black shrink-0" />
-          <span>CLI &amp; Agent Access</span>
-          <span className="inline-flex items-center px-2 py-1 rounded-md text-[10px] leading-none font-mono font-semibold tracking-wider bg-zinc-900 text-white border border-zinc-900 uppercase shrink-0 whitespace-nowrap">
-            ADMIN ONLY
-          </span>
-        </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-zinc-100">
+        <div>
+          <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
+            <Terminal className="w-4 h-4 text-black shrink-0" />
+            <span>CLI &amp; Agent Access</span>
+            <span className="inline-flex items-center px-2 py-1 rounded-md text-[10px] leading-none font-mono font-semibold tracking-wider bg-[#09090B] text-white uppercase shrink-0 whitespace-nowrap">
+              ADMIN ONLY
+            </span>
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">
+            Create scoped API keys for training notebooks, GPU workers, and CLI automation.
+          </p>
+        </div>
 
         <button
           type="button"
           onClick={fetchKeys}
           disabled={loadingKeys}
-          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-800 hover:text-black transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap disabled:opacity-50"
+          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-black bg-white hover:bg-[#FAFAFA] text-xs font-medium text-zinc-800 hover:text-black transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
           title="Refresh CLI keys"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingKeys ? 'animate-spin text-black' : ''}`} />
@@ -526,7 +553,7 @@ export const CliAccessCard: React.FC = () => {
 
       {/* Error Alert */}
       {errorMessage && (
-        <div className="mb-5 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
+        <div className="mb-5 p-3 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-black text-xs flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 text-black" />
             <span>{errorMessage}</span>
@@ -536,14 +563,14 @@ export const CliAccessCard: React.FC = () => {
               type="button"
               onClick={() => void fetchKeys()}
               disabled={loadingKeys}
-              className="px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black transition-colors disabled:opacity-50"
+              className="px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black transition-colors cursor-pointer disabled:opacity-50"
             >
               Retry
             </button>
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="text-zinc-500 hover:text-black"
+              className="text-zinc-500 hover:text-black cursor-pointer"
               aria-label="Dismiss error"
             >
               <X className="w-4 h-4" />
@@ -571,8 +598,8 @@ export const CliAccessCard: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
-          <p className="text-xs text-zinc-600 mb-3">
-            Stored with SHA-256 verification and owner-only encrypted backup so only you ({user.email || 'the creating admin'}) can re-copy this key later from the list below.
+          <p className="text-xs text-zinc-600 mb-3 leading-relaxed">
+            Saved securely with SHA-256 verification. Only your account ({user.email || 'the creating admin'}) can re-copy this key later.
           </p>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <code className="flex-1 bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs font-mono text-black select-all break-all">
@@ -635,25 +662,25 @@ export const CliAccessCard: React.FC = () => {
       {/* Keys Table */}
       <div className="mb-6">
         <div className="flex items-center justify-between mb-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700 font-mono">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
             CLI API Keys ({activeCount} active / {keys.length} total)
           </h3>
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+        <div className="overflow-x-auto lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-                <th className="py-2.5 px-4">Label</th>
-                <th className="py-2.5 px-4">Owner</th>
-                <th className="py-2.5 px-4">Key Prefix</th>
-                <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4">Created</th>
-                <th className="py-2.5 px-4">Last Used</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+              <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                <th className="py-2.5 px-3.5">Label</th>
+                <th className="py-2.5 px-3.5">Owner</th>
+                <th className="py-2.5 px-3.5">Key Prefix</th>
+                <th className="py-2.5 px-3.5">Status</th>
+                <th className="hidden lg:table-cell py-2.5 px-3.5">Created</th>
+                <th className="hidden xl:table-cell py-2.5 px-3.5">Last Used</th>
+                <th className="py-2.5 px-3.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200 text-xs">
+            <tbody className="divide-y divide-zinc-100 text-xs">
               {loadingKeys && keys.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-zinc-500 font-mono">
@@ -678,13 +705,13 @@ export const CliAccessCard: React.FC = () => {
                     : k.owner_name || k.owner_email || `Admin ${k.created_by.slice(0, 8)}`;
 
                   return (
-                  <tr key={k.id} className="hover:bg-zinc-50 transition-colors">
-                    <td className="py-3 px-4 font-semibold text-black">
+                  <tr key={k.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-3 px-3.5 font-semibold text-black max-w-[160px] truncate">
                       {k.name}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3 px-3.5 whitespace-nowrap">
                       {isOwner ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-200">
                           You
                         </span>
                       ) : (
@@ -693,18 +720,18 @@ export const CliAccessCard: React.FC = () => {
                           title={k.owner_email || k.created_by}
                         >
                           <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
-                          <span className="truncate max-w-[140px]">{ownerLabel}</span>
+                          <span className="truncate max-w-[120px]">{ownerLabel}</span>
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-700 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-black text-[11px]">
+                    <td className="py-3 px-3.5 font-mono text-zinc-700 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded bg-[#FAFAFA] border border-zinc-200 text-black text-[11px]">
                         {k.key_prefix}...
                       </span>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3 px-3.5 whitespace-nowrap">
                       {k.is_active ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-black text-white">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#09090B] text-white">
                           Active
                         </span>
                       ) : (
@@ -713,14 +740,14 @@ export const CliAccessCard: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-600 text-[11px] whitespace-nowrap">
+                    <td className="hidden lg:table-cell py-3 px-3.5 font-mono text-zinc-600 text-[11px] whitespace-nowrap">
                       {new Date(k.created_at).toLocaleDateString(undefined, {
                         month: 'short',
                         day: 'numeric',
                         year: 'numeric',
                       })}
                     </td>
-                    <td className="py-3 px-4 font-mono text-zinc-500 text-[11px] whitespace-nowrap">
+                    <td className="hidden xl:table-cell py-3 px-3.5 font-mono text-zinc-500 text-[11px] whitespace-nowrap">
                       {k.last_used_at
                         ? new Date(k.last_used_at).toLocaleString(undefined, {
                             month: 'short',
@@ -815,16 +842,16 @@ export const CliAccessCard: React.FC = () => {
       </div>
 
       {/* Collapsible Guides (Admin Only, hidden by default) */}
-      <div className="pt-6 border-t border-zinc-200 space-y-3">
+      <div className="pt-6 border-t border-zinc-100 space-y-2.5">
         {renderCollapsibleSection({
-          title: 'Quick Start Guide (Admin Only)',
+          title: 'Quick Start Guide',
           icon: <BookOpen className="w-3.5 h-3.5 text-black shrink-0" />,
           isOpen: showQuickStartGuide,
           onToggle: () => setShowQuickStartGuide((prev) => !prev),
           children: (
             <>
-              <p className="text-xs text-zinc-600">
-                Simple step-by-step commands to check corpus count, download archives, and train in Modal.
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Quick commands to check corpus stats, sync archives locally, and start training runs.
               </p>
               {renderGuideSteps(guideSteps)}
             </>
@@ -832,15 +859,15 @@ export const CliAccessCard: React.FC = () => {
         })}
 
         {renderCollapsibleSection({
-          title: 'Training Queue Notebook & GPU Runtime Pull (Python & CLI)',
+          title: 'Training Queue Notebook & GPU Pull (Python & CLI)',
           isOpen: showModalGuide,
           onToggle: () => setShowModalGuide((prev) => !prev),
           children: (
             <div className="space-y-4">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs text-zinc-600">
-                    Paste directly into a Colab, Modal, or Jupyter notebook cell with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> set. Pulls ONLY <code className="font-mono text-black">?action=training_queue</code>.
+                  <p className="text-xs text-zinc-600 leading-relaxed">
+                    Run directly in Colab, Modal, or Jupyter with <code className="font-mono text-black">CORPUS_URL</code> and <code className="font-mono text-black">CLI_KEY</code> set to pull <code className="font-mono text-black">?action=training_queue</code>.
                   </p>
                   <button
                     type="button"
@@ -898,14 +925,14 @@ export const CliAccessCard: React.FC = () => {
         })}
 
         {renderCollapsibleSection({
-          title: 'REST API Guide (Admin Only)',
+          title: 'REST API Reference',
           icon: <Globe className="w-3.5 h-3.5 text-black shrink-0" />,
           isOpen: showRestApiGuide,
           onToggle: () => setShowRestApiGuide((prev) => !prev),
           children: (
             <>
-              <p className="text-xs text-zinc-600">
-                Call corpus-api with your Bearer key to check stats, filter batches after a sequence number, and get signed download URLs.
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Use your Bearer key with <code className="font-mono text-black">corpus-api</code> to inspect stats, fetch sequences, and generate signed download URLs.
               </p>
               {renderGuideSteps(restApiSteps)}
             </>
@@ -913,14 +940,14 @@ export const CliAccessCard: React.FC = () => {
         })}
 
         {renderCollapsibleSection({
-          title: 'Function Invoke & Local CLI Reference (Admin Only)',
+          title: 'Edge Function & Local CLI Reference',
           icon: <Terminal className="w-3.5 h-3.5 text-black shrink-0" />,
           isOpen: showReferenceGuide,
           onToggle: () => setShowReferenceGuide((prev) => !prev),
           children: (
             <>
-              <p className="text-xs text-zinc-600">
-                Invoke <code className="font-mono text-black">corpus-api</code> or <code className="font-mono text-black">corpus-cli</code> using <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code> (optional <code className="font-mono text-black">apikey</code> header supported; <code className="font-mono text-black">verify_jwt = false</code> in <code className="font-mono text-black">supabase/config.toml</code>).
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Invoke <code className="font-mono text-black">corpus-api</code> or <code className="font-mono text-black">corpus-cli</code> using <code className="font-mono text-black">Authorization: Bearer &lt;YOUR_CLI_KEY&gt;</code>.
               </p>
               {renderGuideSteps(referenceSteps)}
             </>

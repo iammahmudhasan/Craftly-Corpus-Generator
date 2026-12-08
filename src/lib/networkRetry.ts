@@ -13,7 +13,32 @@ const TRANSIENT_NETWORK_PATTERNS = [
   /socket hang up/i,
 ];
 
+const DATABASE_TIMEOUT_PATTERNS = [
+  /canceling statement due to statement timeout/i,
+  /\b57014\b/,
+  /canceling statement due to lock timeout/i,
+  /connection to the database timed out/i,
+  /connection terminated/i,
+  /statement timeout/i,
+];
+
 const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+function extractErrorText(err: unknown): string {
+  if (!err) return '';
+  if (err instanceof Error) return err.message || '';
+  if (typeof err === 'object') {
+    const e = err as { message?: unknown; code?: unknown; details?: unknown };
+    return [e.code, e.message, e.details].filter(Boolean).map(String).join(' ');
+  }
+  return String(err);
+}
+
+export function isRetryableDatabaseTimeoutError(err: unknown): boolean {
+  const text = extractErrorText(err);
+  if (!text) return false;
+  return DATABASE_TIMEOUT_PATTERNS.some((rx) => rx.test(text));
+}
 
 export function isTransientNetworkError(err: unknown): boolean {
   if (!err) return false;
@@ -43,6 +68,10 @@ export function formatNetworkAwareError(
     (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
       ? navigator.onLine
       : true);
+
+  if (isRetryableDatabaseTimeoutError(err)) {
+    return 'Database query timed out under load. Wait a moment and click Retry.';
+  }
 
   if (err instanceof Error) {
     if (err.name === 'AbortError' || err.name === 'TimeoutError') {
@@ -75,6 +104,36 @@ export function formatNetworkAwareError(
   }
 
   return fallback;
+}
+
+export async function runQueryWithRetry<T>(
+  operation: () => Promise<T>,
+  options: {
+    retries?: number;
+    retryDelaysMs?: readonly number[];
+    sleepImpl?: (ms: number) => Promise<void>;
+  } = {}
+): Promise<T> {
+  const maxRetries = Math.max(0, Math.floor(options.retries ?? 2));
+  const retryDelays = options.retryDelaysMs ?? [500, 1200];
+  const doSleep = options.sleepImpl ?? waitMs;
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastError = err;
+      const shouldRetry =
+        isRetryableDatabaseTimeoutError(err) || isTransientNetworkError(err);
+      if (!shouldRetry || attempt >= maxRetries) {
+        throw err;
+      }
+      const delay = retryDelays[Math.min(attempt, retryDelays.length - 1)] ?? 600;
+      await doSleep(delay);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Database query failed');
 }
 
 function waitMs(ms: number): Promise<void> {

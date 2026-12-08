@@ -41,7 +41,11 @@ import {
 } from '../lib/uploadsCache';
 import { buildAuditAgentPrompt, buildTrainingGuideSnippets } from '../lib/agentGuides';
 import { warmAvatarCacheList } from '../lib/avatarCache';
-import { fetchWithNetworkRetry } from '../lib/networkRetry';
+import {
+  fetchWithNetworkRetry,
+  formatNetworkAwareError,
+  runQueryWithRetry,
+} from '../lib/networkRetry';
 import { UserAvatar } from './UserAvatar';
 import type {
   AuditReferenceArchive,
@@ -1310,39 +1314,50 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         };
 
         const fetchCurrentUploadPage = async (): Promise<CorpusUpload[]> => {
-          const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
-            p_scope: effectiveViewScope,
-            p_mine_only: mineOnly,
-            p_include_all_non_trashed_in_active: !canManageTraining,
-            p_contributor_id: activeContributorId,
-            p_status_filter: statusFilter,
-            p_dataset_name: datasetFilter,
-            p_search: trimmedSearch,
-            p_matching_contributor_ids: matchingContributorIds,
-            p_sort_order: sortOrder,
-            p_limit: SERVER_PAGE_SIZE,
-            p_offset: currentPage * SERVER_PAGE_SIZE,
-          });
-          if (error) {
-            throw error;
-          }
-          return (data || []) as CorpusUpload[];
+          return runQueryWithRetry(
+            async () => {
+              const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
+                p_scope: effectiveViewScope,
+                p_mine_only: mineOnly,
+                p_include_all_non_trashed_in_active: !canManageTraining,
+                p_contributor_id: activeContributorId,
+                p_status_filter: statusFilter,
+                p_dataset_name: datasetFilter,
+                p_search: trimmedSearch,
+                p_matching_contributor_ids: matchingContributorIds,
+                p_sort_order: sortOrder,
+                p_limit: SERVER_PAGE_SIZE,
+                p_offset: currentPage * SERVER_PAGE_SIZE,
+              });
+              if (error) {
+                throw error;
+              }
+              return (data || []) as CorpusUpload[];
+            },
+            { retries: 2, retryDelaysMs: [600, 1400] }
+          );
         };
 
         const fetchOversightSummary = async (): Promise<OversightSummary> => {
-          const { data, error } = await supabase.rpc('get_corpus_oversight_summary', {
-            p_scope: effectiveViewScope,
-            p_mine_only: mineOnly,
-            p_include_all_non_trashed_in_active: !canManageTraining,
-            p_contributor_id: activeContributorId,
-            p_status_filter: statusFilter,
-            p_dataset_name: datasetFilter,
-            p_search: trimmedSearch,
-            p_matching_contributor_ids: matchingContributorIds,
-          });
-          if (error) {
-            throw error;
-          }
+          const data = await runQueryWithRetry(
+            async () => {
+              const { data: rpcData, error } = await supabase.rpc('get_corpus_oversight_summary', {
+                p_scope: effectiveViewScope,
+                p_mine_only: mineOnly,
+                p_include_all_non_trashed_in_active: !canManageTraining,
+                p_contributor_id: activeContributorId,
+                p_status_filter: statusFilter,
+                p_dataset_name: datasetFilter,
+                p_search: trimmedSearch,
+                p_matching_contributor_ids: matchingContributorIds,
+              });
+              if (error) {
+                throw error;
+              }
+              return rpcData;
+            },
+            { retries: 2, retryDelaysMs: [600, 1400] }
+          );
           if (!data || typeof data !== 'object') {
             return EMPTY_OVERSIGHT_SUMMARY;
           }
@@ -1459,13 +1474,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       } catch (err) {
         if (requestSeq !== fetchSeqRef.current) return;
         console.error('Error fetching corpus uploads:', err);
-        const msg =
-          err instanceof Error
-            ? err.message
-            : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
-            ? (err as { message: string }).message
-            : 'Failed to fetch uploads.';
-        setErrorMessage(msg);
+        setErrorMessage(formatNetworkAwareError(err, 'Failed to fetch uploads.'));
       } finally {
         if (requestSeq === fetchSeqRef.current) {
           setLoading(false);
@@ -4377,19 +4386,29 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
       {/* Error alert */}
       {errorMessage && (
-        <div className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center space-x-2">
+        <div className="mb-4 p-3 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-black text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center space-x-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 text-black" />
-            <span>{errorMessage}</span>
+            <span className="truncate sm:whitespace-normal">{errorMessage}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="text-zinc-500 hover:text-black"
-            aria-label="Dismiss error"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isRefreshing}
+              className="px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => setErrorMessage(null)}
+              className="text-zinc-500 hover:text-black cursor-pointer"
+              aria-label="Dismiss error"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

@@ -3831,6 +3831,49 @@ async function runTests() {
     assert.equal(socketResetMsg.includes('Network connection interrupted'), true);
     assert.equal(socketResetMsg === 'Failed to fetch', false);
 
+    assert.equal(
+      retryMod.isRetryableDatabaseTimeoutError({
+        code: '57014',
+        message: 'canceling statement due to statement timeout',
+      }),
+      true
+    );
+    assert.equal(
+      retryMod.formatNetworkAwareError(
+        new Error('canceling statement due to statement timeout'),
+        'Fallback'
+      ),
+      'Database query timed out under load. Wait a moment and click Retry.'
+    );
+
+    let dbAttempts = 0;
+    const retryResult = await retryMod.runQueryWithRetry(
+      async () => {
+        dbAttempts += 1;
+        if (dbAttempts === 1) {
+          throw { code: '57014', message: 'canceling statement due to statement timeout' };
+        }
+        return 'ok';
+      },
+      { retries: 2, retryDelaysMs: [0, 0], sleepImpl: async () => {} }
+    );
+    assert.equal(retryResult, 'ok');
+    assert.equal(dbAttempts, 2);
+
+    let nonRetryAttempts = 0;
+    await assert.rejects(
+      () =>
+        retryMod.runQueryWithRetry(
+          async () => {
+            nonRetryAttempts += 1;
+            throw new Error('permission denied for table uploads');
+          },
+          { retries: 2, retryDelaysMs: [0, 0], sleepImpl: async () => {} }
+        ),
+      /permission denied/
+    );
+    assert.equal(nonRetryAttempts, 1);
+
     const cliAccessLatestSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
       'utf8'
@@ -3838,6 +3881,18 @@ async function runTests() {
     assert.equal(cliAccessLatestSrc.includes('fetchWithNetworkRetry'), true);
     assert.equal(cliAccessLatestSrc.includes('formatNetworkAwareError'), true);
     assert.equal(cliAccessLatestSrc.includes('postCliKeysAction'), true);
+    assert.equal(cliAccessLatestSrc.includes('runQueryWithRetry'), true);
+    assert.equal(
+      cliAccessLatestSrc.includes('Create scoped API keys for training notebooks'),
+      true
+    );
+
+    const uploadsTableTimeoutSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
+      'utf8'
+    );
+    assert.equal(uploadsTableTimeoutSrc.includes('runQueryWithRetry'), true);
+    assert.equal(uploadsTableTimeoutSrc.includes('handleManualRefresh'), true);
 
     // ------------------------------------------------------------------
     // Scenario 33: Profile Name Editing & Avatar Storage Helpers + Policies
