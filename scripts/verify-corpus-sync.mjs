@@ -5092,6 +5092,90 @@ async function runTests() {
     assert.equal(signInBlock.includes('void fetchProfileSafely(data.user)'), true);
     assert.equal(latestAuthScreenSrc.includes('HTTP 522/544'), true);
 
+    // -------------------------------------------------------------------------
+    // 31. Account Profile, Security Credentials & Department Shift Verification
+    // -------------------------------------------------------------------------
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#account'), 'account');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#profile'), 'account');
+
+    const accountLibBundle = path.join(tempRoot, 'accountProfile.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/accountProfile.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: accountLibBundle,
+    });
+    const accountLibMod = await import(pathToFileURL(accountLibBundle).href);
+
+    assert.deepEqual(
+      accountLibMod.SECURITY_CREDENTIAL_ROWS.map((r) => r.title),
+      [
+        'Legal Agreement Paper',
+        'Reissue Private Key',
+        'Decentralized Node',
+        'Download Workspace Mobile',
+        'Invitation',
+        'Department Shift',
+      ]
+    );
+
+    const agreementBytes = accountLibMod.buildLegalAgreementPdfBytes({
+      fullName: 'Mahmud Hasan',
+      positionTitle: 'Chief Operational Officer',
+      departmentLabel: 'Operations',
+      email: 'mah5472651@gmail.com',
+      phone: '01313861223',
+    });
+    const agreementText = Buffer.from(agreementBytes).toString('utf8');
+    assert.equal(agreementText.startsWith('%PDF-1.4\n'), true);
+    assert.equal(agreementText.includes('Mahmud Hasan'), true);
+    assert.equal(agreementText.includes('Chief Operational Officer'), true);
+    assert.equal(agreementText.trimEnd().endsWith('%%EOF'), true);
+
+    const keyBundle = await accountLibMod.generatePrivateKeyBundle({
+      ownerName: 'Mahmud Hasan',
+      ownerEmail: 'mah5472651@gmail.com',
+      department: 'operations',
+      positionTitle: 'Chief Operational Officer',
+    });
+    assert.equal(keyBundle.keyId.startsWith('craftly_key_'), true);
+    assert.equal(/^[0-9a-f]{64}$/.test(keyBundle.fingerprintSha256), true);
+    assert.equal(keyBundle.revokesPriorKeys, true);
+    assert.equal(keyBundle.secretKeyBase64Url.length >= 40, true);
+    assert.equal(
+      accountLibMod.buildPersonalInvitationLink('https://craftly.ai/', 'user1234567890'),
+      'https://craftly.ai/?invite=user123456'
+    );
+
+    const accountComponentSrc = fs.readFileSync(
+      path.resolve('src/components/AccountProfileSection.tsx'),
+      'utf8'
+    );
+    const latestSidebarForAccountSrc = fs.readFileSync(
+      path.resolve('src/components/WorkspaceSidebar.tsx'),
+      'utf8'
+    );
+    assert.equal(
+      /bg-gradient-|from-|to-|indigo-|purple-|pink-|emerald-|sky-/.test(accountComponentSrc),
+      false
+    );
+    assert.equal(accountComponentSrc.includes('REGISTERED PHONE'), true);
+    assert.equal(accountComponentSrc.includes('WORKSPACE EMAIL'), true);
+    assert.equal(accountComponentSrc.includes('Security & Workspace Credentials'), true);
+    assert.equal(latestSidebarForAccountSrc.includes("onSelectSection('account')"), true);
+    assert.equal(latestSidebarForAccountSrc.includes("activeSection === 'account'"), true);
+
+    const shiftMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209040000_account_profile_credentials_and_shifts.sql'),
+      'utf8'
+    );
+    for (const shiftSqlDoc of [latestSchemaWithDepts, shiftMigrationSrc]) {
+      assert.equal(shiftSqlDoc.includes('public.department_shift_requests'), true);
+      assert.equal(shiftSqlDoc.includes('(select auth.uid()) = requester_id'), true);
+      assert.equal(shiftSqlDoc.includes('(select private.is_current_user_ceo())'), true);
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -5138,6 +5222,7 @@ async function runTests() {
           departments_and_ceo_access_verified: true,
           department_analytics_and_playbook_verified: true,
           live_feedback_and_realtime_sync_verified: true,
+          account_profile_and_credentials_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

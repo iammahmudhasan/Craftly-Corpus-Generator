@@ -11,7 +11,11 @@ import {
   Send,
   Settings,
 } from 'lucide-react';
-import { WORKSPACE_NAV_ITEMS, type WorkspaceSection } from '../lib/workspaceNav';
+import {
+  WORKSPACE_NAV_ITEMS,
+  type WorkspacePrimaryNavSection,
+  type WorkspaceSection,
+} from '../lib/workspaceNav';
 
 interface WorkspaceSidebarProps {
   activeSection: WorkspaceSection;
@@ -22,7 +26,7 @@ interface WorkspaceSidebarProps {
   onSignOut: () => void;
 }
 
-const SECTION_ICONS: Record<WorkspaceSection, React.FC<{ className?: string }>> = {
+const SECTION_ICONS: Record<WorkspacePrimaryNavSection, React.FC<{ className?: string }>> = {
   home: Home,
   work: Briefcase,
   notifications: Bell,
@@ -37,15 +41,21 @@ const SECTION_ICONS: Record<WorkspaceSection, React.FC<{ className?: string }>> 
 function ProfileAvatarChip({
   name,
   avatarUrl,
+  inverted = false,
 }: {
   name: string;
   avatarUrl?: string | null;
+  inverted?: boolean;
 }) {
   const [imgFailed, setImgFailed] = React.useState(false);
   const initial = (name.trim().charAt(0) || 'M').toUpperCase();
 
   return (
-    <div className="w-9 h-9 rounded-full bg-[#18181B] text-white text-xs font-semibold flex items-center justify-center shrink-0 overflow-hidden select-none">
+    <div
+      className={`w-9 h-9 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 overflow-hidden select-none transition-colors ${
+        inverted ? 'bg-white text-black' : 'bg-[#18181B] text-white'
+      }`}
+    >
       {avatarUrl && !imgFailed ? (
         <img
           src={avatarUrl}
@@ -81,12 +91,26 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0 cursor-default select-none">
-              <ProfileAvatarChip name={displayName} avatarUrl={avatarUrl} />
-              <span className="hidden sm:inline text-xs font-semibold text-black max-w-[120px] truncate">
+            <button
+              type="button"
+              onClick={() => onSelectSection('account')}
+              aria-current={activeSection === 'account' ? 'page' : undefined}
+              title="Open Account Profile"
+              className={`flex items-center gap-2 min-w-0 rounded-lg px-2 py-1 transition-colors cursor-pointer ${
+                activeSection === 'account'
+                  ? 'bg-[#09090B] text-white'
+                  : 'hover:bg-zinc-200/60 text-black'
+              }`}
+            >
+              <ProfileAvatarChip
+                name={displayName}
+                avatarUrl={avatarUrl}
+                inverted={activeSection === 'account'}
+              />
+              <span className="hidden sm:inline text-xs font-semibold max-w-[120px] truncate">
                 {displayName}
               </span>
-            </div>
+            </button>
             <button
               type="button"
               onClick={onSignOut}
@@ -167,20 +191,42 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           })}
         </nav>
 
-        {/* Bottom User Profile Block (Click actions deferred; Sign Out cleanly separated) */}
-        <div className="mt-auto px-4 py-4">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-3 min-w-0 cursor-default select-none">
-              <ProfileAvatarChip name={displayName} avatarUrl={avatarUrl} />
+        {/* Bottom User Profile Card triggering Account Profile */}
+        <div className="mt-auto px-3 py-3">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectSection('account')}
+              aria-current={activeSection === 'account' ? 'page' : undefined}
+              title="Open Account Profile"
+              className={`flex-1 flex items-center gap-3 min-w-0 px-2.5 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                activeSection === 'account'
+                  ? 'bg-[#09090B] text-white shadow-xs'
+                  : 'hover:bg-zinc-200/70 text-black'
+              }`}
+            >
+              <ProfileAvatarChip
+                name={displayName}
+                avatarUrl={avatarUrl}
+                inverted={activeSection === 'account'}
+              />
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-black leading-tight truncate">
+                <p
+                  className={`text-[13px] font-semibold leading-tight truncate ${
+                    activeSection === 'account' ? 'text-white' : 'text-black'
+                  }`}
+                >
                   {displayName}
                 </p>
-                <p className="text-[11px] text-zinc-500 leading-tight truncate mt-0.5">
+                <p
+                  className={`text-[11px] leading-tight truncate mt-0.5 ${
+                    activeSection === 'account' ? 'text-zinc-300' : 'text-zinc-500'
+                  }`}
+                >
                   {roleTitle}
                 </p>
               </div>
-            </div>
+            </button>
 
             <button
               type="button"

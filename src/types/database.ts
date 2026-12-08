@@ -20,6 +20,7 @@ export interface UserProfile {
   position_title?: string | null;
   is_ceo?: boolean;
   reports_to?: string | null;
+  phone?: string | null;
   avatar_url?: string | null;
   created_at?: string;
   updated_at?: string;

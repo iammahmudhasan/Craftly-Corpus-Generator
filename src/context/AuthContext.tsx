@@ -54,6 +54,7 @@ interface CachedProfilePayload {
   position_title?: string | null;
   is_ceo?: boolean;
   reports_to?: string | null;
+  phone?: string | null;
   updatedAt: string;
 }
 
@@ -102,6 +103,12 @@ function readCachedProfile(u: User): UserProfile | null {
           : null,
       is_ceo: Boolean(parsed.is_ceo),
       reports_to: typeof parsed.reports_to === 'string' ? parsed.reports_to : null,
+      phone:
+        typeof parsed.phone === 'string' && parsed.phone.trim()
+          ? parsed.phone.trim()
+          : typeof u.user_metadata?.phone === 'string' && u.user_metadata.phone.trim()
+          ? u.user_metadata.phone.trim()
+          : u.phone || null,
       created_at: u.created_at,
     };
   } catch {
@@ -119,6 +126,7 @@ function writeCachedProfile(
     position_title?: string | null;
     is_ceo?: boolean;
     reports_to?: string | null;
+    phone?: string | null;
   }
 ) {
   try {
@@ -130,6 +138,7 @@ function writeCachedProfile(
       position_title: deptMeta?.position_title ?? null,
       is_ceo: Boolean(deptMeta?.is_ceo),
       reports_to: deptMeta?.reports_to ?? null,
+      phone: deptMeta?.phone ?? null,
       updatedAt: new Date().toISOString(),
     };
     window.localStorage.setItem(`${PROFILE_CACHE_PREFIX}${userId}`, JSON.stringify(payload));
@@ -243,7 +252,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             let res = await withTimeout(
               supabase
                 .from('profiles')
-                .select('id, full_name, avatar_url, role, department, position_title, is_ceo, reports_to')
+                .select('id, full_name, avatar_url, role, department, position_title, is_ceo, reports_to, phone')
                 .eq('id', currentUser.id)
                 .single(),
               6000,
@@ -292,6 +301,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             position_title?: string | null;
             is_ceo?: boolean | null;
             reports_to?: string | null;
+            phone?: string | null;
           };
           const normalizedRole = normalizeRole(row.role);
           const resolvedDepartment = normalizeDepartmentId(row.department);
@@ -304,6 +314,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             typeof row.reports_to === 'string' && row.reports_to.trim()
               ? row.reports_to.trim()
               : null;
+          const resolvedPhone =
+            typeof row.phone === 'string' && row.phone.trim()
+              ? row.phone.trim()
+              : typeof currentUser.user_metadata?.phone === 'string' && currentUser.user_metadata.phone.trim()
+              ? currentUser.user_metadata.phone.trim()
+              : currentUser.phone || null;
           const resolvedName =
             row.full_name ||
             currentUser.user_metadata?.full_name ||
@@ -329,6 +345,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             position_title: resolvedPositionTitle,
             is_ceo: resolvedIsCeo,
             reports_to: resolvedReportsTo,
+            phone: resolvedPhone,
           });
           updateProfileState({
             id: row.id || currentUser.id,
@@ -340,6 +357,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             position_title: resolvedPositionTitle,
             is_ceo: resolvedIsCeo,
             reports_to: resolvedReportsTo,
+            phone: resolvedPhone,
             created_at: currentUser.created_at,
           });
         } else if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {

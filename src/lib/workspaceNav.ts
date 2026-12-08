@@ -1,4 +1,4 @@
-export type WorkspaceSection =
+export type WorkspacePrimaryNavSection =
   | 'home'
   | 'work'
   | 'notifications'
@@ -9,10 +9,12 @@ export type WorkspaceSection =
   | 'agent'
   | 'feedback';
 
+export type WorkspaceSection = WorkspacePrimaryNavSection | 'account';
+
 export type TrainingSubOption = 'corpus-generator';
 
 export interface WorkspaceNavItem {
-  id: WorkspaceSection;
+  id: WorkspacePrimaryNavSection;
   label: string;
   description: string;
 }
@@ -53,6 +55,9 @@ export function resolveWorkspaceSectionFromHash(hash: string | null | undefined)
 
   if (normalized === 'corpus' || normalized === 'corpus-generator') {
     return 'training';
+  }
+  if (normalized === 'account' || normalized === 'profile') {
+    return 'account';
   }
   if (SECTION_SET.has(normalized)) {
     return normalized as WorkspaceSection;

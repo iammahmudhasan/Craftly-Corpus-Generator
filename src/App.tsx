@@ -7,6 +7,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CliAccessCard } from './components/CliAccessCard';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
+import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
   ChatSection,
@@ -234,6 +235,24 @@ export const App: React.FC = () => {
               )}
 
               {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}
+
+              {activeSection === 'account' && (
+                <AccountProfileSection
+                  displayName={displayName}
+                  roleTitle={roleTitle}
+                  avatarUrl={displayAvatarUrl}
+                  userId={user?.id ?? null}
+                  userEmail={user?.email ?? null}
+                  isAdmin={isAdmin}
+                  profile={profile}
+                  metadataPhone={
+                    typeof user?.user_metadata?.phone === 'string'
+                      ? user.user_metadata.phone
+                      : user?.phone ?? null
+                  }
+                  onOpenProfileModal={() => setShowProfileModal(true)}
+                />
+              )}
             </div>
           </main>
         </div>
