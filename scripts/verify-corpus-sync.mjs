@@ -4763,6 +4763,130 @@ async function runTests() {
     assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
     assert.equal(appUpdatedSrc.includes('TrainingSectionShell'), true);
     assert.equal(appUpdatedSrc.includes('min-w-0'), true);
+    assert.equal(sectionsSrc.includes('DEPARTMENTS'), true);
+    assert.equal(sectionsSrc.includes('DEPARTMENT RANK'), true);
+    assert.equal(sectionsSrc.includes('Accepted work'), true);
+
+    // -------------------------------------------------------------------------
+    // 29. Five Canonical Departments & CEO vs. Assigned-Department Access
+    // -------------------------------------------------------------------------
+    const deptBundle = path.join(tempRoot, 'workspaceDepartments.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceDepartments.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: deptBundle,
+    });
+    const deptMod = await import(pathToFileURL(deptBundle).href);
+
+    assert.deepEqual(
+      deptMod.CANONICAL_DEPARTMENTS.map((d) => d.label),
+      ['Operations', 'Marketing', 'Human Resources', 'Finance', 'Public Relations']
+    );
+    assert.equal(deptMod.normalizeDepartmentId('pr'), 'public_relations');
+    assert.equal(deptMod.normalizeDepartmentId('HR'), 'human_resources');
+
+    // CEO sees and switches across all five departments
+    const ceoAccess = deptMod.resolveDepartmentAccess({
+      profile: {
+        id: 'ceo-1',
+        email: 'ceo@craftly.ai',
+        full_name: 'Craftly CEO',
+        role: 'admin',
+        department: 'operations',
+        position_title: 'Chief Executive Officer',
+        is_ceo: true,
+      },
+      isAdmin: true,
+      displayName: 'Craftly CEO',
+    });
+    assert.equal(ceoAccess.isCeo, true);
+    assert.equal(ceoAccess.canAccessAllDepartments, true);
+    assert.equal(ceoAccess.visibleDepartments.length, 5);
+    assert.equal(ceoAccess.canAccessDepartment('finance'), true);
+    assert.equal(ceoAccess.canAccessDepartment('public_relations'), true);
+    assert.equal(
+      ceoAccess.allowedResourceTabs.map((t) => t.id).includes('applicants'),
+      true
+    );
+
+    // Non-CEO COO / Admin scoped strictly to their assigned department
+    const cooAccess = deptMod.resolveDepartmentAccess({
+      profile: {
+        id: 'coo-1',
+        email: 'mahmud@craftly.ai',
+        full_name: 'Mahmud Hasan',
+        role: 'admin',
+        department: 'operations',
+        position_title: 'Chief Operational Officer',
+        is_ceo: false,
+      },
+      isAdmin: true,
+      displayName: 'Mahmud Hasan',
+    });
+    assert.equal(cooAccess.isCeo, false);
+    assert.equal(cooAccess.canAccessAllDepartments, false);
+    assert.equal(cooAccess.assignedDepartment, 'operations');
+    assert.deepEqual(
+      cooAccess.visibleDepartments.map((d) => d.id),
+      ['operations']
+    );
+    assert.equal(cooAccess.canAccessDepartment('operations'), true);
+    assert.equal(cooAccess.canAccessDepartment('marketing'), false);
+    assert.equal(cooAccess.canViewAllDepartmentMembers, true);
+
+    // Non-CEO Contributor scoped strictly to assigned department & restricted from applicants/org roster
+    const contributorAccess = deptMod.resolveDepartmentAccess({
+      profile: {
+        id: 'contrib-1',
+        email: 'member@craftly.ai',
+        full_name: 'Marketing Member',
+        role: 'contributor',
+        department: 'marketing',
+        position_title: 'Contributor',
+        is_ceo: false,
+      },
+      isAdmin: false,
+      displayName: 'Marketing Member',
+    });
+    assert.equal(contributorAccess.isCeo, false);
+    assert.equal(contributorAccess.canAccessAllDepartments, false);
+    assert.deepEqual(
+      contributorAccess.visibleDepartments.map((d) => d.id),
+      ['marketing']
+    );
+    assert.equal(contributorAccess.canAccessDepartment('finance'), false);
+    assert.equal(contributorAccess.canViewAllDepartmentMembers, false);
+    assert.equal(
+      contributorAccess.allowedResourceTabs.map((t) => t.id).includes('applicants'),
+      false
+    );
+
+    const scopedContribRoster = deptMod.buildDepartmentMembersForView({
+      departmentId: 'marketing',
+      access: contributorAccess,
+      currentUserId: 'contrib-1',
+      currentUserName: 'Marketing Member',
+      currentUserEmail: 'member@craftly.ai',
+    });
+    assert.equal(scopedContribRoster.length, 1);
+    assert.equal(scopedContribRoster[0].departmentId, 'marketing');
+
+    const latestSchemaWithDepts = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
+    const deptMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209010000_departments_and_ceo_access.sql'),
+      'utf8'
+    );
+    for (const sqlDoc of [latestSchemaWithDepts, deptMigrationSrc]) {
+      assert.equal(sqlDoc.includes('public.departments'), true);
+      assert.equal(sqlDoc.includes('public.department_resources'), true);
+      assert.equal(sqlDoc.includes('private.is_current_user_ceo()'), true);
+      assert.equal(sqlDoc.includes('private.current_user_department()'), true);
+      assert.equal(sqlDoc.includes('public.get_department_members'), true);
+      assert.equal(sqlDoc.includes('public_relations'), true);
+      assert.equal(sqlDoc.includes("raw_user_meta_data->>'role'"), false);
+    }
 
     console.log(
       JSON.stringify(
@@ -4807,6 +4931,7 @@ async function runTests() {
           auto_rename_and_maintenance_runner_verified: true,
           leaked_password_hibp_check_verified: true,
           bw_sidebar_workspace_verified: true,
+          departments_and_ceo_access_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

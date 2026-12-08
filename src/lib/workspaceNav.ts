@@ -72,13 +72,27 @@ export function resolveWorkspaceRoleTitle(options: {
   isAdmin: boolean;
   isResolvingProfile: boolean;
   metadataTitle?: unknown;
+  profilePositionTitle?: string | null;
+  isCeo?: boolean;
   displayName?: string | null;
 }): string {
-  if (typeof options.metadataTitle === 'string' && options.metadataTitle.trim()) {
-    return options.metadataTitle.trim();
-  }
   if (options.isResolvingProfile) {
     return 'Syncing profile...';
+  }
+  const dbTitle =
+    typeof options.profilePositionTitle === 'string' && options.profilePositionTitle.trim()
+      ? options.profilePositionTitle.trim()
+      : '';
+  if (options.isCeo) {
+    return dbTitle && dbTitle.toLowerCase() !== 'contributor'
+      ? dbTitle
+      : 'Chief Executive Officer';
+  }
+  if (dbTitle && dbTitle.toLowerCase() !== 'contributor') {
+    return dbTitle;
+  }
+  if (typeof options.metadataTitle === 'string' && options.metadataTitle.trim()) {
+    return options.metadataTitle.trim();
   }
   if (options.isAdmin) {
     const normalizedName = String(options.displayName || '').trim().toLowerCase();

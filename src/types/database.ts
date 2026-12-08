@@ -1,5 +1,12 @@
 export type UserRole = 'contributor' | 'admin';
 
+export type DepartmentId =
+  | 'operations'
+  | 'marketing'
+  | 'human_resources'
+  | 'finance'
+  | 'public_relations';
+
 export type UploadStatus = 'queued' | 'processing' | 'completed' | 'failed';
 export type TrainingStatus = 'none' | 'in_training' | 'completed';
 export type QualityStatus = 'unchecked' | 'in_quality_check' | 'needs_fix' | 'quality_passed';
@@ -9,6 +16,10 @@ export interface UserProfile {
   email: string | null;
   full_name: string | null;
   role: UserRole;
+  department?: DepartmentId;
+  position_title?: string | null;
+  is_ceo?: boolean;
+  reports_to?: string | null;
   avatar_url?: string | null;
   created_at?: string;
   updated_at?: string;

@@ -137,6 +137,8 @@ export const App: React.FC = () => {
     isAdmin,
     isResolvingProfile,
     metadataTitle: user?.user_metadata?.title ?? user?.user_metadata?.job_title,
+    profilePositionTitle: profile?.position_title,
+    isCeo: profile?.is_ceo,
     displayName,
   });
 
@@ -149,6 +151,9 @@ export const App: React.FC = () => {
     adminFilterMineOnly: adminViewMode === 'mine',
     displayName,
     roleTitle,
+    userId: user?.id ?? null,
+    userEmail: user?.email ?? null,
+    profile,
     onNavigateSection: handleSelectSection,
   };
 

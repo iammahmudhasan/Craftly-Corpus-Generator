@@ -1,22 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bell,
   Bot,
   Briefcase,
-  Building2,
   Check,
   CheckCircle2,
   Clock,
   Download,
   FileArchive,
   Headphones,
+  Lock,
   MessageSquare,
+  Search,
   Send,
   Settings,
-  Shield,
   Terminal,
-  User,
 } from 'lucide-react';
 import {
   buildAttendanceSummary,
@@ -27,6 +26,18 @@ import {
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from '../lib/workspaceNav';
+import {
+  buildDepartmentMembersForView,
+  buildDepartmentResourcesForView,
+  getDepartmentDefinition,
+  resolveDepartmentAccess,
+  type DepartmentId,
+  type DepartmentResourceItem,
+  type DepartmentResourceType,
+  type LiveDepartmentMemberRow,
+} from '../lib/workspaceDepartments';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import type { UserProfile } from '../types/database';
 
 export interface WorkspaceSectionSharedProps {
   rows: WorkspaceUploadSummaryRow[];
@@ -37,6 +48,9 @@ export interface WorkspaceSectionSharedProps {
   adminFilterMineOnly: boolean;
   displayName: string;
   roleTitle: string;
+  userId?: string | null;
+  userEmail?: string | null;
+  profile?: UserProfile | null;
   onNavigateSection: (section: WorkspaceSection) => void;
 }
 
@@ -857,102 +871,461 @@ export const ChatSection: React.FC<WorkspaceSectionSharedProps> = ({ displayName
 
 export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
   rows,
-  totalCount,
-  loading,
   isAdmin,
   displayName,
-  roleTitle,
+  userId,
+  userEmail,
+  profile,
   onNavigateSection,
 }) => {
-  const metrics = useMemo(() => buildPerformanceMetrics(rows), [rows]);
-  const displayTotal = totalCount > 0 ? totalCount : metrics.totalActive;
-  const distribution = [
-    { label: 'Completed', count: metrics.completedCount, barClass: 'bg-[#09090B]' },
-    { label: 'In Training', count: metrics.inTrainingCount, barClass: 'bg-zinc-600' },
-    { label: 'Queued', count: metrics.queuedCount, barClass: 'bg-zinc-400' },
-  ];
-  const sampleBase = Math.max(metrics.totalActive, 1);
+  const access = useMemo(
+    () =>
+      resolveDepartmentAccess({
+        profile,
+        isAdmin,
+        displayName,
+      }),
+    [profile, isAdmin, displayName]
+  );
+
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<DepartmentId>(
+    access.assignedDepartment
+  );
+  const effectiveDepartmentId: DepartmentId = access.canAccessDepartment(selectedDepartmentId)
+    ? selectedDepartmentId
+    : access.assignedDepartment;
+
+  useEffect(() => {
+    setSelectedDepartmentId(access.assignedDepartment);
+  }, [access.assignedDepartment]);
+
+  const [selectedResource, setSelectedResource] = useState<DepartmentResourceType>('members');
+  const allowedResourceSet = useMemo(
+    () => new Set(access.allowedResourceTabs.map((t) => t.id)),
+    [access.allowedResourceTabs]
+  );
+  const effectiveResource: DepartmentResourceType = allowedResourceSet.has(selectedResource)
+    ? selectedResource
+    : 'members';
+
+  const [memberSearchOpen, setMemberSearchOpen] = useState(false);
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState<string>('');
+  const [liveMembers, setLiveMembers] = useState<LiveDepartmentMemberRow[]>([]);
+  const [liveResources, setLiveResources] = useState<DepartmentResourceItem[]>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !userId) return;
+    let cancelled = false;
+
+    const loadDepartmentData = async () => {
+      try {
+        const rpcRes = await supabase.rpc('get_department_members', {
+          target_department: effectiveDepartmentId,
+        });
+        if (!cancelled && !rpcRes.error && Array.isArray(rpcRes.data)) {
+          setLiveMembers(rpcRes.data as LiveDepartmentMemberRow[]);
+        } else if (!cancelled && rpcRes.error) {
+          setLiveMembers([]);
+        }
+      } catch {
+        if (!cancelled) setLiveMembers([]);
+      }
+
+      try {
+        const resQuery = await supabase
+          .from('department_resources')
+          .select('id, resource_type, title, summary, status, owner_name, updated_at')
+          .eq('department_id', effectiveDepartmentId)
+          .order('created_at', { ascending: false })
+          .limit(50);
+
+        if (!cancelled && !resQuery.error && Array.isArray(resQuery.data)) {
+          const mapped = (
+            resQuery.data as Array<{
+              id: string;
+              resource_type: Exclude<DepartmentResourceType, 'members'>;
+              title: string;
+              summary: string;
+              status: string;
+              owner_name?: string | null;
+              updated_at?: string | null;
+            }>
+          ).map((r) => ({
+            id: r.id,
+            resourceType: r.resource_type,
+            title: r.title,
+            summary: r.summary,
+            status: r.status,
+            ownerName: r.owner_name || 'Department Lead',
+            updatedLabel: r.updated_at ? new Date(r.updated_at).toLocaleDateString() : 'Active',
+          }));
+          setLiveResources(mapped);
+        } else if (!cancelled && resQuery.error) {
+          setLiveResources([]);
+        }
+      } catch {
+        if (!cancelled) setLiveResources([]);
+      }
+    };
+
+    void loadDepartmentData();
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveDepartmentId, userId]);
+
+  const activeDeptDef = useMemo(
+    () => getDepartmentDefinition(effectiveDepartmentId),
+    [effectiveDepartmentId]
+  );
+
+  const members = useMemo(
+    () =>
+      buildDepartmentMembersForView({
+        departmentId: effectiveDepartmentId,
+        access,
+        currentUserId: userId,
+        currentUserName: displayName,
+        currentUserEmail: userEmail,
+        liveMembers,
+        uploadRows: rows,
+      }),
+    [effectiveDepartmentId, access, userId, displayName, userEmail, liveMembers, rows]
+  );
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearchQuery.trim().toLowerCase();
+    if (!q) return members;
+    return members.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) || m.positionTitle.toLowerCase().includes(q)
+    );
+  }, [members, memberSearchQuery]);
+
+  const selectedMember = useMemo(() => {
+    const found = filteredMembers.find((m) => m.id === selectedMemberId);
+    return found ?? filteredMembers[0] ?? members[0] ?? null;
+  }, [filteredMembers, selectedMemberId, members]);
+
+  useEffect(() => {
+    if (selectedMember && selectedMember.id !== selectedMemberId) {
+      setSelectedMemberId(selectedMember.id);
+    }
+  }, [selectedMember, selectedMemberId]);
+
+  const resourceItems = useMemo(
+    () =>
+      buildDepartmentResourcesForView({
+        departmentId: effectiveDepartmentId,
+        access,
+        liveResources,
+        uploadRows: rows,
+      }),
+    [effectiveDepartmentId, access, liveResources, rows]
+  );
+
+  const activeResourceItems = useMemo(
+    () => resourceItems.filter((item) => item.resourceType === effectiveResource),
+    [resourceItems, effectiveResource]
+  );
+
+  const activeResourceLabel =
+    access.allowedResourceTabs.find((tab) => tab.id === effectiveResource)?.label ?? 'Resources';
 
   return (
-    <div className="space-y-6">
-      <div className="border-b border-zinc-200 pb-5">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-black shrink-0" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">
+    <div>
+      {/* Department Page Header matching reference screenshot */}
+      <div className="pb-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-black leading-tight">
             Department
-          </span>
+          </h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Department resources, review queues, and operating decisions.
+          </p>
         </div>
-        <h1 className="mt-1 text-2xl sm:text-[28px] font-bold tracking-tight text-black">
-          Department & Role Scope
-        </h1>
-        <p className="mt-1 text-[13px] text-zinc-500">
-          Operational division overview, permission boundaries, and archive throughput.
-        </p>
+
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-zinc-700 self-start sm:self-auto shrink-0">
+          {!access.canAccessAllDepartments && <Lock className="w-3 h-3 text-zinc-500 shrink-0" />}
+          <span>
+            {access.canAccessAllDepartments
+              ? 'CEO · All 5 Departments'
+              : `${activeDeptDef.label} · ${access.positionTitle}`}
+          </span>
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-500">Active Profile</span>
-            {isAdmin ? (
-              <Shield className="w-4 h-4 text-black" />
-            ) : (
-              <User className="w-4 h-4 text-zinc-600" />
+      {/* Reference Two-Column Monochrome Split */}
+      <div className="flex flex-col lg:flex-row min-w-0">
+        {/* Left Sub-Sidebar: DEPARTMENTS, <DEPT> RESOURCES, MEMBERS */}
+        <div className="w-full lg:w-[248px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-200 py-5 lg:pr-5 space-y-6">
+          {/* DEPARTMENTS */}
+          <div>
+            <p className="px-1 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              DEPARTMENTS
+            </p>
+            <div className="space-y-1">
+              {access.visibleDepartments.map((dept) => {
+                const isSelected = effectiveDepartmentId === dept.id;
+                return (
+                  <button
+                    key={dept.id}
+                    type="button"
+                    onClick={() => {
+                      if (access.canAccessDepartment(dept.id)) {
+                        setSelectedDepartmentId(dept.id);
+                      }
+                    }}
+                    className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#09090B] text-white'
+                        : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                    }`}
+                  >
+                    {dept.label}
+                  </button>
+                );
+              })}
+            </div>
+            {!access.canAccessAllDepartments && (
+              <p className="px-1 mt-2 text-[11px] text-zinc-400 leading-snug">
+                Scoped to assigned department ({activeDeptDef.label}).
+              </p>
             )}
           </div>
-          <p className="mt-2 text-base font-bold text-black truncate">{displayName}</p>
-          <p className="text-xs text-zinc-500 mt-0.5 truncate">{roleTitle}</p>
-        </div>
 
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <p className="text-xs font-medium text-zinc-500">Division Focus</p>
-          <p className="mt-2 text-base font-bold text-black">Corpus & Training Ops</p>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            {isAdmin ? 'Organization-wide serial 1..N' : 'Contributor isolated 1..K'}
-          </p>
-        </div>
+          {/* <DEPARTMENT> RESOURCES */}
+          <div className="pt-5 border-t border-zinc-100">
+            <p className="px-1 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              {activeDeptDef.resourcesHeading}
+            </p>
+            <div className="space-y-1">
+              {access.allowedResourceTabs.map((tab) => {
+                const isSelected = effectiveResource === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSelectedResource(tab.id)}
+                    className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#09090B] text-white'
+                        : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <div className="p-5 rounded-2xl border border-zinc-200 bg-white">
-          <p className="text-xs font-medium text-zinc-500">Active Volume</p>
-          <p className="mt-2 text-2xl font-bold text-black tabular-nums">
-            {loading ? '—' : displayTotal.toLocaleString()}
-          </p>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            {formatBytesCompact(metrics.totalBytes)} sampled
-          </p>
-        </div>
-      </div>
-
-      <div className="p-6 rounded-2xl border border-zinc-200 bg-white space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-bold text-black">Pipeline Throughput Breakdown</h2>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('training')}
-            className="text-xs font-semibold text-black underline underline-offset-4 cursor-pointer"
-          >
-            View Training Queue
-          </button>
-        </div>
-        {distribution.map((row) => {
-          const pct = Math.round((row.count / sampleBase) * 100);
-          return (
-            <div key={row.label} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-zinc-800">{row.label}</span>
-                <span className="text-zinc-600 tabular-nums">
-                  {row.count.toLocaleString()} ({pct}%)
+          {/* MEMBERS Directory inside Left Sub-Sidebar */}
+          <div className="pt-5 border-t border-zinc-100">
+            <div className="flex items-center justify-between px-1 mb-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                MEMBERS
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-500 tabular-nums">
+                  {filteredMembers.length}
                 </span>
-              </div>
-              <div className="h-2 w-full rounded-full bg-zinc-100 overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${row.barClass}`}
-                  style={{ width: `${Math.min(100, Math.max(pct, row.count > 0 ? 2 : 0))}%` }}
-                />
+                <button
+                  type="button"
+                  onClick={() => setMemberSearchOpen((prev) => !prev)}
+                  title="Search department members"
+                  aria-label="Search department members"
+                  className="text-zinc-500 hover:text-black transition-colors cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
-          );
-        })}
+
+            {memberSearchOpen && (
+              <div className="mb-2">
+                <input
+                  type="text"
+                  value={memberSearchQuery}
+                  onChange={(e) => setMemberSearchQuery(e.target.value)}
+                  placeholder="Filter members..."
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                />
+              </div>
+            )}
+
+            <div className="max-h-[220px] overflow-y-auto space-y-0.5 pr-1">
+              {filteredMembers.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-zinc-400">No matching members.</p>
+              ) : (
+                filteredMembers.map((member) => {
+                  const isActive =
+                    effectiveResource === 'members' && selectedMember?.id === member.id;
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedResource('members');
+                        setSelectedMemberId(member.id);
+                      }}
+                      className={`w-full text-left px-3.5 py-2 rounded-lg text-xs font-medium transition-colors truncate cursor-pointer ${
+                        isActive
+                          ? 'bg-[#09090B] text-white'
+                          : 'text-zinc-700 hover:text-black hover:bg-zinc-100'
+                      }`}
+                    >
+                      {member.name}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Detail Pane */}
+        <div className="flex-1 min-w-0 py-6 lg:pl-8">
+          {effectiveResource === 'members' && selectedMember ? (
+            <div>
+              {/* Member Identity + Rank */}
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-[22px] font-bold tracking-tight text-black truncate">
+                    {selectedMember.name}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {selectedMember.positionTitle} · {selectedMember.departmentLabel}
+                  </p>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <p className="text-xl sm:text-[22px] font-bold tracking-tight text-black tabular-nums leading-none">
+                    #{selectedMember.rank}
+                  </p>
+                  <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                    DEPARTMENT RANK
+                  </p>
+                </div>
+              </div>
+
+              {/* Four Summary Metric Cards matching reference layout */}
+              <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Performance</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {selectedMember.performanceScore}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Current 14-day evidence</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Application</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {selectedMember.applicationScore}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Initial application quality</p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Attendance</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {selectedMember.attendancePct.toFixed(1)}%
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">
+                    {selectedMember.presentDays} present days
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl border border-zinc-200 bg-white">
+                  <p className="text-[11px] font-medium text-zinc-500">Accepted work</p>
+                  <p className="mt-2 text-2xl font-bold text-black tabular-nums leading-none">
+                    {selectedMember.acceptedWorkDays}
+                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-400">Days with accepted evidence</p>
+                </div>
+              </div>
+
+              {/* Manager / Last Active / Contact Block */}
+              <div className="mt-6 pt-5 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                    MANAGER
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-zinc-800">
+                    {selectedMember.managerName}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                    LAST ACTIVE
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-zinc-800 tabular-nums">
+                    {selectedMember.lastActiveLabel}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                    CONTACT
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-black underline underline-offset-4">
+                    {selectedMember.contactLabel}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight text-black">
+                    {activeDeptDef.label} · {activeResourceLabel}
+                  </h2>
+                  <p className="text-xs text-zinc-500 mt-0.5">{activeDeptDef.description}</p>
+                </div>
+
+                {effectiveDepartmentId === 'operations' && effectiveResource === 'projects' && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection('training')}
+                    className="px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
+                  >
+                    Open Corpus Generator
+                  </button>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
+                {activeResourceItems.length === 0 ? (
+                  <div className="p-6 text-xs text-zinc-500">
+                    No {activeResourceLabel.toLowerCase()} records available in your current scope.
+                  </div>
+                ) : (
+                  activeResourceItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-black">{item.title}</p>
+                        <p className="text-xs text-zinc-500 mt-1 leading-relaxed">{item.summary}</p>
+                        <p className="text-[11px] text-zinc-400 mt-2">
+                          Owner: {item.ownerName} · Updated: {item.updatedLabel}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-semibold text-black self-start sm:self-auto shrink-0">
+                        {item.status}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

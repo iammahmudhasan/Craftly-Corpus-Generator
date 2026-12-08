@@ -14,7 +14,8 @@ import {
 } from '../lib/profileHelpers';
 import { primeAvatarCacheFromBlob, warmAvatarCache } from '../lib/avatarCache';
 import { clearUploadsSnapshots } from '../lib/uploadsCache';
-import type { UserProfile, UserRole } from '../types/database';
+import { normalizeDepartmentId } from '../lib/workspaceDepartments';
+import type { DepartmentId, UserProfile, UserRole } from '../types/database';
 
 interface UpdateProfileParams {
   fullName: string;
@@ -49,11 +50,22 @@ interface CachedProfilePayload {
   full_name: string | null;
   avatar_url?: string | null;
   role: UserRole;
+  department?: DepartmentId;
+  position_title?: string | null;
+  is_ceo?: boolean;
+  reports_to?: string | null;
   updatedAt: string;
 }
 
 export function normalizeRole(rawRole: unknown): UserRole {
   return String(rawRole || '').trim().toLowerCase() === 'admin' ? 'admin' : 'contributor';
+}
+
+function isUndefinedColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code || '').trim();
+  const msg = String((err as { message?: unknown }).message || '').toLowerCase();
+  return code === '42703' || (msg.includes('column') && msg.includes('does not exist'));
 }
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
@@ -83,6 +95,13 @@ function readCachedProfile(u: User): UserProfile | null {
         parsed.avatar_url ??
         (typeof u.user_metadata?.avatar_url === 'string' ? u.user_metadata.avatar_url : null),
       role: normalizeRole(parsed.role),
+      department: normalizeDepartmentId(parsed.department),
+      position_title:
+        typeof parsed.position_title === 'string' && parsed.position_title.trim()
+          ? parsed.position_title.trim()
+          : null,
+      is_ceo: Boolean(parsed.is_ceo),
+      reports_to: typeof parsed.reports_to === 'string' ? parsed.reports_to : null,
       created_at: u.created_at,
     };
   } catch {
@@ -94,13 +113,23 @@ function writeCachedProfile(
   userId: string,
   fullName: string | null,
   role: UserRole,
-  avatarUrl: string | null = null
+  avatarUrl: string | null = null,
+  deptMeta?: {
+    department?: DepartmentId;
+    position_title?: string | null;
+    is_ceo?: boolean;
+    reports_to?: string | null;
+  }
 ) {
   try {
     const payload: CachedProfilePayload = {
       full_name: fullName,
       avatar_url: avatarUrl,
       role,
+      department: deptMeta?.department ?? 'operations',
+      position_title: deptMeta?.position_title ?? null,
+      is_ceo: Boolean(deptMeta?.is_ceo),
+      reports_to: deptMeta?.reports_to ?? null,
       updatedAt: new Date().toISOString(),
     };
     window.localStorage.setItem(`${PROFILE_CACHE_PREFIX}${userId}`, JSON.stringify(payload));
@@ -154,6 +183,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Contributor',
     avatar_url: typeof u.user_metadata?.avatar_url === 'string' ? u.user_metadata.avatar_url : null,
     role: 'contributor',
+    department: 'operations',
+    position_title: 'Contributor',
+    is_ceo: false,
+    reports_to: null,
     created_at: u.created_at,
   });
 
@@ -207,15 +240,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const res = await withTimeout(
+            let res = await withTimeout(
               supabase
                 .from('profiles')
-                .select('id, full_name, avatar_url, role')
+                .select('id, full_name, avatar_url, role, department, position_title, is_ceo, reports_to')
                 .eq('id', currentUser.id)
                 .single(),
               6000,
               'Profile sync timed out'
             );
+            if (res.error && isUndefinedColumnError(res.error)) {
+              res = await withTimeout(
+                supabase
+                  .from('profiles')
+                  .select('id, full_name, avatar_url, role')
+                  .eq('id', currentUser.id)
+                  .single(),
+                6000,
+                'Profile sync timed out'
+              );
+            }
             if (!res.error && res.data) {
               data = res.data;
               lastError = null;
@@ -244,8 +288,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             full_name?: string | null;
             avatar_url?: string | null;
             role?: string | null;
+            department?: string | null;
+            position_title?: string | null;
+            is_ceo?: boolean | null;
+            reports_to?: string | null;
           };
           const normalizedRole = normalizeRole(row.role);
+          const resolvedDepartment = normalizeDepartmentId(row.department);
+          const resolvedPositionTitle =
+            typeof row.position_title === 'string' && row.position_title.trim()
+              ? row.position_title.trim()
+              : null;
+          const resolvedIsCeo = Boolean(row.is_ceo);
+          const resolvedReportsTo =
+            typeof row.reports_to === 'string' && row.reports_to.trim()
+              ? row.reports_to.trim()
+              : null;
           const resolvedName =
             row.full_name ||
             currentUser.user_metadata?.full_name ||
@@ -266,13 +324,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             void warmAvatarCache(resolvedAvatarUrl);
           }
 
-          writeCachedProfile(currentUser.id, resolvedName, normalizedRole, resolvedAvatarUrl);
+          writeCachedProfile(currentUser.id, resolvedName, normalizedRole, resolvedAvatarUrl, {
+            department: resolvedDepartment,
+            position_title: resolvedPositionTitle,
+            is_ceo: resolvedIsCeo,
+            reports_to: resolvedReportsTo,
+          });
           updateProfileState({
             id: row.id || currentUser.id,
             email: currentUser.email || null,
             full_name: resolvedName,
             avatar_url: resolvedAvatarUrl,
             role: normalizedRole,
+            department: resolvedDepartment,
+            position_title: resolvedPositionTitle,
+            is_ceo: resolvedIsCeo,
+            reports_to: resolvedReportsTo,
             created_at: currentUser.created_at,
           });
         } else if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
@@ -675,13 +742,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedAvatar = typedRow.avatar_url ?? null;
 
       if (isMounted.current) {
-        writeCachedProfile(user.id, savedName, normalizedRole, savedAvatar);
+        const preservedDepartment = profileRef.current?.department ?? 'operations';
+        const preservedPosition = profileRef.current?.position_title ?? null;
+        const preservedIsCeo = Boolean(profileRef.current?.is_ceo);
+        const preservedReportsTo = profileRef.current?.reports_to ?? null;
+
+        writeCachedProfile(user.id, savedName, normalizedRole, savedAvatar, {
+          department: preservedDepartment,
+          position_title: preservedPosition,
+          is_ceo: preservedIsCeo,
+          reports_to: preservedReportsTo,
+        });
         updateProfileState({
           id: user.id,
           email: user.email || null,
           full_name: savedName,
           avatar_url: savedAvatar,
           role: normalizedRole,
+          department: preservedDepartment,
+          position_title: preservedPosition,
+          is_ceo: preservedIsCeo,
+          reports_to: preservedReportsTo,
           created_at: user.created_at,
           updated_at: nowIso,
         });
