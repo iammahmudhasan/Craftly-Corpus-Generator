@@ -171,7 +171,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     onLoad: handleImageLoad,
     onError: handleImageError,
     className: `w-full h-full object-cover transition-opacity duration-150 ${
-      imgLoaded ? 'opacity-100 relative z-10' : 'opacity-0 absolute inset-0 pointer-events-none'
+      imgLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0 pointer-events-none'
     }`,
     loading: 'eager',
     decoding: 'async',

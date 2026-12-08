@@ -305,7 +305,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={saving}
-                className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-black text-white border-2 border-white flex items-center justify-center hover:bg-zinc-800 transition-colors shadow-sm disabled:opacity-50"
+                className="absolute bottom-0 right-0 z-10 w-7 h-7 rounded-full bg-black text-white border-2 border-white flex items-center justify-center hover:bg-zinc-800 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                 title="Choose profile picture"
                 aria-label="Choose profile picture"
               >
