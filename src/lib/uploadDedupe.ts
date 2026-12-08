@@ -34,6 +34,30 @@ export function isTransientNetworkUploadError(message: string | null | undefined
   );
 }
 
+export function isDatabaseOrGatewayTimeoutError(message: string | null | undefined): boolean {
+  const lower = String(message || '').toLowerCase();
+  return (
+    lower.includes('connection to the database timed out') ||
+    lower.includes('database insert timed out') ||
+    lower.includes('database insert retry timed out') ||
+    lower.includes('statement timeout') ||
+    lower.includes('lock timeout') ||
+    lower.includes('storage upload timed out') ||
+    /\b(522|544)\b/.test(lower)
+  );
+}
+
+export function formatUploadFailureReason(rawMessage: string | null | undefined): string {
+  const raw = String(rawMessage || 'Upload failed').trim() || 'Upload failed';
+  if (isDatabaseOrGatewayTimeoutError(raw)) {
+    return `${raw} — Supabase database or storage is temporarily unreachable (check or restart the Supabase project database, then click Retry Failed)`;
+  }
+  if (isTransientNetworkUploadError(raw)) {
+    return `${raw} — check network/VPN connection or re-select the .zip from local Downloads and retry`;
+  }
+  return raw;
+}
+
 /**
  * Snapshots a browser `File` into an in-memory `File` backed by a `Uint8Array` alongside its
  * SHA-256 hex digest. Prevents Android/mobile `content://` File descriptor errors

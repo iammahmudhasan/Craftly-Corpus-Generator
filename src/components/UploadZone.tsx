@@ -6,6 +6,8 @@ import {
   chunkArray,
   classifyIncomingFilesByHash,
   classifyUniqueViolationError,
+  formatUploadFailureReason,
+  isDatabaseOrGatewayTimeoutError,
   isTransientNetworkUploadError,
   isValidZipFileMeta,
   MAX_UPLOAD_ZIP_BYTES,
@@ -27,7 +29,8 @@ import {
 } from 'lucide-react';
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
-const CONCURRENCY_LIMIT = 6;
+// Keep parallel uploads modest (2) so batch submissions do not saturate PgBouncer or serial locks
+const CONCURRENCY_LIMIT = 2;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
 
@@ -205,7 +208,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     setShowAllItems(false);
   };
 
-  // Run controlled concurrency pool of 6 parallel uploads
+  // Run controlled concurrency pool to prevent DB lock & PgBouncer saturation
   const runBatch = async (itemsToRun: QueueItem[]) => {
     if (!user || itemsToRun.length === 0) return;
 
@@ -351,8 +354,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             storageError = retryRes.error;
           }
 
-          // Retry once after short backoff on transient mobile/network fetch interruptions
-          if (storageError && isTransientNetworkUploadError(storageError.message)) {
+          // Retry once on genuine client/network fetch glitches, NOT on server DB/gateway 522/544 timeouts
+          if (
+            storageError &&
+            isTransientNetworkUploadError(storageError.message) &&
+            !isDatabaseOrGatewayTimeoutError(storageError.message)
+          ) {
             await new Promise((resolve) => setTimeout(resolve, 400));
             const retryNetworkRes = await attemptStorageUpload(storagePath);
             storageError = retryNetworkRes.error;
@@ -361,9 +368,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           if (storageError) {
             if (fileSha256) existingHashes.delete(fileSha256);
             const rawMsg = storageError.message || 'Storage upload failed';
-            let reason = isTransientNetworkUploadError(rawMsg)
-              ? `${rawMsg} — check network/VPN connection or re-select the .zip from local Downloads and retry`
-              : rawMsg;
+            let reason = formatUploadFailureReason(rawMsg);
             if (rawMsg.toLowerCase().includes('row-level security')) {
               const { data: latestSession } = await supabase.auth.getSession().catch(() => ({
                 data: { session: null },
@@ -445,7 +450,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             const rawDbMsg = dbError.message || 'Database insert failed';
             const reason = rawDbMsg.toLowerCase().includes('row-level security')
               ? `Database RLS rejected insert (${rawDbMsg})`
-              : rawDbMsg;
+              : formatUploadFailureReason(rawDbMsg);
             updateItem(item.id, {
               status: 'failed',
               reason,
@@ -553,9 +558,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           if (fileSha256) existingHashes.delete(fileSha256);
+          const rawUnexpectedMsg =
+            err instanceof Error ? err.message : 'Unexpected upload error';
           updateItem(item.id, {
             status: 'failed',
-            reason: err instanceof Error ? err.message : 'Unexpected upload error',
+            reason: formatUploadFailureReason(rawUnexpectedMsg),
           });
         }
       };

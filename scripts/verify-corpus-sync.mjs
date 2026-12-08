@@ -5176,6 +5176,25 @@ async function runTests() {
       assert.equal(shiftSqlDoc.includes('(select private.is_current_user_ceo())'), true);
     }
 
+    assert.equal(
+      dedupeMod.isDatabaseOrGatewayTimeoutError('The connection to the database timed out'),
+      true
+    );
+    assert.equal(dedupeMod.isDatabaseOrGatewayTimeoutError('Storage upload timed out'), true);
+    assert.equal(dedupeMod.isDatabaseOrGatewayTimeoutError('Failed to fetch'), false);
+    assert.equal(
+      dedupeMod
+        .formatUploadFailureReason('The connection to the database timed out')
+        .includes('Supabase database or storage is temporarily unreachable'),
+      true
+    );
+    assert.equal(
+      dedupeMod.formatUploadFailureReason('Failed to fetch').includes('check network/VPN connection'),
+      true
+    );
+    const latestUploadZoneSrc = fs.readFileSync(path.resolve('src/components/UploadZone.tsx'), 'utf8');
+    assert.equal(latestUploadZoneSrc.includes('const CONCURRENCY_LIMIT = 2;'), true);
+
     console.log(
       JSON.stringify(
         {
