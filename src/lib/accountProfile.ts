@@ -2,9 +2,6 @@ import type { DepartmentId } from '../types/database';
 
 export type SecurityCredentialActionId =
   | 'legal_agreement'
-  | 'reissue_private_key'
-  | 'decentralized_node'
-  | 'download_mobile'
   | 'invitation'
   | 'department_shift';
 
@@ -19,21 +16,6 @@ export const SECURITY_CREDENTIAL_ROWS: readonly SecurityCredentialRowItem[] = [
     id: 'legal_agreement',
     title: 'Legal Agreement Paper',
     subtitle: 'View your signed People of Craftly agreement parameters.',
-  },
-  {
-    id: 'reissue_private_key',
-    title: 'Reissue Private Key',
-    subtitle: 'Generate a completely new private-key.json. This instantly revokes access for your older key files.',
-  },
-  {
-    id: 'decentralized_node',
-    title: 'Decentralized Node',
-    subtitle: "Enable, monitor, or opt out of this desktop's Workspace inference node.",
-  },
-  {
-    id: 'download_mobile',
-    title: 'Download Workspace Mobile',
-    subtitle: 'Download Workspace mobile app for Android.',
   },
   {
     id: 'invitation',

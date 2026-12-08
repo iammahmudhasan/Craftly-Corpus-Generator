@@ -6,27 +6,18 @@ import {
   Copy,
   Download,
   FileText,
-  KeyRound,
-  Network,
   Shield,
-  Smartphone,
   UserPlus,
   X,
 } from 'lucide-react';
 import {
   buildLegalAgreementPdfBytes,
   buildPersonalInvitationLink,
-  generatePrivateKeyBundle,
-  readActivePrivateKeyMeta,
-  readDecentralizedNodeEnabled,
   readDepartmentShiftCache,
   SECURITY_CREDENTIAL_ROWS,
-  writeActivePrivateKeyMeta,
-  writeDecentralizedNodeEnabled,
   writeDepartmentShiftCache,
   type DepartmentShiftRequest,
   type SecurityCredentialActionId,
-  type StoredKeyFingerprintMeta,
 } from '../lib/accountProfile';
 import {
   CANONICAL_DEPARTMENTS,
@@ -51,9 +42,6 @@ interface AccountProfileSectionProps {
 
 const ACTION_ICONS: Record<SecurityCredentialActionId, React.FC<{ className?: string }>> = {
   legal_agreement: FileText,
-  reissue_private_key: KeyRound,
-  decentralized_node: Network,
-  download_mobile: Smartphone,
   invitation: UserPlus,
   department_shift: ArrowLeftRight,
 };
@@ -91,15 +79,6 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
 
   const [activeModal, setActiveModal] = useState<SecurityCredentialActionId | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Private key state
-  const [activeKeyMeta, setActiveKeyMeta] = useState<StoredKeyFingerprintMeta | null>(() =>
-    readActivePrivateKeyMeta()
-  );
-  const [reissuingKey, setReissuingKey] = useState(false);
-
-  // Decentralized node state
-  const [nodeEnabled, setNodeEnabled] = useState<boolean>(() => readDecentralizedNodeEnabled());
 
   // Department shift state
   const shiftTargets = useMemo(
@@ -193,38 +172,6 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
       new Blob([copy.buffer], { type: 'application/pdf' }),
       `Craftly-Legal-Agreement-${safeName}.pdf`
     );
-  };
-
-  const handleReissuePrivateKey = async () => {
-    if (reissuingKey) return;
-    setReissuingKey(true);
-    try {
-      const bundle = await generatePrivateKeyBundle({
-        ownerName: displayName,
-        ownerEmail: userEmail || '',
-        department: access.assignedDepartment,
-        positionTitle: roleTitle,
-      });
-      const meta: StoredKeyFingerprintMeta = {
-        keyId: bundle.keyId,
-        fingerprintSha256: bundle.fingerprintSha256,
-        issuedAt: bundle.issuedAt,
-      };
-      writeActivePrivateKeyMeta(meta);
-      setActiveKeyMeta(meta);
-      triggerBlobDownload(
-        new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }),
-        'private-key.json'
-      );
-    } finally {
-      setReissuingKey(false);
-    }
-  };
-
-  const handleToggleNode = () => {
-    const next = !nodeEnabled;
-    setNodeEnabled(next);
-    writeDecentralizedNodeEnabled(next);
   };
 
   const handleSubmitShiftRequest = async (e: React.FormEvent) => {
@@ -519,97 +466,6 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download Agreement Summary (PDF)</span>
-                </button>
-              </div>
-            )}
-
-            {activeModal === 'reissue_private_key' && (
-              <div className="space-y-4">
-                <p className="text-xs text-zinc-600 leading-relaxed">
-                  Reissuing generates a fresh SHA-256 credential keyfile (<code>private-key.json</code>) bound to your identity and marks any prior local keyfiles revoked.
-                </p>
-
-                {activeKeyMeta && (
-                  <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3.5 space-y-1 text-xs">
-                    <p className="font-semibold text-black">
-                      Active Key ID: <code>{activeKeyMeta.keyId}</code>
-                    </p>
-                    <p className="text-[11px] text-zinc-500 break-all">
-                      Fingerprint: <code>{activeKeyMeta.fingerprintSha256}</code>
-                    </p>
-                    <p className="text-[11px] text-zinc-400 tabular-nums">
-                      Issued: {new Date(activeKeyMeta.issuedAt).toLocaleString()}
-                    </p>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleReissuePrivateKey}
-                  disabled={reissuingKey}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>{reissuingKey ? 'Generating...' : 'Generate & Download private-key.json'}</span>
-                </button>
-              </div>
-            )}
-
-            {activeModal === 'decentralized_node' && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-bold text-black">
-                      Inference Node Status: {nodeEnabled ? 'Enabled' : 'Opted Out'}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                      Concurrency:{' '}
-                      {typeof navigator !== 'undefined' && navigator.hardwareConcurrency
-                        ? `${navigator.hardwareConcurrency} logical cores`
-                        : 'Browser runtime'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleNode}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      nodeEnabled
-                        ? 'border border-zinc-300 bg-white text-black hover:border-black'
-                        : 'bg-[#09090B] text-white hover:bg-zinc-800'
-                    }`}
-                  >
-                    {nodeEnabled ? 'Opt Out Node' : 'Enable Node'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {activeModal === 'download_mobile' && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 space-y-2 text-xs text-zinc-700">
-                  <p className="font-bold text-black">Craftly Workspace Mobile (Android / PWA)</p>
-                  <p className="leading-relaxed">
-                    Access Craftly Workspace cleanly on Android via your mobile browser (&ldquo;Add to Home Screen&rdquo;) or share the direct workspace URL to your device.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyText(
-                      typeof window !== 'undefined' ? window.location.origin : 'https://craftly.ai',
-                      'mobile-url'
-                    )
-                  }
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  {copiedId === 'mobile-url' ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {copiedId === 'mobile-url' ? 'Copied Workspace URL' : 'Copy Mobile Workspace URL'}
-                  </span>
                 </button>
               </div>
             )}

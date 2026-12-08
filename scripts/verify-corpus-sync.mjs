@@ -5195,9 +5195,6 @@ async function runTests() {
       accountLibMod.SECURITY_CREDENTIAL_ROWS.map((r) => r.title),
       [
         'Legal Agreement Paper',
-        'Reissue Private Key',
-        'Decentralized Node',
-        'Download Workspace Mobile',
         'Invitation',
         'Department Shift',
       ]
