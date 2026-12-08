@@ -4629,6 +4629,98 @@ async function runTests() {
     );
     assert.equal(latestUploadFnSrc.includes('auto_drain'), true);
 
+    // -------------------------------------------------------------------------
+    // 28. Minimalist Black-and-White Sidebar Workspace & Metrics Verification
+    // -------------------------------------------------------------------------
+    const workspaceNavBundle = path.join(tempRoot, 'workspaceNav.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceNav.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: workspaceNavBundle,
+    });
+    const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
+    assert.deepEqual(
+      workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
+      ['Home', 'Attendance', 'Tasks', 'Performance', 'Corpus']
+    );
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#corpus'), 'corpus');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#Attendance'), 'attendance');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#unknown'), 'home');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash(''), 'home');
+
+    const fixedNowMs = Date.parse('2026-12-08T12:00:00.000Z');
+    const sampleWorkspaceRows = [
+      {
+        id: 'r1',
+        batch_id: 'b1',
+        uploaded_by: 'u1',
+        original_filename: 'corpus_1.zip',
+        storage_path: 'u1/corpus_000001.zip',
+        corpus_seq: 1,
+        file_size_bytes: 1000,
+        status: 'completed',
+        training_status: 'completed',
+        quality_status: 'quality_passed',
+        is_trashed: false,
+        created_at: '2026-12-08T10:00:00.000Z',
+      },
+      {
+        id: 'r2',
+        batch_id: 'b2',
+        uploaded_by: 'u1',
+        original_filename: 'corpus_2.zip',
+        storage_path: 'u1/corpus_000002.zip',
+        corpus_seq: 2,
+        file_size_bytes: 3000,
+        status: 'queued',
+        training_status: 'none',
+        quality_status: 'needs_fix',
+        is_trashed: false,
+        created_at: '2026-12-07T09:00:00.000Z',
+      },
+      {
+        id: 'r3',
+        batch_id: 'b3',
+        uploaded_by: 'u1',
+        original_filename: 'corpus_3.zip',
+        storage_path: 'u1/.trashed_b3.zip',
+        corpus_seq: null,
+        file_size_bytes: 9999,
+        status: 'queued',
+        is_trashed: true,
+        created_at: '2026-12-07T08:00:00.000Z',
+      },
+    ];
+    const attSummary = workspaceNavMod.buildAttendanceSummary(sampleWorkspaceRows, {
+      days: 7,
+      nowMs: fixedNowMs,
+    });
+    assert.equal(attSummary.activeDaysCount, 2);
+    assert.equal(attSummary.totalSubmissions, 2);
+    assert.equal(attSummary.currentStreakDays, 2);
+
+    const perfSummary = workspaceNavMod.buildPerformanceMetrics(sampleWorkspaceRows, {
+      nowMs: fixedNowMs,
+    });
+    assert.equal(perfSummary.totalActive, 2);
+    assert.equal(perfSummary.completedCount, 1);
+    assert.equal(perfSummary.queuedCount, 1);
+    assert.equal(perfSummary.needsFixCount, 1);
+    assert.equal(perfSummary.completionRatePct, 50);
+    assert.equal(perfSummary.totalBytes, 4000);
+    assert.equal(perfSummary.avgBytes, 2000);
+
+    const sidebarSrc = fs.readFileSync(path.resolve('src/components/WorkspaceSidebar.tsx'), 'utf8');
+    const sectionsSrc = fs.readFileSync(path.resolve('src/components/WorkspaceSections.tsx'), 'utf8');
+    const appUpdatedSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    for (const uiSrc of [sidebarSrc, sectionsSrc]) {
+      assert.equal(/bg-gradient-|from-|to-|indigo-|purple-|pink-|emerald-|sky-/.test(uiSrc), false);
+    }
+    assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
+    assert.equal(appUpdatedSrc.includes('min-w-0'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -4671,6 +4763,7 @@ async function runTests() {
           api_health_check_and_env_masking_verified: true,
           auto_rename_and_maintenance_runner_verified: true,
           leaked_password_hibp_check_verified: true,
+          bw_sidebar_workspace_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

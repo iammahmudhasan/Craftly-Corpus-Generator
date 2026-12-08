@@ -34,7 +34,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-200 bg-white/95 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         {/* Brand / Wordmark */}
         <div className="flex items-center shrink-0">
           <span className="font-pacifico text-2xl text-black tracking-wide select-none">
@@ -140,9 +140,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={signOut}
                   title="Sign Out"
                   aria-label="Sign Out"
-                  className="group/signout inline-flex items-center justify-center gap-1.5 h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-700 text-xs font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-red-200 hover:bg-red-50/70 hover:text-red-600 active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/20 shrink-0"
+                  className="group/signout inline-flex items-center justify-center gap-1.5 h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-700 text-xs font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-black hover:bg-zinc-50 hover:text-black active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15 shrink-0"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-zinc-500 group-hover/signout:text-red-600 transition-colors" />
+                  <LogOut className="w-3.5 h-3.5 text-zinc-500 group-hover/signout:text-black transition-colors" />
                   <span className="hidden lg:inline">Sign out</span>
                 </button>
               </div>
