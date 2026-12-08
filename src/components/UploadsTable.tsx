@@ -4421,7 +4421,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         } overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]`}
       >
         <table className="w-full text-left border-collapse">
-          <thead className="sticky top-0 z-10 bg-[#FAFAFA] shadow-[0_1px_0_0_#e4e4e7]">
+          <thead className="sticky top-0 z-20 bg-[#FAFAFA] shadow-[0_1px_0_0_#e4e4e7]">
             <tr className="bg-[#FAFAFA] text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
               {isAdmin && (
                 <th className="py-3 pl-3 pr-1.5 w-8">
@@ -4447,7 +4447,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
-          <tbody className="text-xs">
+          <tbody className="relative z-0 text-xs">
             {loading && uploads.length === 0 ? (
               <tr>
                 <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6} className="py-12 text-center text-zinc-500">
