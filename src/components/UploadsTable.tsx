@@ -189,22 +189,22 @@ function renderStatusBadge(
   }
   if (qualityStatus === 'quality_passed') {
     return (
-      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-emerald-50 text-emerald-900 border border-emerald-300 whitespace-nowrap shrink-0 ${widthClass}`}>
-        <ShieldCheck className="w-3 h-3 text-emerald-700 shrink-0" />
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono font-medium bg-zinc-100 text-black border border-zinc-300 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <ShieldCheck className="w-3 h-3 text-black shrink-0" />
         <span>QC Passed</span>
       </span>
     );
   }
   if (qualityStatus === 'needs_fix') {
     return (
-      <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-amber-50 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0 ${widthClass}`}>
-        <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" />
+      <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono font-medium bg-white text-black border border-zinc-400 whitespace-nowrap shrink-0 ${widthClass}`}>
+        <AlertCircle className="w-3 h-3 text-black shrink-0" />
         <span>Needs Fix</span>
       </span>
     );
   }
   return (
-    <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-zinc-50 text-zinc-800 border border-zinc-200 whitespace-nowrap shrink-0 ${widthClass}`}>
+    <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono font-medium bg-[#FAFAFA] text-zinc-700 border border-zinc-200 whitespace-nowrap shrink-0 ${widthClass}`}>
       <Clock className="w-3 h-3 text-zinc-500 shrink-0" />
       <span>Queued</span>
     </span>
@@ -371,58 +371,64 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   return (
     <tr
       ref={measureRowRef}
-      className={`border-b border-zinc-200 ${
-        isAdmin && isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-zinc-50'
+      className={`border-b border-zinc-100 last:border-b-0 transition-colors ${
+        isAdmin && isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-[#FAFAFA]'
       }`}
     >
       {/* Selection Checkbox (Admin only) */}
       {isAdmin && (
-        <td className="py-3 pl-2.5 pr-1 align-top pt-3.5 w-7">
+        <td className="py-3 pl-3 pr-1.5 align-middle w-8">
           <input
             type="checkbox"
             checked={isSelected}
             onChange={() => onToggleSelect(id)}
             disabled={isDeleteDisabled}
             aria-label={`Select ${originalFilename}`}
-            className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
+            className="h-3.5 w-3.5 rounded border-zinc-300 text-black focus:ring-black cursor-pointer accent-black"
           />
         </td>
       )}
       {/* Archive / Filename */}
-      <td className="py-3 px-2 xl:px-2.5">
-        <div className="flex items-center space-x-2 min-w-0">
-          <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 border border-zinc-200">
+      <td className="py-3 px-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="hidden 2xl:flex p-1.5 rounded-lg bg-[#FAFAFA] text-black shrink-0 border border-zinc-200">
             <FileArchive className="w-3.5 h-3.5" />
           </div>
-          <div className="flex items-center gap-1.5 min-w-0">
-            {!canManageTraining && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
-                #{serialNumber}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {!canManageTraining && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
+                  #{serialNumber}
+                </span>
+              )}
+              <span
+                className="font-semibold text-black font-mono truncate max-w-[144px] xl:max-w-[176px]"
+                title={primaryFilename}
+              >
+                {primaryFilename}
               </span>
-            )}
-            <span
-              className="font-semibold text-black font-mono truncate max-w-[160px] xl:max-w-[200px]"
-              title={primaryFilename}
-            >
-              {primaryFilename}
-            </span>
+            </div>
+            <div className="2xl:hidden text-[10px] font-mono text-zinc-400 truncate max-w-[155px] mt-0.5">
+              <span className="xl:hidden">{formattedSize} · </span>
+              <span>{datasetName || 'default-corpus'}</span>
+            </div>
           </div>
         </div>
       </td>
 
       {/* Contributor (Admin view only) */}
       {showContributorColumn && (
-        <td className="py-3 px-2 xl:px-2.5">
-          <div className="flex items-center space-x-2">
+        <td className="py-3 px-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <UserAvatar
               name={uploaderName}
               avatarUrl={uploaderAvatarUrl}
               size="xs"
-              className="hidden sm:flex ring-1 ring-black/5"
+              className="hidden sm:flex ring-1 ring-black/5 shrink-0"
             />
             <div className="min-w-0">
               <div
-                className="font-medium text-zinc-900 truncate max-w-[100px] xl:max-w-[132px]"
+                className="font-semibold text-zinc-900 truncate max-w-[104px] xl:max-w-[128px]"
                 title={uploaderName}
               >
                 {uploaderName}
@@ -434,7 +440,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               </div>
               {uploaderEmail && uploaderEmail !== uploaderName && (
                 <div
-                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[100px] xl:max-w-[132px]"
+                  className="text-[10px] text-zinc-400 font-mono truncate max-w-[104px] xl:max-w-[128px]"
                   title={uploaderEmail}
                 >
                   {uploaderEmail}
@@ -446,10 +452,10 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       )}
 
       {/* Dataset & Model Version */}
-      <td className="py-3 px-2 xl:px-2.5 whitespace-nowrap">
+      <td className="hidden 2xl:table-cell py-3 px-2.5 whitespace-nowrap">
         <div className="space-y-0.5 font-mono">
           <span
-            className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-100 text-zinc-900 border border-zinc-200 whitespace-nowrap truncate max-w-[100px]"
+            className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#FAFAFA] text-zinc-900 border border-zinc-200 whitespace-nowrap truncate max-w-[104px]"
             title={datasetName || '—'}
           >
             {datasetName || '—'}
@@ -461,32 +467,14 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
       </td>
 
       {/* Size */}
-      <td className="py-3 px-2 xl:px-2.5 font-mono text-zinc-800 whitespace-nowrap text-[11px]">
+      <td className="hidden xl:table-cell py-3 px-2.5 font-mono text-zinc-700 whitespace-nowrap text-[11px]">
         {formattedSize}
       </td>
 
       {/* Status */}
-      <td className="py-3 px-2 xl:px-2.5 whitespace-nowrap">
-        <div className="inline-flex flex-col items-stretch gap-1 w-[106px]">
-          {renderStatusBadge(
-            status,
-            trainingStatus,
-            qualityStatus,
-            inQualityQueue,
-            true
-          )}
-
-          {qualityNotes && (isQualityView || qualityStatus === 'needs_fix') && (
-            <div
-              className="text-[10px] font-mono text-zinc-500 truncate px-0.5"
-              title={qualityNotes}
-            >
-              {qualityNotes}
-            </div>
-          )}
-
-          {/* Admin Oversight Quick Status Selector */}
-          {canManageTraining && !isTrashView && !isQualityView && (
+      <td className="py-3 px-2.5 whitespace-nowrap">
+        {canManageTraining && !isTrashView && !isQualityView ? (
+          <div className="inline-flex flex-col items-start gap-1">
             <button
               type="button"
               data-row-status-trigger="true"
@@ -494,31 +482,75 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               aria-expanded={isStatusMenuOpen}
               disabled={isDeleteDisabled}
               onClick={(e) => onOpenStatusMenu(id, rowSelectValue, e.currentTarget)}
-              title="Admin: change corpus queue or completion status"
-              className={`w-full h-6 px-2 rounded-md border inline-flex items-center justify-between gap-1 text-[10px] font-mono transition-colors focus:outline-none disabled:opacity-45 ${
-                isStatusMenuOpen
-                  ? 'border-black bg-zinc-100 text-black'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 hover:text-black'
+              title="Click to change archive status"
+              className={`min-w-[108px] h-7 px-2.5 rounded-lg border inline-flex items-center justify-between gap-1.5 text-[11px] font-mono transition-colors focus:outline-none cursor-pointer disabled:opacity-45 ${
+                rowSelectValue === 'completed'
+                  ? 'bg-[#09090B] border-black text-white font-semibold'
+                  : rowSelectValue === 'in_training'
+                    ? 'bg-zinc-100 border-zinc-300 text-black font-medium'
+                    : isStatusMenuOpen
+                      ? 'border-black bg-zinc-100 text-black font-medium'
+                      : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-zinc-400 hover:text-black font-medium'
               }`}
             >
-              <span className="truncate">
-                Set:{' '}
-                <span className="font-semibold text-zinc-900">
+              <span className="inline-flex items-center gap-1.5 truncate">
+                {rowSelectValue === 'completed' ? (
+                  <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
+                ) : rowSelectValue === 'in_training' ? (
+                  <Loader2 className="w-3 h-3 text-black animate-spin shrink-0" />
+                ) : rowSelectValue === 'failed' ? (
+                  <AlertCircle className="w-3 h-3 text-black shrink-0" />
+                ) : (
+                  <Clock className="w-3 h-3 text-zinc-500 shrink-0" />
+                )}
+                <span>
                   {ROW_STATUS_OPTIONS.find((opt) => opt.value === rowSelectValue)?.label ?? 'Queued'}
                 </span>
               </span>
               <ChevronDown
-                className={`w-3 h-3 text-zinc-500 shrink-0 transition-transform ${
-                  isStatusMenuOpen ? 'rotate-180 text-black' : ''
+                className={`w-3 h-3 shrink-0 transition-transform ${
+                  rowSelectValue === 'completed'
+                    ? 'text-zinc-300'
+                    : isStatusMenuOpen
+                      ? 'rotate-180 text-black'
+                      : 'text-zinc-400'
                 }`}
               />
             </button>
-          )}
-        </div>
+
+            {qualityNotes && qualityStatus === 'needs_fix' && (
+              <div
+                className="text-[10px] font-mono text-zinc-500 truncate max-w-[116px] px-0.5"
+                title={qualityNotes}
+              >
+                {qualityNotes}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="inline-flex flex-col items-stretch gap-1">
+            {renderStatusBadge(
+              status,
+              trainingStatus,
+              qualityStatus,
+              inQualityQueue,
+              true
+            )}
+
+            {qualityNotes && (isQualityView || qualityStatus === 'needs_fix') && (
+              <div
+                className="text-[10px] font-mono text-zinc-500 truncate max-w-[116px] px-0.5"
+                title={qualityNotes}
+              >
+                {qualityNotes}
+              </div>
+            )}
+          </div>
+        )}
       </td>
 
       {/* Timestamp */}
-      <td className="py-3 px-2 xl:px-2.5 font-mono text-zinc-700 text-[11px] whitespace-nowrap leading-tight">
+      <td className="hidden md:table-cell py-3 px-2.5 font-mono text-zinc-700 text-[11px] whitespace-nowrap leading-tight">
         {isTrashView && trashedDateLabel ? (
           <div>
             <div>
@@ -557,8 +589,8 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
         )}
       </td>
 
-      {/* Actions: Download ZIP + Training / Quality Check / Trash / Restore / Delete Forever */}
-      <td className="py-3 pl-2 pr-2.5 xl:pr-3 text-right whitespace-nowrap shrink-0">
+      {/* Actions: Download + Training / Quality Check / Trash / Restore / Delete Forever */}
+      <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap shrink-0">
         {isAdmin && canManageTraining && isQualityView ? (
           <div className="inline-flex flex-col items-end gap-1">
             <div className="inline-flex items-center justify-end gap-1.5">
@@ -689,8 +721,9 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               type="button"
               onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
               disabled={isDownloading}
-              className="inline-flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-black text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-              title="Generate 60-second signed URL and download"
+              aria-label={`Download ${originalFilename}`}
+              className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[#09090B] text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Generate 60-second signed URL and download ZIP"
             >
               {isDownloading ? (
                 <>
@@ -700,7 +733,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               ) : (
                 <>
                   <Download className="w-3 h-3 text-white shrink-0" />
-                  <span>Download ZIP</span>
+                  <span>Download</span>
                 </>
               )}
             </button>
@@ -735,11 +768,12 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                     type="button"
                     onClick={() => onSendToTraining(id)}
                     disabled={isDeleteDisabled}
-                    className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-zinc-900 bg-zinc-50/80 hover:bg-zinc-100 text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0"
-                    title="Send archive to the Training queue"
+                    aria-label="Send to Training"
+                    className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-black bg-white hover:bg-[#FAFAFA] text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+                    title="Send to Training"
                   >
                     <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />
-                    <span>Send to Training</span>
+                    <span>Training</span>
                   </button>
                 )}
                 <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white divide-x divide-zinc-200 overflow-hidden shrink-0">
@@ -748,7 +782,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                       type="button"
                       onClick={() => onSendToQualityCheck(id)}
                       disabled={isDeleteDisabled}
-                      className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors disabled:opacity-45"
+                      className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45"
                       title="Send archive to Quality Check"
                       aria-label={`Send ${originalFilename} to Quality Check`}
                     >
@@ -759,7 +793,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
                     type="button"
                     onClick={() => onMoveToTrash(id)}
                     disabled={isDeleteDisabled}
-                    className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors disabled:opacity-45"
+                    className="w-7 h-7 inline-flex items-center justify-center text-zinc-500 hover:text-black hover:bg-zinc-100 active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-45"
                     title="Move archive to Trash"
                     aria-label={`Move ${originalFilename} to Trash`}
                   >
@@ -4058,7 +4092,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
       {/* Bulk Selection & Delete Action Bar (Admin only; kept mounted when uploads exist for zero vertical shift) */}
       {isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && (
-        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] border border-zinc-200/90 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
@@ -4365,13 +4399,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         onScroll={handleTableScroll}
         className={`${
           isAdmin ? 'h-[460px]' : 'max-h-[500px]'
-        } overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-lg border border-zinc-200 bg-white`}
+        } overflow-y-auto overflow-x-auto lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]`}
       >
         <table className="w-full text-left border-collapse">
-          <thead className="sticky top-0 z-10 bg-zinc-50 shadow-[0_1px_0_0_#e4e4e7]">
-            <tr className="bg-zinc-50 text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+          <thead className="sticky top-0 z-10 bg-[#FAFAFA] shadow-[0_1px_0_0_#e4e4e7]">
+            <tr className="bg-[#FAFAFA] text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
               {isAdmin && (
-                <th className="py-3 pl-2.5 pr-1 w-7">
+                <th className="py-3 pl-3 pr-1.5 w-8">
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
@@ -4379,19 +4413,19 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                     onChange={handleToggleSelectCurrentPage}
                     disabled={filteredUploads.length === 0 || Boolean(deleteProgress)}
                     aria-label="Select all visible archives on this page"
-                    className="h-3.5 w-3.5 rounded border-zinc-400 text-black focus:ring-black cursor-pointer accent-black"
+                    className="h-3.5 w-3.5 rounded border-zinc-300 text-black focus:ring-black cursor-pointer accent-black"
                   />
                 </th>
               )}
-              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Archive / Filename</th>
+              <th className="py-3 px-2.5 whitespace-nowrap">Archive / Filename</th>
               {isAdmin && !adminFilterMineOnly && (
-                <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Contributor</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Contributor</th>
               )}
-              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Dataset / Model</th>
-              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Size</th>
-              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Status</th>
-              <th className="py-3 px-2 xl:px-2.5 whitespace-nowrap">Timestamp</th>
-              <th className="py-3 pl-2 pr-2.5 xl:pr-3 text-right whitespace-nowrap w-[1%]">Action</th>
+              <th className="hidden 2xl:table-cell py-3 px-2.5 whitespace-nowrap">Dataset / Model</th>
+              <th className="hidden xl:table-cell py-3 px-2.5 whitespace-nowrap">Size</th>
+              <th className="py-3 px-2.5 whitespace-nowrap">Status</th>
+              <th className="hidden md:table-cell py-3 px-2.5 whitespace-nowrap">Timestamp</th>
+              <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap w-[1%]">Action</th>
             </tr>
           </thead>
           <tbody className="text-xs">

@@ -187,7 +187,7 @@ export const App: React.FC = () => {
           />
 
           <main className="flex-1 min-w-0 bg-white">
-            <div className="w-full max-w-[1160px] mx-auto px-5 sm:px-8 lg:px-12 py-8 sm:py-10 min-w-0 animate-in fade-in duration-200">
+            <div className="w-full max-w-[1260px] mx-auto px-5 sm:px-7 lg:px-10 py-8 sm:py-10 min-w-0 animate-in fade-in duration-200">
             {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
             {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
