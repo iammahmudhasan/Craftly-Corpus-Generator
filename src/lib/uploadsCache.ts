@@ -36,7 +36,7 @@ export function buildUploadsCacheKey(userId: string, scope: UploadsCacheScope): 
   return `${UPLOADS_CACHE_KEY_PREFIX}${userId}:${scope}`;
 }
 
-function buildProfileMapFromContributors(
+export function buildProfileMapFromContributors(
   contributors: ContributorSummary[]
 ): Map<string, UserProfile> {
   const map = new Map<string, UserProfile>();

@@ -3893,6 +3893,9 @@ async function runTests() {
     assert.equal(profileModalSrc.includes('AvatarCropEditor'), true);
     assert.equal(cropEditorSrc.includes('exportCroppedAvatarFile'), true);
     assert.equal(cropEditorSrc.includes('renderAvatarToCanvas'), true);
+    assert.equal(uploadsTableLatestSrc.includes('avatarUrl={c.avatar_url}'), true);
+    assert.equal(uploadsTableLatestSrc.includes('avatarUrl={selectedContributor.avatar_url}'), true);
+    assert.equal(uploadsTableLatestSrc.includes('refreshContributorsDirectory'), true);
 
     // Interactive Crop, Rotation, Zoom & Filter transform math checks
     assert.equal(profileMod.normalizeRotationDeg(-90), 270);

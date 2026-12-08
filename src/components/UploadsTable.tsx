@@ -33,6 +33,7 @@ import {
   type UploadViewScope,
 } from '../lib/bulkDelete';
 import {
+  buildProfileMapFromContributors,
   readUploadsSnapshot,
   writeUploadsSnapshot,
   type UploadsCacheScope,
@@ -396,7 +397,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
               name={uploaderName}
               avatarUrl={uploaderAvatarUrl}
               size="xs"
-              className="hidden xl:flex"
+              className="hidden sm:flex ring-1 ring-black/5"
             />
             <div className="min-w-0">
               <div
@@ -879,6 +880,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   );
   contributorsRef.current = contributors;
   const contributorsLoadedRef = useRef<boolean>(false);
+  const lastContributorsRefreshAtRef = useRef<number>(0);
+  const isRefreshingContributorsRef = useRef<boolean>(false);
   const fetchSeqRef = useRef<number>(0);
   const accessTokenRef = useRef<string | null>(session?.access_token ?? null);
   accessTokenRef.current = session?.access_token ?? null;
@@ -1059,6 +1062,108 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return ids.length > 0 ? ids : null;
   }, [deferredSearchQuery, canManageTraining, contributors]);
 
+  const fetchEdgeContributorsList = useCallback(async (): Promise<ContributorSummary[] | null> => {
+    if (!supabaseUrl) return null;
+    let accessToken = accessTokenRef.current;
+    if (!accessToken) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      accessToken = sessionData?.session?.access_token ?? null;
+    }
+    if (!accessToken) return null;
+
+    const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (!res.ok) return null;
+
+    const payload = (await res.json()) as { contributors?: ContributorSummary[] };
+    return Array.isArray(payload.contributors) ? payload.contributors : [];
+  }, []);
+
+  // Immediately mirror local profile updates (name / avatar) into contributor picker and rows
+  useEffect(() => {
+    if (!currentUserId || !profile) return;
+    const nextAvatarUrl = profile.avatar_url ?? null;
+    const nextFullName = profile.full_name ?? null;
+
+    setContributors((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const updated = prev.map((c) => {
+        if (c.id !== currentUserId) return c;
+        if ((c.avatar_url ?? null) === nextAvatarUrl && (c.full_name ?? null) === nextFullName) {
+          return c;
+        }
+        changed = true;
+        return {
+          ...c,
+          full_name: nextFullName,
+          avatar_url: nextAvatarUrl,
+        };
+      });
+      return changed ? updated : prev;
+    });
+
+    setUploads((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const updated = prev.map((u) => {
+        if (u.uploaded_by !== currentUserId) return u;
+        const currentProfile = u.uploader_profile;
+        if (
+          currentProfile &&
+          (currentProfile.avatar_url ?? null) === nextAvatarUrl &&
+          (currentProfile.full_name ?? null) === nextFullName
+        ) {
+          return u;
+        }
+        changed = true;
+        return {
+          ...u,
+          uploader_profile: {
+            id: currentUserId,
+            email: currentProfile?.email ?? user?.email ?? null,
+            full_name: nextFullName,
+            avatar_url: nextAvatarUrl,
+            role: currentProfile?.role ?? profile.role,
+          },
+        };
+      });
+      return changed ? updated : prev;
+    });
+  }, [currentUserId, profile?.full_name, profile?.avatar_url, profile?.role, user?.email]);
+
+  const refreshContributorsDirectory = useCallback(
+    async (force = false) => {
+      if (!isAdmin || adminFilterMineOnly || isRefreshingContributorsRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastContributorsRefreshAtRef.current < 5000) return;
+
+      isRefreshingContributorsRef.current = true;
+      try {
+        const list = await fetchEdgeContributorsList();
+        if (!list) return;
+        lastContributorsRefreshAtRef.current = Date.now();
+        contributorsLoadedRef.current = true;
+        const profileMap = buildProfileMapFromContributors(list);
+        setContributors(list);
+        setUploads((prev) =>
+          prev.map((u) => ({
+            ...u,
+            uploader_profile: profileMap.get(u.uploaded_by) || u.uploader_profile || null,
+          }))
+        );
+      } catch (err) {
+        console.warn('Could not refresh contributor directory:', err);
+      } finally {
+        isRefreshingContributorsRef.current = false;
+      }
+    },
+    [isAdmin, adminFilterMineOnly, fetchEdgeContributorsList]
+  );
+
   // Fetch only the active page (100 rows) + O(1)-backed summary counts via indexed RPCs
   const fetchUploadsCore = useCallback(
     async (forceContributors = false) => {
@@ -1088,18 +1193,9 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           list: ContributorSummary[];
           profileMap: Map<string, UserProfile>;
         }> => {
-          const profileMap = new Map<string, UserProfile>();
+          const profileMap = buildProfileMapFromContributors(contributorsRef.current);
           if (!isAdmin || adminFilterMineOnly) {
-            return { fetched: false, loadedFromEdge: false, list: [], profileMap };
-          }
-          for (const c of contributorsRef.current) {
-            profileMap.set(c.id, {
-              id: c.id,
-              email: c.email,
-              full_name: c.full_name,
-              avatar_url: c.avatar_url ?? null,
-              role: c.role === 'admin' ? 'admin' : 'contributor',
-            });
+            return { fetched: false, loadedFromEdge: false, list: [], profileMap: new Map() };
           }
           if (!shouldFetchContributors || !supabaseUrl) {
             return {
@@ -1110,12 +1206,8 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             };
           }
           try {
-            let accessToken = accessTokenRef.current;
-            if (!accessToken) {
-              const { data: sessionData } = await supabase.auth.getSession();
-              accessToken = sessionData?.session?.access_token ?? null;
-            }
-            if (!accessToken) {
+            const list = await fetchEdgeContributorsList();
+            if (!list) {
               return {
                 fetched: true,
                 loadedFromEdge: false,
@@ -1123,32 +1215,13 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                 profileMap,
               };
             }
-            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-              },
-            });
-            if (!res.ok) {
-              return {
-                fetched: true,
-                loadedFromEdge: false,
-                list: contributorsRef.current,
-                profileMap,
-              };
-            }
-            const payload = (await res.json()) as { contributors?: ContributorSummary[] };
-            const list = Array.isArray(payload.contributors) ? payload.contributors : [];
-            const nextMap = new Map<string, UserProfile>();
-            for (const c of list) {
-              nextMap.set(c.id, {
-                id: c.id,
-                email: c.email,
-                full_name: c.full_name,
-                avatar_url: c.avatar_url ?? null,
-                role: c.role === 'admin' ? 'admin' : 'contributor',
-              });
-            }
-            return { fetched: true, loadedFromEdge: true, list, profileMap: nextMap };
+            lastContributorsRefreshAtRef.current = Date.now();
+            return {
+              fetched: true,
+              loadedFromEdge: true,
+              list,
+              profileMap: buildProfileMapFromContributors(list),
+            };
           } catch (dirErr) {
             console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
             return {
@@ -1338,6 +1411,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       matchingContributorIds,
       sortOrder,
       currentPage,
+      fetchEdgeContributorsList,
     ]
   );
 
@@ -1350,6 +1424,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     fetchUploads();
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let profileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel('corpus_uploads_realtime')
       .on(
@@ -1362,13 +1437,24 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           }, 400);
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => {
+          if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
+          profileDebounceTimer = setTimeout(() => {
+            void refreshContributorsDirectory(true);
+          }, 400);
+        }
+      )
       .subscribe();
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
+      if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
       supabase.removeChannel(channel);
     };
-  }, [fetchUploads, fetchUploadsCore, refreshTrigger]);
+  }, [fetchUploads, fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
 
   const triggerBlobDownload = (blob: Blob, filename: string) => {
     const safeFilename = (filename || 'corpus.zip')
@@ -3247,14 +3333,33 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
               <div ref={contributorDropdownRef} className="relative shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsContributorMenuOpen((open) => !open)}
+                  onClick={() => {
+                    const willOpen = !isContributorMenuOpen;
+                    setIsContributorMenuOpen(willOpen);
+                    if (willOpen) {
+                      void refreshContributorsDirectory(false);
+                    }
+                  }}
                   aria-haspopup="listbox"
                   aria-expanded={isContributorMenuOpen}
                   aria-label="Filter by contributor"
                   className="inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 focus:border-black focus:outline-none text-zinc-800 rounded-lg pl-2.5 pr-2.5 py-1.5 text-xs transition-colors min-w-[200px] max-w-[280px]"
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
-                    <Users className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    {selectedContributor ? (
+                      <UserAvatar
+                        name={
+                          selectedContributor.full_name ||
+                          selectedContributor.email ||
+                          `User ${selectedContributor.id.slice(0, 8)}`
+                        }
+                        avatarUrl={selectedContributor.avatar_url}
+                        size="2xs"
+                        className="ring-1 ring-black/5"
+                      />
+                    ) : (
+                      <Users className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    )}
                     <span className="truncate font-medium text-zinc-900">
                       {selectedContributor
                         ? selectedContributor.full_name ||
@@ -3279,7 +3384,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   <div
                     role="listbox"
                     aria-label="Contributor and admin filter options"
-                    className="absolute left-0 mt-1.5 w-[340px] max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
+                    className="absolute left-0 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
                   >
                     <button
                       type="button"
@@ -3345,12 +3450,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                                   isSelected ? 'bg-zinc-100/90 text-black' : 'text-zinc-800'
                                 }`}
                               >
-                                <div className="flex items-start gap-2 min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0">
                                   {isSelected ? (
-                                    <Check className="w-3.5 h-3.5 text-black shrink-0 mt-0.5" />
+                                    <Check className="w-3.5 h-3.5 text-black shrink-0" />
                                   ) : (
-                                    <span className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                    <span className="w-3.5 h-3.5 shrink-0" />
                                   )}
+                                  <UserAvatar
+                                    name={display}
+                                    avatarUrl={c.avatar_url}
+                                    size="sm"
+                                    className="ring-1 ring-black/5"
+                                  />
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5 min-w-0">
                                       <span
