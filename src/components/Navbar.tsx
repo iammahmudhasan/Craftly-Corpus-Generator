@@ -59,21 +59,22 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
-          {/* User profile & Role Badge with generous spacing */}
+          {/* User profile, Role Badge & polished account actions */}
           {!isPasswordRecovery && user && (
-            <div className={`flex items-center space-x-2 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3 sm:border-l sm:border-zinc-200' : ''}`}>
+            <div className={`flex items-center gap-2 sm:gap-2.5 min-w-0 ${isAdmin && onAdminViewModeChange ? 'sm:pl-3.5 sm:border-l sm:border-zinc-200/80' : ''}`}>
               <button
                 type="button"
                 onClick={onOpenProfileModal}
                 disabled={isResolvingProfile}
-                title="Edit display name & profile picture"
-                aria-label="Edit display name and profile picture"
-                className="group flex items-center space-x-2.5 min-w-0 px-2 py-1.5 rounded-lg border border-transparent hover:border-zinc-200 hover:bg-zinc-50 transition-colors disabled:opacity-60"
+                title="Open Profile Settings"
+                aria-label="Open Profile Settings"
+                className="group flex items-center gap-2.5 min-w-0 px-2 py-1 rounded-lg hover:bg-zinc-100/75 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15"
               >
                 <UserAvatar
                   name={displayName}
                   avatarUrl={profile?.avatar_url}
                   size="sm"
+                  className="ring-1 ring-black/5 transition-transform duration-150 group-hover:scale-[1.03]"
                 />
 
                 <div className="hidden sm:flex flex-col min-w-0 text-left">
@@ -87,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </>
                     ) : (
                       <>
-                        <span className="text-xs font-medium text-black truncate max-w-[130px] md:max-w-[160px]">
+                        <span className="text-xs font-semibold text-zinc-900 group-hover:text-black truncate max-w-[130px] md:max-w-[160px] transition-colors">
                           {displayName}
                         </span>
 
@@ -110,20 +111,36 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {displayEmail}
                   </p>
                 </div>
-
-                {!isResolvingProfile && (
-                  <Pencil className="hidden md:block w-3 h-3 text-zinc-400 group-hover:text-black shrink-0 transition-colors" />
-                )}
               </button>
 
-              {/* Logout button */}
-              <button
-                onClick={signOut}
-                className="p-1.5 text-zinc-600 hover:text-black hover:bg-zinc-100 rounded-md border border-transparent hover:border-zinc-200 transition-colors shrink-0"
-                title="Sign Out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              <div className="hidden sm:block h-5 w-px bg-zinc-200/80 shrink-0" aria-hidden="true" />
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Edit profile button */}
+                <button
+                  type="button"
+                  onClick={onOpenProfileModal}
+                  disabled={isResolvingProfile}
+                  title="Edit Profile"
+                  aria-label="Edit Profile"
+                  className="group/edit inline-flex items-center justify-center gap-1.5 h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-700 text-xs font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-zinc-300 hover:bg-zinc-50 hover:text-black active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15 shrink-0"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-zinc-500 group-hover/edit:text-black transition-colors" />
+                  <span className="hidden lg:inline">Edit</span>
+                </button>
+
+                {/* Sign out button */}
+                <button
+                  type="button"
+                  onClick={signOut}
+                  title="Sign Out"
+                  aria-label="Sign Out"
+                  className="group/signout inline-flex items-center justify-center gap-1.5 h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-700 text-xs font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-red-200 hover:bg-red-50/70 hover:text-red-600 active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/20 shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-zinc-500 group-hover/signout:text-red-600 transition-colors" />
+                  <span className="hidden lg:inline">Sign out</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
