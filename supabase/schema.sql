@@ -44,6 +44,21 @@ REVOKE ALL ON FUNCTION private.is_current_user_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_current_user_admin() TO authenticated, service_role;
 DROP FUNCTION IF EXISTS public.is_current_user_admin();
 
+CREATE OR REPLACE FUNCTION private.current_user_profile_role()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT role
+  FROM public.profiles
+  WHERE id = (select auth.uid());
+$$;
+
+REVOKE ALL ON FUNCTION private.current_user_profile_role() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.current_user_profile_role() TO authenticated, service_role;
+
 -- Profiles Policies
 DROP POLICY IF EXISTS "Authenticated users can read profiles" ON public.profiles;
 DROP POLICY IF EXISTS "Users can read own profile or admins read all" ON public.profiles;
@@ -72,7 +87,7 @@ CREATE POLICY "Users update own non-role profile or admins update any"
     (select private.is_current_user_admin())
     OR (
       (select auth.uid()) = id
-      AND role = (SELECT p.role FROM public.profiles p WHERE p.id = (select auth.uid()))
+      AND role = (select private.current_user_profile_role())
     )
   );
 

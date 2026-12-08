@@ -3843,6 +3843,10 @@ async function runTests() {
       path.resolve(process.cwd(), 'supabase/migrations/20261208120000_profile_avatar_and_name_editing.sql'),
       'utf8'
     );
+    const fixProfilesRlsSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208121500_fix_profiles_update_rls_recursion.sql'),
+      'utf8'
+    );
     const latestSchemaSql = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/schema.sql'),
       'utf8'
@@ -3853,6 +3857,10 @@ async function runTests() {
       assert.equal(sqlDoc.includes('Users upload own avatar objects'), true);
       assert.equal(sqlDoc.includes('Users update own avatar objects'), true);
       assert.equal(sqlDoc.includes('Users delete own avatar objects or admins delete any'), true);
+    }
+    for (const rlsDoc of [fixProfilesRlsSql, latestSchemaSql]) {
+      assert.equal(rlsDoc.includes('private.current_user_profile_role()'), true);
+      assert.equal(rlsDoc.includes('FROM public.profiles p WHERE p.id'), false);
     }
 
     const authContextLatestSrc2 = fs.readFileSync(
