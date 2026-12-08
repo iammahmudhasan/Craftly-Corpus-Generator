@@ -216,9 +216,7 @@ interface UploadTableRowProps {
   serialNumber: number;
   corpusSeq: number | null;
   primaryFilename: string;
-  secondaryOriginalFilename: string | null;
   originalFilename: string;
-  batchId: string;
   storagePath: string;
   uploaderName: string;
   uploaderEmail: string | null;
@@ -245,13 +243,11 @@ interface UploadTableRowProps {
   qualityQueuedDateLabel: string | null;
   qualityQueuedTimeLabel: string | null;
   isSelected: boolean;
-  isCopied: boolean;
   isDownloading: boolean;
   isDeleteDisabled: boolean;
   isStatusMenuOpen: boolean;
   measureRowRef?: React.Ref<HTMLTableRowElement>;
   onToggleSelect: (id: string) => void;
-  onCopyBatchId: (batchId: string, copyKey: string) => void;
   onOpenStatusMenu: (
     id: string,
     currentValue: RowStatusChoice,
@@ -279,9 +275,7 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   serialNumber,
   corpusSeq,
   primaryFilename,
-  secondaryOriginalFilename,
   originalFilename,
-  batchId,
   storagePath,
   uploaderName,
   uploaderEmail,
@@ -308,13 +302,11 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
   qualityQueuedDateLabel,
   qualityQueuedTimeLabel,
   isSelected,
-  isCopied,
   isDownloading,
   isDeleteDisabled,
   isStatusMenuOpen,
   measureRowRef,
   onToggleSelect,
-  onCopyBatchId,
   onOpenStatusMenu,
   onDownload,
   onSendToQualityCheck,
@@ -358,52 +350,24 @@ const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTableRow({
           />
         </td>
       )}
-      {/* Archive / Filename & Batch */}
+      {/* Archive / Filename */}
       <td className="py-3 px-2 xl:px-2.5">
-        <div className="flex items-start space-x-2">
-          <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 mt-0.5 border border-zinc-200">
+        <div className="flex items-center space-x-2 min-w-0">
+          <div className="hidden 2xl:flex p-1.5 rounded bg-zinc-100 text-black shrink-0 border border-zinc-200">
             <FileArchive className="w-3.5 h-3.5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {!canManageTraining && (
               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-300 shrink-0 whitespace-nowrap">
                 #{serialNumber}
               </span>
-              <span
-                className="font-semibold text-black font-mono truncate max-w-[110px] xl:max-w-[144px]"
-                title={secondaryOriginalFilename ? `${primaryFilename} (Original: ${secondaryOriginalFilename})` : primaryFilename}
-              >
-                {primaryFilename}
-              </span>
-            </div>
-            {secondaryOriginalFilename && (
-              <div
-                className="text-[10px] font-mono text-zinc-500 truncate max-w-[155px] xl:max-w-[190px] mt-0.5"
-                title={`Original upload filename: ${secondaryOriginalFilename}`}
-              >
-                orig: {secondaryOriginalFilename}
-              </div>
             )}
-            <div className="flex items-center space-x-1.5 mt-0.5">
-              <span
-                className="text-[10px] font-mono text-zinc-500 truncate max-w-[96px]"
-                title={batchId}
-              >
-                id: {batchId.slice(0, 8)}...
-              </span>
-              <button
-                type="button"
-                onClick={() => onCopyBatchId(batchId, `batch-${id}`)}
-                className="text-zinc-400 hover:text-black"
-                title="Copy batch ID"
-              >
-                {isCopied ? (
-                  <Check className="w-3 h-3 text-black" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
-              </button>
-            </div>
+            <span
+              className="font-semibold text-black font-mono truncate max-w-[160px] xl:max-w-[200px]"
+              title={primaryFilename}
+            >
+              {primaryFilename}
+            </span>
           </div>
         </div>
       </td>
@@ -817,7 +781,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadAllProgress, setDownloadAllProgress] = useState<{ done: number; total: number } | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
@@ -886,7 +849,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const deleteAbortRef = useRef<AbortController | null>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const scrollRafRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedCacheKeyRef = useRef<string | null>(
     initialCacheRef.current?.snapshot ? initialCacheRef.current.key : null
   );
@@ -907,7 +869,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(500);
-  const [measuredRowHeight, setMeasuredRowHeight] = useState<number>(isAdmin ? 75 : 58);
+  const [measuredRowHeight, setMeasuredRowHeight] = useState<number>(58);
 
   useEffect(() => {
     return () => {
@@ -915,9 +877,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       deleteAbortRef.current?.abort();
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
-      }
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
@@ -1816,13 +1775,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     [canManageTraining, fetchUploads]
   );
 
-  const handleCopy = useCallback((text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
-  }, []);
-
   const uniqueDatasets = useMemo(() => {
     const merged = new Set(oversightSummary.datasets);
     for (const u of uploads) {
@@ -1876,7 +1828,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       {
         displaySerial: number;
         primaryFilename: string;
-        secondaryOriginalFilename: string | null;
         uploaderName: string;
         uploaderAvatarUrl: string | null;
         formattedSize: string;
@@ -1913,7 +1864,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       map.set(item.id, {
         displaySerial: archiveDisplay.displaySerial,
         primaryFilename: archiveDisplay.primaryFilename,
-        secondaryOriginalFilename: archiveDisplay.secondaryOriginalFilename,
         uploaderName,
         uploaderAvatarUrl,
         formattedSize: formatBytes(item.file_size_bytes),
@@ -4451,9 +4401,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       serialNumber={display?.displaySerial ?? serialById.get(upload.id) ?? 1}
                       corpusSeq={upload.corpus_seq ?? null}
                       primaryFilename={display?.primaryFilename ?? upload.original_filename}
-                      secondaryOriginalFilename={display?.secondaryOriginalFilename ?? null}
                       originalFilename={upload.original_filename}
-                      batchId={upload.batch_id}
                       storagePath={upload.storage_path}
                       uploaderName={
                         display?.uploaderName || `User ${upload.uploaded_by.slice(0, 8)}`
@@ -4482,13 +4430,11 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       qualityQueuedDateLabel={display?.qualityQueuedDateLabel ?? null}
                       qualityQueuedTimeLabel={display?.qualityQueuedTimeLabel ?? null}
                       isSelected={selectedIds.has(upload.id)}
-                      isCopied={copiedId === `batch-${upload.id}`}
                       isDownloading={downloadingId === upload.id}
                       isDeleteDisabled={Boolean(deleteProgress)}
                       isStatusMenuOpen={openRowStatusMenu?.uploadId === upload.id}
                       measureRowRef={idx === 0 ? measureRowRef : undefined}
                       onToggleSelect={handleToggleRowSelection}
-                      onCopyBatchId={handleCopy}
                       onOpenStatusMenu={handleOpenRowStatusMenu}
                       onDownload={handleDownloadRow}
                       onSendToQualityCheck={handleSendSingleToQualityCheck}
