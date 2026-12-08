@@ -12,6 +12,7 @@ import {
   normalizeDisplayName,
   prepareAvatarUploadBlob,
 } from '../lib/profileHelpers';
+import { primeAvatarCacheFromBlob, warmAvatarCache } from '../lib/avatarCache';
 import { clearUploadsSnapshots } from '../lib/uploadsCache';
 import type { UserProfile, UserRole } from '../types/database';
 
@@ -139,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isExplicitSignOutRef = useRef(false);
   const activeUserIdRef = useRef<string | null>(null);
   const profileRef = useRef<UserProfile | null>(null);
+  const inFlightProfileFetchRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   const updateProfileState = (nextProfile: UserProfile | null) => {
     profileRef.current = nextProfile;
@@ -160,17 +162,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSession(nextSession);
     setUser(sessionUser);
 
+    const metaAvatarUrl =
+      typeof sessionUser.user_metadata?.avatar_url === 'string' &&
+      sessionUser.user_metadata.avatar_url.trim()
+        ? sessionUser.user_metadata.avatar_url.trim()
+        : null;
+
     if (profileRef.current && profileRef.current.id === sessionUser.id) {
+      if (profileRef.current.avatar_url || metaAvatarUrl) {
+        void warmAvatarCache(profileRef.current.avatar_url || metaAvatarUrl);
+      }
       setIsProfileLoading(false);
       return true;
     }
 
     const cached = readCachedProfile(sessionUser);
     if (cached) {
+      if (cached.avatar_url || metaAvatarUrl) {
+        void warmAvatarCache(cached.avatar_url || metaAvatarUrl);
+      }
       updateProfileState(cached);
       setIsProfileLoading(false);
       return true;
     } else {
+      if (metaAvatarUrl) {
+        void warmAvatarCache(metaAvatarUrl);
+      }
       updateProfileState(null);
       setIsProfileLoading(true);
       return false;
@@ -179,65 +196,105 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Always fetch public.profiles (id, full_name, avatar_url, role) as the single source of truth
   const fetchProfileSafely = async (currentUser: User) => {
-    try {
-      const { data, error } = await withTimeout(
-        supabase
-          .from('profiles')
-          .select('id, full_name, avatar_url, role')
-          .eq('id', currentUser.id)
-          .single(),
-        6000,
-        'Profile sync timed out'
-      );
+    if (inFlightProfileFetchRef.current?.userId === currentUser.id) {
+      return inFlightProfileFetchRef.current.promise;
+    }
 
-      if (error) {
-        console.error('Profile fetch error:', error);
+    const run = (async () => {
+      try {
+        let data: unknown = null;
+        let lastError: unknown = null;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await withTimeout(
+              supabase
+                .from('profiles')
+                .select('id, full_name, avatar_url, role')
+                .eq('id', currentUser.id)
+                .single(),
+              6000,
+              'Profile sync timed out'
+            );
+            if (!res.error && res.data) {
+              data = res.data;
+              lastError = null;
+              break;
+            }
+            lastError = res.error;
+          } catch (attemptErr) {
+            lastError = attemptErr;
+          }
+          if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 350));
+          }
+        }
+
+        if (lastError) {
+          console.error('Profile fetch error:', lastError);
+          if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
+            updateProfileState(createFallbackProfile(currentUser));
+          }
+          return;
+        }
+
+        if (data && isMounted.current) {
+          const row = data as {
+            id: string;
+            full_name?: string | null;
+            avatar_url?: string | null;
+            role?: string | null;
+          };
+          const normalizedRole = normalizeRole(row.role);
+          const resolvedName =
+            row.full_name ||
+            currentUser.user_metadata?.full_name ||
+            currentUser.email?.split('@')[0] ||
+            'Contributor';
+          const dbAvatarUrl =
+            typeof row.avatar_url === 'string' && row.avatar_url.trim()
+              ? row.avatar_url.trim()
+              : null;
+          const metaAvatarUrl =
+            typeof currentUser.user_metadata?.avatar_url === 'string' &&
+            currentUser.user_metadata.avatar_url.trim()
+              ? currentUser.user_metadata.avatar_url.trim()
+              : null;
+          const resolvedAvatarUrl = dbAvatarUrl ?? metaAvatarUrl;
+
+          if (resolvedAvatarUrl) {
+            void warmAvatarCache(resolvedAvatarUrl);
+          }
+
+          writeCachedProfile(currentUser.id, resolvedName, normalizedRole, resolvedAvatarUrl);
+          updateProfileState({
+            id: row.id || currentUser.id,
+            email: currentUser.email || null,
+            full_name: resolvedName,
+            avatar_url: resolvedAvatarUrl,
+            role: normalizedRole,
+            created_at: currentUser.created_at,
+          });
+        } else if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
+          updateProfileState(createFallbackProfile(currentUser));
+        }
+      } catch (err) {
+        console.error('Profile fetch error:', err);
         if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
           updateProfileState(createFallbackProfile(currentUser));
         }
-        return;
+      } finally {
+        if (inFlightProfileFetchRef.current?.userId === currentUser.id) {
+          inFlightProfileFetchRef.current = null;
+        }
+        if (isMounted.current) {
+          setIsProfileLoading(false);
+        }
       }
+    })();
 
-      if (data && isMounted.current) {
-        const row = data as {
-          id: string;
-          full_name?: string | null;
-          avatar_url?: string | null;
-          role?: string | null;
-        };
-        const normalizedRole = normalizeRole(row.role);
-        const resolvedName =
-          row.full_name ||
-          currentUser.user_metadata?.full_name ||
-          currentUser.email?.split('@')[0] ||
-          'Contributor';
-        const resolvedAvatarUrl =
-          typeof row.avatar_url === 'string' && row.avatar_url.trim()
-            ? row.avatar_url.trim()
-            : null;
-
-        writeCachedProfile(currentUser.id, resolvedName, normalizedRole, resolvedAvatarUrl);
-        updateProfileState({
-          id: row.id || currentUser.id,
-          email: currentUser.email || null,
-          full_name: resolvedName,
-          avatar_url: resolvedAvatarUrl,
-          role: normalizedRole,
-          created_at: currentUser.created_at,
-        });
-      } else if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
-        updateProfileState(createFallbackProfile(currentUser));
-      }
-    } catch (err) {
-      console.error('Profile fetch error:', err);
-      if (isMounted.current && (!profileRef.current || profileRef.current.id !== currentUser.id)) {
-        updateProfileState(createFallbackProfile(currentUser));
-      }
-    } finally {
-      if (isMounted.current) {
-        setIsProfileLoading(false);
-      }
-    }
+    inFlightProfileFetchRef.current = { userId: currentUser.id, promise: run };
+    return run;
   };
 
   useEffect(() => {
@@ -563,7 +620,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .from(AVATAR_BUCKET_NAME)
           .upload(storagePath, prepared.blob, {
             contentType: prepared.mimeType,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           });
         if (uploadErr) {
@@ -574,16 +631,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .from(AVATAR_BUCKET_NAME)
           .getPublicUrl(storagePath);
         nextAvatarUrl = pub.publicUrl;
+        await primeAvatarCacheFromBlob(nextAvatarUrl, prepared.blob);
       }
 
       const nowIso = new Date().toISOString();
+      // Only mutate avatar_url in DB when the user explicitly uploads or removes a photo
+      // so name-only or future profile updates can never accidentally clear an existing avatar.
+      const updatePayload: {
+        full_name: string;
+        updated_at: string;
+        avatar_url?: string | null;
+      } = {
+        full_name: nameCheck.value,
+        updated_at: nowIso,
+      };
+      if (avatarFile || removeAvatar) {
+        updatePayload.avatar_url = nextAvatarUrl;
+      }
+
       const { data: updatedRow, error: updateErr } = await supabase
         .from('profiles')
-        .update({
-          full_name: nameCheck.value,
-          avatar_url: nextAvatarUrl,
-          updated_at: nowIso,
-        })
+        .update(updatePayload)
         .eq('id', user.id)
         .select('id, full_name, avatar_url, role')
         .single();
@@ -630,15 +698,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         void supabase.storage.from(AVATAR_BUCKET_NAME).remove([previousAvatarPath]).catch(() => {});
       }
 
-      // Sync Auth metadata quietly so fallback names/avatars match across sessions
-      void supabase.auth
-        .updateUser({
+      // Sync Auth metadata reliably so fallback names/avatars persist across logins & schema updates
+      await withTimeout(
+        supabase.auth.updateUser({
           data: {
             full_name: savedName,
             avatar_url: savedAvatar,
           },
-        })
-        .catch(() => {});
+        }),
+        4000,
+        'Auth metadata sync timed out'
+      ).catch(() => {});
 
       return { error: null };
     } catch (err) {

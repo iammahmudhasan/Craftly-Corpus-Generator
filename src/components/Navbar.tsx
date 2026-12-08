@@ -17,8 +17,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { user, profile, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
 
   const isResolvingProfile = isProfileLoading && !profile;
-  const displayName = profile?.full_name || user?.email?.split('@')[0] || 'Member';
+  const displayName =
+    profile?.full_name ||
+    (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
+      ? user.user_metadata.full_name.trim()
+      : null) ||
+    user?.email?.split('@')[0] ||
+    'Member';
   const displayEmail = user?.email || profile?.email || '';
+  const displayAvatarUrl =
+    profile?.avatar_url ??
+    (typeof user?.user_metadata?.avatar_url === 'string' && user.user_metadata.avatar_url.trim()
+      ? user.user_metadata.avatar_url.trim()
+      : null);
   const isAdmin = !isResolvingProfile && String(profile?.role || '').trim().toLowerCase() === 'admin';
 
   return (
@@ -65,8 +76,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center gap-2.5 min-w-0 px-1.5 py-1">
                 <UserAvatar
                   name={displayName}
-                  avatarUrl={profile?.avatar_url}
+                  avatarUrl={displayAvatarUrl}
                   size="sm"
+                  priority
                   className="ring-1 ring-black/5"
                 />
 

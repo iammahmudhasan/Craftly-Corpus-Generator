@@ -38,10 +38,9 @@ import {
   writeUploadsSnapshot,
   type UploadsCacheScope,
 } from '../lib/uploadsCache';
-import {
-  buildAuditAgentPrompt,
-  buildTrainingGuideSnippets,
-} from '../lib/agentGuides';
+import { buildAuditAgentPrompt, buildTrainingGuideSnippets } from '../lib/agentGuides';
+import { warmAvatarCacheList } from '../lib/avatarCache';
+import { fetchWithNetworkRetry } from '../lib/networkRetry';
 import { UserAvatar } from './UserAvatar';
 import type {
   AuditReferenceArchive,
@@ -1071,15 +1070,41 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
     if (!accessToken) return null;
 
-    const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=contributors`, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
+    const url = `${supabaseUrl}/functions/v1/corpus-upload?action=contributors`;
+    let res = await fetchWithNetworkRetry(
+      url,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
       },
-    });
+      { retries: 2, retryDelaysMs: [300, 900], timeoutMs: 10000 }
+    );
+
+    if (res.status === 401) {
+      const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({
+        data: { session: null },
+      }));
+      const freshToken = refreshed?.session?.access_token ?? null;
+      if (freshToken && freshToken !== accessToken) {
+        res = await fetchWithNetworkRetry(
+          url,
+          {
+            headers: {
+              Authorization: `Bearer ${freshToken}`,
+            },
+          },
+          { retries: 1, retryDelaysMs: [350], timeoutMs: 10000 }
+        );
+      }
+    }
+
     if (!res.ok) return null;
 
     const payload = (await res.json()) as { contributors?: ContributorSummary[] };
-    return Array.isArray(payload.contributors) ? payload.contributors : [];
+    const list = Array.isArray(payload.contributors) ? payload.contributors : [];
+    warmAvatarCacheList(list.map((c) => c.avatar_url));
+    return list;
   }, []);
 
   // Immediately mirror local profile updates (name / avatar) into contributor picker and rows

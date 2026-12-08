@@ -298,6 +298,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 name={fullName || user.email}
                 avatarUrl={displayedAvatarUrl}
                 size="xl"
+                priority
                 className="border-zinc-300"
               />
               <button

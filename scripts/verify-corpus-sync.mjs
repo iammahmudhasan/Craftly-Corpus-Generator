@@ -3897,6 +3897,26 @@ async function runTests() {
     assert.equal(uploadsTableLatestSrc.includes('avatarUrl={selectedContributor.avatar_url}'), true);
     assert.equal(uploadsTableLatestSrc.includes('refreshContributorsDirectory'), true);
 
+    const avatarCacheSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/avatarCache.ts'),
+      'utf8'
+    );
+    const userAvatarSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/UserAvatar.tsx'),
+      'utf8'
+    );
+    const durableMigrationSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261208130000_durable_profile_avatars_and_self_heal.sql'),
+      'utf8'
+    );
+    assert.equal(avatarCacheSrc.includes('getInstantAvatarSrc'), true);
+    assert.equal(avatarCacheSrc.includes('primeAvatarCacheFromBlob'), true);
+    assert.equal(userAvatarSrc.includes('RETRY_DELAYS_MS'), true);
+    assert.equal(userAvatarSrc.includes("loading: 'eager'"), true);
+    assert.equal(authContextLatestSrc2.includes('if (avatarFile || removeAvatar)'), true);
+    assert.equal(durableMigrationSrc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles'), true);
+    assert.equal(schemaLatestSrc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles'), true);
+
     // Interactive Crop, Rotation, Zoom & Filter transform math checks
     assert.equal(profileMod.normalizeRotationDeg(-90), 270);
     assert.equal(profileMod.normalizeRotationDeg(450), 90);

@@ -104,17 +104,19 @@ CREATE POLICY "Users can insert own contributor profile"
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role)
+  INSERT INTO public.profiles (id, email, full_name, avatar_url, role)
   VALUES (
     NEW.id,
     NEW.email,
     COALESCE(NULLIF(trim(NEW.raw_user_meta_data->>'full_name'), ''), split_part(NEW.email, '@', 1)),
+    NULLIF(trim(NEW.raw_user_meta_data->>'avatar_url'), ''),
     'contributor'
   )
   ON CONFLICT (id) DO UPDATE
   SET 
     email = COALESCE(EXCLUDED.email, public.profiles.email),
     full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
+    avatar_url = COALESCE(NULLIF(trim(public.profiles.avatar_url), ''), NULLIF(trim(EXCLUDED.avatar_url), '')),
     role = public.profiles.role,
     updated_at = now();
   RETURN NEW;
@@ -361,6 +363,21 @@ BEGIN
       GREATEST((SELECT COALESCE(MAX(corpus_seq), 1) FROM public.corpus_uploads), 1),
       EXISTS (SELECT 1 FROM public.corpus_uploads WHERE corpus_seq IS NOT NULL)
     );
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'profiles'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
   END IF;
 END $$;
 
@@ -736,6 +753,21 @@ BEGIN
       AND tablename = 'corpus_uploads'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_uploads;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'profiles'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
   END IF;
 END $$;
 
@@ -3133,5 +3165,20 @@ BEGIN
           OR (select private.is_current_user_admin())
         )
       );
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'profiles'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
   END IF;
 END $$;
