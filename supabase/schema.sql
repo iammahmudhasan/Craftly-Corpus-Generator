@@ -3389,8 +3389,8 @@ BEGIN
       WHEN v_has_drift THEN 'stale'
       ELSE index_status
     END,
-    unindexed_archives = CASE WHEN v_has_drift THEN v_unindexed_batches ELSE unindexed_archives END,
-    removed_archives = CASE WHEN v_has_drift THEN v_removed_batches ELSE removed_archives END,
+    unindexed_archives = CASE WHEN v_has_drift THEN to_jsonb(v_unindexed_batches) ELSE unindexed_archives END,
+    removed_archives = CASE WHEN v_has_drift THEN to_jsonb(v_removed_batches) ELSE removed_archives END,
     audit_summary = jsonb_build_object(
       'storage_objects_count', v_storage_count,
       'db_total_uploads', v_total_uploads,

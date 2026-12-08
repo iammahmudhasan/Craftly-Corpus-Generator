@@ -439,8 +439,12 @@ export async function runApiHealthCheck({
       alignDryRun.network_error ||
       (alignSupported
         ? {
-            pending_count: alignDryRun.json?.pending_count ?? 0,
-            has_more: Boolean(alignDryRun.json?.has_more),
+            total_published: alignDryRun.json?.total_published ?? null,
+            total_non_canonical_before: alignDryRun.json?.total_non_canonical_before ?? null,
+            remaining_non_canonical:
+              alignDryRun.json?.remaining_non_canonical ?? alignDryRun.json?.pending_count ?? 0,
+            sample_checked: alignDryRun.json?.processed ?? 0,
+            done: Boolean(alignDryRun.json?.done),
           }
         : alignDryRun.json?.error || alignDryRun.json?.code || `HTTP ${alignDryRun.status}`),
   });

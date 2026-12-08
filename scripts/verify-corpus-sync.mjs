@@ -4359,9 +4359,18 @@ async function runTests() {
         return new Response(JSON.stringify({ contributors: [{ id: 'u1' }] }), { status: 200 });
       }
       if (u.includes('/corpus-upload?action=align_serial_storage')) {
-        return new Response(JSON.stringify({ dry_run: true, pending_count: 0, has_more: false }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            dry_run: true,
+            total_published: 5,
+            total_non_canonical_before: 0,
+            processed: 0,
+            remaining_non_canonical: 0,
+            done: true,
+          }),
+          { status: 200 }
+        );
       }
       return new Response(JSON.stringify({ error: 'Unhandled mock URL' }), { status: 404 });
     };
