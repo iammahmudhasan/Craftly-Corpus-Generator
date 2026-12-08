@@ -69,3 +69,62 @@ export function resolveAuthScreenMode(params: {
   if (params.isPasswordRecovery) return 'update_password';
   return params.requestedMode;
 }
+
+export const LEAKED_PASSWORD_ERROR_MESSAGE =
+  'This password has appeared in a known public data breach. Please choose a stronger, unique password.';
+
+/**
+ * Privacy-preserving k-anonymity check against HaveIBeenPwned Pwned Passwords.
+ * Only sends the first 5 hex characters of the SHA-1 digest; fails open on network timeout.
+ */
+export async function checkLeakedPasswordHibp(
+  password: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+): Promise<{ leaked: boolean; checked: boolean; count: number }> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (!password || typeof fetchImpl !== 'function' || !globalThis.crypto?.subtle) {
+    return { leaked: false, checked: false, count: 0 };
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = Math.max(200, options.timeoutMs ?? 2500);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const encoded = new TextEncoder().encode(password);
+    const digestBuf = await globalThis.crypto.subtle.digest('SHA-1', encoded);
+    const hex = Array.from(new Uint8Array(digestBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase();
+    const prefix = hex.slice(0, 5);
+    const suffix = hex.slice(5);
+
+    const res = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      method: 'GET',
+      headers: { 'Add-Padding': 'true' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { leaked: false, checked: false, count: 0 };
+    }
+
+    const body = await res.text();
+    for (const rawLine of body.split(/\r?\n/)) {
+      const colonIdx = rawLine.indexOf(':');
+      if (colonIdx <= 0) continue;
+      const lineSuffix = rawLine.slice(0, colonIdx).trim().toUpperCase();
+      if (lineSuffix === suffix) {
+        const count = Number(rawLine.slice(colonIdx + 1).trim()) || 1;
+        if (count > 0) {
+          return { leaked: true, checked: true, count };
+        }
+      }
+    }
+    return { leaked: false, checked: true, count: 0 };
+  } catch {
+    return { leaked: false, checked: false, count: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
+  checkLeakedPasswordHibp,
+  LEAKED_PASSWORD_ERROR_MESSAGE,
   resolveAuthScreenMode,
   validateNewPasswordPair,
 } from '../lib/authHelpers';
@@ -76,6 +78,11 @@ export const AuthScreen: React.FC = () => {
 
       setLoading(true);
       try {
+        const breachCheck = await checkLeakedPasswordHibp(password);
+        if (breachCheck.leaked) {
+          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
+          return;
+        }
         const { error } = await completePasswordReset(password);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Failed to update password. Please request a new reset link.'));
@@ -132,6 +139,11 @@ export const AuthScreen: React.FC = () => {
 
     try {
       if (isSignUp) {
+        const breachCheck = await checkLeakedPasswordHibp(password);
+        if (breachCheck.leaked) {
+          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
+          return;
+        }
         const { error, user } = await signUp(email.trim(), password, fullName.trim());
         if (error) {
           setErrorMessage(formatAuthError(error, 'Failed to create account.'));

@@ -4585,6 +4585,44 @@ async function runTests() {
       'utf8'
     );
     assert.equal(auditReadySql.includes("ELSE 'ready'"), true);
+
+    // -------------------------------------------------------------------------
+    // 27. K-Anonymity Leaked Password Check (HIBP) Verification
+    // -------------------------------------------------------------------------
+    const hibpRequests = [];
+    const hibpSafeSha1 = crypto.createHash('sha1').update('P@ssw0rd123').digest('hex').toUpperCase();
+    const hibpPrefix = hibpSafeSha1.slice(0, 5);
+    const hibpSuffix = hibpSafeSha1.slice(5);
+    const mockHibpFetch = async (url) => {
+      hibpRequests.push(String(url));
+      if (String(url).endsWith(`/range/${hibpPrefix}`)) {
+        return new Response(`00000000000000000000000000000000000:0\n${hibpSuffix}:42\n`, { status: 200 });
+      }
+      return new Response('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:0\n', { status: 200 });
+    };
+
+    const breachedCheck = await authHelpers.checkLeakedPasswordHibp('P@ssw0rd123', {
+      fetchImpl: mockHibpFetch,
+    });
+    assert.equal(breachedCheck.leaked, true);
+    assert.equal(breachedCheck.checked, true);
+    assert.equal(breachedCheck.count, 42);
+    assert.equal(hibpRequests[0], `https://api.pwnedpasswords.com/range/${hibpPrefix}`);
+    assert.equal(hibpRequests[0].includes('P@ssw0rd123'), false);
+
+    const uniqueCheck = await authHelpers.checkLeakedPasswordHibp('Craftly-Unique-99421!', {
+      fetchImpl: mockHibpFetch,
+    });
+    assert.equal(uniqueCheck.leaked, false);
+    assert.equal(uniqueCheck.checked, true);
+
+    const offlineFailOpen = await authHelpers.checkLeakedPasswordHibp('Craftly-Offline-Check!', {
+      fetchImpl: async () => {
+        throw new Error('Network unreachable');
+      },
+    });
+    assert.equal(offlineFailOpen.leaked, false);
+    assert.equal(offlineFailOpen.checked, false);
     const latestUploadFnSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
       'utf8'
@@ -4632,6 +4670,7 @@ async function runTests() {
           gapless_serial_compaction_verified: true,
           api_health_check_and_env_masking_verified: true,
           auto_rename_and_maintenance_runner_verified: true,
+          leaked_password_hibp_check_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
