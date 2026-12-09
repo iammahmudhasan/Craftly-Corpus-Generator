@@ -822,6 +822,138 @@ async function listContributorsSummary(
   });
 }
 
+async function listPublicLeaderboardEntries(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any
+) {
+  // Primary path: read trigger-maintained leaderboard stats table if present
+  const { data: tableRows, error: tableErr } = await supabaseAdmin
+    .from('corpus_leaderboard_stats')
+    .select(
+      'user_id, display_name, avatar_url, position_title, active_count, training_count, completed_count, qc_passed_count, total_size_bytes, last_upload_at, updated_at'
+    )
+    .gt('active_count', 0)
+    .order('active_count', { ascending: false })
+    .order('completed_count', { ascending: false })
+    .order('total_size_bytes', { ascending: false });
+
+  if (!tableErr && Array.isArray(tableRows)) {
+    return tableRows;
+  }
+
+  // Fallback path (before SQL migration is applied): aggregate counts + profile metadata without email PII
+  const [profilesRes, rpcRes] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title'),
+    supabaseAdmin.rpc('get_corpus_contributor_stats'),
+  ]);
+
+  const profileById = new Map<
+    string,
+    { full_name: string | null; avatar_url: string | null; position_title: string | null }
+  >();
+  for (const p of (profilesRes.data ?? []) as {
+    id: string;
+    full_name?: string | null;
+    avatar_url?: string | null;
+    position_title?: string | null;
+  }[]) {
+    profileById.set(p.id, {
+      full_name: p.full_name ?? null,
+      avatar_url: p.avatar_url ?? null,
+      position_title: p.position_title ?? null,
+    });
+  }
+
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    return (rpcRes.data as {
+      uploaded_by?: string | null;
+      upload_count?: number | string | null;
+      total_size_bytes?: number | string | null;
+    }[])
+      .filter((r) => Boolean(r.uploaded_by) && Number(r.upload_count || 0) > 0)
+      .map((r) => {
+        const uid = String(r.uploaded_by);
+        const prof = profileById.get(uid);
+        return {
+          user_id: uid,
+          display_name: prof?.full_name?.trim() || 'Contributor',
+          avatar_url: prof?.avatar_url ?? null,
+          position_title: prof?.position_title?.trim() || 'Contributor',
+          active_count: Number(r.upload_count || 0),
+          training_count: 0,
+          completed_count: 0,
+          qc_passed_count: 0,
+          total_size_bytes: Number(r.total_size_bytes || 0),
+          last_upload_at: null,
+          updated_at: new Date().toISOString(),
+        };
+      });
+  }
+
+  const uploadRows = await fetchAllRows<{
+    uploaded_by: string | null;
+    file_size_bytes: number | null;
+    status: string | null;
+    training_status: string | null;
+    quality_status: string | null;
+    created_at: string | null;
+  }>((from, to) =>
+    supabaseAdmin
+      .from('corpus_uploads')
+      .select('uploaded_by, file_size_bytes, status, training_status, quality_status, created_at')
+      .eq('is_trashed', false)
+      .neq('status', 'failed')
+      .range(from, to)
+  );
+
+  const byUser = new Map<
+    string,
+    {
+      active_count: number;
+      training_count: number;
+      completed_count: number;
+      qc_passed_count: number;
+      total_size_bytes: number;
+      last_upload_at: string | null;
+    }
+  >();
+
+  for (const row of uploadRows) {
+    if (!row.uploaded_by) continue;
+    const prev = byUser.get(row.uploaded_by) ?? {
+      active_count: 0,
+      training_count: 0,
+      completed_count: 0,
+      qc_passed_count: 0,
+      total_size_bytes: 0,
+      last_upload_at: null,
+    };
+    prev.active_count += 1;
+    if (row.training_status === 'in_training') prev.training_count += 1;
+    if (row.training_status === 'completed' || row.status === 'completed') prev.completed_count += 1;
+    if (row.quality_status === 'quality_passed') prev.qc_passed_count += 1;
+    prev.total_size_bytes += Number(row.file_size_bytes || 0);
+    if (row.created_at && (!prev.last_upload_at || row.created_at > prev.last_upload_at)) {
+      prev.last_upload_at = row.created_at;
+    }
+    byUser.set(row.uploaded_by, prev);
+  }
+
+  return Array.from(byUser.entries())
+    .map(([uid, stats]) => {
+      const prof = profileById.get(uid);
+      return {
+        user_id: uid,
+        display_name: prof?.full_name?.trim() || 'Contributor',
+        avatar_url: prof?.avatar_url ?? null,
+        position_title: prof?.position_title?.trim() || 'Contributor',
+        ...stats,
+        updated_at: new Date().toISOString(),
+      };
+    })
+    .sort((a, b) => b.active_count - a.active_count || b.total_size_bytes - a.total_size_bytes);
+}
+
 function createSupabaseTrashAdapter(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
@@ -1315,6 +1447,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const contributors = await listContributorsSummary(supabaseAdmin);
       return jsonResponse({ contributors });
+    }
+
+    // -------------------------------------------------------------------------
+    // GET /functions/v1/corpus-upload?action=leaderboard -> Live corpus leaderboard (all authenticated users)
+    // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action === 'leaderboard') {
+      const entries = await listPublicLeaderboardEntries(supabaseAdmin);
+      return jsonResponse({ entries });
     }
 
     // -------------------------------------------------------------------------

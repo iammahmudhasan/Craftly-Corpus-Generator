@@ -5584,6 +5584,125 @@ async function runTests() {
       );
     }
 
+    // -------------------------------------------------------------------------
+    // 38. Live Corpus Generation Leaderboard (Visible to Admin & Contributor)
+    // -------------------------------------------------------------------------
+    const leaderboardBundle = path.join(tempRoot, 'workspaceLeaderboard.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/workspaceLeaderboard.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: leaderboardBundle,
+    });
+    const leaderboardMod = await import(pathToFileURL(leaderboardBundle).href);
+
+    const rankedInitial = leaderboardMod.rankLeaderboardEntries(
+      [
+        {
+          user_id: 'u-b',
+          display_name: 'Nadia Islam',
+          position_title: 'Contributor',
+          active_count: 120,
+          completed_count: 80,
+          total_size_bytes: 2 * 1024 * 1024,
+          last_upload_at: '2026-12-09T03:00:00.000Z',
+        },
+        {
+          user_id: 'u-a',
+          display_name: 'Mahmud Hasan',
+          position_title: 'Interim CEO',
+          active_count: 280,
+          completed_count: 200,
+          total_size_bytes: 5 * 1024 * 1024,
+          last_upload_at: '2026-12-09T04:00:00.000Z',
+        },
+        {
+          user_id: 'u-zero',
+          display_name: 'Inactive Account',
+          active_count: 0,
+          completed_count: 0,
+          total_size_bytes: 0,
+          last_upload_at: null,
+        },
+      ],
+      'u-b'
+    );
+
+    assert.equal(rankedInitial.contributorCount, 2);
+    assert.equal(rankedInitial.totalArchives, 400);
+    assert.equal(rankedInitial.topEntry?.user_id, 'u-a');
+    assert.equal(rankedInitial.topEntry?.rank, 1);
+    assert.equal(rankedInitial.topEntry?.barPct, 100);
+    assert.equal(rankedInitial.currentUserEntry?.user_id, 'u-b');
+    assert.equal(rankedInitial.currentUserEntry?.rank, 2);
+    assert.equal(rankedInitial.currentUserEntry?.sharePct, 30);
+    assert.equal(rankedInitial.currentUserEntry?.isCurrentUser, true);
+    assert.equal(leaderboardMod.formatLeaderboardBytes(5 * 1024 * 1024), '5.00 MB');
+
+    const afterLiveIncrement = leaderboardMod.applyLeaderboardRealtimeEvent(rankedInitial.entries, {
+      eventType: 'UPDATE',
+      newRow: {
+        user_id: 'u-b',
+        display_name: 'Nadia Islam',
+        position_title: 'Contributor',
+        active_count: 320,
+        completed_count: 100,
+        total_size_bytes: 6 * 1024 * 1024,
+      },
+    });
+    const rerankedAfterUpdate = leaderboardMod.rankLeaderboardEntries(afterLiveIncrement, 'u-b');
+    assert.equal(rerankedAfterUpdate.totalArchives, 600);
+    assert.equal(rerankedAfterUpdate.topEntry?.user_id, 'u-b');
+    assert.equal(rerankedAfterUpdate.currentUserEntry?.rank, 1);
+
+    const afterDeleteRow = leaderboardMod.applyLeaderboardRealtimeEvent(afterLiveIncrement, {
+      eventType: 'DELETE',
+      oldRow: { user_id: 'u-a' },
+    });
+    assert.equal(afterDeleteRow.length, 1);
+    assert.equal(afterDeleteRow[0].user_id, 'u-b');
+
+    const leaderboardCardSrc = fs.readFileSync(
+      path.resolve('src/components/CorpusLeaderboardCard.tsx'),
+      'utf8'
+    );
+    assert.equal(leaderboardCardSrc.includes('Live Corpus Leaderboard'), true);
+    assert.equal(leaderboardCardSrc.includes('Total Corpus Generated'), true);
+    assert.equal(leaderboardCardSrc.includes('corpus_leaderboard_stats'), true);
+    assert.equal(leaderboardCardSrc.includes('action=leaderboard'), true);
+    for (const bannedToken of ['bg-gradient-', 'indigo-', 'purple-', 'pink-']) {
+      assert.equal(leaderboardCardSrc.includes(bannedToken), false);
+    }
+
+    const appTrainingSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const leaderboardMountIdx = appTrainingSrc.indexOf('<CorpusLeaderboardCard');
+    const adminCliMountIdx = appTrainingSrc.indexOf('<CliAccessCard');
+    assert.equal(leaderboardMountIdx > 0, true);
+    assert.equal(adminCliMountIdx > leaderboardMountIdx, true);
+
+    const edgeFnLeaderboardSrc = fs.readFileSync(
+      path.resolve('supabase/functions/corpus-upload/index.ts'),
+      'utf8'
+    );
+    assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);
+    assert.equal(edgeFnLeaderboardSrc.includes('listPublicLeaderboardEntries'), true);
+
+    const leaderboardMigrationSrc = fs.readFileSync(
+      path.resolve('supabase/migrations/20261209090000_corpus_live_leaderboard.sql'),
+      'utf8'
+    );
+    for (const lbSqlDoc of [workSchemaSrc, leaderboardMigrationSrc]) {
+      assert.equal(lbSqlDoc.includes('public.corpus_leaderboard_stats'), true);
+      assert.equal(lbSqlDoc.includes('public.get_corpus_leaderboard'), true);
+      assert.equal(lbSqlDoc.includes('trg_corpus_uploads_leaderboard_ins'), true);
+      assert.equal(lbSqlDoc.includes('Authenticated users read live corpus leaderboard'), true);
+      assert.equal(
+        lbSqlDoc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_leaderboard_stats'),
+        true
+      );
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -5633,6 +5752,7 @@ async function runTests() {
           account_profile_and_credentials_verified: true,
           work_actions_records_and_home_sync_verified: true,
           hierarchical_unit_chat_verified: true,
+          live_corpus_leaderboard_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

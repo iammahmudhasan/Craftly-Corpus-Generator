@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
+import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
@@ -363,6 +364,15 @@ export const App: React.FC = () => {
                 <section aria-label="Corpus Upload History">
                   <UploadsTable
                     adminFilterMineOnly={adminViewMode === 'mine'}
+                    refreshTrigger={refreshKey}
+                  />
+                </section>
+
+                <section aria-label="Live Corpus Leaderboard">
+                  <CorpusLeaderboardCard
+                    isAdmin={isAdmin}
+                    currentUserId={user?.id ?? null}
+                    currentUserName={displayName}
                     refreshTrigger={refreshKey}
                   />
                 </section>
