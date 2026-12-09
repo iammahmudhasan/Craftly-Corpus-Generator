@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Award, RefreshCw, Search, Trophy } from 'lucide-react';
+import { Award, Crown, Medal, RefreshCw, Search, Trophy } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { fetchWithNetworkRetry } from '../lib/networkRetry';
@@ -112,7 +112,6 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
   const [isFallbackScopedMine, setIsFallbackScopedMine] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const fetchInFlightRef = useRef(false);
   const debounceTimerRef = useRef<number | null>(null);
 
@@ -346,9 +345,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           }, 50);
         }
       )
-      .subscribe((status) => {
-        setRealtimeConnected(status === 'SUBSCRIBED');
-      });
+      .subscribe();
 
     return () => {
       if (debounceTimerRef.current) {
@@ -378,11 +375,6 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
     return filteredEntries.slice(0, 10);
   }, [filteredEntries, searchQuery, showAll]);
 
-  const podiumEntries = useMemo(() => {
-    if (searchQuery.trim() || summary.entries.length < 2) return [];
-    return summary.entries.slice(0, 3);
-  }, [searchQuery, summary.entries]);
-
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden min-w-0">
       {/* Header */}
@@ -392,18 +384,9 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             <Trophy className="w-4 h-4 text-black" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-[15px] font-bold tracking-tight text-black">
-                Live Corpus Leaderboard
-              </h2>
-              <span
-                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-[#FAFAFA] px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase text-black"
-                title={realtimeConnected ? 'Realtime sync connected' : 'Syncing leaderboard'}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />
-                LIVE
-              </span>
-            </div>
+            <h2 className="text-[15px] font-bold tracking-tight text-black">
+              Live Corpus Leaderboard
+            </h2>
             <p className="text-[12px] text-zinc-500 mt-0.5 truncate">
               Team corpus contributions and total dataset output updated in real time.
             </p>
@@ -428,162 +411,21 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
       </div>
 
       <div className="p-5 space-y-5">
-        {/* Top KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          {/* Dark Highlight Total Card */}
-          <div className="rounded-xl border border-black bg-[#09090B] text-white p-4 min-w-0">
+        {/* Total Corpus Generated Summary Card */}
+        <div className="rounded-xl border border-black bg-[#09090B] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+          <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
               Total Corpus Generated
             </div>
-            <div className="mt-2 text-2xl sm:text-[28px] font-bold tracking-tight tabular-nums leading-none">
+            <div className="mt-1.5 text-2xl sm:text-[30px] font-bold tracking-tight tabular-nums leading-none">
               {loading && summary.totalArchives === 0 ? '—' : summary.totalArchives.toLocaleString()}
             </div>
-            <div className="mt-2 text-[11px] text-zinc-400 tabular-nums truncate">
-              {summary.contributorCount} {summary.contributorCount === 1 ? 'contributor' : 'contributors'} •{' '}
-              {formatLeaderboardBytes(summary.totalBytes)}
-            </div>
           </div>
-
-          {/* Leader Card */}
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Top Contributor
-              </span>
-              {summary.topEntry && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border border-zinc-300 bg-white text-black">
-                  #1
-                </span>
-              )}
-            </div>
-            <div className="mt-2 text-base font-bold text-black truncate">
-              {summary.topEntry ? summary.topEntry.display_name : loading ? '—' : 'No uploads yet'}
-            </div>
-            <div className="mt-1.5 text-[11px] text-zinc-500 tabular-nums truncate">
-              {summary.topEntry
-                ? `${summary.topEntry.active_count.toLocaleString()} archives (${summary.topEntry.sharePct}% of team)`
-                : 'Waiting for first archive'}
-            </div>
-          </div>
-
-          {/* Current User Standing / Admin Oversight Card */}
-          <div className="rounded-xl border border-zinc-200 bg-white p-4 min-w-0">
-            {isAdmin ? (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                    Admin Oversight
-                  </span>
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-zinc-300 bg-[#FAFAFA] text-black">
-                    Unranked
-                  </span>
-                </div>
-                <div className="mt-2 text-base font-bold text-black truncate">
-                  Contributors Only
-                </div>
-                <div className="mt-1.5 text-[11px] text-zinc-500 truncate">
-                  Admins are excluded from leaderboard rankings
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                    Your Standing
-                  </span>
-                  {summary.currentUserEntry && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#09090B] text-white tabular-nums">
-                      #{summary.currentUserEntry.rank}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 text-base font-bold text-black tabular-nums truncate">
-                  {summary.currentUserEntry
-                    ? `${summary.currentUserEntry.active_count.toLocaleString()} archives`
-                    : loading
-                      ? '—'
-                      : '0 archives yet'}
-                </div>
-                <div className="mt-1.5 text-[11px] text-zinc-500 tabular-nums truncate">
-                  {summary.currentUserEntry
-                    ? `${summary.currentUserEntry.sharePct}% share • ${formatLeaderboardBytes(
-                        summary.currentUserEntry.total_size_bytes
-                      )}`
-                    : 'Upload an archive above to enter rankings'}
-                </div>
-              </>
-            )}
+          <div className="text-xs text-zinc-400 tabular-nums sm:text-right">
+            {summary.contributorCount} {summary.contributorCount === 1 ? 'contributor' : 'contributors'} •{' '}
+            {formatLeaderboardBytes(summary.totalBytes)}
           </div>
         </div>
-
-        {/* Optional Top 3 Spotlight Cards */}
-        {podiumEntries.length >= 2 && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {podiumEntries.map((entry) => {
-              const isFirst = entry.rank === 1;
-              return (
-                <div
-                  key={entry.user_id}
-                  className={`rounded-xl border p-3.5 transition-colors min-w-0 ${
-                    isFirst
-                      ? 'border-black bg-[#FAFAFA]'
-                      : 'border-zinc-200 bg-white'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
-                        isFirst
-                          ? 'bg-[#09090B] text-white'
-                          : 'bg-zinc-100 text-black border border-zinc-200'
-                      }`}
-                    >
-                      <Award className="w-3 h-3" />
-                      #{entry.rank}
-                    </span>
-                    <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
-                      {entry.sharePct}% share
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <UserAvatar
-                      name={entry.display_name}
-                      avatarUrl={entry.avatar_url}
-                      size="sm"
-                      tone={isFirst ? 'dark' : 'light'}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[13px] font-semibold text-black truncate">
-                          {entry.display_name}
-                        </span>
-                        {entry.isCurrentUser && (
-                          <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border border-zinc-300 bg-white text-black">
-                            You
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-zinc-500 truncate">
-                        {entry.position_title || 'Contributor'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-2.5 border-t border-zinc-200/80 flex items-baseline justify-between gap-2">
-                    <span className="text-lg font-bold text-black tabular-nums">
-                      {entry.active_count.toLocaleString()}
-                      <span className="ml-1 text-[11px] font-normal text-zinc-500">archives</span>
-                    </span>
-                    <span className="text-[11px] text-zinc-500 tabular-nums">
-                      {formatLeaderboardBytes(entry.total_size_bytes)}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
 
         {/* Ranked Standings List */}
         <div className="rounded-xl border border-zinc-200 overflow-hidden">
@@ -627,20 +469,44 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
                 <div
                   key={entry.user_id}
                   className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors ${
-                    entry.isCurrentUser ? 'bg-[#FAFAFA]' : 'bg-white hover:bg-[#FAFAFA]/70'
+                    entry.rank === 1
+                      ? 'bg-[#FAFAFA]'
+                      : entry.isCurrentUser
+                        ? 'bg-[#FAFAFA]/80'
+                        : 'bg-white hover:bg-[#FAFAFA]/70'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold tabular-nums shrink-0 ${
-                        entry.rank === 1
-                          ? 'bg-[#09090B] text-white'
-                          : entry.rank <= 3
-                            ? 'bg-zinc-200 text-black'
-                            : 'bg-zinc-100 text-zinc-600'
-                      }`}
-                    >
-                      {entry.rank}
+                    <div className="w-14 shrink-0 flex items-center justify-start">
+                      {entry.rank === 1 ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#09090B] text-white text-[11px] font-bold tracking-tight tabular-nums ring-2 ring-black/10"
+                          title="1st Place"
+                        >
+                          <Crown className="w-3 h-3 shrink-0" />
+                          <span>1</span>
+                        </span>
+                      ) : entry.rank === 2 ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full border-[1.5px] border-zinc-400 bg-zinc-100 text-black text-[11px] font-bold tracking-tight tabular-nums"
+                          title="2nd Place"
+                        >
+                          <Award className="w-3 h-3 shrink-0" />
+                          <span>2</span>
+                        </span>
+                      ) : entry.rank === 3 ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full border border-zinc-300 bg-white text-zinc-900 text-[11px] font-bold tracking-tight tabular-nums"
+                          title="3rd Place"
+                        >
+                          <Medal className="w-3 h-3 shrink-0" />
+                          <span>3</span>
+                        </span>
+                      ) : (
+                        <span className="w-7 h-7 rounded-lg bg-zinc-50 border border-zinc-200/70 text-zinc-500 inline-flex items-center justify-center text-[11px] font-semibold tabular-nums">
+                          {entry.rank}
+                        </span>
+                      )}
                     </div>
 
                     <UserAvatar

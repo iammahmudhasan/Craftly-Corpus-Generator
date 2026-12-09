@@ -5725,7 +5725,12 @@ async function runTests() {
     assert.equal(leaderboardCardSrc.includes('action=leaderboard'), true);
     assert.equal(leaderboardCardSrc.includes('seedInitialLeaderboardRows'), true);
     assert.equal(leaderboardCardSrc.includes('subscribeContributorsLeaderboardSync'), true);
-    assert.equal(leaderboardCardSrc.includes('Admins are excluded from leaderboard rankings'), true);
+    assert.equal(leaderboardCardSrc.includes('Top Contributor'), false);
+    assert.equal(leaderboardCardSrc.includes('Your Standing'), false);
+    assert.equal(leaderboardCardSrc.includes('>LIVE<'), false);
+    assert.equal(leaderboardCardSrc.includes('1st Place'), true);
+    assert.equal(leaderboardCardSrc.includes('2nd Place'), true);
+    assert.equal(leaderboardCardSrc.includes('3rd Place'), true);
     assert.equal(leaderboardCardSrc.includes('runQueryWithRetry'), false);
     for (const bannedToken of ['bg-gradient-', 'indigo-', 'purple-', 'pink-']) {
       assert.equal(leaderboardCardSrc.includes(bannedToken), false);
