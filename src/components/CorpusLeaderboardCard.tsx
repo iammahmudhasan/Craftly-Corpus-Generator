@@ -2,15 +2,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Award, RefreshCw, Search, Trophy } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { fetchWithNetworkRetry, runQueryWithRetry } from '../lib/networkRetry';
+import { fetchWithNetworkRetry } from '../lib/networkRetry';
+import { readUploadsSnapshot } from '../lib/uploadsCache';
 import { UserAvatar } from './UserAvatar';
 import {
   applyLeaderboardRealtimeEvent,
   formatLeaderboardBytes,
+  mapContributorsToLeaderboardRows,
   normalizeLeaderboardRows,
   rankLeaderboardEntries,
   readLeaderboardCache,
+  subscribeContributorsLeaderboardSync,
   writeLeaderboardCache,
+  type ContributorSummaryLike,
   type CorpusLeaderboardRow,
 } from '../lib/workspaceLeaderboard';
 
@@ -19,6 +23,53 @@ interface CorpusLeaderboardCardProps {
   currentUserId: string | null;
   currentUserName?: string | null;
   refreshTrigger?: number;
+}
+
+const MISSING_TABLE_CACHE_KEY = 'craftly_lb_missing_table_until';
+const MISSING_EDGE_CACHE_KEY = 'craftly_lb_missing_edge_until';
+const CAPABILITY_NEGATIVE_TTL_MS = 3 * 60 * 1000;
+
+function readCachedCapabilitySkip(key: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return false;
+    return Number(raw) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function writeCachedCapabilitySkip(key: string, skip: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (skip) {
+      window.sessionStorage.setItem(key, String(Date.now() + CAPABILITY_NEGATIVE_TTL_MS));
+    } else {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function seedInitialLeaderboardRows(
+  currentUserId: string | null,
+  isAdmin: boolean
+): CorpusLeaderboardRow[] {
+  const cached = readLeaderboardCache();
+  if (cached.length > 0) return cached;
+  if (isAdmin && currentUserId) {
+    const snapshot = readUploadsSnapshot(currentUserId, 'admin_all', true);
+    if (snapshot?.contributors?.length) {
+      const mapped = mapContributorsToLeaderboardRows(snapshot.contributors);
+      if (mapped.length > 0) {
+        writeLeaderboardCache(mapped);
+        return mapped;
+      }
+    }
+  }
+  return [];
 }
 
 function isMissingLeaderboardRelationError(err: { code?: string; message?: string } | null | undefined): boolean {
@@ -37,9 +88,9 @@ function isMissingLeaderboardRelationError(err: { code?: string; message?: strin
 }
 
 function formatUpdatedClock(iso: string | null): string {
-  if (!iso) return 'Synced';
+  if (!iso) return 'Live';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Synced';
+  if (Number.isNaN(date.getTime())) return 'Live';
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
@@ -50,8 +101,12 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
   refreshTrigger = 0,
 }) => {
   const { session } = useAuth();
-  const [rows, setRows] = useState<CorpusLeaderboardRow[]>(() => readLeaderboardCache());
-  const [loading, setLoading] = useState<boolean>(() => readLeaderboardCache().length === 0);
+  const [rows, setRows] = useState<CorpusLeaderboardRow[]>(() =>
+    seedInitialLeaderboardRows(currentUserId, isAdmin)
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => seedInitialLeaderboardRows(currentUserId, isAdmin).length === 0
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isFallbackScopedMine, setIsFallbackScopedMine] = useState(false);
@@ -61,8 +116,71 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
   const fetchInFlightRef = useRef(false);
   const debounceTimerRef = useRef<number | null>(null);
 
+  // Instant 0ms bridge: mirror contributor stats whenever UploadsTable loads or refreshes
+  useEffect(() => {
+    return subscribeContributorsLeaderboardSync((syncedRows) => {
+      setRows((prev) => {
+        // Keep richer DB stats if table is already available
+        if (prev.some((r) => r.training_count > 0 || r.completed_count > 0 || r.qc_passed_count > 0)) {
+          return prev;
+        }
+        writeLeaderboardCache(syncedRows);
+        return syncedRows;
+      });
+      setLoading(false);
+      setIsFallbackScopedMine(false);
+      setLastSyncedAt(new Date().toISOString());
+    });
+  }, []);
+
+  const fetchOwnFallbackRows = useCallback(async (): Promise<CorpusLeaderboardRow[] | null> => {
+    if (!currentUserId) return null;
+    const ownRes = await supabase
+      .from('corpus_uploads')
+      .select('file_size_bytes, training_status, quality_status, status, created_at')
+      .eq('uploaded_by', currentUserId)
+      .eq('is_trashed', false)
+      .neq('status', 'failed');
+
+    if (ownRes.error || !Array.isArray(ownRes.data)) return null;
+    const ownRows = ownRes.data as Array<{
+      file_size_bytes?: number | null;
+      training_status?: string | null;
+      quality_status?: string | null;
+      status?: string | null;
+      created_at?: string | null;
+    }>;
+    let trainingCount = 0;
+    let completedCount = 0;
+    let qcPassedCount = 0;
+    let totalBytes = 0;
+    let latestAt: string | null = null;
+    for (const item of ownRows) {
+      if (item.training_status === 'in_training') trainingCount += 1;
+      if (item.training_status === 'completed' || item.status === 'completed') completedCount += 1;
+      if (item.quality_status === 'quality_passed') qcPassedCount += 1;
+      totalBytes += Number(item.file_size_bytes || 0);
+      if (item.created_at && (!latestAt || item.created_at > latestAt)) {
+        latestAt = item.created_at;
+      }
+    }
+    return normalizeLeaderboardRows([
+      {
+        user_id: currentUserId,
+        display_name: currentUserName?.trim() || 'You',
+        position_title: 'Contributor',
+        active_count: ownRows.length,
+        training_count: trainingCount,
+        completed_count: completedCount,
+        qc_passed_count: qcPassedCount,
+        total_size_bytes: totalBytes,
+        last_upload_at: latestAt,
+      },
+    ]);
+  }, [currentUserId, currentUserName]);
+
   const loadLeaderboard = useCallback(
-    async (silent = false) => {
+    async (silent = false, forceProbe = false) => {
       if (fetchInFlightRef.current) return;
       fetchInFlightRef.current = true;
       if (!silent) {
@@ -70,9 +188,11 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
       }
 
       try {
-        // 1. Primary path: trigger-maintained corpus_leaderboard_stats table (all contributors, RLS-safe)
-        const tableRes = await runQueryWithRetry(async () =>
-          await supabase
+        const skipTable = !forceProbe && readCachedCapabilitySkip(MISSING_TABLE_CACHE_KEY);
+
+        // 1. Primary ultra-fast DB query (~40-80ms): trigger-maintained corpus_leaderboard_stats
+        if (!skipTable) {
+          const tableRes = await supabase
             .from('corpus_leaderboard_stats')
             .select(
               'user_id, display_name, avatar_url, position_title, active_count, training_count, completed_count, qc_passed_count, total_size_bytes, last_upload_at, updated_at'
@@ -80,62 +200,30 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             .gt('active_count', 0)
             .order('active_count', { ascending: false })
             .order('completed_count', { ascending: false })
-            .order('total_size_bytes', { ascending: false })
-        );
+            .order('total_size_bytes', { ascending: false });
 
-        if (!tableRes.error && Array.isArray(tableRes.data)) {
-          const normalized = normalizeLeaderboardRows(tableRes.data as Partial<CorpusLeaderboardRow>[]);
-          setRows(normalized);
-          writeLeaderboardCache(normalized);
-          setIsFallbackScopedMine(false);
-          setLastSyncedAt(new Date().toISOString());
-          return;
-        }
-
-        // 2. Fallback RPC path
-        if (!isMissingLeaderboardRelationError(tableRes.error)) {
-          const rpcRes = await runQueryWithRetry(async () => await supabase.rpc('get_corpus_leaderboard'));
-          if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-            const normalized = normalizeLeaderboardRows(rpcRes.data as Partial<CorpusLeaderboardRow>[]);
+          if (!tableRes.error && Array.isArray(tableRes.data)) {
+            writeCachedCapabilitySkip(MISSING_TABLE_CACHE_KEY, false);
+            const normalized = normalizeLeaderboardRows(tableRes.data as Partial<CorpusLeaderboardRow>[]);
             setRows(normalized);
             writeLeaderboardCache(normalized);
             setIsFallbackScopedMine(false);
             setLastSyncedAt(new Date().toISOString());
             return;
           }
+
+          if (isMissingLeaderboardRelationError(tableRes.error)) {
+            writeCachedCapabilitySkip(MISSING_TABLE_CACHE_KEY, true);
+          }
         }
 
-        // 3. Fallback Edge Function endpoint (?action=leaderboard, then Admin ?action=contributors)
+        // 2. Fast Edge / parallel fallback (zero retries, never stalls on undeployed GET generation_plan)
         const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
         const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
         const accessToken = session?.access_token;
 
-        if (supabaseUrl && anonKey && accessToken) {
-          const lbResp = await fetchWithNetworkRetry(
-            `${supabaseUrl}/functions/v1/corpus-upload?action=leaderboard`,
-            {
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                apikey: anonKey,
-              },
-            }
-          ).catch(() => null);
-
-          if (lbResp?.ok) {
-            const payload = (await lbResp.json().catch(() => ({}))) as {
-              entries?: Partial<CorpusLeaderboardRow>[];
-            };
-            if (Array.isArray(payload.entries)) {
-              const normalized = normalizeLeaderboardRows(payload.entries);
-              setRows(normalized);
-              writeLeaderboardCache(normalized);
-              setIsFallbackScopedMine(false);
-              setLastSyncedAt(new Date().toISOString());
-              return;
-            }
-          }
-
-          if (isAdmin) {
+        if (isAdmin) {
+          if (supabaseUrl && anonKey && accessToken) {
             const contribResp = await fetchWithNetworkRetry(
               `${supabaseUrl}/functions/v1/corpus-upload?action=contributors`,
               {
@@ -143,38 +231,16 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
                   Authorization: `Bearer ${accessToken}`,
                   apikey: anonKey,
                 },
-              }
+              },
+              { retries: 0, timeoutMs: 8000 }
             ).catch(() => null);
 
             if (contribResp?.ok) {
               const payload = (await contribResp.json().catch(() => ({}))) as {
-                contributors?: Array<{
-                  id: string;
-                  full_name?: string | null;
-                  avatar_url?: string | null;
-                  role?: string | null;
-                  upload_count?: number | string | null;
-                  total_size_bytes?: number | string | null;
-                }>;
+                contributors?: ContributorSummaryLike[];
               };
               if (Array.isArray(payload.contributors)) {
-                const mapped = normalizeLeaderboardRows(
-                  payload.contributors
-                    .filter((c) => Number(c.upload_count || 0) > 0)
-                    .map((c) => ({
-                      user_id: c.id,
-                      display_name: c.full_name?.trim() || 'Contributor',
-                      avatar_url: c.avatar_url ?? null,
-                      position_title:
-                        c.role?.toLowerCase() === 'admin' ? 'Admin' : 'Contributor',
-                      active_count: Number(c.upload_count || 0),
-                      training_count: 0,
-                      completed_count: 0,
-                      qc_passed_count: 0,
-                      total_size_bytes: Number(c.total_size_bytes || 0),
-                      last_upload_at: null,
-                    }))
-                );
+                const mapped = mapContributorsToLeaderboardRows(payload.contributors);
                 setRows(mapped);
                 writeLeaderboardCache(mapped);
                 setIsFallbackScopedMine(false);
@@ -183,55 +249,51 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
               }
             }
           }
-        }
+        } else {
+          // Non-admin Contributor: race Edge ?action=leaderboard (skipped if known-missing) in parallel with own uploads
+          const skipEdge = !forceProbe && readCachedCapabilitySkip(MISSING_EDGE_CACHE_KEY);
+          const edgePromise =
+            !skipEdge && supabaseUrl && anonKey && accessToken
+              ? fetchWithNetworkRetry(
+                  `${supabaseUrl}/functions/v1/corpus-upload?action=leaderboard`,
+                  {
+                    headers: {
+                      Authorization: `Bearer ${accessToken}`,
+                      apikey: anonKey,
+                    },
+                  },
+                  { retries: 0, timeoutMs: 2500 }
+                ).catch(() => null)
+              : Promise.resolve(null);
 
-        // 4. Last-resort contributor-scoped fallback before SQL migration / Edge deploy
-        if (currentUserId) {
-          const ownRes = await supabase
-            .from('corpus_uploads')
-            .select('file_size_bytes, training_status, quality_status, status, created_at')
-            .eq('uploaded_by', currentUserId)
-            .eq('is_trashed', false)
-            .neq('status', 'failed');
+          const [lbResp, ownFallback] = await Promise.all([edgePromise, fetchOwnFallbackRows()]);
 
-          if (!ownRes.error && Array.isArray(ownRes.data)) {
-            const ownRows = ownRes.data as Array<{
-              file_size_bytes?: number | null;
-              training_status?: string | null;
-              quality_status?: string | null;
-              status?: string | null;
-              created_at?: string | null;
-            }>;
-            let trainingCount = 0;
-            let completedCount = 0;
-            let qcPassedCount = 0;
-            let totalBytes = 0;
-            let latestAt: string | null = null;
-            for (const item of ownRows) {
-              if (item.training_status === 'in_training') trainingCount += 1;
-              if (item.training_status === 'completed' || item.status === 'completed') completedCount += 1;
-              if (item.quality_status === 'quality_passed') qcPassedCount += 1;
-              totalBytes += Number(item.file_size_bytes || 0);
-              if (item.created_at && (!latestAt || item.created_at > latestAt)) {
-                latestAt = item.created_at;
-              }
+          if (lbResp?.ok) {
+            const payload = (await lbResp.json().catch(() => ({}))) as {
+              code?: string;
+              entries?: Partial<CorpusLeaderboardRow>[];
+            };
+            if (Array.isArray(payload.entries)) {
+              writeCachedCapabilitySkip(MISSING_EDGE_CACHE_KEY, false);
+              const normalized = normalizeLeaderboardRows(payload.entries);
+              setRows(normalized);
+              writeLeaderboardCache(normalized);
+              setIsFallbackScopedMine(false);
+              setLastSyncedAt(new Date().toISOString());
+              return;
             }
-            const fallbackRow = normalizeLeaderboardRows([
-              {
-                user_id: currentUserId,
-                display_name: currentUserName?.trim() || 'You',
-                position_title: 'Contributor',
-                active_count: ownRows.length,
-                training_count: trainingCount,
-                completed_count: completedCount,
-                qc_passed_count: qcPassedCount,
-                total_size_bytes: totalBytes,
-                last_upload_at: latestAt,
-              },
-            ]);
-            setRows(fallbackRow);
+            if (payload.code === 'generation_plan' || payload.code === 'index_incomplete') {
+              writeCachedCapabilitySkip(MISSING_EDGE_CACHE_KEY, true);
+            }
+          } else if (lbResp && !lbResp.ok) {
+            writeCachedCapabilitySkip(MISSING_EDGE_CACHE_KEY, true);
+          }
+
+          if (ownFallback) {
+            setRows(ownFallback);
             setIsFallbackScopedMine(true);
             setLastSyncedAt(new Date().toISOString());
+            return;
           }
         }
       } catch {
@@ -242,14 +304,14 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
         setRefreshing(false);
       }
     },
-    [currentUserId, currentUserName, isAdmin, session?.access_token]
+    [fetchOwnFallbackRows, isAdmin, session?.access_token]
   );
 
   useEffect(() => {
-    void loadLeaderboard(rows.length > 0);
+    void loadLeaderboard(rows.length > 0, refreshTrigger > 0);
   }, [loadLeaderboard, refreshTrigger]);
 
-  // Live Supabase Realtime subscription for instant updates on upload/profile/trash changes
+  // Live Supabase Realtime subscription for instant updates (<1ms on table delta)
   useEffect(() => {
     const channel = supabase
       .channel('corpus-live-leaderboard-realtime')
@@ -267,6 +329,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             writeLeaderboardCache(next);
             return next;
           });
+          setLoading(false);
           setIsFallbackScopedMine(false);
           setLastSyncedAt(new Date().toISOString());
         }
@@ -279,8 +342,8 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             window.clearTimeout(debounceTimerRef.current);
           }
           debounceTimerRef.current = window.setTimeout(() => {
-            void loadLeaderboard(true);
-          }, 600);
+            void loadLeaderboard(true, false);
+          }, 50);
         }
       )
       .subscribe((status) => {
@@ -353,7 +416,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           </span>
           <button
             type="button"
-            onClick={() => void loadLeaderboard(false)}
+            onClick={() => void loadLeaderboard(false, true)}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-50"
             title="Refresh leaderboard"

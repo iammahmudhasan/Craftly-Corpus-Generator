@@ -5663,6 +5663,27 @@ async function runTests() {
     assert.equal(afterDeleteRow.length, 1);
     assert.equal(afterDeleteRow[0].user_id, 'u-b');
 
+    const mappedContributors = leaderboardMod.mapContributorsToLeaderboardRows([
+      {
+        id: 'u-admin',
+        full_name: 'Mahmud Hasan',
+        avatar_url: null,
+        role: 'admin',
+        upload_count: 42,
+        total_size_bytes: 1024 * 1024,
+      },
+      {
+        id: 'u-empty',
+        full_name: 'No Uploads',
+        role: 'contributor',
+        upload_count: 0,
+        total_size_bytes: 0,
+      },
+    ]);
+    assert.equal(mappedContributors.length, 1);
+    assert.equal(mappedContributors[0].position_title, 'Admin');
+    assert.equal(mappedContributors[0].active_count, 42);
+
     const leaderboardCardSrc = fs.readFileSync(
       path.resolve('src/components/CorpusLeaderboardCard.tsx'),
       'utf8'
@@ -5671,9 +5692,18 @@ async function runTests() {
     assert.equal(leaderboardCardSrc.includes('Total Corpus Generated'), true);
     assert.equal(leaderboardCardSrc.includes('corpus_leaderboard_stats'), true);
     assert.equal(leaderboardCardSrc.includes('action=leaderboard'), true);
+    assert.equal(leaderboardCardSrc.includes('seedInitialLeaderboardRows'), true);
+    assert.equal(leaderboardCardSrc.includes('subscribeContributorsLeaderboardSync'), true);
+    assert.equal(leaderboardCardSrc.includes('runQueryWithRetry'), false);
     for (const bannedToken of ['bg-gradient-', 'indigo-', 'purple-', 'pink-']) {
       assert.equal(leaderboardCardSrc.includes(bannedToken), false);
     }
+
+    const uploadsTableSyncSrc = fs.readFileSync(
+      path.resolve('src/components/UploadsTable.tsx'),
+      'utf8'
+    );
+    assert.equal(uploadsTableSyncSrc.includes('emitContributorsLeaderboardSync'), true);
 
     const appTrainingSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
     const leaderboardMountIdx = appTrainingSrc.indexOf('<CorpusLeaderboardCard');
@@ -5687,6 +5717,7 @@ async function runTests() {
     );
     assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);
     assert.equal(edgeFnLeaderboardSrc.includes('listPublicLeaderboardEntries'), true);
+    assert.equal(edgeFnLeaderboardSrc.includes("req.method === 'GET' && action"), true);
 
     const leaderboardMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209090000_corpus_live_leaderboard.sql'),

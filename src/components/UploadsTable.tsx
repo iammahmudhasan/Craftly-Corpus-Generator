@@ -40,6 +40,7 @@ import {
   type UploadsCacheScope,
 } from '../lib/uploadsCache';
 import { buildAuditAgentPrompt, buildTrainingGuideSnippets } from '../lib/agentGuides';
+import { emitContributorsLeaderboardSync } from '../lib/workspaceLeaderboard';
 import { warmAvatarCacheList } from '../lib/avatarCache';
 import {
   fetchWithNetworkRetry,
@@ -1229,6 +1230,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
         contributorsLoadedRef.current = true;
         const profileMap = buildProfileMapFromContributors(list);
         setContributors(list);
+        emitContributorsLeaderboardSync(list);
         setUploads((prev) =>
           prev.map((u) => ({
             ...u,
@@ -1445,6 +1447,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
           if (contributorResult.fetched) {
             setContributors(nextContributors);
+            emitContributorsLeaderboardSync(nextContributors);
           }
           setUploads(enriched);
           if (isDefaultLandingView) {

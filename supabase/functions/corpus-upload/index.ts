@@ -1678,6 +1678,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // -------------------------------------------------------------------------
     // GET /functions/v1/corpus-upload -> Pre-generation Coverage & Readiness Plan
     // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action) {
+      return jsonResponse({ error: `Unknown GET action: ${action}`, code: 'unknown_action' }, 400);
+    }
+
     if (req.method === 'GET') {
       const doReconcile = url.searchParams.get('reconcile') === '1' && caller.isAdmin;
       const reconcileCursor = url.searchParams.get('cursor')?.trim() || null;

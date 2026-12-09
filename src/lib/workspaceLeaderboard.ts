@@ -124,6 +124,70 @@ export function applyLeaderboardRealtimeEvent(
   return [...without, normalizedIncoming];
 }
 
+export interface ContributorSummaryLike {
+  id: string;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  role?: string | null;
+  upload_count?: number | string | null;
+  total_size_bytes?: number | string | null;
+}
+
+const CONTRIBUTORS_SYNC_EVENT = 'craftly:contributors-synced';
+
+export function mapContributorsToLeaderboardRows(
+  contributors: ReadonlyArray<ContributorSummaryLike>
+): CorpusLeaderboardRow[] {
+  return normalizeLeaderboardRows(
+    contributors
+      .filter((c) => Number(c.upload_count || 0) > 0)
+      .map((c) => ({
+        user_id: c.id,
+        display_name: c.full_name?.trim() || 'Contributor',
+        avatar_url: c.avatar_url ?? null,
+        position_title:
+          c.role?.toLowerCase() === 'admin' ? 'Admin' : 'Contributor',
+        active_count: Number(c.upload_count || 0),
+        training_count: 0,
+        completed_count: 0,
+        qc_passed_count: 0,
+        total_size_bytes: Number(c.total_size_bytes || 0),
+        last_upload_at: null,
+      }))
+  );
+}
+
+export function emitContributorsLeaderboardSync(
+  contributors: ReadonlyArray<ContributorSummaryLike>
+): void {
+  if (typeof window === 'undefined' || !Array.isArray(contributors) || contributors.length === 0) {
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent<ContributorSummaryLike[]>(CONTRIBUTORS_SYNC_EVENT, {
+      detail: [...contributors],
+    })
+  );
+}
+
+export function subscribeContributorsLeaderboardSync(
+  onContributors: (rows: CorpusLeaderboardRow[]) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<ContributorSummaryLike[]>;
+    if (!Array.isArray(custom.detail)) return;
+    const mapped = mapContributorsToLeaderboardRows(custom.detail);
+    if (mapped.length > 0) {
+      onContributors(mapped);
+    }
+  };
+  window.addEventListener(CONTRIBUTORS_SYNC_EVENT, handler);
+  return () => {
+    window.removeEventListener(CONTRIBUTORS_SYNC_EVENT, handler);
+  };
+}
+
 export function readLeaderboardCache(): CorpusLeaderboardRow[] {
   if (typeof window === 'undefined') return [];
   try {
