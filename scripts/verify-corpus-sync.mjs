@@ -5669,8 +5669,18 @@ async function runTests() {
         full_name: 'Mahmud Hasan',
         avatar_url: null,
         role: 'admin',
-        upload_count: 42,
-        total_size_bytes: 1024 * 1024,
+        is_admin: true,
+        upload_count: 264,
+        total_size_bytes: 23 * 1024 * 1024,
+      },
+      {
+        id: 'u-contrib-1',
+        full_name: 'Fahmid Hasan Taohid',
+        avatar_url: null,
+        role: 'contributor',
+        is_admin: false,
+        upload_count: 206,
+        total_size_bytes: 17 * 1024 * 1024,
       },
       {
         id: 'u-empty',
@@ -5681,8 +5691,29 @@ async function runTests() {
       },
     ]);
     assert.equal(mappedContributors.length, 1);
-    assert.equal(mappedContributors[0].position_title, 'Admin');
-    assert.equal(mappedContributors[0].active_count, 42);
+    assert.equal(mappedContributors[0].user_id, 'u-contrib-1');
+    assert.equal(mappedContributors[0].position_title, 'Contributor');
+    assert.equal(mappedContributors[0].active_count, 206);
+
+    const rankedExcludingAdmins = leaderboardMod.rankLeaderboardEntries(
+      [
+        {
+          user_id: 'u-admin-2',
+          display_name: 'Admin User',
+          role: 'admin',
+          position_title: 'Interim CEO',
+          active_count: 999,
+          completed_count: 999,
+          total_size_bytes: 50 * 1024 * 1024,
+          last_upload_at: '2026-12-09T04:00:00.000Z',
+        },
+        ...mappedContributors,
+      ],
+      'u-contrib-1'
+    );
+    assert.equal(rankedExcludingAdmins.contributorCount, 1);
+    assert.equal(rankedExcludingAdmins.totalArchives, 206);
+    assert.equal(rankedExcludingAdmins.topEntry?.user_id, 'u-contrib-1');
 
     const leaderboardCardSrc = fs.readFileSync(
       path.resolve('src/components/CorpusLeaderboardCard.tsx'),
@@ -5694,6 +5725,7 @@ async function runTests() {
     assert.equal(leaderboardCardSrc.includes('action=leaderboard'), true);
     assert.equal(leaderboardCardSrc.includes('seedInitialLeaderboardRows'), true);
     assert.equal(leaderboardCardSrc.includes('subscribeContributorsLeaderboardSync'), true);
+    assert.equal(leaderboardCardSrc.includes('Admins are excluded from leaderboard rankings'), true);
     assert.equal(leaderboardCardSrc.includes('runQueryWithRetry'), false);
     for (const bannedToken of ['bg-gradient-', 'indigo-', 'purple-', 'pink-']) {
       assert.equal(leaderboardCardSrc.includes(bannedToken), false);
@@ -5718,6 +5750,7 @@ async function runTests() {
     assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);
     assert.equal(edgeFnLeaderboardSrc.includes('listPublicLeaderboardEntries'), true);
     assert.equal(edgeFnLeaderboardSrc.includes("req.method === 'GET' && action"), true);
+    assert.equal(edgeFnLeaderboardSrc.includes('adminUserIds'), true);
 
     const leaderboardMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209090000_corpus_live_leaderboard.sql'),
@@ -5728,6 +5761,10 @@ async function runTests() {
       assert.equal(lbSqlDoc.includes('public.get_corpus_leaderboard'), true);
       assert.equal(lbSqlDoc.includes('trg_corpus_uploads_leaderboard_ins'), true);
       assert.equal(lbSqlDoc.includes('Authenticated users read live corpus leaderboard'), true);
+      assert.equal(
+        lbSqlDoc.includes("lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'"),
+        true
+      );
       assert.equal(
         lbSqlDoc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_leaderboard_stats'),
         true

@@ -3,6 +3,7 @@ export interface CorpusLeaderboardRow {
   display_name: string;
   avatar_url?: string | null;
   position_title?: string | null;
+  role?: string | null;
   active_count: number;
   training_count: number;
   completed_count: number;
@@ -10,6 +11,19 @@ export interface CorpusLeaderboardRow {
   total_size_bytes: number;
   last_upload_at: string | null;
   updated_at?: string | null;
+}
+
+export function isAdminLeaderboardEntry(row: {
+  role?: string | null;
+  is_admin?: boolean | null;
+  position_title?: string | null;
+}): boolean {
+  if (row.is_admin === true) return true;
+  if (typeof row.role === 'string' && row.role.trim().toLowerCase() === 'admin') return true;
+  if (typeof row.position_title === 'string' && row.position_title.trim().toLowerCase() === 'admin') {
+    return true;
+  }
+  return false;
 }
 
 export interface RankedLeaderboardEntry extends CorpusLeaderboardRow {
@@ -30,7 +44,7 @@ export interface RankedLeaderboardSummary {
   contributorCount: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'craftly_corpus_leaderboard_v1';
+const LEADERBOARD_CACHE_KEY = 'craftly_corpus_leaderboard_v2';
 
 export function formatLeaderboardBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -51,6 +65,7 @@ export function normalizeLeaderboardRows(rows: ReadonlyArray<Partial<CorpusLeade
       avatar_url: row.avatar_url ?? null,
       position_title:
         (typeof row.position_title === 'string' && row.position_title.trim()) || 'Contributor',
+      role: typeof row.role === 'string' && row.role.trim() ? row.role.trim().toLowerCase() : null,
       active_count: Math.max(0, Number(row.active_count || 0)),
       training_count: Math.max(0, Number(row.training_count || 0)),
       completed_count: Math.max(0, Number(row.completed_count || 0)),
@@ -65,7 +80,9 @@ export function rankLeaderboardEntries(
   rows: ReadonlyArray<Partial<CorpusLeaderboardRow>>,
   currentUserId?: string | null
 ): RankedLeaderboardSummary {
-  const normalized = normalizeLeaderboardRows(rows).filter((r) => r.active_count > 0);
+  const normalized = normalizeLeaderboardRows(rows).filter(
+    (r) => r.active_count > 0 && !isAdminLeaderboardEntry(r)
+  );
   const sorted = [...normalized].sort((a, b) => {
     if (b.active_count !== a.active_count) return b.active_count - a.active_count;
     if (b.completed_count !== a.completed_count) return b.completed_count - a.completed_count;
@@ -129,6 +146,7 @@ export interface ContributorSummaryLike {
   full_name?: string | null;
   avatar_url?: string | null;
   role?: string | null;
+  is_admin?: boolean | null;
   upload_count?: number | string | null;
   total_size_bytes?: number | string | null;
 }
@@ -140,13 +158,13 @@ export function mapContributorsToLeaderboardRows(
 ): CorpusLeaderboardRow[] {
   return normalizeLeaderboardRows(
     contributors
-      .filter((c) => Number(c.upload_count || 0) > 0)
+      .filter((c) => Number(c.upload_count || 0) > 0 && !isAdminLeaderboardEntry(c))
       .map((c) => ({
         user_id: c.id,
         display_name: c.full_name?.trim() || 'Contributor',
         avatar_url: c.avatar_url ?? null,
-        position_title:
-          c.role?.toLowerCase() === 'admin' ? 'Admin' : 'Contributor',
+        position_title: 'Contributor',
+        role: 'contributor',
         active_count: Number(c.upload_count || 0),
         training_count: 0,
         completed_count: 0,

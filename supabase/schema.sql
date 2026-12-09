@@ -5152,6 +5152,12 @@ BEGIN
     RETURN;
   END IF;
 
+  DELETE FROM public.corpus_leaderboard_stats s
+  USING public.profiles p
+  WHERE s.user_id = p.id
+    AND s.user_id = ANY(target_user_ids)
+    AND lower(trim(COALESCE(p.role, 'contributor'))) = 'admin';
+
   FOREACH v_uid IN ARRAY target_user_ids LOOP
     IF v_uid IS NULL THEN
       CONTINUE;
@@ -5195,6 +5201,7 @@ BEGIN
       WHERE u.uploaded_by = p.id
     ) s ON true
     WHERE p.id = v_uid
+      AND lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'
     ON CONFLICT (user_id) DO UPDATE
     SET
       display_name = EXCLUDED.display_name,
@@ -5269,13 +5276,19 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  UPDATE public.corpus_leaderboard_stats
-  SET
-    display_name = COALESCE(NULLIF(trim(NEW.full_name), ''), split_part(COALESCE(NEW.email, ''), '@', 1), 'Contributor'),
-    avatar_url = NEW.avatar_url,
-    position_title = COALESCE(NULLIF(trim(NEW.position_title), ''), 'Contributor'),
-    updated_at = now()
-  WHERE user_id = NEW.id;
+  IF lower(trim(COALESCE(NEW.role, 'contributor'))) = 'admin' THEN
+    DELETE FROM public.corpus_leaderboard_stats WHERE user_id = NEW.id;
+  ELSIF lower(trim(COALESCE(OLD.role, 'contributor'))) = 'admin' THEN
+    PERFORM public.recompute_corpus_leaderboard_for_users(ARRAY[NEW.id]);
+  ELSE
+    UPDATE public.corpus_leaderboard_stats
+    SET
+      display_name = COALESCE(NULLIF(trim(NEW.full_name), ''), split_part(COALESCE(NEW.email, ''), '@', 1), 'Contributor'),
+      avatar_url = NEW.avatar_url,
+      position_title = COALESCE(NULLIF(trim(NEW.position_title), ''), 'Contributor'),
+      updated_at = now()
+    WHERE user_id = NEW.id;
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -5309,7 +5322,7 @@ CREATE TRIGGER trg_corpus_uploads_leaderboard_upd
 
 DROP TRIGGER IF EXISTS trg_profiles_sync_leaderboard ON public.profiles;
 CREATE TRIGGER trg_profiles_sync_leaderboard
-  AFTER UPDATE OF full_name, avatar_url, position_title ON public.profiles
+  AFTER UPDATE OF full_name, avatar_url, position_title, role ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION public.trigger_sync_leaderboard_on_profile_upd();
 
@@ -5346,8 +5359,10 @@ AS $$
     l.last_upload_at,
     l.updated_at
   FROM public.corpus_leaderboard_stats l
+  JOIN public.profiles p ON p.id = l.user_id
   WHERE (select auth.uid()) IS NOT NULL
     AND l.active_count > 0
+    AND lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'
   ORDER BY l.active_count DESC, l.completed_count DESC, l.total_size_bytes DESC, l.display_name ASC;
 $$;
 

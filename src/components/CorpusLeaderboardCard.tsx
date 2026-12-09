@@ -466,32 +466,53 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             </div>
           </div>
 
-          {/* Current User Standing Card */}
+          {/* Current User Standing / Admin Oversight Card */}
           <div className="rounded-xl border border-zinc-200 bg-white p-4 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Your Standing
-              </span>
-              {summary.currentUserEntry && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#09090B] text-white tabular-nums">
-                  #{summary.currentUserEntry.rank}
-                </span>
-              )}
-            </div>
-            <div className="mt-2 text-base font-bold text-black tabular-nums truncate">
-              {summary.currentUserEntry
-                ? `${summary.currentUserEntry.active_count.toLocaleString()} archives`
-                : loading
-                  ? '—'
-                  : '0 archives yet'}
-            </div>
-            <div className="mt-1.5 text-[11px] text-zinc-500 tabular-nums truncate">
-              {summary.currentUserEntry
-                ? `${summary.currentUserEntry.sharePct}% share • ${formatLeaderboardBytes(
-                    summary.currentUserEntry.total_size_bytes
-                  )}`
-                : 'Upload an archive above to enter rankings'}
-            </div>
+            {isAdmin ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                    Admin Oversight
+                  </span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-zinc-300 bg-[#FAFAFA] text-black">
+                    Unranked
+                  </span>
+                </div>
+                <div className="mt-2 text-base font-bold text-black truncate">
+                  Contributors Only
+                </div>
+                <div className="mt-1.5 text-[11px] text-zinc-500 truncate">
+                  Admins are excluded from leaderboard rankings
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                    Your Standing
+                  </span>
+                  {summary.currentUserEntry && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#09090B] text-white tabular-nums">
+                      #{summary.currentUserEntry.rank}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 text-base font-bold text-black tabular-nums truncate">
+                  {summary.currentUserEntry
+                    ? `${summary.currentUserEntry.active_count.toLocaleString()} archives`
+                    : loading
+                      ? '—'
+                      : '0 archives yet'}
+                </div>
+                <div className="mt-1.5 text-[11px] text-zinc-500 tabular-nums truncate">
+                  {summary.currentUserEntry
+                    ? `${summary.currentUserEntry.sharePct}% share • ${formatLeaderboardBytes(
+                        summary.currentUserEntry.total_size_bytes
+                      )}`
+                    : 'Upload an archive above to enter rankings'}
+                </div>
+              </>
+            )}
           </div>
         </div>
 

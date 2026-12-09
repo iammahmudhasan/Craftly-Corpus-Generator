@@ -826,51 +826,67 @@ async function listPublicLeaderboardEntries(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ) {
-  // Primary path: read trigger-maintained leaderboard stats table if present
-  const { data: tableRows, error: tableErr } = await supabaseAdmin
-    .from('corpus_leaderboard_stats')
-    .select(
-      'user_id, display_name, avatar_url, position_title, active_count, training_count, completed_count, qc_passed_count, total_size_bytes, last_upload_at, updated_at'
-    )
-    .gt('active_count', 0)
-    .order('active_count', { ascending: false })
-    .order('completed_count', { ascending: false })
-    .order('total_size_bytes', { ascending: false });
-
-  if (!tableErr && Array.isArray(tableRows)) {
-    return tableRows;
-  }
-
-  // Fallback path (before SQL migration is applied): aggregate counts + profile metadata without email PII
-  const [profilesRes, rpcRes] = await Promise.all([
-    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title'),
-    supabaseAdmin.rpc('get_corpus_contributor_stats'),
+  // Always resolve admin user IDs so admins are excluded from contributor leaderboard rankings
+  const [profilesRes, rpcRes, tableRes] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title, role'),
+    supabaseAdmin.rpc('get_corpus_leaderboard'),
+    supabaseAdmin
+      .from('corpus_leaderboard_stats')
+      .select(
+        'user_id, display_name, avatar_url, position_title, active_count, training_count, completed_count, qc_passed_count, total_size_bytes, last_upload_at, updated_at'
+      )
+      .gt('active_count', 0)
+      .order('active_count', { ascending: false })
+      .order('completed_count', { ascending: false })
+      .order('total_size_bytes', { ascending: false }),
   ]);
 
+  const adminUserIds = new Set<string>();
   const profileById = new Map<
     string,
-    { full_name: string | null; avatar_url: string | null; position_title: string | null }
+    { full_name: string | null; avatar_url: string | null; position_title: string | null; role: string }
   >();
   for (const p of (profilesRes.data ?? []) as {
     id: string;
     full_name?: string | null;
     avatar_url?: string | null;
     position_title?: string | null;
+    role?: string | null;
   }[]) {
+    const normalizedRole = String(p.role || 'contributor').trim().toLowerCase();
+    if (normalizedRole === 'admin') {
+      adminUserIds.add(p.id);
+    }
     profileById.set(p.id, {
       full_name: p.full_name ?? null,
       avatar_url: p.avatar_url ?? null,
       position_title: p.position_title ?? null,
+      role: normalizedRole,
     });
   }
 
+  // Primary path: read trigger-maintained RPC or leaderboard table (contributors only)
   if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-    return (rpcRes.data as {
+    return (rpcRes.data as { user_id?: string | null }[]).filter(
+      (r) => r.user_id && !adminUserIds.has(r.user_id)
+    );
+  }
+
+  if (!tableRes.error && Array.isArray(tableRes.data)) {
+    return (tableRes.data as { user_id?: string | null }[]).filter(
+      (r) => r.user_id && !adminUserIds.has(r.user_id)
+    );
+  }
+
+  // Fallback path (before SQL migration is applied): aggregate contributor counts without email PII
+  const statsRpcRes = await supabaseAdmin.rpc('get_corpus_contributor_stats');
+  if (!statsRpcRes.error && Array.isArray(statsRpcRes.data)) {
+    return (statsRpcRes.data as {
       uploaded_by?: string | null;
       upload_count?: number | string | null;
       total_size_bytes?: number | string | null;
     }[])
-      .filter((r) => Boolean(r.uploaded_by) && Number(r.upload_count || 0) > 0)
+      .filter((r) => Boolean(r.uploaded_by) && !adminUserIds.has(String(r.uploaded_by)) && Number(r.upload_count || 0) > 0)
       .map((r) => {
         const uid = String(r.uploaded_by);
         const prof = profileById.get(uid);
@@ -879,6 +895,7 @@ async function listPublicLeaderboardEntries(
           display_name: prof?.full_name?.trim() || 'Contributor',
           avatar_url: prof?.avatar_url ?? null,
           position_title: prof?.position_title?.trim() || 'Contributor',
+          role: 'contributor',
           active_count: Number(r.upload_count || 0),
           training_count: 0,
           completed_count: 0,
@@ -919,7 +936,7 @@ async function listPublicLeaderboardEntries(
   >();
 
   for (const row of uploadRows) {
-    if (!row.uploaded_by) continue;
+    if (!row.uploaded_by || adminUserIds.has(row.uploaded_by)) continue;
     const prev = byUser.get(row.uploaded_by) ?? {
       active_count: 0,
       training_count: 0,
@@ -947,6 +964,7 @@ async function listPublicLeaderboardEntries(
         display_name: prof?.full_name?.trim() || 'Contributor',
         avatar_url: prof?.avatar_url ?? null,
         position_title: prof?.position_title?.trim() || 'Contributor',
+        role: 'contributor',
         ...stats,
         updated_at: new Date().toISOString(),
       };
