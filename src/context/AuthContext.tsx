@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   buildContributorSignupPayload,
   isRecoveryCallbackUrl,
+  resolveAuthRedirectOrigin,
 } from '../lib/authHelpers';
 import {
   AVATAR_BUCKET_NAME,
@@ -564,11 +565,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isExplicitSignOutRef.current = false;
     try {
       const payload = buildContributorSignupPayload(email, fullName);
+      const emailRedirectTo = resolveAuthRedirectOrigin({
+        configuredSiteUrl: import.meta.env.VITE_PUBLIC_SITE_URL,
+        windowOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
       const { data, error } = await supabase.auth.signUp({
         email: payload.email,
         password,
         options: {
           data: payload.metadata,
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
         },
       });
 
@@ -613,8 +619,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const requestPasswordReset = async (email: string) => {
     try {
-      const redirectTo =
-        typeof window !== 'undefined' ? window.location.origin : undefined;
+      const redirectTo = resolveAuthRedirectOrigin({
+        configuredSiteUrl: import.meta.env.VITE_PUBLIC_SITE_URL,
+        windowOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo,
       });

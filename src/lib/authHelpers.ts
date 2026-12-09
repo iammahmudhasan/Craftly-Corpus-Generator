@@ -128,3 +128,33 @@ export async function checkLeakedPasswordHibp(
     clearTimeout(timer);
   }
 }
+
+export function normalizeHttpOrigin(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the canonical public origin for Supabase email confirmation & password recovery redirects.
+ * Prefers VITE_PUBLIC_SITE_URL when set so links initiated from protected Vercel preview URLs
+ * or localhost still return cleanly to the public production site.
+ */
+export function resolveAuthRedirectOrigin(options: {
+  configuredSiteUrl?: string | null;
+  windowOrigin?: string | null;
+} = {}): string | undefined {
+  const configured = normalizeHttpOrigin(options.configuredSiteUrl);
+  if (configured) return configured;
+  const runtime = normalizeHttpOrigin(options.windowOrigin);
+  return runtime ?? undefined;
+}

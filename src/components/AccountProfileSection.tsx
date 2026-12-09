@@ -24,6 +24,7 @@ import {
   getDepartmentDefinition,
   resolveDepartmentAccess,
 } from '../lib/workspaceDepartments';
+import { resolveAuthRedirectOrigin } from '../lib/authHelpers';
 import { UserAvatar } from './UserAvatar';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { DepartmentId, UserProfile } from '../types/database';
@@ -288,7 +289,10 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
 
   const inviteUrl = useMemo(() => {
     const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://craftly.ai';
+      resolveAuthRedirectOrigin({
+        configuredSiteUrl: import.meta.env.VITE_PUBLIC_SITE_URL,
+        windowOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      }) ?? 'https://craftly.ai';
     return buildPersonalInvitationLink(origin, userId || 'member');
   }, [userId]);
 

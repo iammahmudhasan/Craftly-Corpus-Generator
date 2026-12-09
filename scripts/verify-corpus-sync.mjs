@@ -2014,6 +2014,37 @@ async function runTests() {
       'forgot_password'
     );
 
+    assert.equal(
+      authHelpers.normalizeHttpOrigin('https://corpus.craftly.ai/reset/path/'),
+      'https://corpus.craftly.ai'
+    );
+    assert.equal(authHelpers.normalizeHttpOrigin('javascript:alert(1)'), null);
+    assert.equal(
+      authHelpers.resolveAuthRedirectOrigin({
+        configuredSiteUrl: 'https://corpus.craftly.ai/',
+        windowOrigin: 'https://preview-branch-123.vercel.app',
+      }),
+      'https://corpus.craftly.ai'
+    );
+    assert.equal(
+      authHelpers.resolveAuthRedirectOrigin({
+        configuredSiteUrl: '',
+        windowOrigin: 'https://corpus.craftly.ai',
+      }),
+      'https://corpus.craftly.ai'
+    );
+    assert.equal(
+      authHelpers.resolveAuthRedirectOrigin({ configuredSiteUrl: '', windowOrigin: '' }),
+      undefined
+    );
+
+    const authContextRedirectSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
+      'utf8'
+    );
+    assert.equal(authContextRedirectSrc.includes('resolveAuthRedirectOrigin'), true);
+    assert.equal(authContextRedirectSrc.includes('VITE_PUBLIC_SITE_URL'), true);
+
     const authScreenSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/AuthScreen.tsx'),
       'utf8'
