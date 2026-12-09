@@ -5455,15 +5455,20 @@ async function runTests() {
     });
 
     assert.equal(ceoChatUnits.length, 2);
-    // Index 0 = Default Superior Unit: Asif Abdullah Musa's Unit
-    assert.equal(ceoChatUnits[0].title, "Asif Abdullah Musa's Unit");
+    // Index 0 = Default Superior Unit: Chairman Wasif Abdullah Musa's Unit
+    assert.equal(ceoChatUnits[0].title, "Wasif Abdullah Musa's Unit");
     assert.equal(ceoChatUnits[0].level, 'superior');
     assert.deepEqual(
       ceoChatUnits[0].members.map((m) => m.roleLabel),
       ['Chairman', 'Vice Chairman', 'Managing Director', 'Male CEO', 'Female CEO']
     );
+    assert.equal(ceoChatUnits[0].members[0].name, 'Wasif Abdullah Musa');
+    assert.equal(
+      chatMod.buildUnitMembersSummaryText(ceoChatUnits[0].members),
+      'Wasif Abdullah Musa (Chairman), Vice Chairman, Managing Director, Mahmud Hasan (Male CEO), Female CEO'
+    );
 
-    // Down arrow switches to user's own unit (Mahmud Hasan's Unit)
+    // Down arrow switches to user's own unit (Mahmud Hasan's Unit) without listing Chairman underneath
     const downIdx = chatMod.stepChatUnitIndex(0, 'down', ceoChatUnits.length);
     assert.equal(downIdx, 1);
     assert.equal(ceoChatUnits[downIdx].title, "Mahmud Hasan's Unit");
@@ -5472,17 +5477,21 @@ async function runTests() {
       ceoChatUnits[downIdx].members.some((m) => m.name === 'Towfiq Ahmed Bhuiyan'),
       true
     );
+    assert.equal(
+      ceoChatUnits[downIdx].members.some((m) => m.name === 'Wasif Abdullah Musa'),
+      false
+    );
 
     // Up arrow navigates cleanly back to superior unit
     const upIdx = chatMod.stepChatUnitIndex(downIdx, 'up', ceoChatUnits.length);
     assert.equal(upIdx, 0);
-    assert.equal(ceoChatUnits[upIdx].title, "Asif Abdullah Musa's Unit");
+    assert.equal(ceoChatUnits[upIdx].title, "Wasif Abdullah Musa's Unit");
 
     // Per-unit Realtime isolation check
     const chairMsg = {
       id: 'chat-m1',
       unit_key: chatMod.CHAIRMAN_UNIT_KEY,
-      unit_title: "Asif Abdullah Musa's Unit",
+      unit_title: "Wasif Abdullah Musa's Unit",
       sender_id: 'ceo-uid-1',
       sender_name: 'Mahmud Hasan',
       sender_avatar_url: null,

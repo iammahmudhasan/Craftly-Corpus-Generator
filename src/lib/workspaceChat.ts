@@ -5,7 +5,7 @@ import {
   resolveDepartmentAccess,
 } from './workspaceDepartments';
 
-export const CHAIRMAN_UNIT_KEY = 'unit:chairman_asif';
+export const CHAIRMAN_UNIT_KEY = 'unit:chairman_wasif';
 export const EXECUTIVE_OPS_UNIT_KEY = 'unit:executive_operations';
 
 export type ChatUnitLevel = 'superior' | 'own';
@@ -62,7 +62,9 @@ const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';
 
 export function buildUnitMembersSummaryText(members: ReadonlyArray<ChatUnitMember>): string {
   const names = members.map((m) =>
-    m.roleLabel ? `${m.name} (${m.roleLabel})` : m.name
+    m.roleLabel && m.roleLabel.trim().toLowerCase() !== m.name.trim().toLowerCase()
+      ? `${m.name} (${m.roleLabel})`
+      : m.name
   );
   if (names.length <= 7) {
     return names.join(', ');
@@ -92,25 +94,47 @@ export function resolveUserChatUnits(options: {
     const wasifProfile = allProfiles.find((p) =>
       String(p.full_name || '').toLowerCase().includes('wasif')
     );
+    const mahmudProfile = allProfiles.find((p) =>
+      String(p.full_name || '').toLowerCase().includes('mahmud')
+    );
+    const isSignedInChairman =
+      access.positionTitle.toLowerCase().includes('chairman') ||
+      currentName.toLowerCase().includes('wasif');
 
-    // 1. Default Superior Unit: Chairman Asif Abdullah Musa's Unit
+    const chairmanId = isSignedInChairman
+      ? currentUid
+      : wasifProfile?.id || 'exec-chairman-wasif';
+    const chairmanName = isSignedInChairman
+      ? currentName
+      : wasifProfile?.full_name?.trim() || 'Wasif Abdullah Musa';
+    const ceoUserId = !isSignedInChairman
+      ? currentUid
+      : mahmudProfile?.id || 'exec-male-ceo';
+    const ceoUserName = !isSignedInChairman
+      ? currentName
+      : mahmudProfile?.full_name?.trim() || 'Mahmud Hasan';
+
+    // 1. Default Superior Unit: Chairman Wasif Abdullah Musa's Unit
     const superiorUnit: ChatUnitDefinition = {
       unitKey: CHAIRMAN_UNIT_KEY,
       level: 'superior',
-      title: "Asif Abdullah Musa's Unit",
+      title: `${chairmanName}'s Unit`,
       subtitle: 'Up: your unit commander, you, and leadership peers reporting directly to them.',
-      commanderName: 'Asif Abdullah Musa',
+      commanderName: chairmanName,
       members: [
         {
-          id: 'exec-chairman-asif',
-          name: 'Asif Abdullah Musa',
+          id: chairmanId,
+          name: chairmanName,
           roleLabel: 'Chairman',
+          avatar_url: isSignedInChairman
+            ? options.profile?.avatar_url ?? null
+            : wasifProfile?.avatar_url ?? null,
+          isCurrentUser: isSignedInChairman,
         },
         {
-          id: wasifProfile?.id || 'exec-vice-chairman',
-          name: wasifProfile?.full_name?.trim() || 'Wasif Abdullah Musa',
+          id: 'exec-vice-chairman',
+          name: 'Vice Chairman',
           roleLabel: 'Vice Chairman',
-          avatar_url: wasifProfile?.avatar_url ?? null,
         },
         {
           id: 'exec-md',
@@ -118,11 +142,13 @@ export function resolveUserChatUnits(options: {
           roleLabel: 'Managing Director',
         },
         {
-          id: currentUid,
-          name: currentName,
+          id: ceoUserId,
+          name: ceoUserName,
           roleLabel: 'Male CEO',
-          avatar_url: options.profile?.avatar_url ?? null,
-          isCurrentUser: true,
+          avatar_url: !isSignedInChairman
+            ? options.profile?.avatar_url ?? null
+            : mahmudProfile?.avatar_url ?? null,
+          isCurrentUser: !isSignedInChairman,
         },
         {
           id: 'exec-female-ceo',
@@ -132,9 +158,14 @@ export function resolveUserChatUnits(options: {
       ],
     };
 
-    // 2. Own Unit (switched via Down Arrow): User's Own Unit with people reporting under CEO
+    // 2. Own Unit (switched via Down Arrow): CEO's Own Unit with people reporting under them
+    const isExecutiveChairman = (p: ChatTeamProfileRow) =>
+      p.id === chairmanId ||
+      String(p.full_name || '').toLowerCase().includes('wasif') ||
+      String(p.position_title || '').toLowerCase().includes('chairman');
+
     const directReports = allProfiles
-      .filter((p) => p.id !== currentUid)
+      .filter((p) => p.id !== ceoUserId && !isExecutiveChairman(p))
       .map<ChatUnitMember>((p) => ({
         id: p.id,
         name: p.full_name?.trim() || p.email?.split('@')[0] || 'Member',
@@ -144,30 +175,36 @@ export function resolveUserChatUnits(options: {
         avatar_url: p.avatar_url ?? null,
       }));
 
+    const ownCommanderTitle = !isSignedInChairman
+      ? access.positionTitle
+      : mahmudProfile?.position_title?.trim() || 'Interim CEO';
+
     const ownMembers: ChatUnitMember[] = [
       {
-        id: currentUid,
-        name: currentName,
-        roleLabel: access.positionTitle,
-        avatar_url: options.profile?.avatar_url ?? null,
-        isCurrentUser: true,
+        id: ceoUserId,
+        name: ceoUserName,
+        roleLabel: ownCommanderTitle,
+        avatar_url: !isSignedInChairman
+          ? options.profile?.avatar_url ?? null
+          : mahmudProfile?.avatar_url ?? null,
+        isCurrentUser: !isSignedInChairman,
       },
       ...(directReports.length > 0
         ? directReports
         : [
-            { id: 'ops-lead', name: 'Wasif Abdullah Musa', roleLabel: 'Operations Lead' },
             { id: 'ops-member-1', name: 'Towfiq Ahmed Bhuiyan', roleLabel: 'Contributor' },
             { id: 'ops-member-2', name: 'Al Walee Taseen', roleLabel: 'Contributor' },
             { id: 'ops-member-3', name: 'Soumyajit', roleLabel: 'Contributor' },
+            { id: 'ops-member-4', name: 'MAHMUDUL HASAN', roleLabel: 'Contributor' },
           ]),
     ];
 
     const ownUnit: ChatUnitDefinition = {
       unitKey: EXECUTIVE_OPS_UNIT_KEY,
       level: 'own',
-      title: `${currentName}'s Unit`,
+      title: `${ceoUserName}'s Unit`,
       subtitle: 'Down: your own unit and the people who report directly to you.',
-      commanderName: currentName,
+      commanderName: ceoUserName,
       members: ownMembers,
     };
 

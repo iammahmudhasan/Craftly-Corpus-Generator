@@ -45,7 +45,7 @@ AS $$
       AND (
         lower(trim(role)) = 'admin'
         OR is_ceo = true
-        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo')
+        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo', 'chairman')
       )
   );
 $$;
@@ -3894,7 +3894,7 @@ AS $$
     WHERE id = (select auth.uid())
       AND (
         is_ceo = true
-        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo')
+        OR lower(trim(position_title)) IN ('ceo', 'chief executive officer', 'interim ceo', 'chairman')
       )
   );
 $$;
@@ -4978,7 +4978,7 @@ CREATE POLICY "Authorized unit members read unit chat messages"
   USING (
     (select auth.uid()) IS NOT NULL
     AND (
-      unit_key <> 'unit:chairman_asif'
+      unit_key NOT IN ('unit:chairman_wasif', 'unit:chairman_asif')
       OR (select private.is_current_user_ceo())
       OR (select private.is_current_user_admin())
     )
@@ -4992,7 +4992,7 @@ CREATE POLICY "Authorized unit members send unit chat messages"
   WITH CHECK (
     (select auth.uid()) = sender_id
     AND (
-      unit_key <> 'unit:chairman_asif'
+      unit_key NOT IN ('unit:chairman_wasif', 'unit:chairman_asif')
       OR (select private.is_current_user_ceo())
       OR (select private.is_current_user_admin())
     )
@@ -5031,7 +5031,7 @@ BEGIN
     RAISE EXCEPTION 'Message not found';
   END IF;
 
-  IF v_row.unit_key = 'unit:chairman_asif'
+  IF v_row.unit_key IN ('unit:chairman_wasif', 'unit:chairman_asif')
      AND NOT (select private.is_current_user_ceo())
      AND NOT (select private.is_current_user_admin()) THEN
     RAISE EXCEPTION 'Not authorized for executive unit';
@@ -5066,7 +5066,7 @@ BEGIN
     RETURN 0;
   END IF;
 
-  IF target_unit_key = 'unit:chairman_asif'
+  IF target_unit_key IN ('unit:chairman_wasif', 'unit:chairman_asif')
      AND NOT (select private.is_current_user_ceo())
      AND NOT (select private.is_current_user_admin()) THEN
     RETURN 0;
