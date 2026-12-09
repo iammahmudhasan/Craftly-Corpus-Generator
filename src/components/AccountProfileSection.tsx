@@ -71,6 +71,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
     () => getDepartmentDefinition(access.assignedDepartment),
     [access.assignedDepartment]
   );
+  const scopeLabel = access.isCeo ? 'Craftly' : deptDef.label;
 
   const resolvedPhone =
     (typeof profile?.phone === 'string' && profile.phone.trim()) ||
@@ -161,7 +162,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
     const bytes = buildLegalAgreementPdfBytes({
       fullName: displayName,
       positionTitle: roleTitle,
-      departmentLabel: deptDef.label,
+      departmentLabel: scopeLabel,
       email: userEmail || '',
       phone: resolvedPhone,
     });
@@ -324,7 +325,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
               {roleTitle}
             </span>
 
-            <p className="mt-1.5 text-xs text-zinc-400">{deptDef.label}</p>
+            <p className="mt-1.5 text-xs text-zinc-400">{scopeLabel}</p>
 
             <button
               type="button"
@@ -447,9 +448,9 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                      DEPARTMENT
+                      {access.isCeo ? 'ORGANIZATION' : 'DEPARTMENT'}
                     </p>
-                    <p className="mt-0.5 font-semibold text-black">{deptDef.label}</p>
+                    <p className="mt-0.5 font-semibold text-black">{scopeLabel}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">

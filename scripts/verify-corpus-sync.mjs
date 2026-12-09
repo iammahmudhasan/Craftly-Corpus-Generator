@@ -4885,6 +4885,14 @@ async function runTests() {
     assert.equal(interimCeoAccess.canAccessAllDepartments, true);
     assert.equal(interimCeoAccess.canManageResources, true);
     assert.equal(interimCeoAccess.visibleDepartments.length, 5);
+    const interimCeoRoster = deptMod.buildDepartmentMembersForView({
+      departmentId: 'operations',
+      access: interimCeoAccess,
+      currentUserId: 'interim-ceo-1',
+      currentUserName: 'Mahmud Hasan',
+      currentUserEmail: 'iammahmudhasanofficial@gmail.com',
+    });
+    assert.equal(interimCeoRoster[0].departmentLabel, 'Craftly');
 
     const interimCeoMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209050000_interim_ceo_full_access.sql'),

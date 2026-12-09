@@ -625,7 +625,7 @@ export function buildDepartmentMembersForView(options: {
         name,
         positionTitle: posTitle,
         departmentId: options.departmentId,
-        departmentLabel: deptDef.label,
+        departmentLabel: row.is_ceo ? 'Craftly' : deptDef.label,
         rank: idx + 1,
         performanceScore: isCurrent && metrics.performanceSignalPct > 0 ? metrics.performanceSignalPct : Math.max(55, 82 - idx * 4),
         applicationScore: 49,
@@ -645,7 +645,7 @@ export function buildDepartmentMembersForView(options: {
     name: options.currentUserName,
     positionTitle: options.access.positionTitle,
     departmentId: options.departmentId,
-    departmentLabel: deptDef.label,
+    departmentLabel: options.access.isCeo ? 'Craftly' : deptDef.label,
     rank: 1,
     performanceScore: metrics.performanceSignalPct > 0 ? metrics.performanceSignalPct : 75,
     applicationScore: 49,
@@ -677,7 +677,7 @@ export function buildDepartmentMembersForView(options: {
   const fallbackList = (DEFAULT_DEPARTMENT_ROSTER[options.departmentId] ?? []).map((entry) => ({
     ...entry,
     departmentId: options.departmentId,
-    departmentLabel: deptDef.label,
+    departmentLabel: isCeoPosition(entry.positionTitle) ? 'Craftly' : deptDef.label,
     isCurrentUser:
       entry.name.trim().toLowerCase() === options.currentUserName.trim().toLowerCase(),
   }));
