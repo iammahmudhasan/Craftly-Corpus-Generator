@@ -27,14 +27,17 @@ import {
   RotateCcw,
   Trash2,
   Plus,
+  Ban,
 } from 'lucide-react';
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 170 KB
-// Keep Postgres serial insert concurrency modest (2) so batch submissions do not saturate PgBouncer or serial locks,
+// Serialize Postgres DB inserts per tab (1) to eliminate self-contention on the global corpus_seq advisory lock,
 // while running Storage uploads (8x) and serial finalization (6x) in parallel pipeline stages.
-const CONCURRENCY_LIMIT = 2;
+const CONCURRENCY_LIMIT = 1;
 const STORAGE_UPLOAD_CONCURRENCY = 8;
 const FINALIZE_CONCURRENCY = 6;
+const DUPLICATE_CHECK_CHUNK_SIZE = 100;
+const CONSECUTIVE_FAILURE_WARNING_THRESHOLD = 4;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
 
@@ -58,6 +61,7 @@ type BulkItemStatus =
   | 'uploaded'
   | 'skipped_duplicate'
   | 'rejected_size'
+  | 'cancelled'
   | 'failed';
 
 interface QueueItem {
@@ -66,9 +70,20 @@ interface QueueItem {
   status: BulkItemStatus;
   reason?: string;
   sha256?: string | null;
+  contentSha256?: string | null;
+  v21BatchId?: string | null;
+  v21CaseIds?: string[];
+  v21CaseRawHashes?: string[];
   corpusSeq?: number | null;
   batchId?: string;
   storagePath?: string;
+}
+
+interface DuplicateCheckRpcRow {
+  item_id: string;
+  is_duplicate: boolean;
+  match_type: string | null;
+  reason: string | null;
 }
 
 interface UploadZoneProps {
@@ -88,12 +103,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   // Upload states
   const [isUploading, setIsUploading] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
   const [finalizingCount, setFinalizingCount] = useState(0);
+  const [consecutiveFailureBurst, setConsecutiveFailureBurst] = useState(0);
   const [batchCompleted, setBatchCompleted] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const autoResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelRequestedRef = useRef(false);
+  const uploadAbortControllerRef = useRef<AbortController | null>(null);
 
   const cancelAutoReset = useCallback(() => {
     if (autoResetTimerRef.current) {
@@ -102,6 +122,103 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     }
   }, []);
 
+  const checkServerDuplicatesForItems = useCallback(
+    async (items: QueueItem[]): Promise<{ dupMap: Map<string, string>; checkFailed: boolean }> => {
+      const dupMap = new Map<string, string>();
+      if (!user || items.length === 0) {
+        return { dupMap, checkFailed: false };
+      }
+
+      const payloadItems = items
+        .filter((it) => Boolean(it.sha256 || it.contentSha256 || it.v21BatchId || it.v21CaseRawHashes?.length))
+        .map((it) => ({
+          id: it.id,
+          sha256: it.sha256 ?? null,
+          content_sha256: it.contentSha256 ?? null,
+          batch_id: it.v21BatchId ?? null,
+          case_raw_hashes: it.v21CaseRawHashes ?? [],
+          case_ids: it.v21CaseIds ?? [],
+        }));
+
+      if (payloadItems.length === 0) {
+        return { dupMap, checkFailed: false };
+      }
+
+      let checkFailed = false;
+      const runRpcChunk = createConcurrencyLimiter(3);
+      await Promise.all(
+        chunkArray(payloadItems, DUPLICATE_CHECK_CHUNK_SIZE).map((chunk) =>
+          runRpcChunk(async () => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const { data, error } = await withTimeout(
+                  supabase.rpc('check_corpus_duplicates_batch', { p_items: chunk }),
+                  10000,
+                  'Duplicate check timed out'
+                );
+                if (!error && Array.isArray(data)) {
+                  for (const row of data as DuplicateCheckRpcRow[]) {
+                    if (row.is_duplicate && row.item_id) {
+                      dupMap.set(row.item_id, row.reason || 'Already uploaded (duplicate corpus)');
+                    }
+                  }
+                  return;
+                }
+              } catch {
+                // Retry once on transient timeout/network error
+              }
+              if (attempt === 0) {
+                await new Promise((resolve) => setTimeout(resolve, 250));
+              }
+            }
+            checkFailed = true;
+          })
+        )
+      );
+
+      // Legacy fallback: if global RPC wasn't available yet, fall back to own-row SHA-256 check
+      if (checkFailed) {
+        try {
+          const ownHashes = Array.from(
+            new Set(payloadItems.map((p) => p.sha256).filter((h): h is string => Boolean(h)))
+          );
+          const foundOwn = new Set<string>();
+          await Promise.all(
+            chunkArray(ownHashes, 200).map(async (hashChunk) => {
+              const { data: existingRows, error: ownErr } = await withTimeout(
+                supabase
+                  .from('corpus_uploads')
+                  .select('sha256')
+                  .in('sha256', hashChunk)
+                  .eq('is_trashed', false)
+                  .neq('status', 'failed'),
+                5000,
+                'Own duplicate check timed out'
+              );
+              if (!ownErr && existingRows) {
+                for (const row of existingRows as { sha256: string | null }[]) {
+                  if (row.sha256) foundOwn.add(row.sha256);
+                }
+              }
+            })
+          );
+          if (foundOwn.size > 0) {
+            for (const p of payloadItems) {
+              if (p.sha256 && foundOwn.has(p.sha256) && !dupMap.has(p.id)) {
+                dupMap.set(p.id, 'Already uploaded (exact file match)');
+              }
+            }
+          }
+        } catch {
+          // Database BEFORE INSERT trigger still enforces duplicate rejection atomically
+        }
+      }
+
+      return { dupMap, checkFailed };
+    },
+    [user]
+  );
+
   const addFilesToQueue = useCallback(async (fileList: FileList | File[]) => {
     cancelAutoReset();
     setBatchCompleted(false);
@@ -109,46 +226,91 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
+    const snapLimit = createConcurrencyLimiter(12);
     const candidates: IncomingHashCandidate<File>[] = await Promise.all(
-      incoming.map(async (file) => {
-        const id = crypto.randomUUID();
-        let snappedFile = file;
-        let sha256: string | null = null;
-        let readError: string | null = null;
-        if (isValidZipFileMeta(file.name, file.type) && file.size <= MAX_FILE_SIZE_BYTES) {
-          const snap = await snapshotZipFileToMemory(file);
-          snappedFile = snap.file;
-          sha256 = snap.sha256;
-          readError = snap.readError;
-        }
-        return {
-          id,
-          file: snappedFile,
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          sha256,
-          readError,
-        };
-      })
+      incoming.map((file) =>
+        snapLimit(async () => {
+          const id = crypto.randomUUID();
+          let snappedFile = file;
+          let sha256: string | null = null;
+          let contentSha256: string | null = null;
+          let v21BatchId: string | null = null;
+          let v21CaseIds: string[] = [];
+          let v21CaseRawHashes: string[] = [];
+          let readError: string | null = null;
+          if (isValidZipFileMeta(file.name, file.type) && file.size <= MAX_FILE_SIZE_BYTES) {
+            const snap = await snapshotZipFileToMemory(file);
+            snappedFile = snap.file;
+            sha256 = snap.sha256;
+            contentSha256 = snap.contentSha256;
+            v21BatchId = snap.v21BatchId;
+            v21CaseIds = snap.v21CaseIds;
+            v21CaseRawHashes = snap.v21CaseRawHashes;
+            readError = snap.readError;
+          }
+          return {
+            id,
+            file: snappedFile,
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            sha256,
+            contentSha256,
+            v21BatchId,
+            v21CaseIds,
+            v21CaseRawHashes,
+            readError,
+          };
+        })
+      )
     );
 
+    let addedQueued: QueueItem[] = [];
     setQueue((prev) => {
-      const existingActiveHashes = prev
-        .filter(
-          (item) =>
-            (item.status === 'queued' ||
-              item.status === 'uploading' ||
-              item.status === 'uploaded') &&
-            typeof item.sha256 === 'string' &&
-            item.sha256.length === 64
-        )
-        .map((item) => item.sha256 as string);
+      const activeItems = prev.filter(
+        (item) => item.status === 'queued' || item.status === 'uploading' || item.status === 'uploaded'
+      );
+      const existingActiveHashes = activeItems
+        .map((item) => item.sha256)
+        .filter((h): h is string => typeof h === 'string' && h.length === 64);
+      const existingActiveContentHashes = activeItems
+        .map((item) => item.contentSha256)
+        .filter((h): h is string => typeof h === 'string' && h.length === 64);
+      const existingActiveCaseRawHashes = activeItems.flatMap((item) => item.v21CaseRawHashes ?? []);
 
-      const additions = classifyIncomingFilesByHash(candidates, existingActiveHashes, MAX_FILE_SIZE_BYTES);
+      const additions = classifyIncomingFilesByHash(
+        candidates,
+        existingActiveHashes,
+        MAX_FILE_SIZE_BYTES,
+        existingActiveContentHashes,
+        existingActiveCaseRawHashes
+      );
+      addedQueued = additions.filter((item) => item.status === 'queued');
       return [...prev, ...additions];
     });
-  }, [cancelAutoReset]);
+
+    if (addedQueued.length > 0 && user) {
+      setIsCheckingDuplicates(true);
+      try {
+        const { dupMap } = await checkServerDuplicatesForItems(addedQueued);
+        if (dupMap.size > 0) {
+          setQueue((prev) =>
+            prev.map((item) =>
+              item.status === 'queued' && dupMap.has(item.id)
+                ? {
+                    ...item,
+                    status: 'skipped_duplicate',
+                    reason: dupMap.get(item.id) || 'Already uploaded (duplicate corpus)',
+                  }
+                : item
+            )
+          );
+        }
+      } finally {
+        setIsCheckingDuplicates(false);
+      }
+    }
+  }, [cancelAutoReset, checkServerDuplicatesForItems, user]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -197,8 +359,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   const clearCompleted = () => {
     cancelAutoReset();
     setBatchCompleted(false);
+    setConsecutiveFailureBurst(0);
     setQueue((prev) =>
-      prev.filter((item) => item.status === 'queued' || item.status === 'uploading' || item.status === 'failed')
+      prev.filter(
+        (item) =>
+          item.status === 'queued' ||
+          item.status === 'uploading' ||
+          item.status === 'failed' ||
+          item.status === 'cancelled'
+      )
     );
     setShowAllItems(false);
   };
@@ -207,17 +376,37 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     if (isUploading) return;
     cancelAutoReset();
     setBatchCompleted(false);
+    setConsecutiveFailureBurst(0);
     setQueue([]);
     setGlobalError(null);
     setQueueFilter('all');
     setShowAllItems(false);
   };
 
+  const handleCancelUpload = useCallback(() => {
+    if (!isUploading) return;
+    cancelRequestedRef.current = true;
+    setIsCancelling(true);
+    uploadAbortControllerRef.current?.abort();
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.status === 'queued'
+          ? { ...item, status: 'cancelled', reason: 'Cancelled by user' }
+          : item
+      )
+    );
+  }, [isUploading]);
+
   // Run controlled concurrency pool to prevent DB lock & PgBouncer saturation
   const runBatch = async (itemsToRun: QueueItem[]) => {
     if (!user || itemsToRun.length === 0) return;
 
     cancelAutoReset();
+    cancelRequestedRef.current = false;
+    const abortController = new AbortController();
+    uploadAbortControllerRef.current = abortController;
+    setIsCancelling(false);
+    setConsecutiveFailureBurst(0);
     setBatchCompleted(false);
     setIsUploading(true);
     setGlobalError(null);
@@ -241,56 +430,59 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const userId = sessionCheck.session.user?.id || user.id;
       const accessToken = sessionCheck.session.access_token;
 
-      // Ensure all queued files are memory-backed and have resolved SHA-256 hashes
+      // Ensure all queued files are memory-backed and have resolved SHA-256 + inner content hashes
       const resolvedHashes = new Map<string, string>();
+      const resolvedContentHashes = new Map<string, string>();
+      const resolvedCaseRawHashes = new Map<string, string[]>();
+      const resolvedV21BatchIds = new Map<string, string>();
+      const resolvedV21CaseIds = new Map<string, string[]>();
       const memoryFiles = new Map<string, File>();
+
+      const prepLimit = createConcurrencyLimiter(12);
       await Promise.all(
-        itemsToRun.map(async (item) => {
-          if (item.file.size > MAX_FILE_SIZE_BYTES) return;
-          if (item.sha256) {
-            resolvedHashes.set(item.id, item.sha256);
-            memoryFiles.set(item.id, item.file);
-            return;
-          }
-          const snap = await snapshotZipFileToMemory(item.file);
-          memoryFiles.set(item.id, snap.file);
-          if (snap.sha256) {
-            resolvedHashes.set(item.id, snap.sha256);
-          }
-        })
+        itemsToRun.map((item) =>
+          prepLimit(async () => {
+            if (item.file.size > MAX_FILE_SIZE_BYTES) return;
+            if (item.sha256 && (item.contentSha256 !== undefined || item.v21CaseRawHashes !== undefined)) {
+              resolvedHashes.set(item.id, item.sha256);
+              if (item.contentSha256) resolvedContentHashes.set(item.id, item.contentSha256);
+              if (item.v21BatchId) resolvedV21BatchIds.set(item.id, item.v21BatchId);
+              if (item.v21CaseIds?.length) resolvedV21CaseIds.set(item.id, item.v21CaseIds);
+              if (item.v21CaseRawHashes?.length) resolvedCaseRawHashes.set(item.id, item.v21CaseRawHashes);
+              memoryFiles.set(item.id, item.file);
+              return;
+            }
+            const snap = await snapshotZipFileToMemory(item.file);
+            memoryFiles.set(item.id, snap.file);
+            if (snap.sha256) resolvedHashes.set(item.id, snap.sha256);
+            if (snap.contentSha256) resolvedContentHashes.set(item.id, snap.contentSha256);
+            if (snap.v21BatchId) resolvedV21BatchIds.set(item.id, snap.v21BatchId);
+            if (snap.v21CaseIds.length) resolvedV21CaseIds.set(item.id, snap.v21CaseIds);
+            if (snap.v21CaseRawHashes.length) resolvedCaseRawHashes.set(item.id, snap.v21CaseRawHashes);
+          })
+        )
       );
 
-      // Parallel pre-flight SHA-256 check in 200-hash chunks
-      const existingHashes = new Set<string>();
-      const uniqueBatchHashes = Array.from(new Set(resolvedHashes.values()));
-      if (uniqueBatchHashes.length > 0) {
-        try {
-          await Promise.all(
-            chunkArray(uniqueBatchHashes, 200).map(async (hashChunk) => {
-              const { data: existingRows, error: preflightError } = await withTimeout(
-                supabase
-                  .from('corpus_uploads')
-                  .select('sha256')
-                  .in('sha256', hashChunk)
-                  .eq('is_trashed', false)
-                  .neq('status', 'failed'),
-                5000,
-                'Preflight duplicate check timed out'
-              );
-
-              if (!preflightError && existingRows) {
-                for (const row of existingRows as { sha256: string | null }[]) {
-                  if (row.sha256) {
-                    existingHashes.add(row.sha256);
-                  }
-                }
-              }
-            })
-          );
-        } catch (preflightErr) {
-          console.warn('Preflight duplicate check skipped:', preflightErr);
-        }
+      if (cancelRequestedRef.current) {
+        return;
       }
+
+      // Global RLS-safe preflight duplicate check across ALL active uploads + inner V21 cases
+      setIsCheckingDuplicates(true);
+      const enrichedItemsForCheck: QueueItem[] = itemsToRun.map((item) => ({
+        ...item,
+        sha256: resolvedHashes.get(item.id) ?? item.sha256 ?? null,
+        contentSha256: resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null,
+        v21BatchId: resolvedV21BatchIds.get(item.id) ?? item.v21BatchId ?? null,
+        v21CaseIds: resolvedV21CaseIds.get(item.id) ?? item.v21CaseIds ?? [],
+        v21CaseRawHashes: resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [],
+      }));
+      const { dupMap: serverDuplicateReasons } = await checkServerDuplicatesForItems(enrichedItemsForCheck)
+        .finally(() => setIsCheckingDuplicates(false));
+
+      const existingHashes = new Set<string>();
+      const existingContentHashes = new Set<string>();
+      const existingCaseRawHashes = new Set<string>();
 
       const targetDataset = DEFAULT_DATASET_NAME;
       const targetVersion = DEFAULT_MODEL_VERSION;
@@ -298,8 +490,28 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const runFinalize = createConcurrencyLimiter(FINALIZE_CONCURRENCY);
       const finalizeTasks: Promise<void>[] = [];
       let anyUploaded = false;
+      let consecutiveFailures = 0;
+
+      const recordFailureBurst = () => {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= CONSECUTIVE_FAILURE_WARNING_THRESHOLD) {
+          setConsecutiveFailureBurst(consecutiveFailures);
+        }
+      };
+
+      const resetFailureBurst = () => {
+        if (consecutiveFailures > 0) {
+          consecutiveFailures = 0;
+          setConsecutiveFailureBurst(0);
+        }
+      };
 
       const processSingleItem = async (item: QueueItem) => {
+        if (cancelRequestedRef.current) {
+          updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+          return;
+        }
+
         // Guard 1: Max 170 KB
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           updateItem(item.id, {
@@ -309,21 +521,67 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           return;
         }
 
-        // Guard 2: Content-hash (SHA-256) pre-flight & intra-batch duplicate check
-        const fileSha256 = resolvedHashes.get(item.id) ?? item.sha256 ?? null;
-        if (fileSha256) {
-          if (existingHashes.has(fileSha256)) {
-            updateItem(item.id, {
-              status: 'skipped_duplicate',
-              reason: 'Duplicate file content (SHA-256)',
-              sha256: fileSha256,
-            });
-            return;
-          }
-          existingHashes.add(fileSha256);
+        // Guard 2: Global preflight duplicate check (outer SHA-256 + inner ZIP content + V21 cases)
+        const preflightDupReason = serverDuplicateReasons.get(item.id);
+        if (preflightDupReason) {
+          updateItem(item.id, {
+            status: 'skipped_duplicate',
+            reason: preflightDupReason,
+            sha256: resolvedHashes.get(item.id) ?? item.sha256 ?? null,
+            contentSha256: resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null,
+          });
+          return;
         }
 
-        updateItem(item.id, { status: 'uploading', reason: undefined, sha256: fileSha256 });
+        // Guard 3: Intra-batch duplicate check (outer SHA-256 + inner ZIP content + V21 cases)
+        const fileSha256 = resolvedHashes.get(item.id) ?? item.sha256 ?? null;
+        const fileContentSha256 = resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null;
+        const fileCaseRawHashes = resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [];
+
+        if (fileSha256 && existingHashes.has(fileSha256)) {
+          updateItem(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate file content (SHA-256)',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          return;
+        }
+        if (fileContentSha256 && existingContentHashes.has(fileContentSha256)) {
+          updateItem(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate inner archive data (matching ZIP contents)',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          return;
+        }
+        if (fileCaseRawHashes.length > 0 && fileCaseRawHashes.some((h) => existingCaseRawHashes.has(h))) {
+          updateItem(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate inner corpus case data in batch',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          return;
+        }
+
+        if (fileSha256) existingHashes.add(fileSha256);
+        if (fileContentSha256) existingContentHashes.add(fileContentSha256);
+        for (const h of fileCaseRawHashes) existingCaseRawHashes.add(h);
+
+        const releaseBatchFingerprints = () => {
+          if (fileSha256) existingHashes.delete(fileSha256);
+          if (fileContentSha256) existingContentHashes.delete(fileContentSha256);
+          for (const h of fileCaseRawHashes) existingCaseRawHashes.delete(h);
+        };
+
+        updateItem(item.id, {
+          status: 'uploading',
+          reason: undefined,
+          sha256: fileSha256,
+          contentSha256: fileContentSha256,
+        });
 
         let uploadedStoragePath: string | null = null;
         let pendingBatchId: string | null = null;
@@ -356,6 +614,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           // Retry with unique suffix on unlikely staging collision
           if (
+            !cancelRequestedRef.current &&
             storageError &&
             (storageError.message.toLowerCase().includes('already exists') ||
               (storageError as { statusCode?: string }).statusCode === '409')
@@ -367,6 +626,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           // Retry once on genuine client/network fetch glitches, NOT on server DB/gateway 522/544 timeouts
           if (
+            !cancelRequestedRef.current &&
             storageError &&
             isTransientNetworkUploadError(storageError.message) &&
             !isDatabaseOrGatewayTimeoutError(storageError.message)
@@ -377,7 +637,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           if (storageError) {
-            if (fileSha256) existingHashes.delete(fileSha256);
+            releaseBatchFingerprints();
+            if (cancelRequestedRef.current) {
+              updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+              return;
+            }
             const rawMsg = storageError.message || 'Storage upload failed';
             let reason = formatUploadFailureReason(rawMsg);
             if (rawMsg.toLowerCase().includes('row-level security')) {
@@ -388,6 +652,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 ? `Session expired or missing auth token (${rawMsg}) — please sign out, sign in again, and click Retry Failed`
                 : `Storage RLS rejected upload (${rawMsg})`;
             }
+            recordFailureBurst();
             updateItem(item.id, {
               status: 'failed',
               reason,
@@ -397,47 +662,131 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           uploadedStoragePath = storagePath;
 
-          const uploadRecord = {
+          if (cancelRequestedRef.current) {
+            await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+            uploadedStoragePath = null;
+            releaseBatchFingerprints();
+            updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+            return;
+          }
+
+          const uploadRecord: Record<string, unknown> = {
             batch_id: batchId,
             uploaded_by: userId,
             original_filename: uploadFile.name,
             storage_path: storagePath,
             file_size_bytes: uploadFile.size,
             sha256: fileSha256,
+            ...(fileContentSha256 ? { content_sha256: fileContentSha256 } : {}),
             mime_type: safeMimeType,
             dataset_name: targetDataset,
             model_version: targetVersion,
             status: 'queued' as const,
           };
 
-          let { data: insertedRow, error: dbError } = await runDbInsert(async () =>
-            withTimeout(
-              supabase
-                .from('corpus_uploads')
-                .insert([uploadRecord])
-                .select('id, corpus_seq')
-                .single(),
-              20000,
-              'Database insert timed out'
-            )
-          );
+          const executeInsertOnce = async (record: Record<string, unknown>) => {
+            try {
+              const res = await runDbInsert(async () =>
+                withTimeout(
+                  supabase
+                    .from('corpus_uploads')
+                    .insert([record])
+                    .select('id, corpus_seq')
+                    .single(),
+                  20000,
+                  'Database insert timed out'
+                )
+              );
+              return { insertedRow: res.data, dbError: res.error, thrownMsg: null as string | null };
+            } catch (err) {
+              return {
+                insertedRow: null,
+                dbError: null,
+                thrownMsg: err instanceof Error ? err.message : 'Database insert timed out',
+              };
+            }
+          };
 
-          if (
-            dbError &&
-            (dbError.code === 'PGRST204' || dbError.message.toLowerCase().includes('sha256'))
-          ) {
-            const { sha256: _ignored, ...legacyRecord } = uploadRecord;
-            ({ data: insertedRow, error: dbError } = await runDbInsert(async () =>
-              withTimeout(
-                supabase
-                  .from('corpus_uploads')
-                  .insert([legacyRecord])
-                  .select('id, corpus_seq')
-                  .single(),
-                20000,
-                'Database insert retry timed out'
-              )
-            ));
+          let insertedRow: unknown = null;
+          let dbError: { code?: string; message: string } | null = null;
+          let activeRecord = { ...uploadRecord };
+
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (cancelRequestedRef.current) break;
+
+            const attemptRes = await executeInsertOnce(activeRecord);
+            insertedRow = attemptRes.insertedRow;
+            dbError = attemptRes.dbError;
+
+            if (
+              dbError &&
+              (dbError.code === 'PGRST204' ||
+                dbError.message.toLowerCase().includes('content_sha256') ||
+                dbError.message.toLowerCase().includes('sha256'))
+            ) {
+              const fallbackRecord = { ...activeRecord };
+              if (dbError.message.toLowerCase().includes('content_sha256')) {
+                delete fallbackRecord.content_sha256;
+              } else {
+                delete fallbackRecord.content_sha256;
+                delete fallbackRecord.sha256;
+              }
+              activeRecord = fallbackRecord;
+              const fallbackRes = await executeInsertOnce(activeRecord);
+              insertedRow = fallbackRes.insertedRow;
+              dbError = fallbackRes.dbError;
+              if (!dbError && !fallbackRes.thrownMsg) break;
+              if (fallbackRes.thrownMsg && !dbError) {
+                dbError = { message: fallbackRes.thrownMsg };
+              }
+            } else if (attemptRes.thrownMsg && !dbError) {
+              dbError = { message: attemptRes.thrownMsg };
+            }
+
+            if (!dbError && insertedRow) break;
+
+            const msg = dbError?.message || '';
+            const isTimeoutOrLock =
+              isDatabaseOrGatewayTimeoutError(msg) ||
+              msg.toLowerCase().includes('deadlock') ||
+              msg.toLowerCase().includes('500');
+
+            // Verify whether the previous timed-out insert actually committed before retrying
+            if (isTimeoutOrLock) {
+              try {
+                const { data: committedCheck } = await withTimeout(
+                  supabase
+                    .from('corpus_uploads')
+                    .select('id, corpus_seq')
+                    .eq('batch_id', batchId)
+                    .maybeSingle(),
+                  5000,
+                  'DB verification timed out'
+                );
+                if (committedCheck) {
+                  insertedRow = committedCheck;
+                  dbError = null;
+                  break;
+                }
+              } catch {
+                // Proceed to retry
+              }
+            }
+
+            if (!isTimeoutOrLock || attempt === 2 || cancelRequestedRef.current) {
+              break;
+            }
+
+            const jitterMs = 450 * (attempt + 1) + Math.floor(Math.random() * 250);
+            await new Promise((resolve) => setTimeout(resolve, jitterMs));
+          }
+
+          if (cancelRequestedRef.current && (!insertedRow || dbError)) {
+            await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
+            uploadedStoragePath = null;
+            releaseBatchFingerprints();
+            updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+            return;
           }
 
           if (dbError) {
@@ -446,26 +795,29 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               !isSerialConflict &&
               (dbError.code === '23505' ||
                 dbError.message.includes('23505') ||
-                dbError.message.toLowerCase().includes('duplicate key'));
+                dbError.message.toLowerCase().includes('duplicate key') ||
+                dbError.message.toLowerCase().includes('duplicate_corpus'));
 
             if (isUniqueViolation) {
               await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
               uploadedStoragePath = null;
               const classified = classifyUniqueViolationError(dbError.message || '');
-              if (classified.status === 'failed' && fileSha256) {
-                existingHashes.delete(fileSha256);
+              if (classified.status === 'failed') {
+                releaseBatchFingerprints();
+                recordFailureBurst();
               }
               updateItem(item.id, classified);
               return;
             }
 
-            if (fileSha256) existingHashes.delete(fileSha256);
+            releaseBatchFingerprints();
             await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
             uploadedStoragePath = null;
             const rawDbMsg = dbError.message || 'Database insert failed';
             const reason = rawDbMsg.toLowerCase().includes('row-level security')
               ? `Database RLS rejected insert (${rawDbMsg})`
               : formatUploadFailureReason(rawDbMsg);
+            recordFailureBurst();
             updateItem(item.id, {
               status: 'failed',
               reason,
@@ -475,6 +827,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           dbCommitted = true;
           anyUploaded = true;
+          resetFailureBurst();
           const insertedId =
             typeof (insertedRow as { id?: unknown })?.id === 'string'
               ? (insertedRow as { id: string }).id
@@ -489,12 +842,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             status: 'uploaded',
             reason: undefined,
             sha256: fileSha256,
+            contentSha256: fileContentSha256,
             corpusSeq,
             batchId,
             storagePath,
           });
 
-          if (insertedId && supabaseUrl && accessToken) {
+          if (insertedId && supabaseUrl && accessToken && !cancelRequestedRef.current) {
             setFinalizingCount((c) => c + 1);
             finalizeTasks.push(
               runFinalize(async () => {
@@ -503,6 +857,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                     `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
                     {
                       method: 'POST',
+                      signal: abortController.signal,
                       headers: {
                         Authorization: `Bearer ${accessToken}`,
                         'Content-Type': 'application/json',
@@ -511,6 +866,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                         upload_id: insertedId,
                         batch_id: batchId,
                         ...(fileSha256 ? { sha256: fileSha256 } : {}),
+                        ...(fileContentSha256 ? { content_sha256: fileContentSha256 } : {}),
                       }),
                     },
                     { retries: 2, retryDelaysMs: [200, 650], timeoutMs: 12000 }
@@ -525,7 +881,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                     }
                   }
                 } catch (finalizeErr) {
-                  console.warn('Could not finalize serial storage path immediately:', finalizeErr);
+                  if (!abortController.signal.aborted) {
+                    console.warn('Could not finalize serial storage path immediately:', finalizeErr);
+                  }
                 } finally {
                   setFinalizingCount((c) => Math.max(0, c - 1));
                 }
@@ -556,10 +914,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
             if (committedRow) {
               anyUploaded = true;
+              resetFailureBurst();
               updateItem(item.id, {
                 status: 'uploaded',
                 reason: undefined,
                 sha256: fileSha256,
+                contentSha256: fileContentSha256,
                 corpusSeq: typeof committedRow.corpus_seq === 'number' ? committedRow.corpus_seq : null,
                 batchId: pendingBatchId ?? undefined,
                 storagePath: uploadedStoragePath,
@@ -570,9 +930,14 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             await supabase.storage.from(BUCKET_NAME).remove([uploadedStoragePath]).catch(() => {});
           }
 
-          if (fileSha256) existingHashes.delete(fileSha256);
+          releaseBatchFingerprints();
+          if (cancelRequestedRef.current) {
+            updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+            return;
+          }
           const rawUnexpectedMsg =
             err instanceof Error ? err.message : 'Unexpected upload error';
+          recordFailureBurst();
           updateItem(item.id, {
             status: 'failed',
             reason: formatUploadFailureReason(rawUnexpectedMsg),
@@ -584,6 +949,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const workerCount = Math.min(STORAGE_UPLOAD_CONCURRENCY, itemsToRun.length);
       const workers = Array.from({ length: workerCount }, async () => {
         while (cursor < itemsToRun.length) {
+          if (cancelRequestedRef.current) break;
           const nextItem = itemsToRun[cursor++];
           if (nextItem) {
             await processSingleItem(nextItem);
@@ -594,6 +960,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       await Promise.all(workers);
       await Promise.all(finalizeTasks);
 
+      if (cancelRequestedRef.current) {
+        setQueue((prev) =>
+          prev.map((item) =>
+            item.status === 'queued'
+              ? { ...item, status: 'cancelled', reason: 'Cancelled by user' }
+              : item
+          )
+        );
+      }
+
       if (anyUploaded && onUploadSuccess) {
         onUploadSuccess();
       }
@@ -602,7 +978,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       console.error('Bulk upload error:', err);
       setGlobalError(err instanceof Error ? err.message : 'Bulk upload failed unexpectedly.');
     } finally {
+      uploadAbortControllerRef.current = null;
       setFinalizingCount(0);
+      setIsCancelling(false);
       setIsUploading(false);
     }
   };
@@ -619,10 +997,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   const handleRetryFailed = () => {
     if (!user || isUploading) return;
-    const failedItems = queue.filter((item) => item.status === 'failed');
-    if (failedItems.length === 0) return;
+    const retryableItems = queue.filter(
+      (item) => item.status === 'failed' || item.status === 'cancelled'
+    );
+    if (retryableItems.length === 0) return;
 
-    const resetItems = failedItems.map((item) => ({
+    const resetItems = retryableItems.map((item) => ({
       ...item,
       status: 'queued' as const,
       reason: undefined,
@@ -630,7 +1010,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
     setQueue((prev) =>
       prev.map((item) =>
-        item.status === 'failed' ? { ...item, status: 'queued', reason: undefined } : item
+        item.status === 'failed' || item.status === 'cancelled'
+          ? { ...item, status: 'queued', reason: undefined }
+          : item
       )
     );
 
@@ -644,6 +1026,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     let uploaded = 0;
     let skipped = 0;
     let rejected = 0;
+    let cancelled = 0;
     let failed = 0;
 
     for (const item of queue) {
@@ -652,30 +1035,48 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       else if (item.status === 'uploaded') uploaded++;
       else if (item.status === 'skipped_duplicate') skipped++;
       else if (item.status === 'rejected_size') rejected++;
+      else if (item.status === 'cancelled') cancelled++;
       else if (item.status === 'failed') failed++;
     }
 
     const total = queue.length;
-    const processed = uploaded + skipped + rejected + failed;
+    const processed = uploaded + skipped + rejected + cancelled + failed;
     const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
 
-    return { total, queued, uploading, uploaded, skipped, rejected, failed, processed, percent };
+    return {
+      total,
+      queued,
+      uploading,
+      uploaded,
+      skipped,
+      rejected,
+      cancelled,
+      failed,
+      processed,
+      percent,
+    };
   }, [queue]);
 
-  // Auto-reset temporary batch queue UI 1500ms after batch finishes processing
+  // Auto-reset temporary batch queue UI only when every processed item succeeded cleanly
   useEffect(() => {
     if (!batchCompleted || isUploading || queue.length === 0) {
       return;
     }
 
     const remaining = counts.queued + counts.uploading;
-    if (remaining !== 0) {
+    if (
+      remaining !== 0 ||
+      counts.failed > 0 ||
+      counts.cancelled > 0 ||
+      counts.skipped > 0 ||
+      counts.rejected > 0
+    ) {
       return;
     }
 
     cancelAutoReset();
     autoResetTimerRef.current = setTimeout(() => {
-      setQueue((prev) => prev.filter((item) => item.status === 'failed'));
+      setQueue((prev) => prev.filter((item) => item.status === 'failed' || item.status === 'cancelled'));
       setQueueFilter('all');
       setShowAllItems(false);
       setBatchCompleted(false);
@@ -691,6 +1092,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     queue.length,
     counts.queued,
     counts.uploading,
+    counts.failed,
+    counts.cancelled,
+    counts.skipped,
+    counts.rejected,
     cancelAutoReset,
   ]);
 
@@ -701,7 +1106,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       return queue.filter(
         (i) => i.status === 'skipped_duplicate' || i.status === 'rejected_size'
       );
-    return queue.filter((i) => i.status === 'failed');
+    return queue.filter((i) => i.status === 'failed' || i.status === 'cancelled');
   }, [queue, queueFilter]);
 
   const visibleQueue = showAllItems ? filteredQueue : filteredQueue.slice(0, 100);
@@ -737,13 +1142,20 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'skipped_duplicate':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Skipped (Duplicate)
+            Rejected (Duplicate)
           </span>
         );
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
             Rejected (&gt;170 KB)
+          </span>
+        );
+      case 'cancelled':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
+            <Ban className="w-3 h-3 text-zinc-600 shrink-0" />
+            <span>Cancelled</span>
           </span>
         );
       case 'failed':
@@ -860,6 +1272,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
                   Rejected (&gt;170 KB): {counts.rejected}
                 </span>
+                {counts.cancelled > 0 && (
+                  <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-zinc-800 font-medium">
+                    Cancelled: {counts.cancelled}
+                  </span>
+                )}
                 <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-black font-semibold">
                   Failed: {counts.failed}
                 </span>
@@ -878,14 +1295,20 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   </button>
                 )}
 
-                {counts.failed > 0 && !isUploading && (
+                {(counts.failed > 0 || counts.cancelled > 0) && !isUploading && (
                   <button
                     type="button"
                     onClick={handleRetryFailed}
                     className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black hover:bg-zinc-100 border border-black transition-colors whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retry Failed ({counts.failed})</span>
+                    <span>
+                      {counts.failed > 0 && counts.cancelled > 0
+                        ? `Retry Failed & Cancelled (${counts.failed + counts.cancelled})`
+                        : counts.failed > 0
+                          ? `Retry Failed (${counts.failed})`
+                          : `Retry Cancelled (${counts.cancelled})`}
+                    </span>
                   </button>
                 )}
 
@@ -900,13 +1323,25 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   </button>
                 )}
 
+                {isUploading && (
+                  <button
+                    type="button"
+                    onClick={handleCancelUpload}
+                    disabled={isCancelling}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-300 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  >
+                    <Ban className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isCancelling ? 'Cancelling...' : 'Cancel Upload'}</span>
+                  </button>
+                )}
+
                 {(counts.queued > 0 || isUploading) && (
                   <button
                     type="button"
                     onClick={handleStartUpload}
-                    disabled={isUploading}
+                    disabled={isUploading || isCheckingDuplicates}
                     className={`relative overflow-hidden inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
-                      isUploading
+                      isUploading || isCheckingDuplicates
                         ? 'bg-[#09090B] text-white border border-black shadow-sm cursor-wait upload-shimmer-dark'
                         : 'bg-[#09090B] text-white hover:bg-zinc-800 shadow-xs cursor-pointer'
                     }`}
@@ -919,16 +1354,23 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                           <span className="w-0.5 h-full bg-white rounded-full upload-bar-3" />
                         </span>
                         <span>
-                          {counts.uploading > 0
-                            ? `Uploading • ${counts.uploading} active`
-                            : finalizingCount > 0
-                              ? `Finalizing (${finalizingCount})...`
-                              : 'Completing...'}
+                          {isCheckingDuplicates
+                            ? 'Checking duplicates...'
+                            : counts.uploading > 0
+                              ? `Uploading • ${counts.uploading} active`
+                              : finalizingCount > 0
+                                ? `Finalizing (${finalizingCount})...`
+                                : 'Completing...'}
                         </span>
                         <span
                           className="absolute bottom-0 left-0 h-[2px] bg-white/75 transition-all duration-300 ease-out"
                           style={{ width: `${counts.percent}%` }}
                         />
+                      </>
+                    ) : isCheckingDuplicates ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Checking duplicates...</span>
                       </>
                     ) : (
                       <>
@@ -941,18 +1383,38 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   </button>
                 )}
 
-                {counts.queued === 0 && !isUploading && (
+                {queue.length > 0 && !isUploading && (
                   <button
                     type="button"
                     onClick={clearAllQueue}
                     className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-white text-zinc-600 hover:text-black border border-zinc-200 transition-colors whitespace-nowrap"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span>Reset Queue</span>
+                    <span>Clear All</span>
                   </button>
                 )}
               </div>
             </div>
+
+            {isUploading && consecutiveFailureBurst >= CONSECUTIVE_FAILURE_WARNING_THRESHOLD && counts.queued > 0 && !isCancelling && (
+              <div className="p-3 rounded-lg bg-red-50/90 border border-red-200 text-red-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-700 mt-0.5" />
+                  <span>
+                    {consecutiveFailureBurst} consecutive uploads failed. You can cancel the remaining{' '}
+                    <strong className="font-mono">{counts.queued}</strong> queued file(s) now instead of waiting.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelUpload}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Cancel Remaining ({counts.queued})</span>
+                </button>
+              </div>
+            )}
 
             {/* Progress bar */}
             <div className="space-y-1.5">
@@ -998,7 +1460,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   { id: 'all', label: `All (${counts.total})` },
                   { id: 'uploaded', label: `Uploaded (${counts.uploaded})` },
                   { id: 'skipped', label: `Skipped/Rejected (${counts.skipped + counts.rejected})` },
-                  { id: 'failed', label: `Failed (${counts.failed})` },
+                  {
+                    id: 'failed',
+                    label:
+                      counts.cancelled > 0
+                        ? `Failed/Cancelled (${counts.failed + counts.cancelled})`
+                        : `Failed (${counts.failed})`,
+                  },
                 ] as const
               ).map((tab) => (
                 <button

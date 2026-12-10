@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   assessDiversityAgainstIndex,
   buildCoverageSnapshot,
+  computeZipContentSha256,
   type CoverageTargetRow,
   type ExistingCaseIndexRecord,
   GENERATION_TIP,
@@ -2263,6 +2264,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const uploadId = String(bodyParams.upload_id ?? bodyParams.uploadId ?? '').trim();
       const batchId = String(bodyParams.batch_id ?? bodyParams.batchId ?? '').trim();
       const providedSha = String(bodyParams.sha256 ?? '').trim().toLowerCase();
+      const providedContentSha = String(bodyParams.content_sha256 ?? bodyParams.contentSha256 ?? '').trim().toLowerCase();
       const autoDrain = bodyParams.auto_drain === true;
       if (!uploadId && !batchId) {
         return jsonResponse({ error: 'Provide upload_id or batch_id.' }, 400);
@@ -2270,7 +2272,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let targetQuery = supabaseAdmin
         .from('corpus_uploads')
-        .select('id, uploaded_by, corpus_seq, storage_path, status, sha256, file_size_bytes')
+        .select('id, uploaded_by, corpus_seq, storage_path, status, sha256, content_sha256, file_size_bytes')
         .limit(1);
       if (uploadId) {
         if (!UUID_REGEX.test(uploadId)) {
@@ -2301,6 +2303,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .update({ sha256: providedSha })
           .eq('id', targetRow.id)
           .is('sha256', null);
+      }
+
+      if (!targetRow.content_sha256 && /^[a-f0-9]{64}$/.test(providedContentSha)) {
+        await supabaseAdmin
+          .from('corpus_uploads')
+          .update({ content_sha256: providedContentSha })
+          .eq('id', targetRow.id)
+          .is('content_sha256', null);
       }
 
       const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
@@ -2349,8 +2359,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const finalPath = result.storage_path || String(targetRow.storage_path || '');
       const shouldComputeSha =
         result.ok &&
-        !targetRow.sha256 &&
-        !/^[a-f0-9]{64}$/.test(providedSha) &&
+        (!targetRow.sha256 || !targetRow.content_sha256) &&
+        (!/^[a-f0-9]{64}$/.test(providedSha) || !/^[a-f0-9]{64}$/.test(providedContentSha)) &&
         finalPath &&
         Number(targetRow.file_size_bytes || 0) <= 10 * 1024 * 1024;
       const shouldBaselineIndex =
@@ -2364,20 +2374,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
         try {
           const { data: fullMeta } = await supabaseAdmin
             .from('corpus_uploads')
-            .select('id, batch_id, uploaded_by, original_filename, dataset_name, model_version, corpus_seq, sha256')
+            .select('id, batch_id, uploaded_by, original_filename, dataset_name, model_version, corpus_seq, sha256, content_sha256')
             .eq('id', targetRow.id)
             .maybeSingle();
 
           const { data: blob } = await supabaseAdmin.storage.from('corpus-archives').download(finalPath);
           if (blob) {
             const rawBytes = new Uint8Array(await blob.arrayBuffer());
-            if (shouldComputeSha) {
+            if (!targetRow.sha256 && !/^[a-f0-9]{64}$/.test(providedSha)) {
               const digest = await sha256Hex(rawBytes);
               await supabaseAdmin
                 .from('corpus_uploads')
                 .update({ sha256: digest })
                 .eq('id', targetRow.id)
                 .is('sha256', null);
+            }
+            if (!targetRow.content_sha256 && !/^[a-f0-9]{64}$/.test(providedContentSha)) {
+              const contentDigest = await computeZipContentSha256(rawBytes, 10 * 1024 * 1024);
+              if (contentDigest) {
+                await supabaseAdmin
+                  .from('corpus_uploads')
+                  .update({ content_sha256: contentDigest })
+                  .eq('id', targetRow.id)
+                  .is('content_sha256', null);
+              }
             }
             if (shouldBaselineIndex && fullMeta) {
               try {

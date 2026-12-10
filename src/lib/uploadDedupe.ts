@@ -1,3 +1,5 @@
+import { inspectZipContentBytes } from './zipContentInspect';
+
 export const MAX_UPLOAD_ZIP_BYTES = 174080; // 170 KB
 
 export const ALLOWED_BUCKET_ZIP_MIMES = new Set([
@@ -67,12 +69,24 @@ export function formatUploadFailureReason(rawMessage: string | null | undefined)
 export async function snapshotZipFileToMemory(file: File): Promise<{
   file: File;
   sha256: string | null;
+  contentSha256: string | null;
+  v21BatchId: string | null;
+  v21CaseIds: string[];
+  v21CaseRawHashes: string[];
   readError: string | null;
 }> {
   try {
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    const sha256 = await computeBytesSha256Hex(bytes).catch(() => null);
+    const [sha256, fingerprint] = await Promise.all([
+      computeBytesSha256Hex(bytes).catch(() => null),
+      inspectZipContentBytes(bytes).catch(() => ({
+        contentSha256: null,
+        v21BatchId: null,
+        v21CaseIds: [] as string[],
+        v21CaseRawHashes: [] as string[],
+      })),
+    ]);
     const normalizedType = normalizeZipMimeType(file.type);
     const memoryFile =
       typeof File === 'function'
@@ -84,12 +98,20 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
     return {
       file: memoryFile,
       sha256,
+      contentSha256: fingerprint.contentSha256,
+      v21BatchId: fingerprint.v21BatchId,
+      v21CaseIds: fingerprint.v21CaseIds,
+      v21CaseRawHashes: fingerprint.v21CaseRawHashes,
       readError: null,
     };
   } catch (err) {
     return {
       file,
       sha256: null,
+      contentSha256: null,
+      v21BatchId: null,
+      v21CaseIds: [],
+      v21CaseRawHashes: [],
       readError: err instanceof Error ? err.message : 'Unable to read file from device storage',
     };
   }
@@ -121,6 +143,10 @@ export interface IncomingHashCandidate<T = File> {
   size: number;
   type: string;
   sha256: string | null;
+  contentSha256?: string | null;
+  v21BatchId?: string | null;
+  v21CaseIds?: string[];
+  v21CaseRawHashes?: string[];
   readError?: string | null;
 }
 
@@ -130,18 +156,27 @@ export interface ClassifiedQueueCandidate<T = File> {
   status: 'queued' | 'skipped_duplicate' | 'rejected_size' | 'failed';
   reason?: string;
   sha256?: string | null;
+  contentSha256?: string | null;
+  v21BatchId?: string | null;
+  v21CaseIds?: string[];
+  v21CaseRawHashes?: string[];
 }
 
 /**
- * Classifies incoming upload files, deduplicating strictly by SHA-256 content hash
- * rather than filename so distinct files like `corpus (50).zip` are never falsely skipped.
+ * Classifies incoming upload files, deduplicating by outer SHA-256, canonical inner ZIP
+ * content hash, and inner V21 case hashes rather than filename so distinct files like
+ * `corpus (50).zip` are never falsely skipped.
  */
 export function classifyIncomingFilesByHash<T>(
   candidates: IncomingHashCandidate<T>[],
   existingActiveHashes: Iterable<string>,
-  maxBytes: number = MAX_UPLOAD_ZIP_BYTES
+  maxBytes: number = MAX_UPLOAD_ZIP_BYTES,
+  existingActiveContentHashes: Iterable<string> = [],
+  existingActiveCaseRawHashes: Iterable<string> = []
 ): ClassifiedQueueCandidate<T>[] {
   const seenHashes = new Set<string>(existingActiveHashes);
+  const seenContentHashes = new Set<string>(existingActiveContentHashes);
+  const seenCaseRawHashes = new Set<string>(existingActiveCaseRawHashes);
 
   return candidates.map((cand) => {
     if (!isValidZipFileMeta(cand.name, cand.type)) {
@@ -178,11 +213,51 @@ export function classifyIncomingFilesByHash<T>(
         status: 'skipped_duplicate',
         reason: 'Duplicate file content (SHA-256)',
         sha256: cand.sha256,
+        contentSha256: cand.contentSha256 ?? null,
+        v21BatchId: cand.v21BatchId ?? null,
+        v21CaseIds: cand.v21CaseIds ?? [],
+        v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
       };
     }
 
-    if (cand.sha256) {
-      seenHashes.add(cand.sha256);
+    if (cand.contentSha256 && seenContentHashes.has(cand.contentSha256)) {
+      return {
+        id: cand.id,
+        file: cand.file,
+        status: 'skipped_duplicate',
+        reason: 'Duplicate inner archive data (matching ZIP contents)',
+        sha256: cand.sha256,
+        contentSha256: cand.contentSha256,
+        v21BatchId: cand.v21BatchId ?? null,
+        v21CaseIds: cand.v21CaseIds ?? [],
+        v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
+      };
+    }
+
+    if (
+      cand.v21CaseRawHashes &&
+      cand.v21CaseRawHashes.length > 0 &&
+      cand.v21CaseRawHashes.some((h) => seenCaseRawHashes.has(h))
+    ) {
+      return {
+        id: cand.id,
+        file: cand.file,
+        status: 'skipped_duplicate',
+        reason: 'Duplicate inner corpus case data in selection',
+        sha256: cand.sha256,
+        contentSha256: cand.contentSha256 ?? null,
+        v21BatchId: cand.v21BatchId ?? null,
+        v21CaseIds: cand.v21CaseIds ?? [],
+        v21CaseRawHashes: cand.v21CaseRawHashes,
+      };
+    }
+
+    if (cand.sha256) seenHashes.add(cand.sha256);
+    if (cand.contentSha256) seenContentHashes.add(cand.contentSha256);
+    if (cand.v21CaseRawHashes) {
+      for (const h of cand.v21CaseRawHashes) {
+        seenCaseRawHashes.add(h);
+      }
     }
 
     return {
@@ -190,6 +265,10 @@ export function classifyIncomingFilesByHash<T>(
       file: cand.file,
       status: 'queued',
       sha256: cand.sha256,
+      contentSha256: cand.contentSha256 ?? null,
+      v21BatchId: cand.v21BatchId ?? null,
+      v21CaseIds: cand.v21CaseIds ?? [],
+      v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
     };
   });
 }
@@ -207,6 +286,18 @@ export function classifyUniqueViolationError(errorMessage: string): {
   reason: string;
 } {
   const lower = errorMessage.toLowerCase();
+  if (lower.includes('duplicate_corpus_content_sha256') || lower.includes('content_sha256')) {
+    return {
+      status: 'skipped_duplicate',
+      reason: 'Already uploaded (identical inner archive data)',
+    };
+  }
+  if (lower.includes('duplicate_corpus_sha256')) {
+    return {
+      status: 'skipped_duplicate',
+      reason: 'Already uploaded (exact file match)',
+    };
+  }
   if (lower.includes('original_filename')) {
     return {
       status: 'skipped_duplicate',

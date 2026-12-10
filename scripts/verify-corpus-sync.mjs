@@ -5317,7 +5317,7 @@ async function runTests() {
       true
     );
     const latestUploadZoneSrc = fs.readFileSync(path.resolve('src/components/UploadZone.tsx'), 'utf8');
-    assert.equal(latestUploadZoneSrc.includes('const CONCURRENCY_LIMIT = 2;'), true);
+    assert.equal(latestUploadZoneSrc.includes('const CONCURRENCY_LIMIT = 1;'), true);
 
     // -------------------------------------------------------------------------
     // 36. Work View (ACTIONS & MY RECORDS, Submit Task, Attendance, Leave & Home Consistency)
@@ -5795,6 +5795,145 @@ async function runTests() {
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
     assert.equal(fastUploadZoneSrc.includes('MAX 170 KB'), true);
     assert.equal(fastUploadZoneSrc.includes('uploadBadgePop'), true);
+
+    // -------------------------------------------------------------------------
+    // 40. Inner ZIP Content Dedupe, Cancel Upload Controls & O(1) Trigger Migration
+    // -------------------------------------------------------------------------
+    const zipInspectBundle = path.join(tempRoot, 'zipContentInspect.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/zipContentInspect.ts')],
+      outfile: zipInspectBundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
+    const zipInspectMod = await import(pathToFileURL(zipInspectBundle).href);
+
+    // Two ZIPs with identical inner files (stored vs deflated, different outer ZIP bytes)
+    const entryText = '{"id":"case-1","text":"hello world"}\n';
+    const deflatedZipA = buildValidZipBuffer('CASES.jsonl', entryText);
+    const wrappedZipB = buildValidZipBuffer('folder_a/CASES.jsonl', entryText);
+    const modifiedZipC = buildValidZipBuffer('CASES.jsonl', '{"id":"case-1","text":"different"}\n');
+
+    const fpA = await zipInspectMod.inspectZipContentBytes(new Uint8Array(deflatedZipA));
+    const fpB = await zipInspectMod.inspectZipContentBytes(new Uint8Array(wrappedZipB));
+    const fpC = await zipInspectMod.inspectZipContentBytes(new Uint8Array(modifiedZipC));
+    assert.ok(fpA.contentSha256 && fpA.contentSha256.length === 64);
+    assert.notEqual(fpA.contentSha256, fpB.contentSha256);
+    assert.notEqual(fpA.contentSha256, fpC.contentSha256);
+
+    // Same inner entries in reversed central-directory order -> identical contentSha256
+    const buildMultiZip = (orderedEntries) => {
+      const locals = [];
+      const cds = [];
+      let off = 0;
+      for (const [name, content] of orderedEntries) {
+        const nb = Buffer.from(name, 'utf8');
+        const rb = Buffer.from(content, 'utf8');
+        const cb = zlib.deflateRawSync(rb);
+        const c32 = crc32(rb);
+        const lfh = Buffer.alloc(30 + nb.length);
+        lfh.writeUInt32LE(0x04034b50, 0);
+        lfh.writeUInt16LE(20, 4);
+        lfh.writeUInt16LE(8, 8);
+        lfh.writeUInt32LE(c32, 14);
+        lfh.writeUInt32LE(cb.length, 18);
+        lfh.writeUInt32LE(rb.length, 22);
+        lfh.writeUInt16LE(nb.length, 26);
+        nb.copy(lfh, 30);
+        const cd = Buffer.alloc(46 + nb.length);
+        cd.writeUInt32LE(0x02014b50, 0);
+        cd.writeUInt16LE(20, 4);
+        cd.writeUInt16LE(20, 6);
+        cd.writeUInt16LE(8, 10);
+        cd.writeUInt32LE(c32, 16);
+        cd.writeUInt32LE(cb.length, 20);
+        cd.writeUInt32LE(rb.length, 24);
+        cd.writeUInt16LE(nb.length, 28);
+        cd.writeUInt32LE(off, 42);
+        nb.copy(cd, 46);
+        locals.push(lfh, cb);
+        cds.push(cd);
+        off += lfh.length + cb.length;
+      }
+      const cdBuf = Buffer.concat(cds);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(orderedEntries.length, 8);
+      eocd.writeUInt16LE(orderedEntries.length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12);
+      eocd.writeUInt32LE(off, 16);
+      return new Uint8Array(Buffer.concat([...locals, cdBuf, eocd]));
+    };
+
+    const reordered1 = buildMultiZip([
+      ['a.txt', 'alpha'],
+      ['b.txt', 'beta'],
+    ]);
+    const reordered2 = buildMultiZip([
+      ['b.txt', 'beta'],
+      ['a.txt', 'alpha'],
+    ]);
+    assert.notEqual(sha256BufferHex(Buffer.from(reordered1)), sha256BufferHex(Buffer.from(reordered2)));
+    const fpR1 = await zipInspectMod.inspectZipContentBytes(reordered1);
+    const fpR2 = await zipInspectMod.inspectZipContentBytes(reordered2);
+    assert.equal(fpR1.contentSha256, fpR2.contentSha256);
+    assert.equal(
+      await workerMod.computeZipContentSha256(reordered1),
+      fpR1.contentSha256
+    );
+
+    const innerDedupeClassified = dedupeMod.classifyIncomingFilesByHash(
+      [
+        {
+          id: 'k1',
+          file: reordered1,
+          name: 'batch_a.zip',
+          size: reordered1.length,
+          type: 'application/zip',
+          sha256: sha256BufferHex(Buffer.from(reordered1)),
+          contentSha256: fpR1.contentSha256,
+          v21CaseRawHashes: ['case_raw_1'],
+        },
+        {
+          id: 'k2',
+          file: reordered2,
+          name: 'batch_b.zip',
+          size: reordered2.length,
+          type: 'application/zip',
+          sha256: sha256BufferHex(Buffer.from(reordered2)),
+          contentSha256: fpR2.contentSha256,
+          v21CaseRawHashes: ['case_raw_2'],
+        },
+        {
+          id: 'k3',
+          file: modifiedZipC,
+          name: 'batch_c.zip',
+          size: modifiedZipC.length,
+          type: 'application/zip',
+          sha256: sha256BufferHex(modifiedZipC),
+          contentSha256: fpC.contentSha256,
+          v21CaseRawHashes: ['case_raw_1'],
+        },
+      ],
+      []
+    );
+    assert.equal(innerDedupeClassified[0].status, 'queued');
+    assert.equal(innerDedupeClassified[1].status, 'skipped_duplicate');
+    assert.equal(innerDedupeClassified[2].status, 'skipped_duplicate');
+
+    assert.equal(
+      dedupeMod.classifyUniqueViolationError('duplicate_corpus_sha256: Archive already uploaded').status,
+      'skipped_duplicate'
+    );
+    assert.equal(
+      dedupeMod.classifyUniqueViolationError('duplicate_corpus_content_sha256: Identical inner archive data already uploaded').status,
+      'skipped_duplicate'
+    );
+    assert.equal(fastUploadZoneSrc.includes('Cancel Upload'), true);
+    assert.equal(fastUploadZoneSrc.includes('Cancel Remaining'), true);
+    assert.equal(fastUploadZoneSrc.includes('check_corpus_duplicates_batch'), true);
+    assert.equal(fastUploadZoneSrc.includes('content_sha256'), true);
 
     console.log(
       JSON.stringify(

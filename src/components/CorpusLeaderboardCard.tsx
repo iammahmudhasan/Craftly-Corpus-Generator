@@ -342,7 +342,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           }
           debounceTimerRef.current = window.setTimeout(() => {
             void loadLeaderboard(true, false);
-          }, 50);
+          }, 2000);
         }
       )
       .subscribe();

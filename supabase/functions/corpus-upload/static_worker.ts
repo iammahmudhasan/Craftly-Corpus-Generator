@@ -167,7 +167,8 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  */
 export async function readZipMembers(
   raw: Uint8Array,
-  maxZipBytes: number = MAX_V21_TOTAL_BYTES
+  maxZipBytes: number = MAX_V21_TOTAL_BYTES,
+  options: { requireV21Roots?: boolean } = {}
 ): Promise<{ members: Map<string, Uint8Array>; events: ScreeningEvent[] }> {
   if (raw.length === 0 || raw.length > maxZipBytes || raw.length < 22) {
     throw new IntakeError(`Compressed ZIP size outside allowed bounds (1..${maxZipBytes} bytes)`);
@@ -328,13 +329,48 @@ export async function readZipMembers(
     }
   }
 
-  for (const root of ROOT_FILES) {
-    if (!files.has(root)) {
-      throw new IntakeError(`Missing V21 root member: ${root}`);
+  if (options.requireV21Roots !== false) {
+    for (const root of ROOT_FILES) {
+      if (!files.has(root)) {
+        throw new IntakeError(`Missing V21 root member: ${root}`);
+      }
     }
   }
 
   return { members: files, events };
+}
+
+/**
+ * Computes a deterministic canonical inner-content SHA-256 across all sorted non-directory
+ * entries of any valid ZIP archive (stored or deflated).
+ */
+export async function computeZipContentSha256(
+  raw: Uint8Array,
+  maxZipBytes: number = MAX_V21_TOTAL_BYTES
+): Promise<string | null> {
+  try {
+    const { members } = await readZipMembers(raw, maxZipBytes, { requireV21Roots: false });
+    if (members.size === 0) return null;
+    const encoder = new TextEncoder();
+    const sortedPaths = Array.from(members.keys()).sort();
+    const chunks: Uint8Array[] = [];
+    let totalLen = 0;
+    for (const entryPath of sortedPaths) {
+      const data = members.get(entryPath)!;
+      const header = encoder.encode(`${entryPath}\0${data.byteLength}\0`);
+      chunks.push(header, data);
+      totalLen += header.byteLength + data.byteLength;
+    }
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return await sha256Hex(combined);
+  } catch {
+    return null;
+  }
 }
 
 /**
