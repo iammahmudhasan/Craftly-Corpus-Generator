@@ -2,13 +2,14 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-09
+- **Updated:** 2026-12-10 (project moved to TypeScript 7; decision unchanged)
 
 ## Context
 
-We evaluated adding ESLint + Prettier to CI. The project currently uses
-TypeScript `5.9.3` (range `~5.9.3`).
+We evaluated adding ESLint + Prettier to CI. The project is now on
+TypeScript `7.0.2` (range `^7.0.2`), upgraded together with Tailwind CSS 4.
 
-The latest published versions at evaluation time were:
+The latest published versions at the time of the update:
 
 | Package | Version | TypeScript support |
 | --- | --- | --- |
@@ -18,8 +19,8 @@ The latest published versions at evaluation time were:
 | `eslint-plugin-react-hooks` | 7.1.1 | ESLint `^3`–`^10` |
 | `prettier` | 3.10.2 | no TS peer constraint |
 
-`typescript-eslint` has no released version that supports TypeScript 6.1+ or 7.
-Forcing it with `--legacy-peer-deps` is unsupported and unstable.
+`typescript-eslint` still has no released version that supports TypeScript 6.1+
+or 7. Forcing it with `--legacy-peer-deps` is unsupported and unstable.
 
 ## Decision
 
@@ -37,7 +38,7 @@ The CI baseline is the five checks currently on `main`:
 ## Consequences
 
 - No lint gate yet; rely on `tsc` strictness and code review.
-- TypeScript is pinned to `~5.9.3` so an accidental major upgrade cannot silently
-  break future lint adoption.
+- The project now tracks the latest TypeScript (`^7.0.2`); the earlier
+  `~5.9.3` pin was removed when the repo upgraded.
 - Revisit when a `typescript-eslint` release declares TypeScript 7 support.
   Alternatives if that is delayed: Biome or oxlint (independent parsers).
