@@ -1,0 +1,37 @@
+---
+description: Enforce the current toolchain (Tailwind 4, TypeScript 7) and modular architecture
+alwaysApply: true
+---
+
+# Project rules (canonical: `AGENTS.md`)
+
+## Toolchain gate — do this before any task
+
+Run `node -v`, `npm outdated`, and check `package.json` for `tailwindcss` and
+`typescript`.
+
+Required: **Node LTS (26.x)**, **Tailwind CSS 4.x** via `@tailwindcss/vite`,
+**TypeScript 7.x**, **Vite 8.x**, **React 19.x**, and `npm outdated` **empty**.
+
+If behind: **stop**, tell the contributor, and open a small isolated upgrade PR
+yourself. Never leave the upgrade for the maintainer. If the contributor ignores
+it, repeat the reminder at the start of every subsequent task.
+
+Exception: `typescript-eslint` does not support TypeScript 7 yet — do not
+downgrade TypeScript and do not add ESLint.
+
+## Architecture
+
+- One responsibility per file; MVC-style separation:
+  - model → `src/lib/`, `src/types/`
+  - view → `src/components/`
+  - controller/state → `src/context/` and feature hooks
+- Split files over **400 lines before adding code**.
+- Never grow `UploadsTable.tsx`, `WorkspaceSections.tsx`, or `UploadZone.tsx` —
+  extract from them instead.
+- New large features → `src/features/<feature>/`.
+
+## Before a PR
+
+`npm run typecheck`, `npm run build`, `npm run test:gate`, `npm run test:sync`,
+and Python tests. Small, single-purpose PRs only.
