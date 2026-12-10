@@ -46,12 +46,6 @@ BEGIN
     RETURN;
   END IF;
 
-  DELETE FROM public.corpus_leaderboard_stats s
-  USING public.profiles p
-  WHERE s.user_id = p.id
-    AND s.user_id = ANY(target_user_ids)
-    AND lower(trim(COALESCE(p.role, 'contributor'))) = 'admin';
-
   FOREACH v_uid IN ARRAY target_user_ids LOOP
     IF v_uid IS NULL THEN
       CONTINUE;
@@ -74,7 +68,7 @@ BEGIN
       p.id,
       COALESCE(NULLIF(trim(p.full_name), ''), split_part(COALESCE(p.email, ''), '@', 1), 'Contributor'),
       p.avatar_url,
-      COALESCE(NULLIF(trim(p.position_title), ''), 'Contributor'),
+      COALESCE(NULLIF(trim(p.position_title), ''), CASE WHEN lower(trim(COALESCE(p.role, ''))) = 'admin' THEN 'Admin' ELSE 'Contributor' END),
       COALESCE(s.active_count, 0),
       COALESCE(s.training_count, 0),
       COALESCE(s.completed_count, 0),
@@ -95,7 +89,6 @@ BEGIN
       WHERE u.uploaded_by = p.id
     ) s ON true
     WHERE p.id = v_uid
-      AND lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'
     ON CONFLICT (user_id) DO UPDATE
     SET
       display_name = EXCLUDED.display_name,
@@ -170,19 +163,13 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  IF lower(trim(COALESCE(NEW.role, 'contributor'))) = 'admin' THEN
-    DELETE FROM public.corpus_leaderboard_stats WHERE user_id = NEW.id;
-  ELSIF lower(trim(COALESCE(OLD.role, 'contributor'))) = 'admin' THEN
-    PERFORM public.recompute_corpus_leaderboard_for_users(ARRAY[NEW.id]);
-  ELSE
-    UPDATE public.corpus_leaderboard_stats
-    SET
-      display_name = COALESCE(NULLIF(trim(NEW.full_name), ''), split_part(COALESCE(NEW.email, ''), '@', 1), 'Contributor'),
-      avatar_url = NEW.avatar_url,
-      position_title = COALESCE(NULLIF(trim(NEW.position_title), ''), 'Contributor'),
-      updated_at = now()
-    WHERE user_id = NEW.id;
-  END IF;
+  UPDATE public.corpus_leaderboard_stats
+  SET
+    display_name = COALESCE(NULLIF(trim(NEW.full_name), ''), split_part(COALESCE(NEW.email, ''), '@', 1), 'Contributor'),
+    avatar_url = NEW.avatar_url,
+    position_title = COALESCE(NULLIF(trim(NEW.position_title), ''), CASE WHEN lower(trim(COALESCE(NEW.role, ''))) = 'admin' THEN 'Admin' ELSE 'Contributor' END),
+    updated_at = now()
+  WHERE user_id = NEW.id;
   RETURN NEW;
 END;
 $$;
@@ -253,10 +240,8 @@ AS $$
     l.last_upload_at,
     l.updated_at
   FROM public.corpus_leaderboard_stats l
-  JOIN public.profiles p ON p.id = l.user_id
   WHERE (select auth.uid()) IS NOT NULL
     AND l.active_count > 0
-    AND lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'
   ORDER BY l.active_count DESC, l.completed_count DESC, l.total_size_bytes DESC, l.display_name ASC;
 $$;
 

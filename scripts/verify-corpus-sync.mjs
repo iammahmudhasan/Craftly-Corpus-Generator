@@ -5670,8 +5670,8 @@ async function runTests() {
         avatar_url: null,
         role: 'admin',
         is_admin: true,
-        upload_count: 264,
-        total_size_bytes: 23 * 1024 * 1024,
+        upload_count: 383,
+        total_size_bytes: 34 * 1024 * 1024,
       },
       {
         id: 'u-contrib-1',
@@ -5690,30 +5690,20 @@ async function runTests() {
         total_size_bytes: 0,
       },
     ]);
-    assert.equal(mappedContributors.length, 1);
-    assert.equal(mappedContributors[0].user_id, 'u-contrib-1');
-    assert.equal(mappedContributors[0].position_title, 'Contributor');
-    assert.equal(mappedContributors[0].active_count, 206);
+    assert.equal(mappedContributors.length, 2);
+    assert.equal(mappedContributors[0].user_id, 'u-admin');
+    assert.equal(mappedContributors[0].position_title, 'Admin');
+    assert.equal(mappedContributors[1].user_id, 'u-contrib-1');
+    assert.equal(mappedContributors[1].position_title, 'Contributor');
 
-    const rankedExcludingAdmins = leaderboardMod.rankLeaderboardEntries(
-      [
-        {
-          user_id: 'u-admin-2',
-          display_name: 'Admin User',
-          role: 'admin',
-          position_title: 'Interim CEO',
-          active_count: 999,
-          completed_count: 999,
-          total_size_bytes: 50 * 1024 * 1024,
-          last_upload_at: '2026-12-09T04:00:00.000Z',
-        },
-        ...mappedContributors,
-      ],
+    const rankedIncludingAdmins = leaderboardMod.rankLeaderboardEntries(
+      mappedContributors,
       'u-contrib-1'
     );
-    assert.equal(rankedExcludingAdmins.contributorCount, 1);
-    assert.equal(rankedExcludingAdmins.totalArchives, 206);
-    assert.equal(rankedExcludingAdmins.topEntry?.user_id, 'u-contrib-1');
+    assert.equal(rankedIncludingAdmins.contributorCount, 2);
+    assert.equal(rankedIncludingAdmins.totalArchives, 589);
+    assert.equal(rankedIncludingAdmins.topEntry?.user_id, 'u-admin');
+    assert.equal(rankedIncludingAdmins.currentUserEntry?.rank, 2);
 
     const leaderboardCardSrc = fs.readFileSync(
       path.resolve('src/components/CorpusLeaderboardCard.tsx'),
@@ -5755,7 +5745,7 @@ async function runTests() {
     assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);
     assert.equal(edgeFnLeaderboardSrc.includes('listPublicLeaderboardEntries'), true);
     assert.equal(edgeFnLeaderboardSrc.includes("req.method === 'GET' && action"), true);
-    assert.equal(edgeFnLeaderboardSrc.includes('adminUserIds'), true);
+    assert.equal(edgeFnLeaderboardSrc.includes('adminUserIds'), false);
 
     const leaderboardMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209090000_corpus_live_leaderboard.sql'),
@@ -5768,7 +5758,7 @@ async function runTests() {
       assert.equal(lbSqlDoc.includes('Authenticated users read live corpus leaderboard'), true);
       assert.equal(
         lbSqlDoc.includes("lower(trim(COALESCE(p.role, 'contributor'))) <> 'admin'"),
-        true
+        false
       );
       assert.equal(
         lbSqlDoc.includes('ALTER PUBLICATION supabase_realtime ADD TABLE public.corpus_leaderboard_stats'),

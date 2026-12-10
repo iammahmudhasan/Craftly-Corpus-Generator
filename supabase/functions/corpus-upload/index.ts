@@ -826,9 +826,8 @@ async function listPublicLeaderboardEntries(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ) {
-  // Always resolve admin user IDs so admins are excluded from contributor leaderboard rankings
-  const [profilesRes, rpcRes, tableRes] = await Promise.all([
-    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title, role'),
+  // Primary path: read trigger-maintained RPC or leaderboard table (both Admins & Contributors)
+  const [rpcRes, tableRes] = await Promise.all([
     supabaseAdmin.rpc('get_corpus_leaderboard'),
     supabaseAdmin
       .from('corpus_leaderboard_stats')
@@ -841,7 +840,20 @@ async function listPublicLeaderboardEntries(
       .order('total_size_bytes', { ascending: false }),
   ]);
 
-  const adminUserIds = new Set<string>();
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    return rpcRes.data;
+  }
+
+  if (!tableRes.error && Array.isArray(tableRes.data)) {
+    return tableRes.data;
+  }
+
+  // Fallback path (before SQL migration is applied): aggregate all active uploaders without email PII
+  const [profilesRes, statsRpcRes] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title, role'),
+    supabaseAdmin.rpc('get_corpus_contributor_stats'),
+  ]);
+
   const profileById = new Map<
     string,
     { full_name: string | null; avatar_url: string | null; position_title: string | null; role: string }
@@ -854,9 +866,6 @@ async function listPublicLeaderboardEntries(
     role?: string | null;
   }[]) {
     const normalizedRole = String(p.role || 'contributor').trim().toLowerCase();
-    if (normalizedRole === 'admin') {
-      adminUserIds.add(p.id);
-    }
     profileById.set(p.id, {
       full_name: p.full_name ?? null,
       avatar_url: p.avatar_url ?? null,
@@ -865,37 +874,23 @@ async function listPublicLeaderboardEntries(
     });
   }
 
-  // Primary path: read trigger-maintained RPC or leaderboard table (contributors only)
-  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-    return (rpcRes.data as { user_id?: string | null }[]).filter(
-      (r) => r.user_id && !adminUserIds.has(r.user_id)
-    );
-  }
-
-  if (!tableRes.error && Array.isArray(tableRes.data)) {
-    return (tableRes.data as { user_id?: string | null }[]).filter(
-      (r) => r.user_id && !adminUserIds.has(r.user_id)
-    );
-  }
-
-  // Fallback path (before SQL migration is applied): aggregate contributor counts without email PII
-  const statsRpcRes = await supabaseAdmin.rpc('get_corpus_contributor_stats');
   if (!statsRpcRes.error && Array.isArray(statsRpcRes.data)) {
     return (statsRpcRes.data as {
       uploaded_by?: string | null;
       upload_count?: number | string | null;
       total_size_bytes?: number | string | null;
     }[])
-      .filter((r) => Boolean(r.uploaded_by) && !adminUserIds.has(String(r.uploaded_by)) && Number(r.upload_count || 0) > 0)
+      .filter((r) => Boolean(r.uploaded_by) && Number(r.upload_count || 0) > 0)
       .map((r) => {
         const uid = String(r.uploaded_by);
         const prof = profileById.get(uid);
+        const role = prof?.role === 'admin' ? 'admin' : 'contributor';
         return {
           user_id: uid,
           display_name: prof?.full_name?.trim() || 'Contributor',
           avatar_url: prof?.avatar_url ?? null,
-          position_title: prof?.position_title?.trim() || 'Contributor',
-          role: 'contributor',
+          position_title: prof?.position_title?.trim() || (role === 'admin' ? 'Admin' : 'Contributor'),
+          role,
           active_count: Number(r.upload_count || 0),
           training_count: 0,
           completed_count: 0,
@@ -936,7 +931,7 @@ async function listPublicLeaderboardEntries(
   >();
 
   for (const row of uploadRows) {
-    if (!row.uploaded_by || adminUserIds.has(row.uploaded_by)) continue;
+    if (!row.uploaded_by) continue;
     const prev = byUser.get(row.uploaded_by) ?? {
       active_count: 0,
       training_count: 0,
@@ -959,12 +954,13 @@ async function listPublicLeaderboardEntries(
   return Array.from(byUser.entries())
     .map(([uid, stats]) => {
       const prof = profileById.get(uid);
+      const role = prof?.role === 'admin' ? 'admin' : 'contributor';
       return {
         user_id: uid,
         display_name: prof?.full_name?.trim() || 'Contributor',
         avatar_url: prof?.avatar_url ?? null,
-        position_title: prof?.position_title?.trim() || 'Contributor',
-        role: 'contributor',
+        position_title: prof?.position_title?.trim() || (role === 'admin' ? 'Admin' : 'Contributor'),
+        role,
         ...stats,
         updated_at: new Date().toISOString(),
       };

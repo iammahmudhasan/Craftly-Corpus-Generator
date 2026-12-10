@@ -13,19 +13,6 @@ export interface CorpusLeaderboardRow {
   updated_at?: string | null;
 }
 
-export function isAdminLeaderboardEntry(row: {
-  role?: string | null;
-  is_admin?: boolean | null;
-  position_title?: string | null;
-}): boolean {
-  if (row.is_admin === true) return true;
-  if (typeof row.role === 'string' && row.role.trim().toLowerCase() === 'admin') return true;
-  if (typeof row.position_title === 'string' && row.position_title.trim().toLowerCase() === 'admin') {
-    return true;
-  }
-  return false;
-}
-
 export interface RankedLeaderboardEntry extends CorpusLeaderboardRow {
   rank: number;
   sharePct: number;
@@ -44,7 +31,7 @@ export interface RankedLeaderboardSummary {
   contributorCount: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'craftly_corpus_leaderboard_v2';
+const LEADERBOARD_CACHE_KEY = 'craftly_corpus_leaderboard_v3';
 
 export function formatLeaderboardBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -80,9 +67,7 @@ export function rankLeaderboardEntries(
   rows: ReadonlyArray<Partial<CorpusLeaderboardRow>>,
   currentUserId?: string | null
 ): RankedLeaderboardSummary {
-  const normalized = normalizeLeaderboardRows(rows).filter(
-    (r) => r.active_count > 0 && !isAdminLeaderboardEntry(r)
-  );
+  const normalized = normalizeLeaderboardRows(rows).filter((r) => r.active_count > 0);
   const sorted = [...normalized].sort((a, b) => {
     if (b.active_count !== a.active_count) return b.active_count - a.active_count;
     if (b.completed_count !== a.completed_count) return b.completed_count - a.completed_count;
@@ -158,20 +143,25 @@ export function mapContributorsToLeaderboardRows(
 ): CorpusLeaderboardRow[] {
   return normalizeLeaderboardRows(
     contributors
-      .filter((c) => Number(c.upload_count || 0) > 0 && !isAdminLeaderboardEntry(c))
-      .map((c) => ({
-        user_id: c.id,
-        display_name: c.full_name?.trim() || 'Contributor',
-        avatar_url: c.avatar_url ?? null,
-        position_title: 'Contributor',
-        role: 'contributor',
-        active_count: Number(c.upload_count || 0),
-        training_count: 0,
-        completed_count: 0,
-        qc_passed_count: 0,
-        total_size_bytes: Number(c.total_size_bytes || 0),
-        last_upload_at: null,
-      }))
+      .filter((c) => Number(c.upload_count || 0) > 0)
+      .map((c) => {
+        const isAdmin =
+          c.is_admin === true ||
+          (typeof c.role === 'string' && c.role.trim().toLowerCase() === 'admin');
+        return {
+          user_id: c.id,
+          display_name: c.full_name?.trim() || 'Contributor',
+          avatar_url: c.avatar_url ?? null,
+          position_title: isAdmin ? 'Admin' : 'Contributor',
+          role: isAdmin ? 'admin' : 'contributor',
+          active_count: Number(c.upload_count || 0),
+          training_count: 0,
+          completed_count: 0,
+          qc_passed_count: 0,
+          total_size_bytes: Number(c.total_size_bytes || 0),
+          last_upload_at: null,
+        };
+      })
   );
 }
 
