@@ -1,4 +1,4 @@
-import { readZipMembers, screenV21Archive, sha256Hex, type ScreenedArchive } from './static_worker.ts';
+import { computeZipContentSha256, readZipMembers, screenV21Archive, sha256Hex, type ScreenedArchive } from './static_worker.ts';
 
 export const DEFAULT_RECONCILE_LIMIT = 1;
 export const MAX_RECONCILE_LIMIT = 5;
@@ -245,6 +245,7 @@ export async function runBoundedReconcile(
           if (up.sha256 && up.sha256 !== verifiedSha) {
             return { kind: 'error' as const, reason: 'Storage digest mismatch' };
           }
+          const contentDigest = await computeZipContentSha256(rawBytes, maxItemBytes).catch(() => null);
 
           let screened: ScreenedArchive | null = null;
           let fallbackReason: string | null = null;
@@ -257,6 +258,10 @@ export async function runBoundedReconcile(
             fallbackReason = screenErr instanceof Error ? screenErr.message : 'Legacy screening fallback';
           }
 
+          const caseRawHashes = screened
+            ? Array.from(new Set(screened.cases.map((c) => c.raw_sha256).filter(Boolean)))
+            : [];
+
           const buildBaselinePayload = (
             s: ScreenedArchive | null,
             overrideNoCases = false,
@@ -267,6 +272,8 @@ export async function runBoundedReconcile(
             published_corpus_seq: up.corpus_seq,
             source_sha256: verifiedSha,
             candidate_sha256: verifiedSha,
+            ...(contentDigest ? { content_sha256: contentDigest } : {}),
+            ...(caseRawHashes.length > 0 ? { case_raw_hashes: caseRawHashes } : {}),
             projection_hash: overrideNoCases || !s ? verifiedSha : s.projection_hash,
             mode: 'baseline',
             uploaded_by: up.uploaded_by,

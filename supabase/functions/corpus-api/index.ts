@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   compareArchiveGroups,
   inspectArchiveBytes,
+  parseZipMembers,
 } from './audit_metrics.mjs';
 
 const corsHeaders: Record<string, string> = {
@@ -56,6 +57,32 @@ async function sha256BytesHex(data: ArrayBuffer | Uint8Array): Promise<string> {
 
 async function sha256Hex(raw: string): Promise<string> {
   return sha256BytesHex(new TextEncoder().encode(raw));
+}
+
+async function computeCanonicalZipContentSha256(raw: Uint8Array): Promise<string | null> {
+  try {
+    const members = await parseZipMembers(raw);
+    if (!members || members.size === 0) return null;
+    const encoder = new TextEncoder();
+    const sortedPaths = Array.from(members.keys()).sort();
+    const chunks: Uint8Array[] = [];
+    let totalLen = 0;
+    for (const entryPath of sortedPaths) {
+      const data = members.get(entryPath)!;
+      const header = encoder.encode(`${entryPath}\0${data.byteLength}\0`);
+      chunks.push(header, data);
+      totalLen += header.byteLength + data.byteLength;
+    }
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return await sha256BytesHex(combined);
+  } catch {
+    return null;
+  }
 }
 
 function formatSerialFilename(seq: number | null | undefined): string | null {
@@ -331,9 +358,11 @@ async function repairMissingAndDuplicateSerials(
   rows: {
     id: string;
     batch_id: string;
+    uploaded_by?: string | null;
     corpus_seq: number | null;
     storage_path: string;
     sha256: string | null;
+    content_sha256?: string | null;
     created_at: string;
   }[];
 }> {
@@ -351,16 +380,18 @@ async function repairMissingAndDuplicateSerials(
   const allRows: {
     id: string;
     batch_id: string;
+    uploaded_by?: string | null;
     corpus_seq: number | null;
     storage_path: string;
     sha256: string | null;
+    content_sha256?: string | null;
     created_at: string;
   }[] = [];
   let scanFrom = 0;
   while (true) {
     const { data: chunk, error: chunkErr } = await supabaseAdmin
       .from('corpus_uploads')
-      .select('id, batch_id, corpus_seq, storage_path, sha256, created_at')
+      .select('id, batch_id, uploaded_by, corpus_seq, storage_path, sha256, content_sha256, created_at')
       .neq('status', 'failed')
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
@@ -1179,17 +1210,43 @@ Deno.serve(async (req: Request): Promise<Response> => {
           while (shaCursor < targetShaRows.length) {
             const row = targetShaRows[shaCursor++];
             if (!row) continue;
-            const { data: blob, error: dlErr } = await supabaseAdmin.storage
+            let { data: blob, error: dlErr } = await supabaseAdmin.storage
               .from('corpus-archives')
               .download(row.storage_path);
+            let resolvedPath = row.storage_path;
+            if ((dlErr || !blob) && row.uploaded_by && typeof row.corpus_seq === 'number' && row.corpus_seq > 0) {
+              const serialName = formatSerialFilename(row.corpus_seq);
+              if (serialName) {
+                const canonicalPath = `${row.uploaded_by}/${serialName}`;
+                const retryDl = await supabaseAdmin.storage
+                  .from('corpus-archives')
+                  .download(canonicalPath);
+                if (!retryDl.error && retryDl.data) {
+                  blob = retryDl.data;
+                  dlErr = null;
+                  resolvedPath = canonicalPath;
+                }
+              }
+            }
             if (dlErr || !blob) {
               shaErrors.push({ batch_id: row.batch_id, error: dlErr?.message || 'Download failed' });
               continue;
             }
-            const computed = await sha256BytesHex(await blob.arrayBuffer());
+            const rawBytes = new Uint8Array(await blob.arrayBuffer());
+            const computed = await sha256BytesHex(rawBytes);
+            const contentDigest = !row.content_sha256
+              ? await computeCanonicalZipContentSha256(rawBytes)
+              : row.content_sha256;
+            const updateFields: Record<string, unknown> = { sha256: computed };
+            if (contentDigest && !row.content_sha256) {
+              updateFields.content_sha256 = contentDigest;
+            }
+            if (resolvedPath !== row.storage_path) {
+              updateFields.storage_path = resolvedPath;
+            }
             const { error: saveErr } = await supabaseAdmin
               .from('corpus_uploads')
-              .update({ sha256: computed })
+              .update(updateFields)
               .eq('id', row.id);
             if (saveErr) {
               shaErrors.push({ batch_id: row.batch_id, error: saveErr.message });

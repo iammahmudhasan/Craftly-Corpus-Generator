@@ -132,7 +132,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       }
 
       const payloadItems = items
-        .filter((it) => Boolean(it.sha256 || it.contentSha256 || it.v21BatchId || it.v21CaseRawHashes?.length))
+        .filter((it) =>
+          Boolean(
+            it.sha256 ||
+              it.contentSha256 ||
+              it.v21BatchId ||
+              it.v21CaseRawHashes?.length ||
+              it.v21CaseIds?.length
+          )
+        )
         .map((it) => ({
           id: it.id,
           sha256: it.sha256 ?? null,
@@ -155,7 +163,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               try {
                 const { data, error } = await withTimeout(
                   supabase.rpc('check_corpus_duplicates_batch', { p_items: chunk }),
-                  10000,
+                  25000,
                   'Duplicate check timed out'
                 );
                 if (!error && Array.isArray(data)) {
