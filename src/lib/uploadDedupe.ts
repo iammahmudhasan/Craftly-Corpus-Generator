@@ -1,6 +1,6 @@
 import { inspectZipContentBytes } from './zipContentInspect';
 
-export const MAX_UPLOAD_ZIP_BYTES = 256000; // 250 KB
+export const MAX_UPLOAD_ZIP_BYTES = 153600; // 150 KB
 
 export const ALLOWED_BUCKET_ZIP_MIMES = new Set([
   'application/zip',
@@ -193,7 +193,7 @@ export function classifyIncomingFilesByHash<T>(
         id: cand.id,
         file: cand.file,
         status: 'rejected_size',
-        reason: 'Exceeds 250 KB limit',
+        reason: 'Exceeds 150 KB limit',
       };
     }
 

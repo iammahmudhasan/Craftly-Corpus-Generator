@@ -30,7 +30,7 @@ import {
   Ban,
 } from 'lucide-react';
 
-const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 250 KB
+const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 150 KB
 // Serialize Postgres DB commits cleanly in 25-row batch transactions while pipelining
 // 12x parallel Storage uploads and parallel batch serial-storage finalization.
 const CONCURRENCY_LIMIT = 1;
@@ -510,7 +510,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           preflightPatches.set(item.id, {
             status: 'rejected_size',
-            reason: 'Exceeds 250 KB limit',
+            reason: 'Exceeds 150 KB limit',
           });
           continue;
         }
@@ -1379,7 +1379,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (&gt;250 KB)
+            Rejected (&gt;150 KB)
           </span>
         );
       case 'cancelled':
@@ -1406,7 +1406,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
           <span>Frictionless Corpus Ingestion</span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] leading-none font-mono font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200/90 uppercase tracking-wider shrink-0 whitespace-nowrap">
-            .ZIP ONLY • MAX 250 KB • BULK READY
+            .ZIP ONLY • MAX 150 KB • BULK READY
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">
@@ -1501,7 +1501,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   Skipped (dup): {counts.skipped}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
-                  Rejected (&gt;250 KB): {counts.rejected}
+                  Rejected (&gt;150 KB): {counts.rejected}
                 </span>
                 {counts.cancelled > 0 && (
                   <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-zinc-800 font-medium">

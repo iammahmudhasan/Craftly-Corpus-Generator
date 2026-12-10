@@ -262,7 +262,9 @@ ALTER TABLE public.corpus_uploads
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_250kb;
 ALTER TABLE public.corpus_uploads
-  ADD CONSTRAINT chk_corpus_max_size_250kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 256000) NOT VALID;
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_150kb;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_max_size_150kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 153600) NOT VALID;
 
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_uploads_storage_path_owner_zip;
@@ -766,13 +768,13 @@ VALUES (
   'corpus-archives',
   'corpus-archives',
   false,
-  256000, -- 250 KB limit
+  153600, -- 150 KB limit
   ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
 )
 ON CONFLICT (id) DO UPDATE
 SET 
   public = false,
-  file_size_limit = 256000,
+  file_size_limit = 153600,
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:
@@ -6889,9 +6891,9 @@ BEGIN
       CONTINUE;
     END IF;
 
-    IF v_rec.file_size_bytes <= 0 OR v_rec.file_size_bytes > 256000 THEN
+    IF v_rec.file_size_bytes <= 0 OR v_rec.file_size_bytes > 153600 THEN
       v_out_statuses := array_append(v_out_statuses, 'rejected_size');
-      v_out_reasons := array_append(v_out_reasons, 'Exceeds 250 KB limit');
+      v_out_reasons := array_append(v_out_reasons, 'Exceeds 150 KB limit');
       v_out_upload_ids := array_append(v_out_upload_ids, NULL::UUID);
       v_out_seqs := array_append(v_out_seqs, NULL::INTEGER);
       CONTINUE;
