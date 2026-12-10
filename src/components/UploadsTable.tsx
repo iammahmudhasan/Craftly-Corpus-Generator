@@ -1541,7 +1541,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(() => {
             void fetchUploadsCore(true);
-          }, 400);
+          }, 2500);
         }
       )
       .on(

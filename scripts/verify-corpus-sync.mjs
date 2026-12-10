@@ -5788,9 +5788,13 @@ async function runTests() {
     assert.equal(orderDone.length, 5);
 
     const fastUploadZoneSrc = fs.readFileSync(path.resolve('src/components/UploadZone.tsx'), 'utf8');
-    assert.equal(fastUploadZoneSrc.includes('const STORAGE_UPLOAD_CONCURRENCY = 8;'), true);
+    assert.equal(fastUploadZoneSrc.includes('const STORAGE_UPLOAD_CONCURRENCY = 12;'), true);
     assert.equal(fastUploadZoneSrc.includes('const FINALIZE_CONCURRENCY = 6;'), true);
+    assert.equal(fastUploadZoneSrc.includes('const DB_COMMIT_BATCH_SIZE = 25;'), true);
+    assert.equal(fastUploadZoneSrc.includes('const FINALIZE_BATCH_SIZE = 25;'), true);
     assert.equal(fastUploadZoneSrc.includes('createConcurrencyLimiter(CONCURRENCY_LIMIT)'), true);
+    assert.equal(fastUploadZoneSrc.includes('submit_corpus_uploads_batch'), true);
+    assert.equal(fastUploadZoneSrc.includes('finalize_serial_storage_batch'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-dark'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
     assert.equal(fastUploadZoneSrc.includes('MAX 170 KB'), true);

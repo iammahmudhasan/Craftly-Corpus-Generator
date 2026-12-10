@@ -31,12 +31,14 @@ import {
 } from 'lucide-react';
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 170 KB
-// Serialize Postgres DB inserts per tab (1) to eliminate self-contention on the global corpus_seq advisory lock,
-// while running Storage uploads (8x) and serial finalization (6x) in parallel pipeline stages.
+// Serialize Postgres DB commits cleanly in 25-row batch transactions while pipelining
+// 12x parallel Storage uploads and parallel batch serial-storage finalization.
 const CONCURRENCY_LIMIT = 1;
-const STORAGE_UPLOAD_CONCURRENCY = 8;
+const STORAGE_UPLOAD_CONCURRENCY = 12;
 const FINALIZE_CONCURRENCY = 6;
-const DUPLICATE_CHECK_CHUNK_SIZE = 100;
+const DB_COMMIT_BATCH_SIZE = 25;
+const FINALIZE_BATCH_SIZE = 25;
+const DUPLICATE_CHECK_CHUNK_SIZE = 200;
 const CONSECUTIVE_FAILURE_WARNING_THRESHOLD = 4;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
@@ -226,7 +228,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
 
-    const snapLimit = createConcurrencyLimiter(12);
+    const snapLimit = createConcurrencyLimiter(16);
     const candidates: IncomingHashCandidate<File>[] = await Promise.all(
       incoming.map((file) =>
         snapLimit(async () => {
@@ -352,6 +354,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     );
   };
 
+  const updateItemsBatch = (patches: Map<string, Partial<QueueItem>>) => {
+    if (patches.size === 0) return;
+    setQueue((prev) =>
+      prev.map((item) => {
+        const patch = patches.get(item.id);
+        return patch ? { ...item, ...patch } : item;
+      })
+    );
+  };
+
   const removeQueueItem = (id: string) => {
     setQueue((prev) => prev.filter((item) => item.id !== id));
   };
@@ -438,7 +450,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const resolvedV21CaseIds = new Map<string, string[]>();
       const memoryFiles = new Map<string, File>();
 
-      const prepLimit = createConcurrencyLimiter(12);
+      const prepLimit = createConcurrencyLimiter(16);
       await Promise.all(
         itemsToRun.map((item) =>
           prepLimit(async () => {
@@ -483,17 +495,82 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const existingHashes = new Set<string>();
       const existingContentHashes = new Set<string>();
       const existingCaseRawHashes = new Set<string>();
+      const preflightPatches = new Map<string, Partial<QueueItem>>();
+      const uploadableItems: QueueItem[] = [];
+
+      for (const item of itemsToRun) {
+        if (item.file.size > MAX_FILE_SIZE_BYTES) {
+          preflightPatches.set(item.id, {
+            status: 'rejected_size',
+            reason: 'Exceeds 170 KB limit',
+          });
+          continue;
+        }
+
+        const preflightDupReason = serverDuplicateReasons.get(item.id);
+        if (preflightDupReason) {
+          preflightPatches.set(item.id, {
+            status: 'skipped_duplicate',
+            reason: preflightDupReason,
+            sha256: resolvedHashes.get(item.id) ?? item.sha256 ?? null,
+            contentSha256: resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null,
+          });
+          continue;
+        }
+
+        const fileSha256 = resolvedHashes.get(item.id) ?? item.sha256 ?? null;
+        const fileContentSha256 = resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null;
+        const fileCaseRawHashes = resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [];
+
+        if (fileSha256 && existingHashes.has(fileSha256)) {
+          preflightPatches.set(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate file content (SHA-256)',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          continue;
+        }
+        if (fileContentSha256 && existingContentHashes.has(fileContentSha256)) {
+          preflightPatches.set(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate inner archive data (matching ZIP contents)',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          continue;
+        }
+        if (fileCaseRawHashes.length > 0 && fileCaseRawHashes.some((h) => existingCaseRawHashes.has(h))) {
+          preflightPatches.set(item.id, {
+            status: 'skipped_duplicate',
+            reason: 'Duplicate inner corpus case data in batch',
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+          });
+          continue;
+        }
+
+        if (fileSha256) existingHashes.add(fileSha256);
+        if (fileContentSha256) existingContentHashes.add(fileContentSha256);
+        for (const h of fileCaseRawHashes) existingCaseRawHashes.add(h);
+        uploadableItems.push(item);
+      }
+      updateItemsBatch(preflightPatches);
+
+      if (uploadableItems.length === 0 || cancelRequestedRef.current) {
+        setBatchCompleted(true);
+        return;
+      }
 
       const targetDataset = DEFAULT_DATASET_NAME;
       const targetVersion = DEFAULT_MODEL_VERSION;
       const runDbInsert = createConcurrencyLimiter(CONCURRENCY_LIMIT);
-      const runFinalize = createConcurrencyLimiter(FINALIZE_CONCURRENCY);
-      const finalizeTasks: Promise<void>[] = [];
+      const runFinalize = createConcurrencyLimiter(Math.min(3, FINALIZE_CONCURRENCY));
       let anyUploaded = false;
       let consecutiveFailures = 0;
 
-      const recordFailureBurst = () => {
-        consecutiveFailures += 1;
+      const recordFailureBurst = (countDelta = 1) => {
+        consecutiveFailures += countDelta;
         if (consecutiveFailures >= CONSECUTIVE_FAILURE_WARNING_THRESHOLD) {
           setConsecutiveFailureBurst(consecutiveFailures);
         }
@@ -506,75 +583,428 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         }
       };
 
-      const processSingleItem = async (item: QueueItem) => {
+      interface StagedUploadCandidate {
+        item: QueueItem;
+        batchId: string;
+        storagePath: string;
+        originalFilename: string;
+        fileSizeBytes: number;
+        mimeType: string;
+        sha256: string | null;
+        contentSha256: string | null;
+        v21BatchId: string | null;
+        v21CaseIds: string[];
+        v21CaseRawHashes: string[];
+      }
+
+      interface FinalizeCandidate {
+        itemId: string;
+        uploadId: string;
+        batchId: string;
+        sha256: string | null;
+        contentSha256: string | null;
+      }
+
+      interface BatchSubmitRpcRow {
+        item_id: string;
+        status: string;
+        reason: string | null;
+        upload_id: string | null;
+        corpus_seq: number | null;
+        storage_path: string | null;
+      }
+
+      const stagedForDb: StagedUploadCandidate[] = [];
+      const finalizeBuffer: FinalizeCandidate[] = [];
+      const storageCleanupBuffer: string[] = [];
+      let storageDone = false;
+      let dbDone = false;
+
+      const releaseFingerprintsFor = (cand: StagedUploadCandidate) => {
+        if (cand.sha256) existingHashes.delete(cand.sha256);
+        if (cand.contentSha256) existingContentHashes.delete(cand.contentSha256);
+        for (const h of cand.v21CaseRawHashes) existingCaseRawHashes.delete(h);
+      };
+
+      const cleanupStorageObjects = async (paths: string[]) => {
+        if (paths.length === 0) return;
+        for (const chunk of chunkArray(paths, 100)) {
+          await supabase.storage.from(BUCKET_NAME).remove(chunk).catch(() => {});
+        }
+      };
+
+      const commitChunkFallbackSingle = async (chunk: StagedUploadCandidate[]) => {
+        const patches = new Map<string, Partial<QueueItem>>();
+        const cleanupPaths: string[] = [];
+
+        for (const cand of chunk) {
+          if (cancelRequestedRef.current) {
+            cleanupPaths.push(cand.storagePath);
+            releaseFingerprintsFor(cand);
+            patches.set(cand.item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+            continue;
+          }
+
+          let activeRecord: Record<string, unknown> = {
+            batch_id: cand.batchId,
+            uploaded_by: userId,
+            original_filename: cand.originalFilename,
+            storage_path: cand.storagePath,
+            file_size_bytes: cand.fileSizeBytes,
+            sha256: cand.sha256,
+            ...(cand.contentSha256 ? { content_sha256: cand.contentSha256 } : {}),
+            ...(cand.v21BatchId ? { v21_batch_id: cand.v21BatchId } : {}),
+            ...(cand.v21CaseRawHashes.length > 0 ? { v21_case_raw_hashes: cand.v21CaseRawHashes } : {}),
+            mime_type: cand.mimeType,
+            dataset_name: targetDataset,
+            model_version: targetVersion,
+            status: 'queued' as const,
+          };
+
+          let insertedRow: { id?: string; corpus_seq?: number | null } | null = null;
+          let dbError: { code?: string; message: string } | null = null;
+
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              const res = await runDbInsert(() =>
+                withTimeout(
+                  supabase.from('corpus_uploads').insert([activeRecord]).select('id, corpus_seq').single(),
+                  20000,
+                  'Database insert timed out'
+                )
+              );
+              insertedRow = (res.data as { id?: string; corpus_seq?: number | null } | null) ?? null;
+              dbError = res.error;
+            } catch (err) {
+              dbError = { message: err instanceof Error ? err.message : 'Database insert timed out' };
+            }
+
+            if (dbError && dbError.code === 'PGRST204') {
+              const nextRec = { ...activeRecord };
+              delete nextRec.v21_batch_id;
+              delete nextRec.v21_case_raw_hashes;
+              delete nextRec.content_sha256;
+              activeRecord = nextRec;
+              continue;
+            }
+
+            if (!dbError && insertedRow) break;
+            const msg = dbError?.message || '';
+            const isRetryable =
+              isDatabaseOrGatewayTimeoutError(msg) ||
+              msg.toLowerCase().includes('deadlock') ||
+              msg.toLowerCase().includes('500');
+            if (!isRetryable || attempt === 2 || cancelRequestedRef.current) break;
+            await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+          }
+
+          if (!dbError && insertedRow?.id) {
+            anyUploaded = true;
+            resetFailureBurst();
+            patches.set(cand.item.id, {
+              status: 'uploaded',
+              reason: undefined,
+              sha256: cand.sha256,
+              contentSha256: cand.contentSha256,
+              corpusSeq: typeof insertedRow.corpus_seq === 'number' ? insertedRow.corpus_seq : null,
+              batchId: cand.batchId,
+              storagePath: cand.storagePath,
+            });
+            finalizeBuffer.push({
+              itemId: cand.item.id,
+              uploadId: insertedRow.id,
+              batchId: cand.batchId,
+              sha256: cand.sha256,
+              contentSha256: cand.contentSha256,
+            });
+          } else {
+            cleanupPaths.push(cand.storagePath);
+            const rawMsg = dbError?.message || 'Database insert failed';
+            const isUnique =
+              !rawMsg.toLowerCase().includes('corpus_seq') &&
+              (dbError?.code === '23505' ||
+                rawMsg.includes('23505') ||
+                rawMsg.toLowerCase().includes('duplicate'));
+            if (isUnique) {
+              patches.set(cand.item.id, classifyUniqueViolationError(rawMsg));
+            } else {
+              releaseFingerprintsFor(cand);
+              recordFailureBurst();
+              patches.set(cand.item.id, {
+                status: 'failed',
+                reason: formatUploadFailureReason(rawMsg),
+              });
+            }
+          }
+        }
+
+        updateItemsBatch(patches);
+        if (cleanupPaths.length > 0) {
+          storageCleanupBuffer.push(...cleanupPaths);
+        }
+      };
+
+      const commitBatchToDb = async (chunk: StagedUploadCandidate[]) => {
+        if (chunk.length === 0) return;
+
+        const rpcPayload = chunk.map((cand) => ({
+          id: cand.item.id,
+          batch_id: cand.batchId,
+          original_filename: cand.originalFilename,
+          storage_path: cand.storagePath,
+          file_size_bytes: cand.fileSizeBytes,
+          sha256: cand.sha256,
+          content_sha256: cand.contentSha256,
+          v21_batch_id: cand.v21BatchId,
+          case_raw_hashes: cand.v21CaseRawHashes,
+          case_ids: cand.v21CaseIds,
+          mime_type: cand.mimeType,
+          dataset_name: targetDataset,
+          model_version: targetVersion,
+        }));
+
+        let rpcRows: BatchSubmitRpcRow[] | null = null;
+        let rpcError: { code?: string; message: string } | null = null;
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const res = await runDbInsert(() =>
+              withTimeout(
+                supabase.rpc('submit_corpus_uploads_batch', { p_items: rpcPayload }),
+                28000,
+                'Batch database commit timed out'
+              )
+            );
+            if (!res.error && Array.isArray(res.data)) {
+              rpcRows = res.data as BatchSubmitRpcRow[];
+              rpcError = null;
+              break;
+            }
+            rpcError = res.error;
+          } catch (err) {
+            rpcError = { message: err instanceof Error ? err.message : 'Batch database commit timed out' };
+          }
+
+          if (rpcError?.code === 'PGRST202' || rpcError?.message?.toLowerCase().includes('submit_corpus_uploads_batch')) {
+            await commitChunkFallbackSingle(chunk);
+            return;
+          }
+
+          // Check whether the timed-out batch actually committed in Postgres before retrying
+          const msg = rpcError?.message || '';
+          const isTimeoutOrLock =
+            isDatabaseOrGatewayTimeoutError(msg) ||
+            msg.toLowerCase().includes('deadlock') ||
+            msg.toLowerCase().includes('500');
+
+          if (isTimeoutOrLock) {
+            try {
+              const { data: existingCommitted } = await withTimeout(
+                supabase
+                  .from('corpus_uploads')
+                  .select('id, batch_id, corpus_seq, storage_path')
+                  .in(
+                    'batch_id',
+                    chunk.map((c) => c.batchId)
+                  ),
+                6000,
+                'Batch verification timed out'
+              );
+              if (existingCommitted && existingCommitted.length > 0) {
+                const byBatch = new Map<string, { id: string; corpus_seq: number | null; storage_path: string }>();
+                for (const r of existingCommitted as { id: string; batch_id: string; corpus_seq: number | null; storage_path: string }[]) {
+                  byBatch.set(r.batch_id, r);
+                }
+                const patches = new Map<string, Partial<QueueItem>>();
+                const remaining: StagedUploadCandidate[] = [];
+                for (const cand of chunk) {
+                  const committed = byBatch.get(cand.batchId);
+                  if (committed) {
+                    anyUploaded = true;
+                    resetFailureBurst();
+                    patches.set(cand.item.id, {
+                      status: 'uploaded',
+                      reason: undefined,
+                      sha256: cand.sha256,
+                      contentSha256: cand.contentSha256,
+                      corpusSeq: committed.corpus_seq,
+                      batchId: cand.batchId,
+                      storagePath: committed.storage_path,
+                    });
+                    finalizeBuffer.push({
+                      itemId: cand.item.id,
+                      uploadId: committed.id,
+                      batchId: cand.batchId,
+                      sha256: cand.sha256,
+                      contentSha256: cand.contentSha256,
+                    });
+                  } else {
+                    remaining.push(cand);
+                  }
+                }
+                updateItemsBatch(patches);
+                if (remaining.length === 0) return;
+                chunk = remaining;
+              }
+            } catch {
+              // Proceed to retry
+            }
+          }
+
+          if (!isTimeoutOrLock || attempt === 2) break;
+          await new Promise((r) => setTimeout(r, 450 * (attempt + 1) + Math.floor(Math.random() * 250)));
+        }
+
+        if (rpcRows) {
+          const candById = new Map(chunk.map((c) => [c.item.id, c]));
+          const patches = new Map<string, Partial<QueueItem>>();
+
+          for (const row of rpcRows) {
+            const cand = candById.get(row.item_id);
+            if (!cand) continue;
+            if (row.status === 'uploaded' && row.upload_id) {
+              anyUploaded = true;
+              resetFailureBurst();
+              patches.set(cand.item.id, {
+                status: 'uploaded',
+                reason: undefined,
+                sha256: cand.sha256,
+                contentSha256: cand.contentSha256,
+                corpusSeq: typeof row.corpus_seq === 'number' ? row.corpus_seq : null,
+                batchId: cand.batchId,
+                storagePath: row.storage_path || cand.storagePath,
+              });
+              finalizeBuffer.push({
+                itemId: cand.item.id,
+                uploadId: row.upload_id,
+                batchId: cand.batchId,
+                sha256: cand.sha256,
+                contentSha256: cand.contentSha256,
+              });
+            } else if (row.status === 'skipped_duplicate' || row.status === 'rejected_size') {
+              storageCleanupBuffer.push(cand.storagePath);
+              patches.set(cand.item.id, {
+                status: row.status,
+                reason: row.reason || 'Already uploaded',
+              });
+            } else {
+              storageCleanupBuffer.push(cand.storagePath);
+              releaseFingerprintsFor(cand);
+              recordFailureBurst();
+              patches.set(cand.item.id, {
+                status: 'failed',
+                reason: formatUploadFailureReason(row.reason || 'Database insert failed'),
+              });
+            }
+          }
+          updateItemsBatch(patches);
+          return;
+        }
+
+        const patches = new Map<string, Partial<QueueItem>>();
+        const errReason = formatUploadFailureReason(rpcError?.message || 'Batch database commit failed');
+        recordFailureBurst(chunk.length);
+        for (const cand of chunk) {
+          storageCleanupBuffer.push(cand.storagePath);
+          releaseFingerprintsFor(cand);
+          patches.set(cand.item.id, { status: 'failed', reason: errReason });
+        }
+        updateItemsBatch(patches);
+      };
+
+      const finalizeBatchInEdge = async (chunk: FinalizeCandidate[]) => {
+        if (chunk.length === 0 || !supabaseUrl || !accessToken) return;
+        setFinalizingCount((c) => c + chunk.length);
+        try {
+          const res = await fetchWithNetworkRetry(
+            `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage_batch`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                items: chunk.map((c) => ({
+                  upload_id: c.uploadId,
+                  batch_id: c.batchId,
+                })),
+              }),
+            },
+            { retries: 2, retryDelaysMs: [250, 750], timeoutMs: 25000 }
+          );
+          if (res.ok) {
+            const payload = (await res.json()) as {
+              results?: { upload_id: string; ok: boolean; storage_path?: string }[];
+            };
+            if (Array.isArray(payload.results)) {
+              const byUploadId = new Map(chunk.map((c) => [c.uploadId, c.itemId]));
+              const patches = new Map<string, Partial<QueueItem>>();
+              for (const r of payload.results) {
+                const itemId = byUploadId.get(r.upload_id);
+                if (itemId && r.ok && typeof r.storage_path === 'string') {
+                  patches.set(itemId, { storagePath: r.storage_path });
+                }
+              }
+              updateItemsBatch(patches);
+              return;
+            }
+          }
+          // Fallback to single finalize_serial_storage if batch endpoint unavailable
+          if (res.status === 400 || res.status === 404) {
+            await Promise.all(
+              chunk.map(async (c) => {
+                try {
+                  const singleRes = await fetchWithNetworkRetry(
+                    `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        Authorization: `Bearer ${accessToken}`,
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify({
+                        upload_id: c.uploadId,
+                        batch_id: c.batchId,
+                        ...(c.sha256 ? { sha256: c.sha256 } : {}),
+                        ...(c.contentSha256 ? { content_sha256: c.contentSha256 } : {}),
+                      }),
+                    },
+                    { retries: 1, retryDelaysMs: [300], timeoutMs: 12000 }
+                  );
+                  if (singleRes.ok) {
+                    const p = (await singleRes.json()) as { ok?: boolean; storage_path?: string };
+                    if (p.ok && typeof p.storage_path === 'string') {
+                      updateItem(c.itemId, { storagePath: p.storage_path });
+                    }
+                  }
+                } catch {
+                  // Non-fatal: canonical path can be aligned asynchronously
+                }
+              })
+            );
+          }
+        } catch (err) {
+          if (!abortController.signal.aborted) {
+            console.warn('Could not finalize serial storage batch immediately:', err);
+          }
+        } finally {
+          setFinalizingCount((c) => Math.max(0, c - chunk.length));
+        }
+      };
+
+      // Stage 1: Upload files to Storage in 12x parallel without blocking on DB
+      const stageSingleItem = async (item: QueueItem) => {
         if (cancelRequestedRef.current) {
           updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
           return;
         }
 
-        // Guard 1: Max 170 KB
-        if (item.file.size > MAX_FILE_SIZE_BYTES) {
-          updateItem(item.id, {
-            status: 'rejected_size',
-            reason: 'Exceeds 170 KB limit',
-          });
-          return;
-        }
-
-        // Guard 2: Global preflight duplicate check (outer SHA-256 + inner ZIP content + V21 cases)
-        const preflightDupReason = serverDuplicateReasons.get(item.id);
-        if (preflightDupReason) {
-          updateItem(item.id, {
-            status: 'skipped_duplicate',
-            reason: preflightDupReason,
-            sha256: resolvedHashes.get(item.id) ?? item.sha256 ?? null,
-            contentSha256: resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null,
-          });
-          return;
-        }
-
-        // Guard 3: Intra-batch duplicate check (outer SHA-256 + inner ZIP content + V21 cases)
         const fileSha256 = resolvedHashes.get(item.id) ?? item.sha256 ?? null;
         const fileContentSha256 = resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null;
-        const fileCaseRawHashes = resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [];
-
-        if (fileSha256 && existingHashes.has(fileSha256)) {
-          updateItem(item.id, {
-            status: 'skipped_duplicate',
-            reason: 'Duplicate file content (SHA-256)',
-            sha256: fileSha256,
-            contentSha256: fileContentSha256,
-          });
-          return;
-        }
-        if (fileContentSha256 && existingContentHashes.has(fileContentSha256)) {
-          updateItem(item.id, {
-            status: 'skipped_duplicate',
-            reason: 'Duplicate inner archive data (matching ZIP contents)',
-            sha256: fileSha256,
-            contentSha256: fileContentSha256,
-          });
-          return;
-        }
-        if (fileCaseRawHashes.length > 0 && fileCaseRawHashes.some((h) => existingCaseRawHashes.has(h))) {
-          updateItem(item.id, {
-            status: 'skipped_duplicate',
-            reason: 'Duplicate inner corpus case data in batch',
-            sha256: fileSha256,
-            contentSha256: fileContentSha256,
-          });
-          return;
-        }
-
-        if (fileSha256) existingHashes.add(fileSha256);
-        if (fileContentSha256) existingContentHashes.add(fileContentSha256);
-        for (const h of fileCaseRawHashes) existingCaseRawHashes.add(h);
-
-        const releaseBatchFingerprints = () => {
-          if (fileSha256) existingHashes.delete(fileSha256);
-          if (fileContentSha256) existingContentHashes.delete(fileContentSha256);
-          for (const h of fileCaseRawHashes) existingCaseRawHashes.delete(h);
-        };
+        const v21BatchId = resolvedV21BatchIds.get(item.id) ?? item.v21BatchId ?? null;
+        const v21CaseIds = resolvedV21CaseIds.get(item.id) ?? item.v21CaseIds ?? [];
+        const v21CaseRawHashes = resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [];
 
         updateItem(item.id, {
           status: 'uploading',
@@ -583,17 +1013,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           contentSha256: fileContentSha256,
         });
 
-        let uploadedStoragePath: string | null = null;
-        let pendingBatchId: string | null = null;
-        let dbCommitted = false;
-
         try {
           const uploadFile = memoryFiles.get(item.id) ?? item.file;
           const safeMimeType = normalizeZipMimeType(uploadFile.type);
           const batchId = crypto.randomUUID();
-          pendingBatchId = batchId;
-          // Stage under a unique per-batch key in the user's folder, then immediately
-          // finalize to the DB-assigned canonical serial filename (`corpus_XXXXXX.zip`).
           let storagePath = `${userId}/.staging_${batchId}.zip`;
 
           const attemptStorageUpload = async (targetPath: string) => {
@@ -612,7 +1035,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
           let { error: storageError } = await attemptStorageUpload(storagePath);
 
-          // Retry with unique suffix on unlikely staging collision
           if (
             !cancelRequestedRef.current &&
             storageError &&
@@ -624,7 +1046,6 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             storageError = retryRes.error;
           }
 
-          // Retry once on genuine client/network fetch glitches, NOT on server DB/gateway 522/544 timeouts
           if (
             !cancelRequestedRef.current &&
             storageError &&
@@ -637,7 +1058,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           }
 
           if (storageError) {
-            releaseBatchFingerprints();
+            if (fileSha256) existingHashes.delete(fileSha256);
+            if (fileContentSha256) existingContentHashes.delete(fileContentSha256);
+            for (const h of v21CaseRawHashes) existingCaseRawHashes.delete(h);
+
             if (cancelRequestedRef.current) {
               updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
               return;
@@ -653,290 +1077,41 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                 : `Storage RLS rejected upload (${rawMsg})`;
             }
             recordFailureBurst();
-            updateItem(item.id, {
-              status: 'failed',
-              reason,
-            });
+            updateItem(item.id, { status: 'failed', reason });
             return;
           }
-
-          uploadedStoragePath = storagePath;
 
           if (cancelRequestedRef.current) {
-            await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
-            uploadedStoragePath = null;
-            releaseBatchFingerprints();
+            storageCleanupBuffer.push(storagePath);
+            if (fileSha256) existingHashes.delete(fileSha256);
+            if (fileContentSha256) existingContentHashes.delete(fileContentSha256);
+            for (const h of v21CaseRawHashes) existingCaseRawHashes.delete(h);
             updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
             return;
           }
 
-          const uploadRecord: Record<string, unknown> = {
-            batch_id: batchId,
-            uploaded_by: userId,
-            original_filename: uploadFile.name,
-            storage_path: storagePath,
-            file_size_bytes: uploadFile.size,
-            sha256: fileSha256,
-            ...(fileContentSha256 ? { content_sha256: fileContentSha256 } : {}),
-            mime_type: safeMimeType,
-            dataset_name: targetDataset,
-            model_version: targetVersion,
-            status: 'queued' as const,
-          };
-
-          const executeInsertOnce = async (record: Record<string, unknown>) => {
-            try {
-              const res = await runDbInsert(async () =>
-                withTimeout(
-                  supabase
-                    .from('corpus_uploads')
-                    .insert([record])
-                    .select('id, corpus_seq')
-                    .single(),
-                  20000,
-                  'Database insert timed out'
-                )
-              );
-              return { insertedRow: res.data, dbError: res.error, thrownMsg: null as string | null };
-            } catch (err) {
-              return {
-                insertedRow: null,
-                dbError: null,
-                thrownMsg: err instanceof Error ? err.message : 'Database insert timed out',
-              };
-            }
-          };
-
-          let insertedRow: unknown = null;
-          let dbError: { code?: string; message: string } | null = null;
-          let activeRecord = { ...uploadRecord };
-
-          for (let attempt = 0; attempt < 3; attempt++) {
-            if (cancelRequestedRef.current) break;
-
-            const attemptRes = await executeInsertOnce(activeRecord);
-            insertedRow = attemptRes.insertedRow;
-            dbError = attemptRes.dbError;
-
-            if (
-              dbError &&
-              (dbError.code === 'PGRST204' ||
-                dbError.message.toLowerCase().includes('content_sha256') ||
-                dbError.message.toLowerCase().includes('sha256'))
-            ) {
-              const fallbackRecord = { ...activeRecord };
-              if (dbError.message.toLowerCase().includes('content_sha256')) {
-                delete fallbackRecord.content_sha256;
-              } else {
-                delete fallbackRecord.content_sha256;
-                delete fallbackRecord.sha256;
-              }
-              activeRecord = fallbackRecord;
-              const fallbackRes = await executeInsertOnce(activeRecord);
-              insertedRow = fallbackRes.insertedRow;
-              dbError = fallbackRes.dbError;
-              if (!dbError && !fallbackRes.thrownMsg) break;
-              if (fallbackRes.thrownMsg && !dbError) {
-                dbError = { message: fallbackRes.thrownMsg };
-              }
-            } else if (attemptRes.thrownMsg && !dbError) {
-              dbError = { message: attemptRes.thrownMsg };
-            }
-
-            if (!dbError && insertedRow) break;
-
-            const msg = dbError?.message || '';
-            const isTimeoutOrLock =
-              isDatabaseOrGatewayTimeoutError(msg) ||
-              msg.toLowerCase().includes('deadlock') ||
-              msg.toLowerCase().includes('500');
-
-            // Verify whether the previous timed-out insert actually committed before retrying
-            if (isTimeoutOrLock) {
-              try {
-                const { data: committedCheck } = await withTimeout(
-                  supabase
-                    .from('corpus_uploads')
-                    .select('id, corpus_seq')
-                    .eq('batch_id', batchId)
-                    .maybeSingle(),
-                  5000,
-                  'DB verification timed out'
-                );
-                if (committedCheck) {
-                  insertedRow = committedCheck;
-                  dbError = null;
-                  break;
-                }
-              } catch {
-                // Proceed to retry
-              }
-            }
-
-            if (!isTimeoutOrLock || attempt === 2 || cancelRequestedRef.current) {
-              break;
-            }
-
-            const jitterMs = 450 * (attempt + 1) + Math.floor(Math.random() * 250);
-            await new Promise((resolve) => setTimeout(resolve, jitterMs));
-          }
-
-          if (cancelRequestedRef.current && (!insertedRow || dbError)) {
-            await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
-            uploadedStoragePath = null;
-            releaseBatchFingerprints();
-            updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
-            return;
-          }
-
-          if (dbError) {
-            const isSerialConflict = dbError.message.toLowerCase().includes('corpus_seq');
-            const isUniqueViolation =
-              !isSerialConflict &&
-              (dbError.code === '23505' ||
-                dbError.message.includes('23505') ||
-                dbError.message.toLowerCase().includes('duplicate key') ||
-                dbError.message.toLowerCase().includes('duplicate_corpus'));
-
-            if (isUniqueViolation) {
-              await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
-              uploadedStoragePath = null;
-              const classified = classifyUniqueViolationError(dbError.message || '');
-              if (classified.status === 'failed') {
-                releaseBatchFingerprints();
-                recordFailureBurst();
-              }
-              updateItem(item.id, classified);
-              return;
-            }
-
-            releaseBatchFingerprints();
-            await supabase.storage.from(BUCKET_NAME).remove([storagePath]).catch(() => {});
-            uploadedStoragePath = null;
-            const rawDbMsg = dbError.message || 'Database insert failed';
-            const reason = rawDbMsg.toLowerCase().includes('row-level security')
-              ? `Database RLS rejected insert (${rawDbMsg})`
-              : formatUploadFailureReason(rawDbMsg);
-            recordFailureBurst();
-            updateItem(item.id, {
-              status: 'failed',
-              reason,
-            });
-            return;
-          }
-
-          dbCommitted = true;
-          anyUploaded = true;
-          resetFailureBurst();
-          const insertedId =
-            typeof (insertedRow as { id?: unknown })?.id === 'string'
-              ? (insertedRow as { id: string }).id
-              : null;
-          const corpusSeq =
-            typeof (insertedRow as { corpus_seq?: unknown })?.corpus_seq === 'number'
-              ? (insertedRow as { corpus_seq: number }).corpus_seq
-              : null;
-
-          // Mark uploaded immediately after DB serial commit while serial storage finalization runs in parallel
-          updateItem(item.id, {
-            status: 'uploaded',
-            reason: undefined,
-            sha256: fileSha256,
-            contentSha256: fileContentSha256,
-            corpusSeq,
+          stagedForDb.push({
+            item,
             batchId,
             storagePath,
+            originalFilename: uploadFile.name,
+            fileSizeBytes: uploadFile.size,
+            mimeType: safeMimeType,
+            sha256: fileSha256,
+            contentSha256: fileContentSha256,
+            v21BatchId,
+            v21CaseIds,
+            v21CaseRawHashes,
           });
-
-          if (insertedId && supabaseUrl && accessToken && !cancelRequestedRef.current) {
-            setFinalizingCount((c) => c + 1);
-            finalizeTasks.push(
-              runFinalize(async () => {
-                try {
-                  const finalizeRes = await fetchWithNetworkRetry(
-                    `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
-                    {
-                      method: 'POST',
-                      signal: abortController.signal,
-                      headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                        'Content-Type': 'application/json',
-                      },
-                      body: JSON.stringify({
-                        upload_id: insertedId,
-                        batch_id: batchId,
-                        ...(fileSha256 ? { sha256: fileSha256 } : {}),
-                        ...(fileContentSha256 ? { content_sha256: fileContentSha256 } : {}),
-                      }),
-                    },
-                    { retries: 2, retryDelaysMs: [200, 650], timeoutMs: 12000 }
-                  );
-                  if (finalizeRes.ok) {
-                    const finalizePayload = (await finalizeRes.json()) as {
-                      ok?: boolean;
-                      storage_path?: string;
-                    };
-                    if (finalizePayload.ok && typeof finalizePayload.storage_path === 'string') {
-                      updateItem(item.id, { storagePath: finalizePayload.storage_path });
-                    }
-                  }
-                } catch (finalizeErr) {
-                  if (!abortController.signal.aborted) {
-                    console.warn('Could not finalize serial storage path immediately:', finalizeErr);
-                  }
-                } finally {
-                  setFinalizingCount((c) => Math.max(0, c - 1));
-                }
-              })
-            );
-          }
         } catch (err) {
-          if (uploadedStoragePath && !dbCommitted) {
-            let committedRow: { corpus_seq?: number | null } | null = null;
-            if (pendingBatchId) {
-              try {
-                const { data: existingRow } = await withTimeout(
-                  supabase
-                    .from('corpus_uploads')
-                    .select('corpus_seq')
-                    .eq('batch_id', pendingBatchId)
-                    .maybeSingle(),
-                  5000,
-                  'DB verification timed out'
-                );
-                if (existingRow) {
-                  committedRow = existingRow as { corpus_seq?: number | null };
-                }
-              } catch {
-                // Ignore verification failure and proceed with safe cleanup
-              }
-            }
-
-            if (committedRow) {
-              anyUploaded = true;
-              resetFailureBurst();
-              updateItem(item.id, {
-                status: 'uploaded',
-                reason: undefined,
-                sha256: fileSha256,
-                contentSha256: fileContentSha256,
-                corpusSeq: typeof committedRow.corpus_seq === 'number' ? committedRow.corpus_seq : null,
-                batchId: pendingBatchId ?? undefined,
-                storagePath: uploadedStoragePath,
-              });
-              return;
-            }
-
-            await supabase.storage.from(BUCKET_NAME).remove([uploadedStoragePath]).catch(() => {});
-          }
-
-          releaseBatchFingerprints();
+          if (fileSha256) existingHashes.delete(fileSha256);
+          if (fileContentSha256) existingContentHashes.delete(fileContentSha256);
+          for (const h of v21CaseRawHashes) existingCaseRawHashes.delete(h);
           if (cancelRequestedRef.current) {
             updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
             return;
           }
-          const rawUnexpectedMsg =
-            err instanceof Error ? err.message : 'Unexpected upload error';
+          const rawUnexpectedMsg = err instanceof Error ? err.message : 'Unexpected upload error';
           recordFailureBurst();
           updateItem(item.id, {
             status: 'failed',
@@ -945,20 +1120,68 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         }
       };
 
-      let cursor = 0;
-      const workerCount = Math.min(STORAGE_UPLOAD_CONCURRENCY, itemsToRun.length);
-      const workers = Array.from({ length: workerCount }, async () => {
-        while (cursor < itemsToRun.length) {
-          if (cancelRequestedRef.current) break;
-          const nextItem = itemsToRun[cursor++];
-          if (nextItem) {
-            await processSingleItem(nextItem);
+      // Stage 2 loop: continuously flushes 25-row batches to Postgres while Stage 1 streams to Storage
+      const runDbBatchLoop = async () => {
+        while (!storageDone || stagedForDb.length > 0) {
+          if (stagedForDb.length >= DB_COMMIT_BATCH_SIZE || (storageDone && stagedForDb.length > 0)) {
+            const batch = stagedForDb.splice(0, DB_COMMIT_BATCH_SIZE);
+            if (cancelRequestedRef.current) {
+              const patches = new Map<string, Partial<QueueItem>>();
+              for (const cand of batch) {
+                storageCleanupBuffer.push(cand.storagePath);
+                releaseFingerprintsFor(cand);
+                patches.set(cand.item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+              }
+              updateItemsBatch(patches);
+            } else {
+              await commitBatchToDb(batch);
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, 150));
           }
         }
+      };
+
+      // Stage 3 loop: continuously renames committed staging objects in 25-item Edge batches
+      const finalizePromises: Promise<void>[] = [];
+      const runFinalizeBatchLoop = async () => {
+        while (!dbDone || finalizeBuffer.length > 0) {
+          if (finalizeBuffer.length >= FINALIZE_BATCH_SIZE || (dbDone && finalizeBuffer.length > 0)) {
+            const batch = finalizeBuffer.splice(0, FINALIZE_BATCH_SIZE);
+            finalizePromises.push(runFinalize(() => finalizeBatchInEdge(batch)));
+          } else {
+            await new Promise((r) => setTimeout(r, 180));
+          }
+        }
+        await Promise.all(finalizePromises);
+      };
+
+      let cursor = 0;
+      const workerCount = Math.min(STORAGE_UPLOAD_CONCURRENCY, uploadableItems.length);
+      const storageWorkersPromise = Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < uploadableItems.length) {
+            if (cancelRequestedRef.current) break;
+            const nextItem = uploadableItems[cursor++];
+            if (nextItem) {
+              await stageSingleItem(nextItem);
+            }
+          }
+        })
+      ).finally(() => {
+        storageDone = true;
       });
 
-      await Promise.all(workers);
-      await Promise.all(finalizeTasks);
+      const dbLoopPromise = runDbBatchLoop().finally(() => {
+        dbDone = true;
+      });
+      const finalizeLoopPromise = runFinalizeBatchLoop();
+
+      await Promise.all([storageWorkersPromise, dbLoopPromise, finalizeLoopPromise]);
+
+      if (storageCleanupBuffer.length > 0) {
+        await cleanupStorageObjects(storageCleanupBuffer.splice(0));
+      }
 
       if (cancelRequestedRef.current) {
         setQueue((prev) =>
