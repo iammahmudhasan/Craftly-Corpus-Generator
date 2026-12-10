@@ -18,7 +18,7 @@ const VALID_QUALITY_STATUSES = new Set([
   'needs_fix',
   'quality_passed',
 ]);
-const MAX_ARCHIVE_BYTES = 512000;
+const MAX_ARCHIVE_BYTES = 174080;
 const AUDIT_REF_BUCKET = 'corpus-audit-references';
 
 const UUID_REGEX =

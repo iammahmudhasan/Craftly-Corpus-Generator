@@ -29,7 +29,7 @@ import {
   Plus,
 } from 'lucide-react';
 
-const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
+const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 170 KB
 // Keep Postgres serial insert concurrency modest (2) so batch submissions do not saturate PgBouncer or serial locks,
 // while running Storage uploads (8x) and serial finalization (6x) in parallel pipeline stages.
 const CONCURRENCY_LIMIT = 2;
@@ -300,11 +300,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       let anyUploaded = false;
 
       const processSingleItem = async (item: QueueItem) => {
-        // Guard 1: Max 500 KB
+        // Guard 1: Max 170 KB
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           updateItem(item.id, {
             status: 'rejected_size',
-            reason: 'Exceeds 500 KB limit',
+            reason: 'Exceeds 170 KB limit',
           });
           return;
         }
@@ -743,7 +743,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (&gt;500 KB)
+            Rejected (&gt;170 KB)
           </span>
         );
       case 'failed':
@@ -763,7 +763,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
           <span>Frictionless Corpus Ingestion</span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] leading-none font-mono font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200/90 uppercase tracking-wider shrink-0 whitespace-nowrap">
-            .ZIP ONLY • MAX 500 KB • BULK READY
+            .ZIP ONLY • MAX 170 KB • BULK READY
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">
@@ -858,7 +858,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   Skipped (dup): {counts.skipped}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
-                  Rejected (&gt;500 KB): {counts.rejected}
+                  Rejected (&gt;170 KB): {counts.rejected}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-black font-semibold">
                   Failed: {counts.failed}

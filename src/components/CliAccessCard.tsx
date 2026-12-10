@@ -171,7 +171,7 @@ export const CliAccessCard: React.FC = () => {
       num: '4',
       title: 'Static Screening Upload Gate (Same URL for GET & POST)',
       description:
-        'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the ZIP (max 500 KB) to private staging, runs static repairs/diversity screening, and returns receipt + updated coverage.',
+        'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the ZIP (max 170 KB) to private staging, runs static repairs/diversity screening, and returns receipt + updated coverage.',
       code: `# 1) GET coverage & target gaps before generation\ncurl -s -H "Authorization: Bearer $CLI_KEY" "${uploadBaseUrl}"\n\n# 2) POST ZIP archive for static screening & publication\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus_new.zip" \\\n  --data-binary @corpus_new.zip \\\n  "${uploadBaseUrl}"`,
     },
     {

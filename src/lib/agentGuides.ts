@@ -50,7 +50,7 @@ export function buildAuditAgentPrompt(options: AuditPromptOptions): string {
     '   curl -s -X POST -H "Authorization: Bearer $CLI_KEY" -H "Content-Type: application/json" \\',
     '     -d \'{"batch_ids":["<BATCH_ID>"],"quality_status":"needs_fix","quality_notes":"<specific discrepancy>"}\' \\',
     '     "$API_URL?action=quality_status"',
-    '4. If an archive can be repaired directly (e.g. fixing JSON/JSONL schema fields, stripping template prefixes, removing malformed lines), rebuild fixed.zip (<= 512000 bytes) and overwrite the corpus archive directly:',
+    '4. If an archive can be repaired directly (e.g. fixing JSON/JSONL schema fields, stripping template prefixes, removing malformed lines), rebuild fixed.zip (<= 174080 bytes) and overwrite the corpus archive directly:',
     '   curl -s -X POST -H "Authorization: Bearer $CLI_KEY" -H "Content-Type: application/zip" \\',
     '     -H "X-Quality-Notes: <summary of fixes applied>" \\',
     '     --data-binary @fixed.zip \\',

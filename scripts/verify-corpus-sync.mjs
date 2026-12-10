@@ -1050,22 +1050,22 @@ async function runTests() {
     assert.equal(sha50a, sha256BufferHex(zip50a));
     assert.notEqual(sha50a, sha50b);
 
-    assert.equal(dedupeMod.MAX_UPLOAD_ZIP_BYTES, 512000);
-    const zip350kb = buildValidZipBuffer('mid.txt', 'mid-350kb-corpus');
-    const zip500kb = buildValidZipBuffer('max.txt', 'exact-500kb-corpus');
-    const zipOver500kb = buildValidZipBuffer('over.txt', 'over-500kb-corpus');
-    const sha350kb = await dedupeMod.computeBytesSha256Hex(zip350kb);
-    const sha500kb = await dedupeMod.computeBytesSha256Hex(zip500kb);
-    const shaOver500kb = await dedupeMod.computeBytesSha256Hex(zipOver500kb);
+    assert.equal(dedupeMod.MAX_UPLOAD_ZIP_BYTES, 174080);
+    const zip120kb = buildValidZipBuffer('mid.txt', 'mid-120kb-corpus');
+    const zip170kb = buildValidZipBuffer('max.txt', 'exact-170kb-corpus');
+    const zipOver170kb = buildValidZipBuffer('over.txt', 'over-170kb-corpus');
+    const sha120kb = await dedupeMod.computeBytesSha256Hex(zip120kb);
+    const sha170kb = await dedupeMod.computeBytesSha256Hex(zip170kb);
+    const shaOver170kb = await dedupeMod.computeBytesSha256Hex(zipOver170kb);
 
     const classified = dedupeMod.classifyIncomingFilesByHash(
       [
         { id: '1', file: zip50a, name: 'corpus (50).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
         { id: '2', file: zip50b, name: 'corpus (50).zip', size: zip50b.length, type: 'application/zip', sha256: sha50b },
         { id: '3', file: zip50a, name: 'corpus (53).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
-        { id: '4', file: zip350kb, name: 'corpus_350kb.zip', size: 358400, type: 'application/zip', sha256: sha350kb },
-        { id: '5', file: zip500kb, name: 'corpus_500kb.zip', size: 512000, type: 'application/zip', sha256: sha500kb },
-        { id: '6', file: zipOver500kb, name: 'corpus_501kb.zip', size: 512001, type: 'application/zip', sha256: shaOver500kb },
+        { id: '4', file: zip120kb, name: 'corpus_120kb.zip', size: 122880, type: 'application/zip', sha256: sha120kb },
+        { id: '5', file: zip170kb, name: 'corpus_170kb.zip', size: 174080, type: 'application/zip', sha256: sha170kb },
+        { id: '6', file: zipOver170kb, name: 'corpus_171kb.zip', size: 174081, type: 'application/zip', sha256: shaOver170kb },
       ],
       []
     );
@@ -1076,7 +1076,7 @@ async function runTests() {
     assert.equal(classified[3].status, 'queued');
     assert.equal(classified[4].status, 'queued');
     assert.equal(classified[5].status, 'rejected_size');
-    assert.equal(classified[5].reason, 'Exceeds 500 KB limit');
+    assert.equal(classified[5].reason, 'Exceeds 170 KB limit');
 
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');
@@ -5793,6 +5793,7 @@ async function runTests() {
     assert.equal(fastUploadZoneSrc.includes('createConcurrencyLimiter(CONCURRENCY_LIMIT)'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-dark'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
+    assert.equal(fastUploadZoneSrc.includes('MAX 170 KB'), true);
     assert.equal(fastUploadZoneSrc.includes('uploadBadgePop'), true);
 
     console.log(

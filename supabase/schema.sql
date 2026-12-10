@@ -258,7 +258,9 @@ ALTER TABLE public.corpus_uploads
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_500kb;
 ALTER TABLE public.corpus_uploads
-  ADD CONSTRAINT chk_corpus_max_size_500kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 512000);
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_170kb;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_max_size_170kb CHECK (file_size_bytes > 0 AND file_size_bytes <= 174080) NOT VALID;
 
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_uploads_storage_path_owner_zip;
@@ -762,13 +764,13 @@ VALUES (
   'corpus-archives',
   'corpus-archives',
   false,
-  512000, -- 500 KB limit
+  174080, -- 170 KB limit
   ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
 )
 ON CONFLICT (id) DO UPDATE
 SET 
   public = false,
-  file_size_limit = 512000,
+  file_size_limit = 174080,
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:
