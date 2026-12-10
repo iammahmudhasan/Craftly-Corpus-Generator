@@ -93,3 +93,68 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #a1a1aa;
 }
+
+/* Monochrome bulk upload animations */
+@keyframes uploadShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes uploadBadgePop {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes uploadEqualizer {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.upload-shimmer-dark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+  animation: uploadShimmer 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.upload-shimmer-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(90deg, transparent, rgba(9, 9, 11, 0.08), transparent);
+  animation: uploadShimmer 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.upload-bar-1 {
+  animation: uploadEqualizer 0.85s ease-in-out infinite;
+}
+
+.upload-bar-2 {
+  animation: uploadEqualizer 0.85s ease-in-out 0.16s infinite;
+}
+
+.upload-bar-3 {
+  animation: uploadEqualizer 0.85s ease-in-out 0.32s infinite;
+}

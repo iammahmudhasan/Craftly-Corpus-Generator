@@ -224,3 +224,27 @@ export function classifyUniqueViolationError(errorMessage: string): {
     reason: errorMessage || 'Database unique constraint violation',
   };
 }
+
+/**
+ * FIFO async concurrency limiter for decoupling Storage uploads, bounded Postgres inserts,
+ * and parallel serial-storage finalizations.
+ */
+export function createConcurrencyLimiter(maxConcurrent: number) {
+  const limit = Math.max(1, Math.floor(maxConcurrent || 1));
+  let activeCount = 0;
+  const waiters: Array<() => void> = [];
+
+  return async function runLimited<T>(task: () => Promise<T>): Promise<T> {
+    if (activeCount >= limit) {
+      await new Promise<void>((resolve) => waiters.push(resolve));
+    }
+    activeCount += 1;
+    try {
+      return await task();
+    } finally {
+      activeCount -= 1;
+      const next = waiters.shift();
+      if (next) next();
+    }
+  };
+}

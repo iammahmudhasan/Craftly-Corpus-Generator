@@ -5776,6 +5776,35 @@ async function runTests() {
       );
     }
 
+    // -------------------------------------------------------------------------
+    // 39. Pipelined Fast Bulk Upload (8x Storage + 2x DB Lock Guard + 6x Finalize)
+    // -------------------------------------------------------------------------
+    const limiter = dedupeMod.createConcurrencyLimiter(2);
+    let activeWorkers = 0;
+    let maxObservedWorkers = 0;
+    const orderDone = [];
+    await Promise.all(
+      [1, 2, 3, 4, 5].map((idx) =>
+        limiter(async () => {
+          activeWorkers += 1;
+          maxObservedWorkers = Math.max(maxObservedWorkers, activeWorkers);
+          await new Promise((r) => setTimeout(r, 8));
+          activeWorkers -= 1;
+          orderDone.push(idx);
+        })
+      )
+    );
+    assert.equal(maxObservedWorkers, 2);
+    assert.equal(orderDone.length, 5);
+
+    const fastUploadZoneSrc = fs.readFileSync(path.resolve('src/components/UploadZone.tsx'), 'utf8');
+    assert.equal(fastUploadZoneSrc.includes('const STORAGE_UPLOAD_CONCURRENCY = 8;'), true);
+    assert.equal(fastUploadZoneSrc.includes('const FINALIZE_CONCURRENCY = 6;'), true);
+    assert.equal(fastUploadZoneSrc.includes('createConcurrencyLimiter(CONCURRENCY_LIMIT)'), true);
+    assert.equal(fastUploadZoneSrc.includes('upload-shimmer-dark'), true);
+    assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
+    assert.equal(fastUploadZoneSrc.includes('uploadBadgePop'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -5826,6 +5855,7 @@ async function runTests() {
           work_actions_records_and_home_sync_verified: true,
           hierarchical_unit_chat_verified: true,
           live_corpus_leaderboard_verified: true,
+          pipelined_bulk_upload_and_animations_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

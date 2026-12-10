@@ -6,6 +6,7 @@ import {
   chunkArray,
   classifyIncomingFilesByHash,
   classifyUniqueViolationError,
+  createConcurrencyLimiter,
   formatUploadFailureReason,
   isDatabaseOrGatewayTimeoutError,
   isTransientNetworkUploadError,
@@ -29,8 +30,11 @@ import {
 } from 'lucide-react';
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 500 KB
-// Keep parallel uploads modest (2) so batch submissions do not saturate PgBouncer or serial locks
+// Keep Postgres serial insert concurrency modest (2) so batch submissions do not saturate PgBouncer or serial locks,
+// while running Storage uploads (8x) and serial finalization (6x) in parallel pipeline stages.
 const CONCURRENCY_LIMIT = 2;
+const STORAGE_UPLOAD_CONCURRENCY = 8;
+const FINALIZE_CONCURRENCY = 6;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
 
@@ -72,7 +76,7 @@ interface UploadZoneProps {
 }
 
 export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
-  const { user, profile, session, isProfileLoading } = useAuth();
+  const { user, profile, isProfileLoading } = useAuth();
   const isAdmin =
     !(isProfileLoading && !profile) &&
     String(profile?.role || '').trim().toLowerCase() === 'admin';
@@ -84,6 +88,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   // Upload states
   const [isUploading, setIsUploading] = useState(false);
+  const [finalizingCount, setFinalizingCount] = useState(0);
   const [batchCompleted, setBatchCompleted] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -234,6 +239,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       }
 
       const userId = sessionCheck.session.user?.id || user.id;
+      const accessToken = sessionCheck.session.access_token;
 
       // Ensure all queued files are memory-backed and have resolved SHA-256 hashes
       const resolvedHashes = new Map<string, string>();
@@ -254,36 +260,43 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         })
       );
 
-      // Pre-fetch matching SHA-256 hashes in chunks (non-failed rows only, avoids 1,000-row cap)
+      // Parallel pre-flight SHA-256 check in 200-hash chunks
       const existingHashes = new Set<string>();
       const uniqueBatchHashes = Array.from(new Set(resolvedHashes.values()));
-      try {
-        for (const hashChunk of chunkArray(uniqueBatchHashes, 100)) {
-          const { data: existingRows, error: preflightError } = await withTimeout(
-            supabase
-              .from('corpus_uploads')
-              .select('sha256')
-              .in('sha256', hashChunk)
-              .eq('is_trashed', false)
-              .neq('status', 'failed'),
-            5000,
-            'Preflight duplicate check timed out'
-          );
+      if (uniqueBatchHashes.length > 0) {
+        try {
+          await Promise.all(
+            chunkArray(uniqueBatchHashes, 200).map(async (hashChunk) => {
+              const { data: existingRows, error: preflightError } = await withTimeout(
+                supabase
+                  .from('corpus_uploads')
+                  .select('sha256')
+                  .in('sha256', hashChunk)
+                  .eq('is_trashed', false)
+                  .neq('status', 'failed'),
+                5000,
+                'Preflight duplicate check timed out'
+              );
 
-          if (!preflightError && existingRows) {
-            for (const row of existingRows as { sha256: string | null }[]) {
-              if (row.sha256) {
-                existingHashes.add(row.sha256);
+              if (!preflightError && existingRows) {
+                for (const row of existingRows as { sha256: string | null }[]) {
+                  if (row.sha256) {
+                    existingHashes.add(row.sha256);
+                  }
+                }
               }
-            }
-          }
+            })
+          );
+        } catch (preflightErr) {
+          console.warn('Preflight duplicate check skipped:', preflightErr);
         }
-      } catch (preflightErr) {
-        console.warn('Preflight duplicate check skipped:', preflightErr);
       }
 
       const targetDataset = DEFAULT_DATASET_NAME;
       const targetVersion = DEFAULT_MODEL_VERSION;
+      const runDbInsert = createConcurrencyLimiter(CONCURRENCY_LIMIT);
+      const runFinalize = createConcurrencyLimiter(FINALIZE_CONCURRENCY);
+      const finalizeTasks: Promise<void>[] = [];
       let anyUploaded = false;
 
       const processSingleItem = async (item: QueueItem) => {
@@ -326,12 +339,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           let storagePath = `${userId}/.staging_${batchId}.zip`;
 
           const attemptStorageUpload = async (targetPath: string) => {
-            const bytes = await uploadFile.arrayBuffer();
-            const bodyBlob = new Blob([bytes], { type: safeMimeType });
             return await withTimeout(
               supabase.storage
                 .from(BUCKET_NAME)
-                .upload(targetPath, bodyBlob, {
+                .upload(targetPath, uploadFile, {
                   cacheControl: '3600',
                   upsert: false,
                   contentType: safeMimeType,
@@ -399,14 +410,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             status: 'queued' as const,
           };
 
-          let { data: insertedRow, error: dbError } = await withTimeout(
-            supabase
-              .from('corpus_uploads')
-              .insert([uploadRecord])
-              .select('id, corpus_seq')
-              .single(),
-            20000,
-            'Database insert timed out'
+          let { data: insertedRow, error: dbError } = await runDbInsert(async () =>
+            withTimeout(
+              supabase
+                .from('corpus_uploads')
+                .insert([uploadRecord])
+                .select('id, corpus_seq')
+                .single(),
+              20000,
+              'Database insert timed out'
+            )
           );
 
           if (
@@ -414,14 +427,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             (dbError.code === 'PGRST204' || dbError.message.toLowerCase().includes('sha256'))
           ) {
             const { sha256: _ignored, ...legacyRecord } = uploadRecord;
-            ({ data: insertedRow, error: dbError } = await withTimeout(
-              supabase
-                .from('corpus_uploads')
-                .insert([legacyRecord])
-                .select('id, corpus_seq')
-                .single(),
-              20000,
-              'Database insert retry timed out'
+            ({ data: insertedRow, error: dbError } = await runDbInsert(async () =>
+              withTimeout(
+                supabase
+                  .from('corpus_uploads')
+                  .insert([legacyRecord])
+                  .select('id, corpus_seq')
+                  .single(),
+                20000,
+                'Database insert retry timed out'
+              )
             ));
           }
 
@@ -469,56 +484,54 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               ? (insertedRow as { corpus_seq: number }).corpus_seq
               : null;
 
-          let finalStoragePath = storagePath;
-          if (insertedId && supabaseUrl) {
-            try {
-              let token = session?.access_token ?? null;
-              if (!token) {
-                const { data: latestSession } = await supabase.auth.getSession().catch(() => ({
-                  data: { session: null },
-                }));
-                token = latestSession?.session?.access_token ?? null;
-              }
-              if (token) {
-                const finalizeRes = await fetchWithNetworkRetry(
-                  `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
-                  {
-                    method: 'POST',
-                    headers: {
-                      Authorization: `Bearer ${token}`,
-                      'Content-Type': 'application/json',
-                    },
-                  body: JSON.stringify({
-                    upload_id: insertedId,
-                    batch_id: batchId,
-                    ...(fileSha256 ? { sha256: fileSha256 } : {}),
-                  }),
-                },
-                { retries: 3, retryDelaysMs: [250, 750, 1500], timeoutMs: 15000 }
-                );
-                if (finalizeRes.ok) {
-                  const finalizePayload = (await finalizeRes.json()) as {
-                    ok?: boolean;
-                    storage_path?: string;
-                  };
-                  if (finalizePayload.ok && typeof finalizePayload.storage_path === 'string') {
-                    finalStoragePath = finalizePayload.storage_path;
-                  }
-                }
-              }
-            } catch (finalizeErr) {
-              console.warn('Could not finalize serial storage path immediately:', finalizeErr);
-            }
-          }
-
+          // Mark uploaded immediately after DB serial commit while serial storage finalization runs in parallel
           updateItem(item.id, {
             status: 'uploaded',
             reason: undefined,
             sha256: fileSha256,
             corpusSeq,
             batchId,
-            storagePath: finalStoragePath,
+            storagePath,
           });
+
+          if (insertedId && supabaseUrl && accessToken) {
+            setFinalizingCount((c) => c + 1);
+            finalizeTasks.push(
+              runFinalize(async () => {
+                try {
+                  const finalizeRes = await fetchWithNetworkRetry(
+                    `${supabaseUrl}/functions/v1/corpus-upload?action=finalize_serial_storage`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        Authorization: `Bearer ${accessToken}`,
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify({
+                        upload_id: insertedId,
+                        batch_id: batchId,
+                        ...(fileSha256 ? { sha256: fileSha256 } : {}),
+                      }),
+                    },
+                    { retries: 2, retryDelaysMs: [200, 650], timeoutMs: 12000 }
+                  );
+                  if (finalizeRes.ok) {
+                    const finalizePayload = (await finalizeRes.json()) as {
+                      ok?: boolean;
+                      storage_path?: string;
+                    };
+                    if (finalizePayload.ok && typeof finalizePayload.storage_path === 'string') {
+                      updateItem(item.id, { storagePath: finalizePayload.storage_path });
+                    }
+                  }
+                } catch (finalizeErr) {
+                  console.warn('Could not finalize serial storage path immediately:', finalizeErr);
+                } finally {
+                  setFinalizingCount((c) => Math.max(0, c - 1));
+                }
+              })
+            );
+          }
         } catch (err) {
           if (uploadedStoragePath && !dbCommitted) {
             let committedRow: { corpus_seq?: number | null } | null = null;
@@ -568,7 +581,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       };
 
       let cursor = 0;
-      const workerCount = Math.min(CONCURRENCY_LIMIT, itemsToRun.length);
+      const workerCount = Math.min(STORAGE_UPLOAD_CONCURRENCY, itemsToRun.length);
       const workers = Array.from({ length: workerCount }, async () => {
         while (cursor < itemsToRun.length) {
           const nextItem = itemsToRun[cursor++];
@@ -579,6 +592,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       });
 
       await Promise.all(workers);
+      await Promise.all(finalizeTasks);
 
       if (anyUploaded && onUploadSuccess) {
         onUploadSuccess();
@@ -588,6 +602,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       console.error('Bulk upload error:', err);
       setGlobalError(err instanceof Error ? err.message : 'Bulk upload failed unexpectedly.');
     } finally {
+      setFinalizingCount(0);
       setIsUploading(false);
     }
   };
@@ -695,42 +710,46 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     switch (item.status) {
       case 'queued':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-zinc-100 text-zinc-700 border border-zinc-200 whitespace-nowrap shrink-0">
-            Queued
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium bg-zinc-50 text-zinc-600 border border-zinc-200/90 whitespace-nowrap shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
+            <span>Queued</span>
           </span>
         );
       case 'uploading':
         return (
-          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-200 text-black border border-zinc-400 animate-pulse whitespace-nowrap shrink-0">
-            <Loader2 className="w-2.5 h-2.5 animate-spin text-black" />
+          <span className="relative overflow-hidden upload-shimmer-light inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold bg-white text-black border border-zinc-400/90 shadow-[0_1px_2px_rgba(0,0,0,0.06)] whitespace-nowrap shrink-0">
+            <Loader2 className="w-3 h-3 animate-spin text-black shrink-0" />
             <span>Uploading</span>
           </span>
         );
       case 'uploaded':
         return (
-          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-black text-white whitespace-nowrap shrink-0">
-            <CheckCircle2 className="w-2.5 h-2.5 text-white" />
-            <span>
-              {isAdmin && item.corpusSeq != null ? `Uploaded #${item.corpusSeq}` : 'Uploaded'}
-            </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold bg-[#09090B] text-white border border-black shadow-[0_1px_2px_rgba(0,0,0,0.08)] whitespace-nowrap shrink-0 animate-[uploadBadgePop_220ms_ease-out]">
+            <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
+            <span>Uploaded</span>
+            {isAdmin && item.corpusSeq != null && (
+              <span className="font-mono text-[10px] font-semibold text-zinc-300 border-l border-zinc-700 pl-1.5">
+                #{item.corpusSeq}
+              </span>
+            )}
           </span>
         );
       case 'skipped_duplicate':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
             Skipped (Duplicate)
           </span>
         );
       case 'rejected_size':
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
             Rejected (&gt;500 KB)
           </span>
         );
       case 'failed':
         return (
-          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-zinc-100 text-black border border-zinc-400 whitespace-nowrap shrink-0">
-            <AlertCircle className="w-2.5 h-2.5 text-black" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-zinc-100 text-black border border-zinc-400 whitespace-nowrap shrink-0">
+            <AlertCircle className="w-3 h-3 text-black shrink-0" />
             <span>Failed</span>
           </span>
         );
@@ -748,7 +767,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">
-          Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded">.zip</code> corpus archives at once. Processed smoothly with 6 parallel uploads.
+          Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded">.zip</code> corpus archives at once. Processed rapidly across {STORAGE_UPLOAD_CONCURRENCY} parallel upload streams.
         </p>
       </div>
 
@@ -881,17 +900,35 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   </button>
                 )}
 
-                {counts.queued > 0 && (
+                {(counts.queued > 0 || isUploading) && (
                   <button
                     type="button"
                     onClick={handleStartUpload}
                     disabled={isUploading}
-                    className="inline-flex items-center space-x-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    className={`relative overflow-hidden inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                      isUploading
+                        ? 'bg-[#09090B] text-white border border-black shadow-sm cursor-wait upload-shimmer-dark'
+                        : 'bg-[#09090B] text-white hover:bg-zinc-800 shadow-xs cursor-pointer'
+                    }`}
                   >
                     {isUploading ? (
                       <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                        <span>Uploading ({counts.uploading} active)...</span>
+                        <span className="inline-flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
+                          <span className="w-0.5 h-full bg-white rounded-full upload-bar-1" />
+                          <span className="w-0.5 h-full bg-white rounded-full upload-bar-2" />
+                          <span className="w-0.5 h-full bg-white rounded-full upload-bar-3" />
+                        </span>
+                        <span>
+                          {counts.uploading > 0
+                            ? `Uploading • ${counts.uploading} active`
+                            : finalizingCount > 0
+                              ? `Finalizing (${finalizingCount})...`
+                              : 'Completing...'}
+                        </span>
+                        <span
+                          className="absolute bottom-0 left-0 h-[2px] bg-white/75 transition-all duration-300 ease-out"
+                          style={{ width: `${counts.percent}%` }}
+                        />
                       </>
                     ) : (
                       <>
@@ -918,22 +955,35 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             </div>
 
             {/* Progress bar */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-zinc-600">
-                <span>
-                  {isUploading
-                    ? `Processing batch (${CONCURRENCY_LIMIT} parallel uploads)...`
-                    : counts.processed === counts.total
-                    ? 'Batch complete'
-                    : 'Ready to upload'}
+                <span className="inline-flex items-center gap-2">
+                  {isUploading && (
+                    <span className="inline-flex items-end gap-0.5 h-2.5 shrink-0" aria-hidden="true">
+                      <span className="w-0.5 h-full bg-black rounded-full upload-bar-1" />
+                      <span className="w-0.5 h-full bg-black rounded-full upload-bar-2" />
+                      <span className="w-0.5 h-full bg-black rounded-full upload-bar-3" />
+                    </span>
+                  )}
+                  <span>
+                    {isUploading
+                      ? finalizingCount > 0 && counts.uploading === 0
+                        ? `Finalizing serial archive naming (${finalizingCount} remaining)...`
+                        : `Uploading across ${STORAGE_UPLOAD_CONCURRENCY} parallel streams...`
+                      : counts.processed === counts.total
+                      ? 'Batch complete'
+                      : 'Ready to upload'}
+                  </span>
                 </span>
-                <span className="text-black font-semibold">
+                <span className="text-black font-semibold tabular-nums">
                   {counts.processed} / {counts.total} processed ({counts.percent}%)
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+              <div className="w-full h-2 bg-zinc-200/90 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-black transition-all duration-200"
+                  className={`relative h-full bg-[#09090B] rounded-full transition-all duration-300 ease-out overflow-hidden ${
+                    isUploading ? 'upload-shimmer-dark' : ''
+                  }`}
                   style={{ width: `${counts.percent}%` }}
                 />
               </div>
@@ -987,7 +1037,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
               visibleQueue.map((item) => (
                 <div
                   key={item.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-zinc-50 transition-colors"
+                  className={`px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors ${
+                    item.status === 'uploading'
+                      ? 'relative overflow-hidden bg-[#FAFAFA] upload-shimmer-light'
+                      : 'hover:bg-zinc-50'
+                  }`}
                 >
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <FileArchive className="w-4 h-4 text-zinc-700 shrink-0" />
