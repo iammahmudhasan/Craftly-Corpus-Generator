@@ -322,9 +322,9 @@ export async function runCorpusMaintenance({
             if (!payload.has_more || Number(payload.processed_count || 0) === 0) {
               break;
             }
-            // Only advance cursor past items if nothing in this slice made progress;
-            // otherwise let get_unindexed_corpus_uploads() re-pick any deferred item cleanly.
-            if (reconciledThisRound === 0) {
+            // Advance cursor past permanent errors/processed slice when no items timed out,
+            // or when nothing in this slice made progress.
+            if (deferredThisRound === 0 || reconciledThisRound === 0) {
               if (payload.next_cursor) {
                 cursor = payload.next_cursor;
               } else if (typeof payload.next_offset === 'number') {
@@ -370,12 +370,19 @@ async function main() {
   const sha256 = args.has('--all') || args.has('--sha256') || !hasExplicitStage;
   const pruneOrphans = args.has('--all') || args.has('--prune-orphans');
   const reconcile = args.has('--all') || args.has('--reconcile');
+  const workersArg = process.argv.find((a) => a.startsWith('--workers='));
+  const parsedWorkers = workersArg ? Number(workersArg.split('=')[1]) : undefined;
+  const reconcileWorkers =
+    parsedWorkers && Number.isFinite(parsedWorkers) && parsedWorkers >= 1
+      ? Math.min(10, Math.trunc(parsedWorkers))
+      : 6;
 
   const result = await runCorpusMaintenance({
     align,
     sha256,
     pruneOrphans,
     reconcile,
+    reconcileWorkers,
     dryRun,
     onProgress: ({ stage, worker, round, payload }) => {
       if (stage === 'align_storage') {
