@@ -36,9 +36,9 @@ const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 170 KB
 const CONCURRENCY_LIMIT = 1;
 const STORAGE_UPLOAD_CONCURRENCY = 12;
 const FINALIZE_CONCURRENCY = 6;
-const DB_COMMIT_BATCH_SIZE = 25;
+const DB_COMMIT_BATCH_SIZE = 20;
 const FINALIZE_BATCH_SIZE = 25;
-const DUPLICATE_CHECK_CHUNK_SIZE = 200;
+const DUPLICATE_CHECK_CHUNK_SIZE = 100;
 const CONSECUTIVE_FAILURE_WARNING_THRESHOLD = 4;
 const DEFAULT_DATASET_NAME = 'default-corpus';
 const DEFAULT_MODEL_VERSION = 'v1.0';
@@ -771,7 +771,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             const res = await runDbInsert(() =>
               withTimeout(
                 supabase.rpc('submit_corpus_uploads_batch', { p_items: rpcPayload }),
-                28000,
+                45000,
                 'Batch database commit timed out'
               )
             );
