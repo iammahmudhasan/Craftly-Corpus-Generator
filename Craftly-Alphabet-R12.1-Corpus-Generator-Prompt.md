@@ -66,7 +66,7 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 
 Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
 - Build all 20 cases in the randomized **`shuffled_case_plan`** order (never fixed `0001..0020`).
-- Use **`code_debug_focus`** (1 of 18 bugs) for `code.debug`, **`discovery_focus`** (1 of 14 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 12 stdlib specs) for `code.write`, **`long_doc_focus`** (1 of 12 industry 50–150p manuals) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
+- Use **`code_debug_focus`** (1 of 18 bugs) for `code.debug`, **`discovery_focus`** (1 of 14 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 12 stdlib specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`long_doc_focus`** (1 of 12 industry 50–150p manuals) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
@@ -75,7 +75,7 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
-| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~30% of batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` |
+| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~35% of batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
@@ -86,7 +86,8 @@ def choose_r12_focus():
     import datetime, random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.30 else "standard_20_case_mix"
+    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.35 else "standard_20_case_mix"
+    doc_create_format = rng.choice([".docx", ".xlsx", ".pdf", ".docx", ".xlsx", ".pdf", ".csv"])
 
     code_debug_focus = rng.choice([
         "ast_expression_precedence_and_associativity",
@@ -223,6 +224,7 @@ def choose_r12_focus():
         "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
         "case_prefix": f"r{tag[:5]}",
         "batch_mode": batch_mode,
+        "doc_create_format": doc_create_format,
         "code_debug_focus": code_debug_focus,
         "discovery_focus": discovery_focus,
         "code_write_focus": code_write_focus,
@@ -352,7 +354,7 @@ Each line is one JSON object with these required fields:
    - `checker`: `"programs/<case_id>/checker.py"`
    - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
 
-7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **rotate `.docx`, `.xlsx`, `.pdf`, and `.csv`** across batches (avoid outputting only `.csv`), and list required headings/values/cells in `check.required_elements` or `check.contains`.
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list required headings/values/cells in `check.required_elements` or `check.contains`.
 
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
