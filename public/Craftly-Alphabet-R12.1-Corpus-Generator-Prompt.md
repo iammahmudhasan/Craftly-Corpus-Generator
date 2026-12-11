@@ -43,7 +43,7 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 
 1. **Prioritize Production Coding, Debugging & Systems Engineering:** In `code.debug`, `code.write`, and engineering `tools.chain` cases, author realistic multi-file bugs, real stacktraces, boundary/race conditions, or SQL/API regressions where `python.run` first reproduces the **exact failing output (`exit_code != 0`)**, inspects logs/files, applies a targeted fix, and verifies all `unittest` assertions pass (`exit_code == 0`). Zero trivial textbook snippets (Fibonacci, palindrome, hello-world loops).
 2. **Deep Scientific, Engineering & Quantitative Grounding:** Author real scientific/clinical/engineering scenarios (sensor calibration drifts, chemistry assay tolerances, structural/thermal/electrical load limits, epidemiological tables) where conclusions require unit checks, cross-referencing tables, and resolving superseded specs.
-3. **Standard Per-Batch 20-Case Blueprint (Copy-Safe Default):** Unless building a dedicated long-document zip (10–15 cases within 5 MB), target **20 substantive cases per `corpus.zip`** with this exact mix:
+3. **Macro Portfolio Mix Reference (scaled per `choose_r12_focus()["shuffled_case_plan"]`, `12–34` cases — NEVER hardcode fixed 20 slots!):** Across every 20-case baseline equivalent, preserve these target proportions dynamically:
    - **4** × `conversation.multiturn` (with **≥1–2** full `10+` turn dialogues featuring requirement changes and back-references)
    - **4** × `tools.chain` (dependent chains; **≥1–2** including an explicit tool failure + recovery)
    - **4** × `research.web` / `discovery.search` / `safety.injection` / `abstain` (cover conflicting sources, prompt-injection defense, and true missing-evidence `abstain`)
@@ -97,7 +97,7 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
      - Also weave a secondary mid-turn distraction/unanswerable check into at least one `conversation.multiturn` (`10+` turn) dialogue per batch.
 6. **Intentional `variant_of` Paraphrases & Realistic Workplace `mixed` Language (`5–10%`):**
    - **Realistic `"mixed"` (`1–2+` cases/batch):** Model authentic Bangladeshi engineering/office Banglish naturally — write full Bangla sentence structure with standard English tech/business terms (`PR`, `traceback`, `deploy`, `API latency`, `invoice`, `challan`, `timeout`) inline instead of awkward literal translation.
-   - **Intentional `"variant_of"` (when `choose_r12_focus()["paraphrase_variant_plan"] == "include_1_variant_of"`):** Re-ask 1 primary `tools.chain` or `documents.read` case inside the same batch with a genuinely different user phrasing/persona (e.g., formal memo inquiry vs urgent voice-note / terse Slack style or Banglish switch) using the same underlying evidence pattern, setting `"variant_of": "<source_case_id>"` while authoring its own `exhibits/<case_id>/` copy so it never triggers an unlinked near-duplicate!
+   - **Intentional `"variant_of"` (when `choose_r12_focus()["paraphrase_variant_plan"] == "include_1_to_2_variants"`):** Re-ask `1–2` primary `tools.chain` or `documents.read` cases inside the same batch with genuinely different user phrasing/persona (e.g., formal memo inquiry vs urgent voice-note / terse Slack style or Banglish switch) using the same underlying evidence pattern, setting `"variant_of": "<source_case_id>"` while authoring its own `exhibits/<case_id>/` copy so it never triggers an unlinked near-duplicate!
 7. **Anti-Monoculture Entropy, Open-License Real Seeds & Multi-Voice Prompting (Anthropic / OpenAI Scale):**
    - **Dynamic Batch Shape (NEVER clone identical `20`-case `4/4/2/2/1` quotas!):** `choose_r12_focus()` now samples variable batch sizes (**`12–34` cases**) and weighted batch archetypes (`balanced_frontier`, `engineering_repo_heavy`, `long_doc_research_heavy`, `bangla_multiturn_heavy`, `structured_math_heavy`) so the aggregate across 5,000 zips hits the exact macro targets (`20/20/20/15/15/10`, `>=40% bn`) without overfitting every ZIP to one rigid slot fingerprint.
    - **Open-License Real Seed Exhibits (`invented: false`):** On `open_license_seed_target` (`2–6` cases/batch), ground cases in real permissively-licensed open-source or public-data snippets (`MIT`, `Apache-2.0`, `CC-BY-4.0`, `CC0-1.0`, `gov-open-data` — validated via `normalize_open_seed_record()` in `static-suite/r12_entropy.py`, recording real `source_url`, `retrieved_at`, `licence`, and `"invented": false`) alongside `.example` invented cases — **never** use benchmark test sets or unlicenced pages.
@@ -925,3 +925,9 @@ python3 static-suite/r12_validator.py path/to/corpus.zip
 ```
 
 Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.
+
+### 8. Exact Final Output AI Must Deliver to the User
+
+Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
+- Deliver **one** downloadable archive named literally **`corpus.zip`** (never paste 20+ raw JSON lines into chat unless asked).
+- Print a concise **4-line delivery summary**: `batch_id` + `archetype`, `case_count` + `bn/en/mixed` counts, `frontier_32k` / `open_license` / `code.debug` counts, and confirmation that `pre_zip_hard_gate()` + all `unittest` checks passed.
