@@ -6263,6 +6263,16 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(piiZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(piiZip, 5_242_880));
 
+    // Verify official R12.1 prompt artifact & dashboard download wiring
+    const rootPrompt = fs.readFileSync(path.resolve('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), 'utf8');
+    const publicPrompt = fs.readFileSync(path.resolve('public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), 'utf8');
+    const trainingShellSrc = fs.readFileSync(path.resolve('src/features/workspace/sections/TrainingSectionShell.tsx'), 'utf8');
+    const workspaceSectionsSrc = fs.readFileSync(path.resolve('src/components/WorkspaceSections.tsx'), 'utf8');
+    assert.equal(rootPrompt, publicPrompt);
+    assert.equal(rootPrompt.includes('r12.1-zip/1'), true);
+    assert.equal(trainingShellSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
+    assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
+
     console.log(
       JSON.stringify(
         {

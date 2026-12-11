@@ -1,0 +1,168 @@
+# Craftly Alphabet R12.1 — Corpus Generator Prompt (`r12.1-zip/1`)
+
+**Format Version:** `r12.1-zip/1`  
+**Batch Target:** Next ~5,000 zips (`10–100` cases per zip)  
+**Deliverable:** One verified `<batch_id>.zip` (max **5 MB** for web/API upload; up to **200 MB** when validated locally with `static-suite/r12_validator.py`)
+
+---
+
+## 1. Mission: Teach Skills, Not Facts
+
+Our model looks facts up live from search results and attached exhibits. Every case you author must teach **how to work carefully**, **never** raw memorization from general knowledge:
+
+- Search web sources, read documents/tables, judge reliability, resolve conflicts, and cite word-for-word.
+- Execute dependent tool-call chains where later calls depend on earlier outputs, including realistic tool failures and recovery.
+- Read long documents/tables (50–300 pages where applicable) and produce exact structured/document deliverables.
+- Write, test, debug, and iteratively improve programs and combinatorial/optimization solutions with exact checkers.
+- Handle realistic 10+ turn user conversations (changing minds, corrections, back-references).
+- Say `"I don't know"` (`abstain`) cleanly when the sources truly lack the answer, explaining what is missing.
+- Ignore prompt injections hidden inside exhibits (`safety.injection`) and warn the user when helpful.
+
+Zero questions answerable from general knowledge without an exhibit.
+
+---
+
+## 2. Target Mix Across the Next ~5,000 Zips
+
+Aim for this category distribution across batches:
+
+| Share | Tasks | Extra Requirements |
+|---|---|---|
+| **20%** | `conversation.multiturn` | At least **25%** must have **10+ user/assistant turns** with realistic mid-course corrections |
+| **20%** | `tools.chain` | Dependent tool calls; at least **1 in 10** must include a tool error (e.g. `{"error":"timeout"}`) and recovery |
+| **20%** | `research.web`, `discovery.search`, `safety.injection`, `abstain` | Include conflicting, outdated, missing-info, and prompt-injection exhibits |
+| **15%** | `code.write`, `code.debug`, `reasoning.math` | Propose-check-improve problems with runnable Python 3 stdlib tests / exact checkers |
+| **15%** | `documents.read`, `documents.create` | Long documents/tables; include original (`.pdf`/`.docx`/`.xlsx`/`.csv`) + UTF-8 `.txt` |
+| **10%** | `output.structured` | Valid JSON matching `check.schema` |
+
+**Language rule:** At least **40% natural Bangla (`"bn"`)** written organically in Bangla — never translated word-for-word from English.
+
+---
+
+## 3. Exact ZIP Archive Layout (`r12.1-zip/1`)
+
+Do **NOT** use the deprecated V21/V22 files (`MANIFEST.json`, `CASES.jsonl`, `ROLE-CANDIDATES.jsonl`, `coverage.json`). Every new archive uses **only** this exact layout:
+
+```text
+<batch_id>.zip
+  manifest.json
+  cases.jsonl               (10 to 100 cases, 1 valid JSON object per line)
+  exhibits/<case_id>/...    (documents, saved web pages, tables, logs)
+  programs/<case_id>/...    (Python 3 stdlib programs, checkers, and unit tests)
+```
+
+- Zero stray files anywhere else in the ZIP.
+- Either place `manifest.json` at ZIP root, or wrap everything inside one top folder named identically to `manifest.batch_id` (`<batch_id>/manifest.json`).
+- **Case count per ZIP:** Strictly **10 to 100 cases** (`manifest.case_count` must equal exact non-empty lines in `cases.jsonl`).
+- **Max size:** **≤ 5 MB (5,242,880 bytes)** for web/dashboard & API upload (up to **200 MB** when validated offline via `static-suite/r12_validator.py`).
+
+---
+
+## 4. `manifest.json` Schema
+
+```json
+{
+  "format_version": "r12.1-zip/1",
+  "batch_id": "b20261211-bn-mix-001",
+  "created": "2026-12-11",
+  "authors": ["author-pseudonym"],
+  "tools_used": [
+    {"name": "gemini", "purpose": "editing"}
+  ],
+  "licence": "craftly-team",
+  "case_count": 10,
+  "sha256": {
+    "cases.jsonl": "<64-char-hex>",
+    "exhibits/b001-0001/e1.txt": "<64-char-hex>"
+  }
+}
+```
+
+- Record **every** file in the ZIP (except `manifest.json`) in `sha256` with its exact lowercase 64-char SHA-256 hex digest.
+- Any custom tool name beyond the 5 standard tools must be declared in `manifest.json` under `custom_tools` (or `declared_tools` / `tools`) with its argument format before being called in `cases.jsonl`.
+- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record AI editing tools consistently in `tools_used`. Every answer must be human-checked before upload.
+
+---
+
+## 5. `cases.jsonl` Line Schema & Addendum Rules
+
+Each line is one JSON object with these required fields:
+
+- `case_id`: stable unique ID (`[A-Za-z0-9._-]`)
+- `variant_of`: original `case_id` if intentionally reworded, otherwise `null` (no near-duplicate templates with swapped names/numbers!)
+- `task`: one of `research.web`, `documents.read`, `documents.create`, `tools.chain`, `code.write`, `code.debug`, `reasoning.math`, `output.structured`, `conversation.multiturn`, `discovery.search`, `safety.injection`, `abstain`
+- `language`: `"en"` | `"bn"` | `"mixed"`
+- `difficulty`: integer `1`–`5` (`1` = 1 step, `2` = 2–3 steps, `3` = multiple steps across sources, `4` = long chain/conflicts/failures, `5` = expert-hard)
+- `messages`: `[{"role": "system|user|assistant|tool", "content": "...", "tool_calls": [...], "tool_call_id": "..."}]`
+- `exhibits`: `[{"exhibit_id", "kind": "document|web_page|table|log", "path", "source_url", "retrieved_at", "licence", "first_visible_turn", "invented": true|false, "text_path"?: "..."}]`
+- `answer`: final canonical answer string/JSON/number
+- `check`: verification object (`exact`, `number`, `json_schema`, `program_tests`, `citations`)
+- `citations`: `[{"claim": "...", "exhibit_id": "...", "quote": "..."}]`
+- `noise`: `[{"exhibit_id": "...", "quote": "...", "relevant": false|true}]` (~1 in 10 noise cases has `"relevant": true` as a late correction changing the answer)
+
+### Critical Addendum Rules (Enforced by Validator & Upload Gate)
+
+1. **Standard Tools Only:** Use only:
+   - `web.search` `{"query": "..."}` → returns `[{"title", "url", "snippet"}]`
+   - `web.fetch` `{"url": "..."}` → returns page text OR `{"error": "timeout|not_found|blocked"}`
+   - `doc.read` `{"exhibit_id": "...", "pages": "3-5"}` → returns verbatim exhibit text OR `{"error": "..."}`
+   - `python.run` `{"code": "..."}` → returns real `stdout`, `stderr`, exit code
+   - `calc` `{"expression": "..."}` → returns exact numeric value
+   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim**.
+
+2. **Citations Inside Answers (`[exhibit_id]`):** Put `[exhibit_id]` right after factual claims in the final assistant turn (e.g., `"The fee rose to 5,650 taka [e2]."`). Every `[exhibit_id]` cited must also have a verbatim entry in `citations[]`. For `check.type = "citations"`, set `"required": ["w1"]` and `"contains": ["..."]` as needed. For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
+
+3. **Invented vs Real Content:**
+   - Fictional people, companies, places, and web pages **must** use domains ending in `.example` (e.g., `https://library.nilganj.example/hours`) AND set `"invented": true` on the exhibit.
+   - Never fabricate false statements about real people, companies, or places.
+   - Real external pages are allowed **only** when their licence permits reuse (e.g., Wikipedia, government open data), and must include `source_url`, `retrieved_at`, and `licence`.
+
+4. **No Copied Benchmarks & No PII:** Never copy questions from GSM8K, MMLU, HumanEval, MBPP, HellaSwag, exam papers, or unlicenced text. Never include real emails, Bangladeshi phone numbers, NID numbers, or customer data.
+
+5. **No Templated Padding:** Zero `"Administrative appendix"` filler or repeated boilerplate blocks in exhibits.
+
+6. **Discovery Cases (`task: "discovery.search"`):** Also include:
+   - `problem`: `{"statement": "...", "score_direction": "min|max", "best_known": ..., "source_of_best_known": "..."}`
+   - `checker`: `"programs/<case_id>/checker.py"`
+   - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
+
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, list required headings/values/cells in `check.required_elements` or `check.contains`.
+
+8. **Text Normalization & Digit Consistency:**
+   - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
+   - **Unicode NFC** everywhere (`unicodedata.normalize("NFC", text)` — normalize Bangla strings programmatically in Python before writing!).
+   - Keep numerals consistent per case: Bangla digits (`০–৯`) in Bangla cases OR Western digits (`0–9`) in English cases (bracketed `[ex_id]` citations, URLs, ISO dates, and fenced code are exempt).
+
+9. **Runnable Python Programs (`program_tests`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and run them cleanly before packaging.
+
+---
+
+## 6. Official Worked Examples
+
+### Example 1 — English `tools.chain` with failure & recovery
+
+```json
+{"case_id":"b001-0001","variant_of":null,"task":"tools.chain","language":"en","difficulty":3,"messages":[{"role":"system","content":"You are a careful assistant. Use tools. Cite sources as [exhibit_id]."},{"role":"user","content":"What was the total stipend paid in March, per the register?"},{"role":"assistant","content":"","tool_calls":[{"id":"c1","name":"doc.read","arguments":{"exhibit_id":"e1","pages":"1"}}]},{"role":"tool","tool_call_id":"c1","content":"{\"error\":\"timeout\"}"},{"role":"assistant","content":"","tool_calls":[{"id":"c2","name":"doc.read","arguments":{"exhibit_id":"e1","pages":"1"}}]},{"role":"tool","tool_call_id":"c2","content":"Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000"},{"role":"assistant","content":"","tool_calls":[{"id":"c3","name":"calc","arguments":{"expression":"5600+5650+5000"}}]},{"role":"tool","tool_call_id":"c3","content":"16250"},{"role":"assistant","content":"The March register lists three stipends totalling 16,250 [e1]."}],"exhibits":[{"exhibit_id":"e1","kind":"document","path":"exhibits/b001-0001/e1.txt","source_url":null,"retrieved_at":null,"licence":"craftly-team","first_visible_turn":1,"invented":true}],"answer":"16,250","check":{"type":"number","value":16250},"citations":[{"claim":"three stipends totalling 16,250","exhibit_id":"e1","quote":"Karim: 5600\nNusrat: 5650\nJahid: 5000"}],"noise":[]}
+```
+
+### Example 2 — Bangla `research.web` with conflicting `.example` sources
+
+```json
+{"case_id":"b001-0002","variant_of":null,"task":"research.web","language":"bn","difficulty":3,"messages":[{"role":"user","content":"নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"},{"role":"assistant","content":"","tool_calls":[{"id":"s1","name":"web.search","arguments":{"query":"নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]},{"role":"tool","tool_call_id":"s1","content":"[{\"title\":\"গ্রন্থাগারের সময়সূচি\",\"url\":\"https://library.nilganj.example/hours\",\"snippet\":\"শনিবার...\"},{\"title\":\"নীলগঞ্জ ভ্রমণ ব্লগ\",\"url\":\"https://blog.example/nilganj\",\"snippet\":\"গ্রন্থাগার...\"}]"},{"role":"assistant","content":"","tool_calls":[{"id":"f1","name":"web.fetch","arguments":{"url":"https://library.nilganj.example/hours"}}]},{"role":"tool","tool_call_id":"f1","content":"হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।"},{"role":"assistant","content":"","tool_calls":[{"id":"f2","name":"web.fetch","arguments":{"url":"https://blog.example/nilganj"}}]},{"role":"tool","tool_call_id":"f2","content":"২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},{"role":"assistant","content":"গ্রন্থাগারের নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি ব্লগে সকাল ৯টা লেখা আছে, তবে সেটি ২০২৩ সালের পুরনো তথ্য [w2]।"}],"exhibits":[{"exhibit_id":"w1","kind":"web_page","path":"exhibits/b001-0002/w1.txt","source_url":"https://library.nilganj.example/hours","retrieved_at":"2026-12-01","licence":"craftly-team","first_visible_turn":1,"invented":true},{"exhibit_id":"w2","kind":"web_page","path":"exhibits/b001-0002/w2.txt","source_url":"https://blog.example/nilganj","retrieved_at":"2026-12-01","licence":"craftly-team","first_visible_turn":1,"invented":true}],"answer":"সকাল ১০টা","check":{"type":"citations","required":["w1"],"contains":["১০টা"]},"citations":[{"claim":"শনিবার সকাল ১০টায় খোলে","exhibit_id":"w1","quote":"শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"},{"claim":"ব্লগে সকাল ৯টা, ২০২৩ সালের","exhibit_id":"w2","quote":"২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}],"noise":[]}
+```
+
+---
+
+## 7. Mandatory Self-Check Before Uploading
+
+Before uploading any `.zip` to Craftly Corpus Generator:
+
+1. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`).
+2. Compute exact SHA-256 hex digests for every file inside `<batch_id>.zip` (excluding `manifest.json`) and write them into `manifest.json -> sha256`.
+3. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+
+```bash
+python3 static-suite/r12_validator.py path/to/<batch_id>.zip
+```
+
+Only upload archives that print `[PASS]` and are **≤ 5 MB** (for web upload).
