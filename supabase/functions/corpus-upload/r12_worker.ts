@@ -13,6 +13,7 @@ import {
   validateCaseToolReasoning,
 } from './r12_reasoning.ts';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12_repo_grounding.ts';
+import { validateCaseRubricItems } from './r12_rubric.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -94,6 +95,7 @@ export interface R12Summary {
   max_repo_files?: number;
   open_license_cases?: number;
   unique_system_prompts?: number;
+  rubric_cases?: number;
 }
 
 export interface ScreenedR12Archive extends ScreenedArchive {
@@ -718,6 +720,7 @@ export async function screenR12Archive(
   let multiFileRepoCases = 0;
   let maxRepoFiles = 0;
   let openLicenseCases = 0;
+  let rubricCases = 0;
   const uniqueSystemPrompts = new Set<string>();
   let totalToolTurns = 0;
   let reasonedToolTurns = 0;
@@ -1112,6 +1115,16 @@ export async function screenR12Archive(
       }
     }
 
+    const rubricCheck = validateCaseRubricItems(
+      cid,
+      c,
+      chk,
+      `${String(c.answer)}\n${lastAssistantText}`,
+      task === 'documents.create' ? Array.from(exhibitTexts.values()).join('\n') : ''
+    );
+    if (rubricCheck.error) throw new IntakeError(rubricCheck.error);
+    if (rubricCheck.hasRubric) rubricCases += 1;
+
     if (!Array.isArray(c.citations)) throw new IntakeError(`Case ${cid}: citations must be an array`);
     if (CITATION_REQUIRED_TASKS.has(task) && c.citations.length === 0) {
       throw new IntakeError(`Case ${cid}: task "${task}" requires at least one verbatim citation`);
@@ -1281,6 +1294,7 @@ export async function screenR12Archive(
       max_repo_files: maxRepoFiles,
       open_license_cases: openLicenseCases,
       unique_system_prompts: uniqueSystemPrompts.size,
+      rubric_cases: rubricCases,
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,

@@ -18,10 +18,12 @@ import zipfile
 try:
     import r12_reasoning
     import r12_repo_grounding
+    import r12_rubric
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_reasoning
     import r12_repo_grounding
+    import r12_rubric
 
 R12_FORMAT_VERSION = "r12.1-zip/1"
 MAX_R12_ZIP_BYTES = 200 * 1024 * 1024
@@ -747,6 +749,7 @@ def validate_r12_zip_bytes(
         multi_file_repo_cases = 0
         max_repo_files = 0
         open_license_cases = 0
+        rubric_cases = 0
         unique_system_prompts: set[str] = set()
         total_tool_turns = 0
         reasoned_tool_turns = 0
@@ -1079,6 +1082,18 @@ def validate_r12_zip_bytes(
                             if isinstance(req_item, str) and req_item not in haystack:
                                 raise R12ValidationError(f"Case {cid}: documents.create missing required element '{req_item}'")
 
+            rub_err, has_rubric = r12_rubric.validate_case_rubric_items(
+                cid,
+                c,
+                chk,
+                f"{c['answer']}\n{last_assistant_text}",
+                "\n".join(exhibit_texts.values()) if task == "documents.create" else "",
+            )
+            if rub_err:
+                raise R12ValidationError(rub_err)
+            if has_rubric:
+                rubric_cases += 1
+
             citations = c.get("citations")
             if not isinstance(citations, list):
                 raise R12ValidationError(f"Case {cid}: citations must be a list")
@@ -1183,6 +1198,7 @@ def validate_r12_zip_bytes(
                 "max_repo_files": max_repo_files,
                 "open_license_cases": open_license_cases,
                 "unique_system_prompts": len(unique_system_prompts),
+                "rubric_cases": rubric_cases,
                 "total_tool_turns": total_tool_turns,
                 "reasoned_tool_turns": reasoned_tool_turns,
                 "tool_reasoning_cases": tool_reasoning_cases,

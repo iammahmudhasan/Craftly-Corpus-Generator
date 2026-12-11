@@ -15,9 +15,11 @@ import tempfile
 import zipfile
 
 try:
+    import r12_rubric
     import r12_validator as r12
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_rubric
     import r12_validator as r12
 
 _BN_TRANS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -201,6 +203,16 @@ def score_rlvr_rollout(
                         msg = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
                         reasons.append(f"test '{tf}' failed (exit {proc.returncode}): {''.join(msg)[:160]}")
                         break
+
+    if isinstance(chk.get("rubric"), list):
+        rub_err, _ = r12_rubric.validate_case_rubric_items(
+            str(task_record.get("id") or "rollout"),
+            task_record,
+            chk,
+            ans,
+        )
+        if rub_err:
+            reasons.append(rub_err)
 
     passed = len(reasons) == 0
     return {"reward": 1.0 if passed else 0.0, "passed": passed, "reasons": reasons}

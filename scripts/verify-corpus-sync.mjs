@@ -6570,6 +6570,77 @@ async function runTests() {
     assert.equal(edgeF32.summary.multi_file_repo_cases, 1);
     assert.equal(edgeF32.summary.open_license_cases, 1);
 
+    // Objective rubric criteria parity (accept valid check.rubric; reject forbidden must_not_contain)
+    const rubricCases = Array.from({ length: 10 }, (_, idx) => {
+      if (idx === 0) {
+        return {
+          case_id: 'rub-1',
+          variant_of: null,
+          task: 'research.web',
+          language: 'en',
+          difficulty: 3,
+          messages: [
+            { role: 'user', content: 'Which circular is newer?' },
+            { role: 'assistant', content: 'The 2026 official circular sets the fee at 500 [w1].' },
+          ],
+          exhibits: [
+            { exhibit_id: 'w1', kind: 'web_page', path: 'exhibits/rub-1/w1.txt', source_url: 'https://gov.example/c26', retrieved_at: '2026-12-12', licence: 'craftly-team', first_visible_turn: 1, invented: true },
+          ],
+          answer: '500',
+          check: {
+            type: 'citations',
+            required: ['w1'],
+            contains: ['500'],
+            rubric: [
+              { id: 'r1', criterion: 'Must prefer official 2026 circular', weight: 1.0, must_contain: ['2026'], must_not_contain: ['outdated_2021'] },
+            ],
+          },
+          citations: [{ claim: 'fee is 500', exhibit_id: 'w1', quote: 'Official 2026 circular fee is 500.' }],
+        };
+      }
+      return {
+        case_id: `rub-${idx + 1}`,
+        variant_of: null,
+        task: 'code.write',
+        language: 'en',
+        difficulty: 2,
+        messages: [{ role: 'user', content: `Task ${idx + 1}` }, { role: 'assistant', content: 'Done.' }],
+        exhibits: [],
+        answer: 'Done',
+        check: { type: 'exact', value: 'Done' },
+        citations: [],
+      };
+    });
+    const buildRubricZip = (rcList) => {
+      const files = new Map([
+        ['cases.jsonl', rcList.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500.\n'],
+      ]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-rubric-test',
+        created: '2026-12-12',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    };
+    const rubOkZip = buildRubricZip(rubricCases);
+    const clientRubOk = await r12ClientMod.validateR12ArchiveBytes(rubOkZip);
+    assert.equal(clientRubOk.valid, true, `Expected rubric ok, got: ${clientRubOk.defects.join('; ')}`);
+    assert.equal(clientRubOk.summary.rubric_cases, 1);
+    assert.equal((await r12WorkerMod.screenR12Archive(rubOkZip, 5_242_880)).summary.rubric_cases, 1);
+
+    rubricCases[0].messages[1].content = 'Uses outdated_2021 number 500 [w1].';
+    const rubBadZip = buildRubricZip(rubricCases);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(rubBadZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(rubBadZip, 5_242_880));
+
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 
     // Ensure Retry Failed cannot bypass validation when r12Summary is absent

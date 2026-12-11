@@ -1197,6 +1197,7 @@ Commands:
      node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl]
      node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips]
      node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out
+     node scripts/craftly-corpus.mjs --rubric-eval ./training_zips [--min-score 0.80] [--hard-negatives-out ./hard_negatives.jsonl]
 
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
@@ -1296,6 +1297,7 @@ async function runFromCli() {
   const sftExportDir = getCliArgValue(args, '--sft-export');
   const dpoExportDir = getCliArgValue(args, '--dpo-export');
   const rlvrExportDir = getCliArgValue(args, '--rlvr-export');
+  const rubricEvalDir = getCliArgValue(args, '--rubric-eval');
   const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
@@ -1346,6 +1348,19 @@ async function runFromCli() {
     const pyScript = path.resolve(process.cwd(), 'static-suite/r12_rlvr.py');
     const pyArgs = [pyScript, path.resolve(rlvrExportDir), '--out-dir', path.resolve(outDir || './rlvr_out')];
     if (args.includes('--validate')) pyArgs.push('--validate');
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (rubricEvalDir) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_rubric.py');
+    const pyArgs = [pyScript, path.resolve(rubricEvalDir)];
+    const minScore = getCliArgValue(args, '--min-score');
+    const hnOut = getCliArgValue(args, '--hard-negatives-out');
+    const judgeCmd = getCliArgValue(args, '--judge-cmd');
+    if (minScore) pyArgs.push('--min-score', minScore);
+    if (hnOut) pyArgs.push('--hard-negatives-out', path.resolve(hnOut));
+    if (judgeCmd) pyArgs.push('--judge-cmd', judgeCmd);
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }

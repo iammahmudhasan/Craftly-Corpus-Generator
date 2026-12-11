@@ -6,6 +6,7 @@ import {
   validateCaseToolReasoning,
 } from './r12Reasoning';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12RepoGrounding';
+import { validateCaseRubricItems } from './r12Rubric';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -87,6 +88,7 @@ export interface R12Summary {
   max_repo_files?: number;
   open_license_cases?: number;
   unique_system_prompts?: number;
+  rubric_cases?: number;
 }
 
 export interface R12ValidationResult {
@@ -723,6 +725,7 @@ export async function validateR12ArchiveBytes(
   let multiFileRepoCases = 0;
   let maxRepoFiles = 0;
   let openLicenseCases = 0;
+  let rubricCases = 0;
   const uniqueSystemPrompts = new Set<string>();
   let totalToolTurns = 0;
   let reasonedToolTurns = 0;
@@ -1169,6 +1172,16 @@ export async function validateR12ArchiveBytes(
       }
     }
 
+    const rubricCheck = validateCaseRubricItems(
+      cid,
+      c,
+      chk,
+      `${String(c.answer)}\n${lastAssistantText}`,
+      task === 'documents.create' ? Array.from(exhibitTexts.values()).join('\n') : ''
+    );
+    if (rubricCheck.error) return fail(rubricCheck.error);
+    if (rubricCheck.hasRubric) rubricCases += 1;
+
     // Citations validation (word-for-word quote in exhibit + inline [ex_id] check)
     if (!Array.isArray(c.citations)) {
       return fail(`Case ${cid}: citations must be an array`);
@@ -1308,6 +1321,7 @@ export async function validateR12ArchiveBytes(
       max_repo_files: maxRepoFiles,
       open_license_cases: openLicenseCases,
       unique_system_prompts: uniqueSystemPrompts.size,
+      rubric_cases: rubricCases,
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,
