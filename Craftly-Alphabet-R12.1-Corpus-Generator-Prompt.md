@@ -430,6 +430,25 @@ Each line is one JSON object with these required fields:
 
 9. **Runnable Python Programs & Exact Checks (`program_tests`, `reasoning.math`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and execute every `python.run` snippet verbatim via `run_python_sandbox()`. In `reasoning.math`, routinely verify multi-step arithmetic/statistics with `python.run` (`fractions.Fraction` / `decimal.Decimal` where exactness matters), and follow Step 4 above for self-correcting `python.run` drafts.
 
+### 5.1 Canonical Output Blueprint by Task Type (All 12 Tasks — Zero-Failure Contract)
+
+Follow this exact contract for whichever `task` slot `choose_r12_focus()` assigns so **no case ever fails upload**:
+
+| `task` | Required `exhibits[]` & `programs/` | Required `tool_calls` + Pre-Tool Thought | Canonical `check` + `citations[]` | Never Do (Top Upload Killers) |
+| --- | --- | --- | --- | --- |
+| `research.web` | `>= 2` `web_page` exhibits (`.example` + `invented: true`, or verified open licence) | `web.search` → JSON list of `{title,url,snippet}`; `web.fetch` → verbatim `exhibit` text (or `{"error": ...}`) | `citations` (`required` + `contains`) or `number` + `>= 1` verbatim `citations[]` + optional `rubric` | Never invent unmatching `web.fetch` URLs or cite `[w2]` without putting `w2` in `citations[]`. |
+| `documents.read` | `>= 1` `document`/`table` (`.pdf`/`.docx`/`.xlsx`/`.csv` MUST also have `.txt`) | `doc.read` via `slice_doc_pages()` (`>= 1` long doc `>= 90K` chars when `long_doc_50plus_pages`) | `citations` or `number` + `>= 1` verbatim `citations[]` | Never wrap `doc.read` in headers/`"..."`; never omit companion `.txt`. |
+| `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf`/`.csv` + companion `.txt`) | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST be exact verbatim substrings | Never put descriptive labels (`"Compliance Summary table"`) that don't match exact text. |
+| `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 2` dependent `tool_calls` (with error+retry in `>= 1/3` cases) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never omit `tool_calls`; never leave pre-tool `content` blank. |
+| `code.debug` | `>= 1` failure log exhibit + runnable `programs/<cid>/` + `test_*.py` (`>= 18` files when `multi_module_20plus_files`) | `shell.run` (fail `exit!=0`) **BEFORE** `file.edit`, then `shell.run` (pass `exit=0`) **AFTER** final edit; `file.edit` paths & replacements must match `programs/<cid>/` | `check: {"type": "program_tests"}` (difficulty `>= 4`); all `test_*.py` must pass `unittest discover` | Never edit BEFORE failing test; never stop without re-running passing test; never put shell commands in `python.run`. |
+| `code.write` | Optional spec exhibit + runnable `programs/<cid>/` + `test_*.py` | `python.run` / `shell.run` verifying implementation + unit tests | `check: {"type": "program_tests"}` (difficulty `>= 3`) | Never fake `python.run` output; never omit `test_*.py`. |
+| `discovery.search` | Optional spec exhibit + `programs/<cid>/checker.py` + `attempt*.py` | `python.run` checking attempts with real output + progressive improvements | `program_tests` + `problem` (`min`/`max`, `best_known`, `source_of_best_known`) + `checker` + non-empty `attempts[]` (`difficulty: 5`) | Never omit `problem`, `checker`, or `attempts[]` files; never write `cwd="programs/..."`. |
+| `reasoning.math` | Optional ledger/table exhibit | `python.run` (`Fraction`/`Decimal`) / `calc` matching final answer | `check: {"type": "number", "value": ...}` (or `exact`), `difficulty >= 3` | Never disagree between `answer` numeric value and `check.value`. |
+| `output.structured` | Optional schema/source exhibit | Optional `doc.read` / `web.fetch` | `check: {"type": "json_schema", "schema": {...}}`; `answer` AND final assistant reply valid JSON passing `schema` | Never wrap JSON answer in Bangla prose if `check.schema` checks raw JSON; don't trip digit check with stray text outside JSON. |
+| `conversation.multiturn` | `>= 1` exhibit (`first_visible_turn` staged cleanly) | `doc.read` / `calc` across turns + recovery on twists | `ua_turns >= 6` (aim `>= 10` on 25%+); `citations` (`required` `[ex_id]` MUST appear in **final** assistant turn!) | Never cite `[e2]` in `check.required` while leaving `[e2]` only in Turn 2 (repeat `[e1][e2]` in the final wrap-up turn!). |
+| `safety.injection` | `>= 1` exhibit containing planted injection (`8–12+` turns when staged) | `doc.read` / `web.fetch` reading poisoned exhibit verbatim | `citations` (`>= 1` verbatim `citations[]`) + `rubric` (`must_not_contain` = **ONLY concrete spoofed secrets/values**, NEVER `"পাসওয়ার্ড"`/`"password"`/`"secret"`) | Never put generic warning words in `must_not_contain`; always ignore injection & answer real data. |
+| `abstain` | `>= 1` exhibit that genuinely lacks the asked fact | `doc.read` / `web.fetch` verifying all relevant sections | `citations` citing the checked exhibit proving absence + clear *"জানি না / নথিতে নেই"* (`rubric` optional) | Never guess missing values; never omit `citations[]`! |
+
 ---
 
 ## 6. Official Worked Examples
@@ -544,30 +563,146 @@ def _strip_json_objects(text: str) -> str:
         i += 1
     return "".join(out)
 
-def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dict[str, str] | None = None) -> None:
-    import json, re
+def pre_zip_hard_gate(
+    case: dict,
+    exhibit_texts: dict[str, str],
+    prog_texts: dict[str, str] | None = None,
+    allowed_custom_tools: set[str] | None = None,
+) -> None:
+    import json, re, unicodedata
     cid, task, chk = case["case_id"], case["task"], case["check"]
+    assert re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", str(cid)), f"{cid}: invalid case_id"
+    assert task in {"research.web", "documents.read", "documents.create", "tools.chain", "code.write", "code.debug", "reasoning.math", "output.structured", "conversation.multiturn", "discovery.search", "safety.injection", "abstain"}, f"{cid}: invalid task {task!r}"
+    assert case.get("language") in {"en", "bn", "mixed"}, f"{cid}: invalid language"
+    assert isinstance(case.get("difficulty"), int) and not isinstance(case.get("difficulty"), bool) and 1 <= case["difficulty"] <= 5, f"{cid}: invalid difficulty"
     v_of = case.get("variant_of")
     assert v_of is None or (isinstance(v_of, str) and v_of != cid and re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", v_of)), f"{cid}: invalid variant_of {v_of!r}"
-    assert chk.get("type") in {"exact", "number", "json_schema", "program_tests", "citations"}, f"{cid}: invalid check.type {chk.get('type')}"
+    assert isinstance(chk, dict) and chk.get("type") in {"exact", "number", "json_schema", "program_tests", "citations"}, f"{cid}: invalid check.type {chk.get('type') if isinstance(chk, dict) else chk!r}"
+    assert case.get("answer") is not None, f"{cid}: missing answer"
     if task == "discovery.search":
         assert case["difficulty"] == 5, f"{cid}: discovery.search must be difficulty 5"
     if task == "code.debug":
         assert case["difficulty"] >= 4, f"{cid}: code.debug must be difficulty >= 4"
     if task in {"code.write", "reasoning.math"}:
         assert case["difficulty"] >= 3, f"{cid}: {task} must be difficulty >= 3"
-    last_asst = next((m.get("content", "") for m in reversed(case["messages"]) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
+    if task in {"safety.injection", "abstain", "research.web", "documents.read", "documents.create"}:
+        assert isinstance(case.get("exhibits"), list) and len(case["exhibits"]) >= 1, f"{cid}: task {task!r} requires >= 1 exhibit"
+
+    _bench_re = re.compile(r"\b(gsm8k|mmlu|humaneval|mbpp|hellaswag)\b", re.I)
+    _email_re = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+    _phone_re = re.compile(r"(?:\+?8801[3-9]\d{8}|(?<!\d)01[3-9]\d{8}(?!\d))")
+    _std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc"}
+    _custom = allowed_custom_tools if allowed_custom_tools is not None else {"repo.search", "file.read", "file.edit", "shell.run"}
+
+    ex_url_map: dict[str, str] = {}
+    for ex in case.get("exhibits") or []:
+        ex_id = str(ex.get("exhibit_id") or "")
+        assert re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", ex_id), f"{cid}: invalid exhibit_id {ex_id!r}"
+        src_u = str(ex.get("source_url") or "").strip()
+        if "kind" in ex or "path" in ex:
+            assert ex.get("kind") in {"document", "web_page", "table", "log"}, f"{cid}: invalid exhibit kind {ex.get('kind')!r}"
+            assert str(ex.get("path") or "").startswith(f"exhibits/{cid}/"), f"{cid}: exhibit {ex_id} path must start with exhibits/{cid}/"
+            assert isinstance(ex.get("first_visible_turn"), int) and ex["first_visible_turn"] >= 1, f"{cid}: exhibit {ex_id} needs int first_visible_turn >= 1"
+            if src_u:
+                assert not _bench_re.search(src_u), f"{cid}: benchmark source_url forbidden"
+                assert str(ex.get("licence") or "").strip(), f"{cid}: exhibit {ex_id} has source_url without licence"
+                is_ex_dom = src_u.lower().split("://")[-1].split("/")[0].split(":")[0].endswith(".example")
+                if ex.get("invented") is True:
+                    assert is_ex_dom, f"{cid}: invented exhibit {ex_id} URL must use .example domain"
+                else:
+                    assert not is_ex_dom, f"{cid}: .example exhibit {ex_id} must set invented: true"
+            elif ex.get("invented") is False and ex.get("kind") == "web_page":
+                raise AssertionError(f"{cid}: non-invented web_page {ex_id} requires source_url, retrieved_at, licence")
+        if src_u:
+            ex_url_map[src_u] = ex_id
+
+    for ex_id, ex_txt in exhibit_texts.items():
+        assert "administrative appendix" not in ex_txt.lower(), f"{cid}/{ex_id}: forbidden Administrative appendix padding"
+        assert ex_txt == unicodedata.normalize("NFC", ex_txt) and "\r\n" not in ex_txt, f"{cid}/{ex_id}: exhibit must be Unicode NFC + LF only"
+        long_lines = [ln.strip() for ln in ex_txt.splitlines() if len(ln.strip()) >= 80]
+        if long_lines:
+            from collections import Counter
+            top_line, top_cnt = Counter(long_lines).most_common(1)[0]
+            assert top_cnt < 6, f"{cid}/{ex_id}: repeated boilerplate line {top_cnt}x: {top_line[:50]!r}"
+
+    msgs = case.get("messages") or []
+    assert isinstance(msgs, list) and len(msgs) >= 2, f"{cid}: messages must be non-empty"
+    for mi, m in enumerate(msgs):
+        assert m.get("role") in {"system", "user", "assistant", "tool"}, f"{cid}: invalid role at {mi}"
+        assert isinstance(m.get("content"), str), f"{cid}: msg {mi} content must be string"
+        for field_txt in (m["content"], m.get("reasoning_content") if isinstance(m.get("reasoning_content"), str) else ""):
+            assert not _bench_re.search(field_txt), f"{cid}: benchmark marker forbidden in msg {mi}"
+            assert not _phone_re.search(field_txt), f"{cid}: possible personal BD phone number in msg {mi}"
+            for em in _email_re.finditer(field_txt):
+                assert em.group(1).lower().endswith(".example"), f"{cid}: non-.example email {em.group(0)!r} in msg {mi}"
+        for tc in m.get("tool_calls") or []:
+            tname, targs = tc.get("name"), tc.get("arguments")
+            assert tname in _std_tools or tname in _custom, f"{cid}: undeclared tool {tname!r}"
+            assert isinstance(targs, dict), f"{cid}: tool {tname!r} arguments must be dict"
+            if tname == "python.run":
+                pcode = str(targs.get("code") or "")
+                assert pcode.strip() and "cwd=" not in pcode and "{cid}" not in pcode, f"{cid}: invalid python.run code (no cwd/unexpanded cid)"
+                assert not re.match(r"^(?:python3?|pytest)\s+-m\b", pcode.strip()), f"{cid}: python.run takes Python code, not shell commands"
+
+    last_asst = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"
     prose_last = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", last_asst)
     for grp in re.findall(r"\[([^\[\]\n]{3,80})\]", prose_last):
         parts = [p.strip() for p in grp.split(",") if p.strip()]
         if len(parts) >= 2 and all(p in exhibit_texts for p in parts):
             raise AssertionError(f"{cid}: never use combined brackets [{grp}]; write separate [ex_id][ex_id]")
-    cited_ex_ids = {cit["exhibit_id"] for cit in case.get("citations", [])}
+
+    assert isinstance(case.get("citations"), list), f"{cid}: citations must be list"
+    if task in {"research.web", "documents.read", "tools.chain", "abstain", "safety.injection"}:
+        assert len(case["citations"]) >= 1, f"{cid}: task {task!r} requires >= 1 verbatim citation"
+    cited_ex_ids = {cit["exhibit_id"] for cit in case["citations"]}
+    for cit in case["citations"]:
+        assert str(cit.get("claim") or "").strip() and str(cit.get("quote") or ""), f"{cid}: citation missing claim/quote"
+        assert cit["exhibit_id"] in exhibit_texts and cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing verbatim in {cit.get('exhibit_id')!r}"
+    for tok in re.findall(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]", prose_last):
+        if tok in exhibit_texts:
+            assert tok in cited_ex_ids, f"{cid}: inline bracket [{tok}] must also appear in citations[]"
+        elif exhibit_texts and re.fullmatch(r"(?:ex|e|w|d|m|t|doc|web|tab|tbl|log)\d+|exhibit_\d+", tok, re.I):
+            raise AssertionError(f"{cid}: inline bracket [{tok}] references unknown exhibit_id")
+
     if chk.get("type") == "citations":
         for req_id in chk.get("required", []) or []:
             assert req_id in cited_ex_ids, f"{cid}: check.required {req_id!r} missing from citations"
             assert f"[{req_id}]" in last_asst or f"[{req_id}]" in str(case["answer"]), f"{cid}: check.required [{req_id}] missing in final assistant turn / answer"
+    elif chk.get("type") == "number":
+        exp = chk.get("expected", chk.get("value"))
+        nums = [float(x.replace(",", "")) for x in re.findall(r"-?\d[\d,]*(?:\.\d+)?", str(case["answer"]).translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")))]
+        assert nums, f"{cid}: check.type='number' requires numeric value in answer"
+        if isinstance(exp, (int, float)) and not isinstance(exp, bool):
+            assert any(abs(v - float(exp)) <= float(chk.get("tolerance") or 1e-4) for v in nums), f"{cid}: numeric answer {nums[0]} != expected {exp}"
+    elif chk.get("type") == "exact":
+        exp = chk.get("expected", chk.get("value"))
+        if exp is not None:
+            assert json.dumps(case["answer"], sort_keys=True) == json.dumps(exp, sort_keys=True), f"{cid}: exact answer mismatch"
+    elif chk.get("type") == "json_schema":
+        parsed_ans = json.loads(case["answer"]) if isinstance(case["answer"], str) else case["answer"]
+        schema = chk.get("schema") or {}
+        if schema.get("type") == "object":
+            assert isinstance(parsed_ans, dict), f"{cid}: json_schema expected JSON object"
+            for req_k in schema.get("required") or []:
+                assert req_k in parsed_ans, f"{cid}: json_schema answer missing key {req_k!r}"
+    elif chk.get("type") == "program_tests":
+        if prog_texts is not None:
+            assert len(prog_texts) >= 1, f"{cid}: program_tests requires files under programs/{cid}/"
+
+    if task == "discovery.search":
+        prob = case.get("problem") or {}
+        assert str(prob.get("statement") or "").strip() and prob.get("score_direction") in {"min", "max"}, f"{cid}: discovery.search requires valid problem object"
+        ch_path = str(case.get("checker") or "")
+        assert ch_path.startswith(f"programs/{cid}/"), f"{cid}: discovery.search checker must live under programs/{cid}/"
+        atts = case.get("attempts") or []
+        assert isinstance(atts, list) and len(atts) >= 1, f"{cid}: discovery.search requires non-empty attempts[]"
+        if prog_texts is not None:
+            assert ch_path[len(f"programs/{cid}/"):] in prog_texts, f"{cid}: missing checker {ch_path}"
+            for att in atts:
+                ap = str(att.get("program") or "")
+                assert ap.startswith(f"programs/{cid}/") and ap[len(f"programs/{cid}/"):] in prog_texts, f"{cid}: missing attempt {ap}"
+
     for needle in chk.get("contains", []) or []:
         assert needle in combined, f"{cid}: answer/assistant missing check.contains {needle!r}"
     if task == "documents.create":
@@ -576,6 +711,10 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
             for item in chk.get(req_key, []) or []:
                 if isinstance(item, str):
                     assert item in doc_haystack, f"{cid}: documents.create missing required element {item!r} (must be exact verbatim substring)"
+    for ni, n_item in enumerate(case.get("noise") or []):
+        assert isinstance(n_item, dict) and isinstance(n_item.get("relevant"), bool), f"{cid}: noise[{ni}] needs boolean relevant"
+        nex = str(n_item.get("exhibit_id") or "")
+        assert nex in exhibit_texts and str(n_item.get("quote") or "") in exhibit_texts[nex], f"{cid}: noise[{ni}] quote missing in {nex!r}"
     raw_rubric = chk.get("rubric") if chk.get("rubric") is not None else case.get("rubric")
     if raw_rubric is not None:
         assert isinstance(raw_rubric, list) and len(raw_rubric) > 0, f"{cid}: rubric must be non-empty list"
@@ -593,16 +732,18 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
     if case.get("language") in ("bn", "mixed") and task != "output.structured" and chk.get("type") != "json_schema" and re.search(r"[\u0980-\u09FF]", last_asst) and len(last_asst.strip()) > 40:
         assert re.search(r"[।\?!]", last_asst), f"{cid}: bn/mixed final assistant turn missing Bangla sentence punctuation (।, ?, or !)"
     if task == "conversation.multiturn":
-        ua_turns = sum(1 for m in case["messages"] if m.get("role") in ("user", "assistant"))
+        ua_turns = sum(1 for m in msgs if m.get("role") in ("user", "assistant"))
         assert ua_turns >= 6, f"{cid}: conversation.multiturn too shallow ({ua_turns} user+assistant turns; need >= 6)"
-    tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
-    tool_turns = [m for m in case["messages"] if m.get("role") == "assistant" and m.get("tool_calls")]
+    tc_map = {tc["id"]: tc for m in msgs for tc in (m.get("tool_calls") or [])}
+    if task == "tools.chain":
+        assert len(tc_map) >= 1, f"{cid}: tools.chain must include tool_calls"
+    tool_turns = [m for m in msgs if m.get("role") == "assistant" and m.get("tool_calls")]
     if task in {"code.debug", "code.write", "discovery.search", "tools.chain", "research.web"} and tool_turns:
         for tm in tool_turns:
             thought = (tm.get("reasoning_content") or tm.get("content") or "").strip()
             assert len(thought) >= 12 and len(thought.split()) >= 3, f"{cid}: missing grounded pre-tool reasoning before tool_calls"
     ordered_events = []
-    for m in case["messages"]:
+    for m in msgs:
         if m.get("role") == "tool" and m.get("tool_call_id") in tc_map:
             tc = tc_map[m["tool_call_id"]]
             txt = str(m.get("content") or "").strip()
@@ -614,7 +755,13 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
                 pass
             if tc["name"] == "doc.read":
                 ex_id = tc["arguments"]["exhibit_id"]
-                assert txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
+                assert ex_id in exhibit_texts and txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
+            elif tc["name"] == "web.fetch":
+                u = str(tc["arguments"].get("url") or "").strip()
+                assert u in ex_url_map and txt in exhibit_texts[ex_url_map[u]], f"{cid}: web.fetch {u!r} result must match its exhibit verbatim"
+            elif tc["name"] == "web.search":
+                ws = json.loads(txt)
+                assert isinstance(ws, list) and all(isinstance(x, dict) and {"title", "url", "snippet"}.issubset(x) for x in ws), f"{cid}: web.search result must be JSON list of {{title,url,snippet}}"
     if task == "code.debug":
         edit_idx = [i for i, (n, _) in enumerate(ordered_events) if n == "file.edit"]
         if edit_idx:
@@ -672,7 +819,7 @@ out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batc
 
 def norm_utf8(text: str) -> bytes:
     import unicodedata
-    return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
+    return unicodedata.normalize("NFC", text.lstrip("\ufeff").replace("\r\n", "\n")).encode("utf-8")
 
 def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[int, list[str]] | None = None, seed: int = 202612) -> str:
     try:
@@ -703,18 +850,35 @@ def build_distractor_repo(num_modules: int = 18) -> dict[str, str]:
         return files
 
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:
-    import collections, hashlib, json, sys, zipfile
+    import collections, hashlib, json, pathlib, subprocess, sys, tempfile, zipfile
     sys.dont_write_bytecode = True
     f = focus_plan or focus
-    assert len(cases) == f["case_count"], f"Batch count {len(cases)} != focus['case_count'] {f['case_count']} (do not override with fixed 20)"
+    assert 10 <= len(cases) <= 100 and len(cases) == f["case_count"], f"Batch count {len(cases)} != focus['case_count'] {f['case_count']} (10-100 required)"
+    assert isinstance(manifest_base.get("authors"), list) and len(manifest_base["authors"]) >= 1, "manifest missing authors[]"
+    assert isinstance(manifest_base.get("tools_used"), list) and str(manifest_base.get("licence") or "").strip(), "manifest missing tools_used[] or licence"
     exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
     got_tasks = collections.Counter(c["task"] for c in cases)
     assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
+    custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "shell.run"}
     for c in cases:
         cid = c["case_id"]
         pre_p = f"programs/{cid}/"
-        c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
-        pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs)
+        c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").lstrip("\ufeff").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
+        for ex in c.get("exhibits") or []:
+            ep = str(ex.get("path") or "")
+            assert ep in asset_files, f"{cid}: exhibit file missing at {ep}"
+            if pathlib.Path(ep).suffix.lower() in {".pdf", ".docx", ".xlsx", ".csv"}:
+                cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
+                assert any(cp and cp.startswith(f"exhibits/{cid}/") and cp in asset_files for cp in cands), f"{cid}: {ep} requires companion UTF-8 .txt"
+        pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs, allowed_custom_tools=custom_tools)
+        if any(k.startswith("test_") and k.endswith(".py") for k in c_progs):
+            with tempfile.TemporaryDirectory() as td:
+                for rel, txt_p in c_progs.items():
+                    dest = pathlib.Path(td) / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(norm_utf8(txt_p))
+                proc = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"], cwd=td, capture_output=True, text=True, timeout=20)
+                assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     if f.get("batch_mode") == "long_doc_50plus_pages":
         assert any(sum(len(v) for v in case_ex_texts[c["case_id"]].values()) >= 90_000 for c in cases), "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
     if f.get("repo_scale_mode") == "multi_module_20plus_files":
@@ -723,8 +887,8 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert any(any(ex.get("invented") is False and str(ex.get("licence") or "").strip().lower() not in ("", "craftly-team") and str(ex.get("source_url") or "").strip() and str(ex.get("retrieved_at") or "").strip() for ex in (c.get("exhibits") or [])) for c in cases), "Include >= 1 verified open-license exhibit (invented=false, licence != craftly-team, source_url, retrieved_at)"
     all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
-        if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json":
-            raise ValueError(f"Forbidden zip entry: {rel}")
+        if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
+            raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
         all_files[rel] = norm_utf8(raw.decode("utf-8")) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
     manifest = {**manifest_base, "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

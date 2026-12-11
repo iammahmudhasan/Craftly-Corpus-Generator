@@ -147,6 +147,38 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](bad_bn_punct, {"e1": "৪৫ লক্ষ"})
 
+        # Verify upload-killer traps are caught locally before zip creation
+        for mutator in (
+            lambda c: c.__setitem__("check", {"type": "contains"}),
+            lambda c: c["messages"][-1].__setitem__("content", "সারসংক্ষেপ [e9] দেখা হয়েছে।"),
+            lambda c: c.__setitem__("citations", []),
+        ):
+            bad_case = {
+                "case_id": "trap-0001", "variant_of": None, "task": "documents.read", "language": "bn", "difficulty": 2,
+                "messages": [
+                    {"role": "user", "content": "মোট কত?"},
+                    {"role": "assistant", "content": "নথিতে মোট ৪৫ লক্ষ লেখা আছে [e1]।"},
+                ],
+                "exhibits": [{"exhibit_id": "e1"}], "answer": "৪৫ লক্ষ",
+                "check": {"type": "citations", "required": ["e1"]},
+                "citations": [{"exhibit_id": "e1", "quote": "৪৫ লক্ষ", "claim": "৪৫ লক্ষ"}],
+            }
+            mutator(bad_case)
+            with self.assertRaises(AssertionError):
+                ns["pre_zip_hard_gate"](bad_case, {"e1": "মোট ৪৫ লক্ষ টাকা"})
+
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](
+                {
+                    "case_id": "pad-0001", "variant_of": None, "task": "documents.read", "language": "en", "difficulty": 2,
+                    "messages": [{"role": "user", "content": "Read e1."}, {"role": "assistant", "content": "OK [e1]."}],
+                    "exhibits": [{"exhibit_id": "e1"}], "answer": "OK",
+                    "check": {"type": "citations", "required": ["e1"]},
+                    "citations": [{"exhibit_id": "e1", "quote": "OK", "claim": "ok"}],
+                },
+                {"e1": "OK\nAdministrative appendix: filler text"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
