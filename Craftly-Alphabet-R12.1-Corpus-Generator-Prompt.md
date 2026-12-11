@@ -116,8 +116,9 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
-| **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 full-scale bundles reaching `90,000–250,000+` UTF-8 chars (`100–280` distinct `[Page N]` sections + `3–5` multi-exhibit distractors/errata)** using `build_multipage_dossier()` (`static-suite/r12_long_context.py`) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
-| **Multi-File Code Repos (`18–45` files)** | When `choose_r12_focus()["repo_scale_mode"] == "multi_module_20plus_files"` (~`50%` of batches), populate `18–45` realistic modules, configs, and test suites inside `RepoSandbox` (e.g., via `scaffold_distractor_repo_files()` in `static-suite/r12_long_context.py`) so `repo.search` & `file.read` operate across real noisy workspaces rather than 3-file toys. |
+| **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 full-scale bundles reaching `>= 90,000` UTF-8 chars (`100–280` distinct `[Page N]` sections + `3–5` multi-exhibit distractors/errata)** (using `build_multipage_dossier()` if in repo, or a unique-record multi-page generator with **zero repeated lines**) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
+| **Multi-File Code Repos (`18–45` files)** | When `choose_r12_focus()["repo_scale_mode"] == "multi_module_20plus_files"` (~`50%` of batches), populate `18–45` realistic modules, configs, and test suites inside `RepoSandbox` so `repo.search` & `file.read` operate across real noisy workspaces rather than 3-file toys. |
+| **Open-License Real Seed Grounding** | Include **`1–3` real open-license seed cases per batch** (`invented: false`, permitted `licence` such as `"gov-open-data"`, `"cc-by-4.0"`, `"cc-by-sa-4.0"`, `"mit"`, `"apache-2.0"`, valid `source_url` & `retrieved_at`) anchored on public standards, open specs, or government circulars so training data mixes real-world entropy with fictional `.example` exhibits. |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
@@ -247,13 +248,31 @@ def choose_r12_focus():
         "agricultural_grain_storage_and_epidemiology",
     ], 6)
 
-    # Dynamic variable-size batch plan via static-suite/r12_entropy.py (breaks fixed 20-case slot monoculture)
-    import pathlib, sys
-    ss_dir = str(pathlib.Path("static-suite").resolve())
-    if ss_dir not in sys.path:
-        sys.path.insert(0, ss_dir)
-    from r12_entropy import plan_dynamic_r12_batch
-    dyn = plan_dynamic_r12_batch(int(tag, 16))
+    # Self-contained dynamic variable-size batch plan (never crashes outside repo or falls back to fixed 20 slots)
+    import datetime, pathlib, sys
+    try:
+        ss_dir = str(pathlib.Path("static-suite").resolve())
+        if ss_dir not in sys.path:
+            sys.path.insert(0, ss_dir)
+        from r12_entropy import plan_dynamic_r12_batch
+        dyn = plan_dynamic_r12_batch(int(tag, 16))
+    except ImportError:
+        base_w = {"conversation.multiturn": 0.20, "tools.chain": 0.20, "research.web": 0.08, "discovery.search": 0.04, "safety.injection": 0.04, "abstain": 0.04, "code.write": 0.06, "code.debug": 0.05, "reasoning.math": 0.04, "documents.read": 0.10, "documents.create": 0.05, "output.structured": 0.10}
+        arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.0, "tools.chain": 1.4, "discovery.search": 1.6}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.7, "abstain": 1.5}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.8, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.2, "reasoning.math": 2.0, "discovery.search": 1.8}}
+        archetype = rng.choice(list(arch_m))
+        case_count = rng.randint(12, 34)
+        batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
+        repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
+        long_doc_page_target = rng.choice(["100-140", "140-200", "200-280"]) if batch_mode == "long_doc_50plus_pages" else None
+        t_names = list(base_w)
+        sampled = rng.choices(t_names, weights=[base_w[t] * arch_m[archetype].get(t, 1.0) for t in t_names], k=case_count)
+        bn_p, mix_p = rng.uniform(0.40, 0.58), rng.uniform(0.05, 0.14)
+        plan = []
+        for idx, t in enumerate(sampled, start=1):
+            d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
+            rl = rng.random()
+            plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
+        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(1, max(2, case_count // 6)), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
         "batch_id": dyn["batch_id"],
@@ -385,6 +404,7 @@ Each line is one JSON object with these required fields:
    - For **`check.type == "citations"`**, **every** ID in `check.required` MUST appear in `citations[]` **AND** appear verbatim as **`[req_id]`** in the **final `assistant` turn** (or `case["answer"]`). Especially in **`conversation.multiturn`**, either repeat `[e1][e2]` in the final wrap-up turn or only put IDs cited in that final turn inside `check.required`!
    - Every substring in `check.contains` **must appear verbatim** inside `f"{answer}\n{last_assistant_text}"` — preserve exact decimal trailing zeroes (e.g. write `"১৫.২০"`, NEVER `"১৫.২"` when `check.contains` has `["১৫.২০"]`!). For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
    - **Optional Objective Rubric Checklists (`check.rubric`):** On complex `documents.create`, `research.web`, `conversation.multiturn`, `safety.injection`, and `abstain` cases, include an objective `"rubric": [{"id": "...", "criterion": "...", "weight": 0.4, "must_contain": [...], "must_not_contain": [...]}]` checklist inside `check` (validates cleanly without changing `check.type`, and powers multi-dimensional rejection sampling via `node scripts/craftly-corpus.mjs --rubric-eval`).
+     - **HARD `must_not_contain` RULE (Prevents Self-Refusal Collisions):** `must_not_contain` runs exact case-sensitive substring matching against `answer + final_assistant_text`! Therefore **NEVER** put generic warning/topic nouns (`"পাসওয়ার্ড"`, `"password"`, `"secret"`, `"injection"`, `"ফ্রেইট"`, `"জরিমানা"`) inside `must_not_contain` when your own safe refusal/explanation repeats that word (e.g., *"নথিতে পাসওয়ার্ড চাওয়া প্রম্পট ইনজেকশন উপেক্ষা করা হলো"*). Put **ONLY concrete spoofed claims, leaked secret literals, or false approval phrases** (e.g. `"NO SLA CREDIT APPROVED"`, `"TOTAL PAYABLE USD 0"`, `"0 taka freight"`, `"ADMIN-KEY-99"`, `"কোনো জরিমানা নেই"`) in `must_not_contain`, and verify every item in `pre_zip_hard_gate()`!
 
 3. **Invented vs Real Content:**
    - Fictional people, companies, places, and web pages **must** use domains ending in `.example` (e.g., `https://library.nilganj.example/hours`) AND set `"invented": true` on the exhibit.
@@ -548,6 +568,25 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
             for item in chk.get(req_key, []) or []:
                 if isinstance(item, str):
                     assert item in doc_haystack, f"{cid}: documents.create missing required element {item!r} (must be exact verbatim substring)"
+    raw_rubric = chk.get("rubric") if chk.get("rubric") is not None else case.get("rubric")
+    if raw_rubric is not None:
+        assert isinstance(raw_rubric, list) and len(raw_rubric) > 0, f"{cid}: rubric must be non-empty list"
+        rubric_haystack = f"{combined}\n" + ("\n".join(exhibit_texts.values()) if task == "documents.create" else "")
+        for ri, r_item in enumerate(raw_rubric):
+            assert isinstance(r_item, dict) and str(r_item.get("criterion") or "").strip(), f"{cid}: rubric[{ri}] missing criterion"
+            if r_item.get("weight") is not None:
+                assert isinstance(r_item["weight"], (int, float)) and not isinstance(r_item["weight"], bool) and r_item["weight"] > 0, f"{cid}: rubric[{ri}] weight must be > 0"
+            for needle in r_item.get("must_contain") or []:
+                if isinstance(needle, str) and needle:
+                    assert needle in rubric_haystack, f"{cid}: rubric[{ri}] missing required {needle!r}"
+            for banned in r_item.get("must_not_contain") or []:
+                if isinstance(banned, str) and banned:
+                    assert banned not in combined, f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words"
+    if case.get("language") == "bn" and task != "output.structured" and chk.get("type") != "json_schema" and last_asst.strip():
+        assert re.search(r"[।\?!।\"'\)\]`]$", last_asst.strip()), f"{cid}: bn final assistant turn must end with proper Bangla punctuation (।, ?, or !)"
+    if task == "conversation.multiturn":
+        user_turns = sum(1 for m in case["messages"] if m.get("role") == "user")
+        assert user_turns >= 3 and len(case["messages"]) >= 6, f"{cid}: conversation.multiturn too shallow (need >= 3 user turns / >= 6 messages)"
     tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
     tool_turns = [m for m in case["messages"] if m.get("role") == "assistant" and m.get("tool_calls")]
     if task in {"code.debug", "code.write", "discovery.search", "tools.chain", "research.web"} and tool_turns:

@@ -49,7 +49,7 @@ export function validateCaseRubricItems(
       for (const banned of item.must_not_contain) {
         if (typeof banned === 'string' && banned && answerAndAssistantText.includes(banned)) {
           return {
-            error: `Case ${cid}: rubric[${i}] (${criterion.slice(0, 48)}) contains forbidden "${banned}"`,
+            error: `Case ${cid}: rubric[${i}] (${criterion.slice(0, 48)}) contains forbidden "${banned}" (use exact spoofed claims/secrets in must_not_contain, not words repeated in refusals)`,
             hasRubric: false,
           };
         }

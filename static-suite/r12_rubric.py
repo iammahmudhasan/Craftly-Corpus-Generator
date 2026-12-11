@@ -54,7 +54,7 @@ def validate_case_rubric_items(
                 return f"Case {cid}: rubric[{i}] ({criterion[:48]}) missing required '{needle}'", False
         for banned in item.get("must_not_contain") or []:
             if isinstance(banned, str) and banned and banned in answer_and_assistant:
-                return f"Case {cid}: rubric[{i}] ({criterion[:48]}) contains forbidden '{banned}'", False
+                return f"Case {cid}: rubric[{i}] ({criterion[:48]}) contains forbidden '{banned}' (use exact spoofed claims/secrets in must_not_contain, not words repeated in refusals)", False
     return None, True
 
 
