@@ -196,6 +196,7 @@ export function classifyIncomingFilesByHash<T>(
   const seenHashes = new Set<string>(existingActiveHashes);
   const seenContentHashes = new Set<string>(existingActiveContentHashes);
   const seenCaseRawHashes = new Set<string>(existingActiveCaseRawHashes);
+  const seenBatchIds = new Set<string>();
 
   return candidates.map((cand) => {
     if (!isValidZipFileMeta(cand.name, cand.type)) {
@@ -285,8 +286,26 @@ export function classifyIncomingFilesByHash<T>(
       };
     }
 
+    if (
+      cand.v21BatchId &&
+      seenBatchIds.has(cand.v21BatchId.toLowerCase())
+    ) {
+      return {
+        id: cand.id,
+        file: cand.file,
+        status: 'skipped_duplicate',
+        reason: `Duplicate manifest batch_id ("${cand.v21BatchId}") — generate a unique batch_id per ZIP`,
+        sha256: cand.sha256,
+        contentSha256: cand.contentSha256 ?? null,
+        v21BatchId: cand.v21BatchId,
+        v21CaseIds: cand.v21CaseIds ?? [],
+        v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
+      };
+    }
+
     if (cand.sha256) seenHashes.add(cand.sha256);
     if (cand.contentSha256) seenContentHashes.add(cand.contentSha256);
+    if (cand.v21BatchId) seenBatchIds.add(cand.v21BatchId.toLowerCase());
     if (cand.v21CaseRawHashes) {
       for (const h of cand.v21CaseRawHashes) {
         seenCaseRawHashes.add(h);

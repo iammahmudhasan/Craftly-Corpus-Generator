@@ -60,10 +60,12 @@ Do **NOT** use the deprecated V21/V22 files (`MANIFEST.json`, `CASES.jsonl`, `RO
 
 ## 4. `manifest.json` Schema
 
+> **CRITICAL — NEVER reuse `"b20261211-bn-mix-001"` or fixed `"b001-0001"` IDs!** Every new `.zip` you create MUST generate a fresh unique `batch_id` (e.g. via Python `f"r12-{datetime.date.today():%Y%m%d}-{secrets.token_hex(4)}"`) and prefix its `case_id`s uniquely (`f"{short_tag}-{i:04d}"`) so uploads never collide as `duplicate batch ID`.
+
 ```json
 {
   "format_version": "r12.1-zip/1",
-  "batch_id": "b20261211-bn-mix-001",
+  "batch_id": "r12-20261211-a3f9c012",
   "created": "2026-12-11",
   "authors": ["author-pseudonym"],
   "tools_used": [
@@ -73,7 +75,7 @@ Do **NOT** use the deprecated V21/V22 files (`MANIFEST.json`, `CASES.jsonl`, `RO
   "case_count": 10,
   "sha256": {
     "cases.jsonl": "<64-char-hex>",
-    "exhibits/b001-0001/e1.txt": "<64-char-hex>"
+    "exhibits/<case_id>/e1.txt": "<64-char-hex>"
   }
 }
 ```
@@ -153,13 +155,24 @@ Each line is one JSON object with these required fields:
 
 ---
 
-## 7. Mandatory Self-Check Before Uploading
+## 7. Mandatory Self-Check & Packaging Before Uploading
 
 Before uploading any `.zip` to Craftly Corpus Generator:
 
-1. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`).
-2. Compute exact SHA-256 hex digests for every file inside `<batch_id>.zip` (excluding `manifest.json`) and write them into `manifest.json -> sha256`.
-3. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+1. Generate a **fresh unique `batch_id`** per ZIP (`secrets.token_hex(4)`) and matching `case_id` prefixes — never copy `"b20261211-bn-mix-001"`.
+2. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
+3. Compute exact SHA-256 hex digests for every file inside `<batch_id>.zip` (excluding `manifest.json`) and write them into `manifest.json -> sha256`.
+4. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+
+```python
+import datetime, hashlib, secrets, unicodedata
+
+batch_tag = secrets.token_hex(4)
+batch_id = f"r12-{datetime.date.today():%Y%m%d}-{batch_tag}"  # Unique per ZIP!
+# Example helper to normalize all text files before hashing & zipping:
+def norm_utf8(text: str) -> bytes:
+    return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
+```
 
 ```bash
 python3 static-suite/r12_validator.py path/to/<batch_id>.zip

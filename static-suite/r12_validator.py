@@ -150,6 +150,13 @@ def _extract_declared_tools(manifest: dict) -> set[str]:
 def _extract_numeric_candidates(val: object) -> list[float]:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
         return [float(val)]
+    if isinstance(val, dict):
+        for k in ("value", "answer", "total", "result", "amount", "expected"):
+            if k in val:
+                inner = _extract_numeric_candidates(val[k])
+                if inner:
+                    return inner
+        return []
     if not isinstance(val, str):
         return []
     trans = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")

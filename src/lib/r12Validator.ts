@@ -204,6 +204,16 @@ function extractDeclaredTools(manifest: Record<string, unknown>): Set<string> {
 
 function extractNumericCandidates(val: unknown): number[] {
   if (typeof val === 'number') return Number.isFinite(val) ? [val] : [];
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    const rec = val as Record<string, unknown>;
+    for (const k of ['value', 'answer', 'total', 'result', 'amount', 'expected']) {
+      if (k in rec) {
+        const inner = extractNumericCandidates(rec[k]);
+        if (inner.length > 0) return inner;
+      }
+    }
+    return [];
+  }
   if (typeof val !== 'string') return [];
   const bnMap = '০১২৩৪৫৬৭৮৯';
   const cleaned = val
