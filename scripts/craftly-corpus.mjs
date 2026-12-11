@@ -1197,6 +1197,7 @@ Commands:
      node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl] [--holdout-jsonl ./golden.holdout.jsonl]
      node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips] [--holdout-jsonl ./golden.holdout.jsonl]
      node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out [--holdout-jsonl ./golden.holdout.jsonl]
+     node scripts/craftly-corpus.mjs --repo-rollout (--repo-dir ./workspace | --git-repo ./repo [--git-rev HEAD]) --case-id b001-0001 --prompt "..." --agent-cmd "..." --out-dir ./rollout_out [--test-cmd "node --test"]
      node scripts/craftly-corpus.mjs --rubric-eval ./training_zips [--min-score 0.80] [--hard-negatives-out ./hard_negatives.jsonl]
      node scripts/craftly-corpus.mjs --golden-eval --holdout ./.craftly-private-holdout/golden.holdout.jsonl [--init-starter | --build-from-zips ./eval_zips | --predictions ./preds.jsonl | --model-cmd "..."] [--baseline-report ./base.json] [--max-regression 0.02] [--out-report ./eval_report.json]
 
@@ -1298,6 +1299,7 @@ async function runFromCli() {
   const sftExportDir = getCliArgValue(args, '--sft-export');
   const dpoExportDir = getCliArgValue(args, '--dpo-export');
   const rlvrExportDir = getCliArgValue(args, '--rlvr-export');
+  const repoRolloutMode = args.includes('--repo-rollout');
   const rubricEvalDir = getCliArgValue(args, '--rubric-eval');
   const goldenEvalMode = args.includes('--golden-eval') || subcmd === 'golden-eval';
   const holdoutJsonlFlag = getCliArgValue(args, '--holdout-jsonl');
@@ -1354,6 +1356,41 @@ async function runFromCli() {
     const pyArgs = [pyScript, path.resolve(rlvrExportDir), '--out-dir', path.resolve(outDir || './rlvr_out')];
     if (holdoutJsonlFlag) pyArgs.push('--holdout-jsonl', path.resolve(holdoutJsonlFlag));
     if (args.includes('--validate')) pyArgs.push('--validate');
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (repoRolloutMode) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_repo_collector.py');
+    const repoDirFlag = getCliArgValue(args, '--repo-dir');
+    const gitRepoFlag = getCliArgValue(args, '--git-repo');
+    const gitRevFlag = getCliArgValue(args, '--git-rev');
+    const caseIdFlag = getCliArgValue(args, '--case-id') || 'b001-0001';
+    const taskFlag = getCliArgValue(args, '--task') || 'code.debug';
+    const langFlag = getCliArgValue(args, '--language') || 'en';
+    const diffFlag = getCliArgValue(args, '--difficulty') || '4';
+    const promptFlag = getCliArgValue(args, '--prompt');
+    const agentCmdFlag = getCliArgValue(args, '--agent-cmd');
+    const testCmdFlag = getCliArgValue(args, '--test-cmd');
+    const maxStepsFlag = getCliArgValue(args, '--max-steps');
+    if ((!repoDirFlag && !gitRepoFlag) || !promptFlag || !agentCmdFlag) {
+      throw new Error('--repo-rollout requires (--repo-dir | --git-repo), --prompt, and --agent-cmd');
+    }
+    const pyArgs = [
+      pyScript,
+      ...(gitRepoFlag ? ['--git-repo', path.resolve(gitRepoFlag)] : ['--repo-dir', path.resolve(repoDirFlag)]),
+      ...(gitRevFlag ? ['--git-rev', gitRevFlag] : []),
+      '--case-id', caseIdFlag,
+      '--task', taskFlag,
+      '--language', langFlag,
+      '--difficulty', diffFlag,
+      '--prompt', promptFlag,
+      '--agent-cmd', agentCmdFlag,
+      ...(testCmdFlag ? ['--test-cmd', testCmdFlag] : []),
+      ...(maxStepsFlag ? ['--max-steps', maxStepsFlag] : []),
+      ...(args.includes('--no-git') ? ['--no-git'] : []),
+      '--out-dir', path.resolve(outDir || './rollout_out'),
+    ];
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }

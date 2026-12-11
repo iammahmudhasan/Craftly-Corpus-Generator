@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -267,6 +268,8 @@ def _check_repo_edit_debug_loop(cid: str, task: str, ordered_events: list[tuple[
     if task != "code.debug":
         return
     edit_indices = [i for i, (name, _) in enumerate(ordered_events) if name == "file.edit"]
+    if not edit_indices:
+        edit_indices = [i for i, (name, _) in enumerate(ordered_events) if name == "file.write"]
     if not edit_indices:
         return
     first_edit = edit_indices[0]
@@ -573,10 +576,36 @@ def _run_case_programs(
             p for p in py_files
             if Path(p).name.startswith("test_") or Path(p).name.endswith("_test.py") or Path(p).name == "tests.py"
         ]
-        if not py_files:
+        js_files = sorted(p for p in prog_files if p.endswith((".js", ".mjs")))
+        js_test_files = [
+            p for p in js_files
+            if Path(p).name.startswith("test_")
+            or Path(p).name.endswith((".test.js", ".test.mjs"))
+        ]
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+        custom_test_cmd = check_obj.get("test_command") if isinstance(check_obj.get("test_command"), str) else ""
+        if custom_test_cmd.strip():
+            if r12_repo_grounding._parse_safe_replay_cmd(custom_test_cmd.strip()) is None and not re.match(
+                r"^\s*(?:pytest|npm\s+test|node\s+--test|python3?\s+-m\s+(?:unittest|pytest))(?:\s+[^|;&<>]+)?\s*$",
+                custom_test_cmd,
+            ):
+                raise R12ValidationError(f"Case {case_id}: unsafe check.test_command '{custom_test_cmd}'")
+            proc = subprocess.run(
+                shlex.split(custom_test_cmd.strip()),
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            if proc.returncode != 0:
+                stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
+                raise R12ValidationError(f"Case {case_id}: check.test_command '{custom_test_cmd}' failed (exit {proc.returncode}): {stderr}")
+            return
+
+        if not py_files and not js_files:
             raise R12ValidationError(f"Case {case_id}: no .py files found under {prog_prefix}")
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
         if test_files:
             for tf in test_files:
                 proc = subprocess.run(
@@ -590,7 +619,7 @@ def _run_case_programs(
                 if proc.returncode != 0:
                     stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                     raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
-        else:
+        elif py_files:
             entrypoint = check_obj.get("entrypoint") if isinstance(check_obj.get("entrypoint"), str) else py_files[0]
             if entrypoint not in prog_files:
                 raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
@@ -605,6 +634,38 @@ def _run_case_programs(
             if proc.returncode != 0:
                 stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                 raise R12ValidationError(f"Case {case_id}: program '{entrypoint}' exited {proc.returncode}: {stderr}")
+            expected_out = check_obj.get("expected_stdout", check_obj.get("expected"))
+            if isinstance(expected_out, str) and proc.stdout.strip() != expected_out.strip():
+                raise R12ValidationError(
+                    f"Case {case_id}: program stdout did not match expected output"
+                )
+        elif js_test_files:
+            proc = subprocess.run(
+                ["node", "--test", *js_test_files],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            if proc.returncode != 0:
+                stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
+                raise R12ValidationError(f"Case {case_id}: node --test failed (exit {proc.returncode}): {stderr}")
+        else:
+            entrypoint = check_obj.get("entrypoint") if isinstance(check_obj.get("entrypoint"), str) else js_files[0]
+            if entrypoint not in prog_files:
+                raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
+            proc = subprocess.run(
+                ["node", entrypoint],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            if proc.returncode != 0:
+                stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
+                raise R12ValidationError(f"Case {case_id}: node '{entrypoint}' exited {proc.returncode}: {stderr}")
             expected_out = check_obj.get("expected_stdout", check_obj.get("expected"))
             if isinstance(expected_out, str) and proc.stdout.strip() != expected_out.strip():
                 raise R12ValidationError(
@@ -828,7 +889,7 @@ def validate_r12_zip_bytes(
                             raise R12ValidationError(f"Case {cid}: invalid tool_call entry in message {mi}")
                         _validate_standard_tool_call(cid, tc["name"], tc.get("arguments"), declared_tools)
                         tool_calls_by_id[tc["id"]] = tc
-                        if tc["name"] in ("repo.search", "file.read", "file.edit", "shell.run"):
+                        if tc["name"] in ("repo.search", "file.read", "file.edit", "file.write", "shell.run"):
                             has_repo_agent_tool = True
                         has_tool_call = True
                 if m["role"] == "tool":

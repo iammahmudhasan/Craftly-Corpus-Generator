@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import random
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,13 @@ import zipfile
 
 try:
     import r12_golden_eval
+    import r12_repo_grounding
     import r12_rubric
     import r12_validator as r12
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_golden_eval
+    import r12_repo_grounding
     import r12_rubric
     import r12_validator as r12
 
@@ -51,26 +54,49 @@ def _extract_initial_prompt(messages: list[dict]) -> list[dict]:
     return prompt
 
 
+def _is_test_relpath(rel: str) -> bool:
+    fn = Path(rel).name
+    return (
+        fn.startswith("test_")
+        or fn.endswith(("_test.py", ".test.js", ".test.mjs", ".test.ts"))
+        or fn in ("tests.py", "checker.py")
+    )
+
+
 def _reconstruct_initial_repo(cid: str, messages: list[dict], prog_texts: dict[str, str]) -> dict[str, str]:
-    edits = [
+    muts = [
         tc
         for m in messages
         for tc in (m.get("tool_calls") or [])
-        if tc.get("name") == "file.edit"
+        if tc.get("name") in ("file.edit", "file.write")
     ]
-    if not edits:
+    if not muts:
         return {}
     rebuilt = dict(prog_texts)
-    for tc in reversed(edits):
+    first_op_by_file: dict[str, str] = {}
+    for tc in muts:
+        rel = str((tc.get("arguments") or {}).get("path") or "").replace("\\", "/").strip().lstrip("./")
+        if rel and rel not in first_op_by_file:
+            first_op_by_file[rel] = str(tc.get("name") or "")
+    for tc in reversed(muts):
+        name = str(tc.get("name") or "")
         args = tc.get("arguments") or {}
         rel = str(args.get("path") or "").replace("\\", "/").strip().lstrip("./")
-        target = str(args.get("target") or "").replace("\r\n", "\n")
-        repl = str(args.get("replacement") or "").replace("\r\n", "\n")
-        cur = rebuilt.get(rel, "")
-        if not rel or not target or not repl or cur.count(repl) != 1:
+        if not rel:
             return {}
-        rebuilt[rel] = cur.replace(repl, target, 1)
-    return {k: v for k, v in rebuilt.items() if not Path(k).name.startswith("test_") and not Path(k).name.endswith("_test.py")}
+        if name == "file.write":
+            if first_op_by_file.get(rel) == "file.write":
+                rebuilt.pop(rel, None)
+            else:
+                return {}
+        else:
+            target = str(args.get("target") or "").replace("\r\n", "\n")
+            repl = str(args.get("replacement") or "").replace("\r\n", "\n")
+            cur = rebuilt.get(rel, "")
+            if not target or not repl or cur.count(repl) != 1:
+                return {}
+            rebuilt[rel] = cur.replace(repl, target, 1)
+    return {k: v for k, v in rebuilt.items() if not _is_test_relpath(k)}
 
 
 def _validate_json_schema_value(value: object, schema: dict, path: str = "$") -> str | None:
@@ -182,7 +208,8 @@ def score_rlvr_rollout(
     elif chk_type == "program_tests":
         test_files: dict[str, str] = dict(verifier.get("test_files") or {})
         merged: dict[str, str] = {**test_files, **(candidate_files or {})}
-        if not merged or not test_files:
+        custom_cmd = str(chk.get("test_command") or "").strip()
+        if not merged or (not test_files and not custom_cmd):
             reasons.append("missing test_files or candidate_files for program_tests")
         else:
             with tempfile.TemporaryDirectory(prefix="rlvr_grade_") as tmp:
@@ -192,19 +219,29 @@ def score_rlvr_rollout(
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(code, encoding="utf-8")
                 env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
-                for tf in sorted(test_files):
-                    proc = subprocess.run(
-                        [sys.executable, tf],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                if custom_cmd and (
+                    r12_repo_grounding._parse_safe_replay_cmd(custom_cmd) is not None
+                    or re.match(r"^\s*(?:pytest|npm\s+test|node\s+--test|python3?\s+-m\s+(?:unittest|pytest))(?:\s+[^|;&<>]+)?\s*$", custom_cmd)
+                ):
+                    proc = subprocess.run(shlex.split(custom_cmd), cwd=str(root), capture_output=True, text=True, timeout=timeout_sec, env=env)
                     if proc.returncode != 0:
                         msg = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
-                        reasons.append(f"test '{tf}' failed (exit {proc.returncode}): {''.join(msg)[:160]}")
-                        break
+                        reasons.append(f"test_command '{custom_cmd}' failed (exit {proc.returncode}): {''.join(msg)[:160]}")
+                else:
+                    py_tests = sorted(t for t in test_files if t.endswith(".py"))
+                    js_tests = sorted(t for t in test_files if t.endswith((".js", ".mjs")))
+                    if py_tests:
+                        for tf in py_tests:
+                            proc = subprocess.run([sys.executable, tf], cwd=str(root), capture_output=True, text=True, timeout=timeout_sec, env=env)
+                            if proc.returncode != 0:
+                                msg = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
+                                reasons.append(f"test '{tf}' failed (exit {proc.returncode}): {''.join(msg)[:160]}")
+                                break
+                    elif js_tests:
+                        proc = subprocess.run(["node", "--test", *js_tests], cwd=str(root), capture_output=True, text=True, timeout=timeout_sec, env=env)
+                        if proc.returncode != 0:
+                            msg = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
+                            reasons.append(f"node --test failed (exit {proc.returncode}): {''.join(msg)[:160]}")
 
     if isinstance(chk.get("rubric"), list):
         rub_err, _ = r12_rubric.validate_case_rubric_items(
@@ -295,12 +332,11 @@ def export_rlvr_dataset(
                 prog_texts: dict[str, str] = {}
                 test_files: dict[str, str] = {}
                 for n in names:
-                    if n.startswith(prog_prefix) and n.endswith(".py"):
+                    if n.startswith(prog_prefix) and n.endswith((".py", ".js", ".mjs", ".ts", ".json")):
                         rel = n[len(prog_prefix) :]
                         txt = zf.read(n).decode("utf-8", "replace")
                         prog_texts[rel] = txt
-                        fn = Path(rel).name
-                        if fn.startswith("test_") or fn.endswith("_test.py") or fn == "tests.py" or fn == "checker.py":
+                        if _is_test_relpath(rel):
                             test_files[rel] = txt
 
                 initial_repo = _reconstruct_initial_repo(cid, msgs, prog_texts)

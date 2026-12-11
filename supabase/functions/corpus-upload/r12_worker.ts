@@ -325,9 +325,13 @@ function assertRepoEditDebugLoop(
   callEvents: Array<{ name: string; content: string }>
 ): void {
   if (task !== 'code.debug') return;
-  const firstEditIdx = callEvents.findIndex((e) => e.name === 'file.edit');
-  if (firstEditIdx === -1) return;
-  const lastEditIdx = callEvents.map((e) => e.name).lastIndexOf('file.edit');
+  let editIndices = callEvents.map((e, i) => (e.name === 'file.edit' ? i : -1)).filter((i) => i !== -1);
+  if (editIndices.length === 0) {
+    editIndices = callEvents.map((e, i) => (e.name === 'file.write' ? i : -1)).filter((i) => i !== -1);
+  }
+  if (editIndices.length === 0) return;
+  const firstEditIdx = editIndices[0];
+  const lastEditIdx = editIndices[editIndices.length - 1];
   const hadPreEditFailure = callEvents
     .slice(0, firstEditIdx)
     .some((e) => (e.name === 'shell.run' || e.name === 'python.run') && isToolResultFailure(e.content));
@@ -807,7 +811,13 @@ export async function screenR12Archive(
           }
           assertValidStandardToolCall(cid, tc.name, tc.arguments, declaredTools);
           toolCallsById.set(tc.id, { name: tc.name, arguments: tc.arguments as Record<string, unknown> });
-          if (tc.name === 'repo.search' || tc.name === 'file.read' || tc.name === 'file.edit' || tc.name === 'shell.run') {
+          if (
+            tc.name === 'repo.search' ||
+            tc.name === 'file.read' ||
+            tc.name === 'file.edit' ||
+            tc.name === 'file.write' ||
+            tc.name === 'shell.run'
+          ) {
             hasRepoAgentTool = true;
           }
           hasToolCall = true;

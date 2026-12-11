@@ -80,10 +80,10 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
    - On `60–200` page exhibits and multi-document bundles, trace explicit **retrieval hops** instead of magically guessing the right page:
      `doc.read(..., pages="1-2")` (scan index/TOC) → `doc.read` target chapter → **spot cross-reference or conflicting footnote** (*"Amended per Annex D / Erratum p. 164"*) → `doc.read(..., pages="164-165")` to inspect `"relevant": true` late correction → reconcile via `calc`/`python.run` and cite `[e1][e2]`.
 3. **AGI-Style Terminal / Bash & Native/NDK Diagnostics (`shell.run` via Declared `custom_tools`):**
-   - Using **only** the 4 declared `custom_tools` (`repo.search`, `file.read`, `file.edit`, `shell.run` — do NOT invent extra tool names), go beyond running `python3 -m unittest` alone:
+   - Using **only** the 5 declared `custom_tools` (`repo.search`, `file.read`, `file.edit`, `file.write`, `shell.run` — do NOT invent extra tool names), go beyond running `python3 -m unittest` alone:
      - Include realistic **Bash / CLI reconnaissance** before editing (`ls -la`, `grep -rn ...`, `tail -n 30 logs/ndk_build.log`, `head -n 20 config.json`, `git status` / `git diff --stat`, quick `python3 -c "..."` data checks).
-     - Mix Python/CLI bugs with **systems, build, or native/NDK triage logs** (e.g., inspecting an `.example` NDK/CMake ABI/symbol failure log or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python verifier/parser/CLI pipeline + `unittest` suite in `programs/<case_id>/` so everything stays 100% Python 3 stdlib runnable!).
-     - **Real Sandbox Execution Mandatory (NEVER fabricate `file.read` / `file.edit` / `shell.run` traces!):** For `code.debug`, drive **`RepoSandbox` (`static-suite/r12_repo_sandbox.py`)** on disk starting from the real initial buggy repository (`repo_search` -> failing `shell_run` -> `file_read` -> `file_edit` -> edge-case `shell_run` -> `file_edit` -> green `shell_run`, plus `verify_hidden_tests` when available) and export `programs/<case_id>/` directly via `sb.export_program_files()`. Every non-error `file.edit` path and final `replacement` **must** match the packed `programs/<case_id>/` files verbatim, and validators reverse-replay edits to confirm the initial repo genuinely failed before editing.
+     - Mix Python/CLI bugs with **systems, build, Node/JS (`node --test`), or native/NDK triage logs** (e.g., inspecting an `.example` NDK/CMake ABI/symbol failure log or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python/Node module + `unittest` / `node --test` suite in `programs/<case_id>/` so everything stays 100% runnable!).
+     - **Real Sandbox Execution Mandatory (NEVER fabricate `file.read` / `file.edit` / `file.write` / `shell.run` traces!):** For `code.debug` and multi-file `code.write`, drive **`RepoSandbox` (`static-suite/r12_repo_sandbox.py`, incl. `RepoSandbox.from_git_repo` & `file_write`)** or **`r12_repo_collector.py` / `--repo-rollout`** on disk starting from the real initial repository (`repo_search` -> failing `shell_run` -> `file_read` -> `file_edit`/`file_write` -> edge-case `shell_run` -> `file_edit` -> green `shell_run`, plus `verify_hidden_tests` when available) and export `programs/<case_id>/` directly via `sb.export_program_files()`. Every non-error `file.edit` / `file.write` path and final content **must** match the packed `programs/<case_id>/` files verbatim, and validators reverse-replay edits to confirm the initial repo genuinely failed before editing.
      - Always maintain the strict sequence: recon (`shell.run` / `repo.search`) → failing test (`shell.run` `exit_code != 0`) → `file.read` → `file.edit #1` → edge-case check (`shell.run`) → `file.edit #2` → green verification (`shell.run` `exit_code=0`).
 4. **Propose → Check → Self-Correct via `python.run` (`code.write`, `discovery.search`, `reasoning.math`):**
    - Do **NOT** make every `code.write`, `discovery.search`, and `reasoning.math` `python.run` pass magically on the first try. Include genuine **draft failure → diagnosis → corrected re-run** loops:
@@ -409,6 +409,7 @@ corpus.zip
     "repo.search": {"query": "string", "path": "string?"},
     "file.read": {"path": "string", "start_line": "int?", "end_line": "int?"},
     "file.edit": {"path": "string", "target": "string", "replacement": "string"},
+    "file.write": {"path": "string", "content": "string"},
     "shell.run": {"command": "string"}
   }
 ```
@@ -642,7 +643,7 @@ def pre_zip_hard_gate(
     _email_re = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
     _phone_re = re.compile(r"(?:\+?8801[3-9]\d{8}|(?<!\d)01[3-9]\d{8}(?!\d))")
     _std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc"}
-    _custom = allowed_custom_tools if allowed_custom_tools is not None else {"repo.search", "file.read", "file.edit", "shell.run"}
+    _custom = allowed_custom_tools if allowed_custom_tools is not None else {"repo.search", "file.read", "file.edit", "file.write", "shell.run"}
 
     ex_url_map: dict[str, str] = {}
     for ex in case.get("exhibits") or []:
@@ -813,7 +814,7 @@ def pre_zip_hard_gate(
                 ws = json.loads(txt)
                 assert isinstance(ws, list) and all(isinstance(x, dict) and {"title", "url", "snippet"}.issubset(x) for x in ws), f"{cid}: web.search result must be JSON list of {{title,url,snippet}}"
     if task == "code.debug":
-        edit_idx = [i for i, (n, _) in enumerate(ordered_events) if n == "file.edit"]
+        edit_idx = [i for i, (n, _) in enumerate(ordered_events) if n == "file.edit"] or [i for i, (n, _) in enumerate(ordered_events) if n == "file.write"]
         if edit_idx:
             def _is_fail(s: str) -> bool:
                 try:
@@ -836,6 +837,11 @@ def pre_zip_hard_gate(
                         rep = str((tc.get("arguments") or {}).get("replacement") or "").replace("\r\n", "\n")
                         assert p in prog_texts, f"{cid}: file.edit path {p!r} missing from programs/{cid}/"
                         assert rep in prog_texts[p], f"{cid}: file.edit replacement missing from programs/{cid}/{p}"
+                    elif tc.get("name") == "file.write":
+                        p = str((tc.get("arguments") or {}).get("path") or "").replace("\\", "/").strip().lstrip("./")
+                        cnt = str((tc.get("arguments") or {}).get("content") or "").replace("\r\n", "\n")
+                        assert p in prog_texts, f"{cid}: file.write path {p!r} missing from programs/{cid}/"
+                        assert cnt in prog_texts[p], f"{cid}: file.write content missing from programs/{cid}/{p}"
     for cit in case.get("citations", []):
         assert cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing in {cit['exhibit_id']}"
     if case.get("language") != "mixed":
@@ -927,7 +933,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
     got_tasks = collections.Counter(c["task"] for c in cases)
     assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
-    custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "shell.run"}
+    custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "file.write", "shell.run"}
     for c in cases:
         cid = c["case_id"]
         pre_p = f"programs/{cid}/"

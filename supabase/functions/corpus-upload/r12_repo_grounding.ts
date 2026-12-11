@@ -27,7 +27,7 @@ function isToolErrorOutput(content: string): boolean {
       // ignore non-JSON output
     }
   }
-  return /(?:not_found|target_not_found|ambiguous_target|no such file)/i.test(trimmed);
+  return /(?:not_found|target_not_found|ambiguous_target|invalid_path|already_exists|no such file)/i.test(trimmed);
 }
 
 export function validateRepoExecutionGrounding(
@@ -36,10 +36,10 @@ export function validateRepoExecutionGrounding(
   orderedPairs: OrderedToolCallPair[],
   members: Map<string, Uint8Array>
 ): { error: string | null; isGrounded: boolean } {
-  if (task !== 'code.debug') return { error: null, isGrounded: false };
+  if (task !== 'code.debug' && task !== 'code.write') return { error: null, isGrounded: false };
 
-  const edits = orderedPairs.filter((p) => p.name === 'file.edit');
-  if (edits.length === 0) return { error: null, isGrounded: false };
+  const muts = orderedPairs.filter((p) => p.name === 'file.edit' || p.name === 'file.write');
+  if (muts.length === 0) return { error: null, isGrounded: false };
 
   const progPrefix = `programs/${cid}/`;
   const exPrefix = `exhibits/${cid}/`;
@@ -69,25 +69,37 @@ export function validateRepoExecutionGrounding(
     }
   }
 
-  const finalReplacementByFile = new Map<string, string>();
-  for (const p of edits) {
+  const lastOpByFile = new Map<string, { kind: 'edit' | 'write'; value: string }>();
+  for (const p of muts) {
     if (isToolErrorOutput(p.resultContent)) continue;
     const rel = normRelPath(p.arguments.path);
     if (!rel || !progTexts.has(rel)) {
       return {
-        error: `Case ${cid}: file.edit target file "${rel}" is missing from programs/${cid}/`,
+        error: `Case ${cid}: ${p.name} target file "${rel}" is missing from programs/${cid}/`,
         isGrounded: false,
       };
     }
-    const replacement = String(p.arguments.replacement ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    if (replacement) {
-      finalReplacementByFile.set(rel, replacement);
+    if (p.name === 'file.edit') {
+      const replacement = String(p.arguments.replacement ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      if (replacement) {
+        lastOpByFile.set(rel, { kind: 'edit', value: replacement });
+      }
+    } else {
+      const content = String(p.arguments.content ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      lastOpByFile.set(rel, { kind: 'write', value: content });
     }
   }
 
-  for (const [rel, replacement] of finalReplacementByFile.entries()) {
+  for (const [rel, op] of lastOpByFile.entries()) {
     const packed = progTexts.get(rel) ?? '';
-    if (!packed.includes(replacement)) {
+    if (op.kind === 'write') {
+      if (packed !== op.value) {
+        return {
+          error: `Case ${cid}: file.write content for "${rel}" does not match packed programs/${cid}/${rel}`,
+          isGrounded: false,
+        };
+      }
+    } else if (op.value && !packed.includes(op.value)) {
       return {
         error: `Case ${cid}: file.edit replacement for "${rel}" does not match packed programs/${cid}/${rel}`,
         isGrounded: false,
@@ -95,5 +107,5 @@ export function validateRepoExecutionGrounding(
     }
   }
 
-  return { error: null, isGrounded: finalReplacementByFile.size > 0 };
+  return { error: null, isGrounded: lastOpByFile.size > 0 };
 }
