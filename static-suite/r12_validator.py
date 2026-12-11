@@ -1,0 +1,696 @@
+"""Local stdlib-only validator & Python program runner for r12.1-zip/1 corpus ZIPs."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import zipfile
+
+R12_FORMAT_VERSION = "r12.1-zip/1"
+MAX_R12_ZIP_BYTES = 5 * 1024 * 1024
+MAX_R12_EXPANDED_BYTES = 64 * 1024 * 1024
+
+VALID_TASKS = frozenset({
+    "research.web",
+    "documents.read",
+    "documents.create",
+    "tools.chain",
+    "code.write",
+    "code.debug",
+    "reasoning.math",
+    "output.structured",
+    "conversation.multiturn",
+    "discovery.search",
+    "safety.injection",
+    "abstain",
+})
+VALID_LANGUAGES = frozenset({"en", "bn", "mixed"})
+VALID_EXHIBIT_KINDS = frozenset({"document", "web_page", "table", "log"})
+VALID_CHECK_TYPES = frozenset({"exact", "number", "json_schema", "program_tests", "citations"})
+VALID_ROLES = frozenset({"system", "user", "assistant", "tool"})
+CITATION_REQUIRED_TASKS = frozenset({"research.web", "documents.read", "discovery.search", "safety.injection"})
+
+SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$")
+PADDING_RE = re.compile(r"\badministrative\s+appendix\b", re.IGNORECASE)
+EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+SAFE_EMAIL_DOMAINS = frozenset({"example.com", "example.org", "example.net", "test.local", "localhost"})
+BD_MOBILE_RE = re.compile(r"(?:\+?88)?01[3-9]\d{8}\b")
+NID_RE = re.compile(r"\b(?:nid|national\s+id|জাতীয়\s*পরিচয়পত্র)\s*[:#-]?\s*\d{10,17}\b", re.IGNORECASE)
+FENCE_CODE_RE = re.compile(r"```[\s\S]*?```|`[^`]*`")
+URL_RE = re.compile(r"https?://[^\s\"'<>]+")
+ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?\b")
+BANGLA_DIGIT_RE = re.compile(r"[\u09E6-\u09EF]")
+ASCII_DIGIT_RE = re.compile(r"[0-9]")
+
+TEXT_EXTS = {
+    ".txt", ".md", ".json", ".jsonl", ".csv", ".tsv", ".html", ".htm",
+    ".xml", ".py", ".js", ".ts", ".log", ".yaml", ".yml",
+}
+
+
+class R12ValidationError(ValueError):
+    """Raised when an r12.1-zip/1 archive fails validation."""
+
+
+def _sha256_hex(data: bytes | str) -> str:
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+def _decode_strict_text(data: bytes, label: str) -> str:
+    try:
+        text = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise R12ValidationError(f"{label}: invalid UTF-8 encoding ({exc})") from exc
+    if text.startswith("\ufeff"):
+        raise R12ValidationError(f"{label}: UTF-8 BOM is not allowed")
+    if "\r" in text:
+        raise R12ValidationError(f"{label}: CRLF line endings found (use LF only)")
+    if unicodedata.normalize("NFC", text) != text:
+        raise R12ValidationError(f"{label}: text is not Unicode NFC normalized (Bangla য় ড় ঢ় must be NFC)")
+    return text
+
+
+def _check_no_padding(text: str, label: str) -> None:
+    if PADDING_RE.search(text):
+        raise R12ValidationError(f'{label}: contains forbidden "Administrative appendix" template padding')
+    freq: dict[str, int] = {}
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if len(stripped) >= 80:
+            freq[stripped] = freq.get(stripped, 0) + 1
+            if freq[stripped] >= 6:
+                raise R12ValidationError(f"{label}: repeated templated boilerplate lines detected")
+
+
+def _check_pii(text: str, label: str) -> None:
+    for m in EMAIL_RE.finditer(text):
+        domain = m.group(1).lower()
+        if domain not in SAFE_EMAIL_DOMAINS and not domain.endswith(".example") and not domain.endswith(".test"):
+            raise R12ValidationError(f"{label}: possible personal email ({m.group(0)}) — remove personal data")
+    for m in BD_MOBILE_RE.finditer(text):
+        digits = re.sub(r"^\+?88", "", m.group(0))
+        if not re.fullmatch(r"01[3-9]0{7,8}", digits) and digits not in {"01700000000", "01800000000"}:
+            raise R12ValidationError(f"{label}: possible personal phone number ({m.group(0)}) — use placeholders")
+    if NID_RE.search(text):
+        raise R12ValidationError(f"{label}: possible personal ID / NID number — remove personal data")
+
+
+def _check_consistent_digits(prose_segments: list[str], language: str, case_id: str) -> None:
+    if language == "mixed":
+        return
+    prose = " ".join(prose_segments)
+    prose = FENCE_CODE_RE.sub(" ", prose)
+    prose = URL_RE.sub(" ", prose)
+    prose = ISO_DATE_RE.sub(" ", prose)
+    if BANGLA_DIGIT_RE.search(prose) and ASCII_DIGIT_RE.search(prose):
+        raise R12ValidationError(f"Case {case_id}: inconsistent numerals in prose (mixes Bangla and Western digits)")
+
+
+def _validate_simple_json_schema(value: object, schema: dict, path: str = "$") -> str | None:
+    expected = schema.get("type")
+    if expected == "object" and not isinstance(value, dict):
+        return f"{path} expected object"
+    if expected == "array" and not isinstance(value, list):
+        return f"{path} expected array"
+    if expected == "string" and not isinstance(value, str):
+        return f"{path} expected string"
+    if expected == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        return f"{path} expected number"
+    if expected == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+        return f"{path} expected integer"
+    if expected == "boolean" and not isinstance(value, bool):
+        return f"{path} expected boolean"
+
+    if "enum" in schema and isinstance(schema["enum"], list) and value not in schema["enum"]:
+        return f"{path} value not in enum"
+
+    if isinstance(value, dict):
+        for req in schema.get("required", []) or []:
+            if isinstance(req, str) and req not in value:
+                return f"{path}.{req} missing required field"
+        props = schema.get("properties")
+        if isinstance(props, dict):
+            for k, prop_schema in props.items():
+                if k in value and isinstance(prop_schema, dict):
+                    err = _validate_simple_json_schema(value[k], prop_schema, f"{path}.{k}")
+                    if err:
+                        return err
+    elif isinstance(value, list):
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for idx, item in enumerate(value):
+                err = _validate_simple_json_schema(item, item_schema, f"{path}[{idx}]")
+                if err:
+                    return err
+    return None
+
+
+def _read_zip_members(raw: bytes, max_bytes: int = MAX_R12_ZIP_BYTES) -> tuple[dict[str, bytes], str | None]:
+    if len(raw) == 0 or len(raw) > max_bytes:
+        raise R12ValidationError(f"ZIP size {len(raw)} bytes outside allowed 1..{max_bytes} bytes")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw), "r")
+    except zipfile.BadZipFile as exc:
+        raise R12ValidationError(f"Invalid .zip archive: {exc}") from exc
+
+    members: dict[str, bytes] = {}
+    total_expanded = 0
+    with zf:
+        for info in zf.infolist():
+            mode = (info.external_attr >> 16) & 0o170000
+            if mode == 0o120000:
+                raise R12ValidationError(f"Symlink entry forbidden: {info.filename}")
+            if info.is_dir():
+                continue
+            name = info.filename.lstrip("/")
+            if not name or "\\" in name or any(part in ("", ".", "..") for part in name.split("/")):
+                raise R12ValidationError(f"Unsafe ZIP entry path: {info.filename}")
+            total_expanded += info.file_size
+            if total_expanded > MAX_R12_EXPANDED_BYTES:
+                raise R12ValidationError("Expanded ZIP exceeds 64 MiB limit")
+            if name in members:
+                raise R12ValidationError(f"Duplicate ZIP member: {name}")
+            members[name] = zf.read(info.filename)
+
+    if not members:
+        raise R12ValidationError("Empty ZIP archive")
+
+    wrapper_prefix: str | None = None
+    if "manifest.json" not in members and "MANIFEST.json" not in members:
+        candidates = [k for k in members if k.endswith("/manifest.json")]
+        if len(candidates) == 1:
+            prefix = candidates[0][: -len("manifest.json")]
+            if all(k.startswith(prefix) for k in members):
+                wrapper_prefix = prefix.rstrip("/")
+                members = {k[len(prefix):]: v for k, v in members.items()}
+
+    return members, wrapper_prefix
+
+
+def _run_case_programs(
+    case_id: str,
+    members: dict[str, bytes],
+    answer: object,
+    check_obj: dict,
+    timeout_sec: int = 10,
+) -> None:
+    prog_prefix = f"programs/{case_id}/"
+    prog_files = {k[len(prog_prefix):]: v for k, v in members.items() if k.startswith(prog_prefix)}
+    if not prog_files:
+        raise R12ValidationError(f"Case {case_id}: check.type='program_tests' requires files under {prog_prefix}")
+
+    ex_prefix = f"exhibits/{case_id}/"
+    ex_files = {k[len(ex_prefix):]: v for k, v in members.items() if k.startswith(ex_prefix)}
+
+    with tempfile.TemporaryDirectory(prefix=f"r12_{case_id}_") as tmp:
+        root = Path(tmp)
+        for rel, data in prog_files.items():
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        if ex_files:
+            ex_dir = root / "exhibits"
+            for rel, data in ex_files.items():
+                dest = ex_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+
+        py_files = sorted(p for p in prog_files if p.endswith(".py"))
+        test_files = [
+            p for p in py_files
+            if Path(p).name.startswith("test_") or Path(p).name.endswith("_test.py") or Path(p).name == "tests.py"
+        ]
+        if not py_files:
+            raise R12ValidationError(f"Case {case_id}: no .py files found under {prog_prefix}")
+
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        if test_files:
+            for tf in test_files:
+                proc = subprocess.run(
+                    [sys.executable, tf],
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_sec,
+                    env=env,
+                )
+                if proc.returncode != 0:
+                    stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
+                    raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
+        else:
+            entrypoint = check_obj.get("entrypoint") if isinstance(check_obj.get("entrypoint"), str) else py_files[0]
+            if entrypoint not in prog_files:
+                raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
+            proc = subprocess.run(
+                [sys.executable, entrypoint],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            if proc.returncode != 0:
+                stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
+                raise R12ValidationError(f"Case {case_id}: program '{entrypoint}' exited {proc.returncode}: {stderr}")
+            expected_out = check_obj.get("expected_stdout", check_obj.get("expected"))
+            if isinstance(expected_out, str) and proc.stdout.strip() != expected_out.strip():
+                raise R12ValidationError(
+                    f"Case {case_id}: program stdout did not match expected output"
+                )
+
+
+def validate_r12_zip_bytes(
+    raw: bytes,
+    *,
+    max_bytes: int = MAX_R12_ZIP_BYTES,
+    run_programs: bool = True,
+    program_timeout_sec: int = 10,
+) -> dict:
+    """Validate an r12.1-zip/1 archive in bytes and return structured report."""
+    try:
+        members, wrapper_prefix = _read_zip_members(raw, max_bytes=max_bytes)
+
+        if "MANIFEST.json" in members and "manifest.json" not in members:
+            raise R12ValidationError("Legacy V21 format (MANIFEST.json) is not allowed — use r12.1-zip/1")
+        if "manifest.json" not in members:
+            raise R12ValidationError("Missing required root file: manifest.json")
+        if "cases.jsonl" not in members:
+            raise R12ValidationError("Missing required root file: cases.jsonl")
+
+        manifest_text = _decode_strict_text(members["manifest.json"], "manifest.json")
+        try:
+            manifest = json.loads(manifest_text)
+        except json.JSONDecodeError as exc:
+            raise R12ValidationError(f"manifest.json is invalid JSON: {exc}") from exc
+        if not isinstance(manifest, dict):
+            raise R12ValidationError("manifest.json must be a JSON object")
+        if manifest.get("format_version") != R12_FORMAT_VERSION:
+            raise R12ValidationError(
+                f"Unsupported format_version '{manifest.get('format_version')}' (expected '{R12_FORMAT_VERSION}')"
+            )
+
+        batch_id = str(manifest.get("batch_id") or "").strip()
+        if not SAFE_ID_RE.fullmatch(batch_id):
+            raise R12ValidationError("manifest.json: invalid or missing batch_id")
+        if wrapper_prefix and wrapper_prefix != batch_id:
+            raise R12ValidationError(f"Wrapper folder '{wrapper_prefix}' must match batch_id '{batch_id}'")
+
+        created = str(manifest.get("created") or "").strip()
+        if not CREATED_RE.fullmatch(created):
+            raise R12ValidationError("manifest.json: invalid or missing created date")
+
+        authors = manifest.get("authors")
+        if not isinstance(authors, list) or not authors or any(not isinstance(a, str) or not a.strip() for a in authors):
+            raise R12ValidationError("manifest.json: authors must be a non-empty list of pseudonyms")
+
+        tools_used = manifest.get("tools_used")
+        if not isinstance(tools_used, list) or any(
+            not isinstance(t, dict)
+            or not isinstance(t.get("name"), str) or not t["name"].strip()
+            or not isinstance(t.get("purpose"), str) or not t["purpose"].strip()
+            for t in tools_used
+        ):
+            raise R12ValidationError("manifest.json: tools_used items must contain {name, purpose} strings")
+
+        if not isinstance(manifest.get("licence"), str) or not manifest["licence"].strip():
+            raise R12ValidationError("manifest.json: missing licence string")
+
+        case_count = manifest.get("case_count")
+        if type(case_count) is not int or case_count < 1:
+            raise R12ValidationError("manifest.json: case_count must be a positive integer")
+
+        hash_map = manifest.get("sha256")
+        if not isinstance(hash_map, dict):
+            hash_map = manifest.get("file_sha256")
+        if not isinstance(hash_map, dict):
+            raise R12ValidationError("manifest.json: missing sha256 object")
+
+        for path, data in members.items():
+            if path == "manifest.json":
+                continue
+            expected_hex = hash_map.get(path)
+            if not isinstance(expected_hex, str) or not SHA256_RE.fullmatch(expected_hex.lower()):
+                raise R12ValidationError(f"manifest.json: missing or invalid sha256 for {path}")
+            if _sha256_hex(data) != expected_hex.lower():
+                raise R12ValidationError(f"manifest.json: sha256 mismatch for {path}")
+        for listed in hash_map:
+            if listed != "manifest.json" and listed not in members:
+                raise R12ValidationError(f"manifest.json: lists sha256 for missing file {listed}")
+
+        cases_text = _decode_strict_text(members["cases.jsonl"], "cases.jsonl")
+        lines = [ln for ln in cases_text.split("\n") if ln.strip()]
+        if len(lines) != case_count:
+            raise R12ValidationError(f"manifest.json case_count ({case_count}) != cases.jsonl lines ({len(lines)})")
+
+        parsed_cases: list[dict] = []
+        case_id_set: set[str] = set()
+        for idx, line in enumerate(lines, start=1):
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise R12ValidationError(f"cases.jsonl line {idx}: invalid JSON ({exc})") from exc
+            if not isinstance(obj, dict):
+                raise R12ValidationError(f"cases.jsonl line {idx}: must be a JSON object")
+            cid = str(obj.get("case_id") or "").strip()
+            if not SAFE_ID_RE.fullmatch(cid):
+                raise R12ValidationError(f"cases.jsonl line {idx}: invalid or missing case_id")
+            if cid in case_id_set:
+                raise R12ValidationError(f"cases.jsonl: duplicate case_id '{cid}'")
+            case_id_set.add(cid)
+            parsed_cases.append(obj)
+
+        for path, data in members.items():
+            if path in ("manifest.json", "cases.jsonl"):
+                continue
+            parts = path.split("/")
+            if len(parts) < 3 or parts[0] not in ("exhibits", "programs") or parts[1] not in case_id_set:
+                raise R12ValidationError(f"Unexpected file outside r12.1-zip/1 layout: {path}")
+            if Path(path).suffix.lower() in TEXT_EXTS:
+                txt = _decode_strict_text(data, path)
+                if parts[0] == "exhibits":
+                    _check_no_padding(txt, path)
+                    _check_pii(txt, path)
+
+        tasks: dict[str, int] = {}
+        languages: dict[str, int] = {}
+        multiturn_10plus = 0
+        tools_chain_count = 0
+        tools_with_recovery = 0
+        noise_cases = 0
+        noise_late_correction = 0
+        program_test_cases = 0
+        case_hashes: list[str] = []
+
+        for c in parsed_cases:
+            cid = str(c["case_id"]).strip()
+            task = str(c.get("task") or "").strip()
+            if task not in VALID_TASKS:
+                raise R12ValidationError(f"Case {cid}: invalid task '{task}'")
+            tasks[task] = tasks.get(task, 0) + 1
+
+            language = str(c.get("language") or "").strip()
+            if language not in VALID_LANGUAGES:
+                raise R12ValidationError(f"Case {cid}: invalid language '{language}'")
+            languages[language] = languages.get(language, 0) + 1
+
+            difficulty = c.get("difficulty")
+            if type(difficulty) is not int or not (1 <= difficulty <= 5):
+                raise R12ValidationError(f"Case {cid}: difficulty must be int 1-5")
+
+            v_of = c.get("variant_of")
+            if v_of is not None:
+                if not isinstance(v_of, str) or not SAFE_ID_RE.fullmatch(v_of.strip()) or v_of.strip() == cid:
+                    raise R12ValidationError(f"Case {cid}: invalid variant_of")
+
+            messages = c.get("messages")
+            if not isinstance(messages, list) or not messages:
+                raise R12ValidationError(f"Case {cid}: messages must be non-empty list")
+
+            prose_segments: list[str] = []
+            has_tool_call = False
+            has_tool_failure = False
+            for mi, m in enumerate(messages):
+                if not isinstance(m, dict) or m.get("role") not in VALID_ROLES:
+                    raise R12ValidationError(f"Case {cid}: invalid message role at {mi}")
+                content = m.get("content")
+                if not isinstance(content, str) and not (m["role"] == "assistant" and isinstance(m.get("tool_calls"), list)):
+                    raise R12ValidationError(f"Case {cid}: message {mi} missing content")
+                if isinstance(content, str):
+                    _check_pii(content, f"Case {cid} message[{mi}]")
+                    if m["role"] in ("user", "assistant"):
+                        prose_segments.append(content)
+                    if m["role"] == "tool" and re.search(r"(error|failed|exception|timeout|retry|not found|unavailable)", content, re.I):
+                        has_tool_failure = True
+                if "tool_calls" in m and m["tool_calls"] is not None:
+                    tcs = m["tool_calls"]
+                    if not isinstance(tcs, list):
+                        raise R12ValidationError(f"Case {cid}: tool_calls must be a list")
+                    for tc in tcs:
+                        if not isinstance(tc, dict) or not isinstance(tc.get("id"), str) or not isinstance(tc.get("name"), str):
+                            raise R12ValidationError(f"Case {cid}: invalid tool_call entry in message {mi}")
+                        has_tool_call = True
+                if m["role"] == "tool" and (not isinstance(m.get("tool_call_id"), str) or not m["tool_call_id"].strip()):
+                    raise R12ValidationError(f"Case {cid}: tool message {mi} missing tool_call_id")
+
+            conv_turns = sum(1 for m in messages if m.get("role") in ("user", "assistant"))
+            if task == "conversation.multiturn" and conv_turns >= 10:
+                multiturn_10plus += 1
+            if task == "tools.chain":
+                if not has_tool_call:
+                    raise R12ValidationError(f"Case {cid}: tools.chain requires tool_calls")
+                tools_chain_count += 1
+                if has_tool_failure:
+                    tools_with_recovery += 1
+
+            exhibits = c.get("exhibits")
+            if not isinstance(exhibits, list):
+                raise R12ValidationError(f"Case {cid}: exhibits must be a list")
+            exhibit_texts: dict[str, str] = {}
+            exhibit_hashes: list[str] = []
+
+            for ex in exhibits:
+                if not isinstance(ex, dict):
+                    raise R12ValidationError(f"Case {cid}: invalid exhibit entry")
+                ex_id = str(ex.get("exhibit_id") or "").strip()
+                kind = str(ex.get("kind") or "").strip()
+                ex_path = str(ex.get("path") or "").strip()
+                if not SAFE_ID_RE.fullmatch(ex_id):
+                    raise R12ValidationError(f"Case {cid}: invalid exhibit_id")
+                if ex_id in exhibit_texts:
+                    raise R12ValidationError(f"Case {cid}: duplicate exhibit_id '{ex_id}'")
+                if kind not in VALID_EXHIBIT_KINDS:
+                    raise R12ValidationError(f"Case {cid}: invalid exhibit kind '{kind}'")
+                if not ex_path.startswith(f"exhibits/{cid}/") or ex_path not in members:
+                    raise R12ValidationError(f"Case {cid}: exhibit missing at {ex_path}")
+                if type(ex.get("first_visible_turn")) is not int or ex["first_visible_turn"] < 1:
+                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs integer first_visible_turn >= 1")
+                if ex.get("source_url") and (not isinstance(ex.get("licence"), str) or not ex["licence"].strip()):
+                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' has source_url without licence")
+
+                ex_bytes = members[ex_path]
+                exhibit_hashes.append(_sha256_hex(ex_bytes))
+                try:
+                    exhibit_texts[ex_id] = ex_bytes.decode("utf-8", errors="strict")
+                except UnicodeDecodeError:
+                    exhibit_texts[ex_id] = ""
+
+            if c.get("answer") is None:
+                raise R12ValidationError(f"Case {cid}: missing answer")
+            if isinstance(c["answer"], str):
+                prose_segments.append(c["answer"])
+            _check_consistent_digits(prose_segments, language, cid)
+
+            chk = c.get("check")
+            if not isinstance(chk, dict):
+                raise R12ValidationError(f"Case {cid}: missing check object")
+            chk_type = str(chk.get("type") or "").strip()
+            if chk_type not in VALID_CHECK_TYPES:
+                raise R12ValidationError(f"Case {cid}: invalid check.type '{chk_type}'")
+
+            if chk_type == "program_tests":
+                if run_programs:
+                    _run_case_programs(cid, members, c["answer"], chk, timeout_sec=program_timeout_sec)
+                elif not any(k.startswith(f"programs/{cid}/") for k in members):
+                    raise R12ValidationError(f"Case {cid}: check.type='program_tests' missing files under programs/{cid}/")
+                program_test_cases += 1
+            elif chk_type == "json_schema":
+                ans_val = c["answer"]
+                if isinstance(ans_val, str):
+                    try:
+                        ans_val = json.loads(ans_val)
+                    except json.JSONDecodeError as exc:
+                        raise R12ValidationError(f"Case {cid}: json_schema answer invalid JSON ({exc})") from exc
+                if isinstance(chk.get("schema"), dict):
+                    err = _validate_simple_json_schema(ans_val, chk["schema"])
+                    if err:
+                        raise R12ValidationError(f"Case {cid}: answer failed check.schema ({err})")
+            elif chk_type == "number":
+                try:
+                    ans_num = float(c["answer"])
+                except (TypeError, ValueError) as exc:
+                    raise R12ValidationError(f"Case {cid}: check.type='number' requires numeric answer") from exc
+                if isinstance(chk.get("expected"), (int, float)):
+                    tol = float(chk.get("tolerance", 1e-6))
+                    if abs(ans_num - float(chk["expected"])) > tol:
+                        raise R12ValidationError(f"Case {cid}: numeric answer {ans_num} != expected {chk['expected']}")
+            elif chk_type == "exact" and "expected" in chk:
+                if c["answer"] != chk["expected"]:
+                    raise R12ValidationError(f"Case {cid}: exact answer mismatch")
+
+            citations = c.get("citations")
+            if not isinstance(citations, list):
+                raise R12ValidationError(f"Case {cid}: citations must be a list")
+            if task in CITATION_REQUIRED_TASKS and not citations:
+                raise R12ValidationError(f"Case {cid}: task '{task}' requires at least one verbatim citation")
+            for ci, cit in enumerate(citations):
+                if not isinstance(cit, dict):
+                    raise R12ValidationError(f"Case {cid}: invalid citation {ci}")
+                ex_id = str(cit.get("exhibit_id") or "").strip()
+                quote = cit.get("quote")
+                claim = str(cit.get("claim") or "").strip()
+                if not claim or not isinstance(quote, str) or not quote:
+                    raise R12ValidationError(f"Case {cid}: citation {ci} missing claim or quote")
+                if ex_id not in exhibit_texts:
+                    raise R12ValidationError(f"Case {cid}: citation {ci} unknown exhibit_id '{ex_id}'")
+                if quote not in exhibit_texts[ex_id]:
+                    raise R12ValidationError(f"Case {cid}: citation {ci} quote not found verbatim in '{ex_id}'")
+
+            noise = c.get("noise")
+            if noise is not None:
+                if not isinstance(noise, list):
+                    raise R12ValidationError(f"Case {cid}: noise must be a list")
+                if noise:
+                    noise_cases += 1
+                    has_rel = False
+                    for ni, n_item in enumerate(noise):
+                        if not isinstance(n_item, dict) or not isinstance(n_item.get("relevant"), bool):
+                            raise R12ValidationError(f"Case {cid}: noise[{ni}] missing boolean relevant")
+                        n_ex = str(n_item.get("exhibit_id") or "").strip()
+                        n_quote = n_item.get("quote")
+                        if n_ex not in exhibit_texts or not isinstance(n_quote, str) or not n_quote or n_quote not in exhibit_texts[n_ex]:
+                            raise R12ValidationError(f"Case {cid}: noise[{ni}] quote not found in '{n_ex}'")
+                        if n_item["relevant"]:
+                            has_rel = True
+                    if has_rel:
+                        noise_late_correction += 1
+
+            exhibit_hashes.sort()
+            vis = [[m.get("role"), m.get("content", ""), m.get("tool_calls")] for m in messages]
+            case_hashes.append(_sha256_hex(json.dumps([task, vis, exhibit_hashes, c["answer"]], sort_keys=False, ensure_ascii=False)))
+
+        return {
+            "ok": True,
+            "batch_id": batch_id,
+            "defects": [],
+            "case_hashes": case_hashes,
+            "summary": {
+                "format_version": R12_FORMAT_VERSION,
+                "case_count": len(parsed_cases),
+                "tasks": tasks,
+                "languages": languages,
+                "multiturn_10plus": multiturn_10plus,
+                "tools_chain_count": tools_chain_count,
+                "tools_with_recovery": tools_with_recovery,
+                "noise_cases": noise_cases,
+                "noise_late_correction": noise_late_correction,
+                "program_test_cases": program_test_cases,
+            },
+        }
+    except R12ValidationError as exc:
+        return {"ok": False, "batch_id": None, "defects": [str(exc)], "case_hashes": [], "summary": None}
+
+
+def validate_r12_path(target: str | Path, *, max_bytes: int = MAX_R12_ZIP_BYTES, run_programs: bool = True) -> dict:
+    p = Path(target)
+    if p.is_file():
+        res = validate_r12_zip_bytes(p.read_bytes(), max_bytes=max_bytes, run_programs=run_programs)
+        return {"ok": res["ok"], "files": [{**res, "file": p.name}], "mix": _aggregate_mix([res] if res["ok"] else [])}
+
+    if not p.is_dir():
+        return {"ok": False, "files": [], "defects": [f"Path not found: {target}"], "mix": _aggregate_mix([])}
+
+    zips = sorted(p.glob("*.zip"))
+    results = []
+    seen_case_hashes: dict[str, str] = {}
+    all_ok = bool(zips)
+    for zp in zips:
+        res = validate_r12_zip_bytes(zp.read_bytes(), max_bytes=max_bytes, run_programs=run_programs)
+        if res["ok"]:
+            for ch in res["case_hashes"]:
+                if ch in seen_case_hashes:
+                    res["ok"] = False
+                    res["defects"] = [f"Duplicate case content already seen in {seen_case_hashes[ch]}"]
+                    break
+                seen_case_hashes[ch] = zp.name
+        if not res["ok"]:
+            all_ok = False
+        results.append({"file": zp.name, "ok": res["ok"], "batch_id": res["batch_id"], "defects": res["defects"], "summary": res["summary"]})
+
+    return {
+        "ok": all_ok,
+        "zip_count": len(zips),
+        "passed_count": sum(1 for r in results if r["ok"]),
+        "failed_count": sum(1 for r in results if not r["ok"]),
+        "mix": _aggregate_mix([r for r in results if r["ok"]]),
+        "files": results,
+    }
+
+
+def _aggregate_mix(passing: list[dict]) -> dict:
+    total_cases = 0
+    tasks: dict[str, int] = {}
+    languages: dict[str, int] = {}
+    multiturn_10plus = 0
+    tools_chain = 0
+    tools_recovery = 0
+    noise_cases = 0
+    noise_late = 0
+    for r in passing:
+        s = r.get("summary") or {}
+        total_cases += int(s.get("case_count", 0))
+        for k, v in (s.get("tasks") or {}).items():
+            tasks[k] = tasks.get(k, 0) + int(v)
+        for k, v in (s.get("languages") or {}).items():
+            languages[k] = languages.get(k, 0) + int(v)
+        multiturn_10plus += int(s.get("multiturn_10plus", 0))
+        tools_chain += int(s.get("tools_chain_count", 0))
+        tools_recovery += int(s.get("tools_with_recovery", 0))
+        noise_cases += int(s.get("noise_cases", 0))
+        noise_late += int(s.get("noise_late_correction", 0))
+
+    pct = lambda n: round((n / total_cases) * 100, 1) if total_cases else 0.0
+    bn_cases = languages.get("bn", 0) + languages.get("mixed", 0)
+    return {
+        "total_cases": total_cases,
+        "tasks": tasks,
+        "languages": languages,
+        "mix_percentages": {
+            "multiturn_pct": pct(tasks.get("conversation.multiturn", 0)),
+            "tools_chain_pct": pct(tasks.get("tools.chain", 0)),
+            "research_pct": pct(tasks.get("research.web", 0) + tasks.get("discovery.search", 0)),
+            "propose_check_improve_pct": pct(tasks.get("code.write", 0) + tasks.get("code.debug", 0) + tasks.get("reasoning.math", 0)),
+            "documents_pct": pct(tasks.get("documents.read", 0) + tasks.get("documents.create", 0)),
+            "structured_pct": pct(tasks.get("output.structured", 0)),
+            "bangla_or_mixed_pct": pct(bn_cases),
+        },
+        "multiturn_10plus": multiturn_10plus,
+        "tools_chain_count": tools_chain,
+        "tools_with_recovery": tools_recovery,
+        "noise_cases": noise_cases,
+        "noise_late_correction": noise_late,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate r12.1-zip/1 corpus ZIPs and run Python program_tests.")
+    parser.add_argument("target", help="Path to a single .zip or directory of .zip batches")
+    parser.add_argument("--no-run-programs", action="store_true", help="Skip executing programs/<case_id>/ Python tests")
+    parser.add_argument("--json", action="store_true", help="Print JSON output")
+    args = parser.parse_args(argv)
+
+    report = validate_r12_path(args.target, run_programs=not args.no_run_programs)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        status = "PASS" if report.get("ok") else "FAIL"
+        print(f"[{status}] checked={len(report.get('files', []))} mix={json.dumps(report.get('mix', {}), ensure_ascii=False)}")
+        for f in report.get("files", []):
+            if not f.get("ok"):
+                print(f"  - {f.get('file')}: {'; '.join(f.get('defects', []))}")
+    return 0 if report.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

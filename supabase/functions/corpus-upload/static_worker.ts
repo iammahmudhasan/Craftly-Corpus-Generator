@@ -7,7 +7,7 @@
  * Edge Functions and Node 20+ test harnesses.
  */
 
-export const MAX_CRAFTLY_UPLOAD_BYTES = 153_600; // 150 KB Craftly default
+export const MAX_CRAFTLY_UPLOAD_BYTES = 5_242_880; // 5 MB Craftly r12.1-zip/1 default
 export const MAX_V21_TOTAL_BYTES = 32 << 20; // 32 MiB V21 hard ceiling
 export const MAX_V21_MEMBER_BYTES = 8 << 20; // 8 MiB per member
 export const MAX_V21_MEMBERS = 4096;

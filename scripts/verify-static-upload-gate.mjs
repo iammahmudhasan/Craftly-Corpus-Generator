@@ -437,34 +437,34 @@ try {
   assert.equal(varRes.body.coverage.distinct_primary_cases, 4);
   assert.equal(varRes.body.coverage.linked_variants, 1);
 
-  // 6. Malformed input + private eval partition + >150 KB rejected cleanly (while 100 KB–150 KB passes)
-  assert.equal(worker.MAX_CRAFTLY_UPLOAD_BYTES, 153_600);
+  // 6. Malformed input + private eval partition + >5 MB rejected cleanly (while 100 KB–5 MB passes)
+  assert.equal(worker.MAX_CRAFTLY_UPLOAD_BYTES, 5_242_880);
   const sizeGateStore = new SharedPostgresGateMock();
   const midOkZip = makeArchive('mid-ok-1', {
     family: 'customs_size_check',
-    prompt: 'Verify large 100 KB to 150 KB corpus archive upload gate acceptance.',
+    prompt: 'Verify large 100 KB to 5 MB corpus archive upload gate acceptance.',
     exhibitText: crypto.randomBytes(100_000).toString('base64'),
   });
-  assert.ok(midOkZip.length > 102_400 && midOkZip.length <= 153_600, `Expected 100KB<size<=150KB, got ${midOkZip.length}`);
+  assert.ok(midOkZip.length > 102_400 && midOkZip.length <= 5_242_880, `Expected 100KB<size<=5MB, got ${midOkZip.length}`);
   const midOkRes = await sizeGateStore.post(midOkZip, { filename: 'mid_ok.zip', callerId: 'admin-1' });
   assert.equal(midOkRes.status, 201);
 
-  const exact150Base = makeArchive('exact-150kb', {
-    family: 'customs_exact_150kb',
-    prompt: 'Verify exact 150 KB (153600 bytes) archive upload gate acceptance.',
-    exhibitText: 'Exact 150 KB boundary verification exhibit.',
+  const exact5MbBase = makeArchive('exact-5mb', {
+    family: 'customs_exact_5mb',
+    prompt: 'Verify exact 5 MB (5242880 bytes) archive upload gate acceptance.',
+    exhibitText: 'Exact 5 MB boundary verification exhibit.',
   });
-  // Test exact 153600 via screenV21Archive limit boundary check too
-  const exactRes = await worker.screenV21Archive(exact150Base, 153_600);
-  assert.equal(exactRes.batch_id, 'exact-150kb');
-  await assert.rejects(() => worker.screenV21Archive(new Uint8Array(153_601), 153_600));
+  // Test exact 5242880 via screenV21Archive limit boundary check too
+  const exactRes = await worker.screenV21Archive(exact5MbBase, 5_242_880);
+  assert.equal(exactRes.batch_id, 'exact-5mb');
+  await assert.rejects(() => worker.screenV21Archive(new Uint8Array(5_242_881), 5_242_880));
 
   const evalZip = makeArchive('eval-1', { partition: 'eval', prompt: 'Private evaluation holdout item.' });
   const evalRes = await store.post(evalZip, { filename: 'eval.zip', callerId: 'admin-1' });
   assert.equal(evalRes.status, 422);
   const badRes = await store.post(new Uint8Array([1, 2, 3]), { filename: 'bad.zip', callerId: 'admin-1' });
   assert.equal(badRes.status, 422);
-  const bigRes = await store.post(new Uint8Array(153_601), { filename: 'big.zip', callerId: 'admin-1' });
+  const bigRes = await store.post(new Uint8Array(5_242_881), { filename: 'big.zip', callerId: 'admin-1' });
   assert.equal(bigRes.status, 413);
   assert.equal(store.getPlan().body.coverage.distinct_primary_cases, 4);
 

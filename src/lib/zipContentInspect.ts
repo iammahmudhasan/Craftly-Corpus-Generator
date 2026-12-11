@@ -75,7 +75,7 @@ async function inflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
  */
 export async function extractNormalizedZipEntries(
   raw: Uint8Array,
-  maxExpandedBytes: number = 32 << 20
+  maxExpandedBytes: number = 64 << 20
 ): Promise<Map<string, Uint8Array> | null> {
   if (raw.length < 22) return null;
 
@@ -157,10 +157,10 @@ export async function extractNormalizedZipEntries(
     files.set(cleanPath, data);
   }
 
-  if (!files.has('MANIFEST.json')) {
+  if (!files.has('MANIFEST.json') && !files.has('manifest.json')) {
     const candidates = Array.from(files.keys())
-      .filter((k) => k.endsWith('/MANIFEST.json'))
-      .map((k) => k.slice(0, -'MANIFEST.json'.length));
+      .filter((k) => k.endsWith('/MANIFEST.json') || k.endsWith('/manifest.json'))
+      .map((k) => k.slice(0, k.endsWith('/MANIFEST.json') ? -'MANIFEST.json'.length : -'manifest.json'.length));
     if (candidates.length === 1) {
       const prefix = candidates[0];
       const keys = Array.from(files.keys());
@@ -220,7 +220,7 @@ export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipConten
     const v21CaseRawHashes: string[] = [];
     const textDecoder = new TextDecoder('utf-8', { fatal: false });
 
-    const manifestBytes = members.get('MANIFEST.json');
+    const manifestBytes = members.get('manifest.json') ?? members.get('MANIFEST.json');
     if (manifestBytes) {
       try {
         const manifestText = textDecoder
@@ -232,7 +232,48 @@ export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipConten
           v21BatchId = manifest.batch_id.trim();
         }
       } catch {
-        // Ignore malformed MANIFEST.json during client inspection
+        // Ignore malformed manifest JSON during client inspection
+      }
+    }
+
+    const r12CasesBytes = members.get('cases.jsonl');
+    if (r12CasesBytes) {
+      try {
+        const casesText = textDecoder
+          .decode(r12CasesBytes)
+          .replace(/^\uFEFF/, '')
+          .replace(/\r\n/g, '\n');
+        const lines = casesText.split('\n').filter((l) => l.trim().length > 0);
+        for (const line of lines) {
+          const c = JSON.parse(line) as Record<string, unknown>;
+          const cid = typeof c.case_id === 'string' ? c.case_id.trim() : '';
+          if (cid) v21CaseIds.push(cid);
+          const msgs = Array.isArray(c.messages)
+            ? (c.messages as { role?: string; content?: string; tool_calls?: unknown }[])
+            : [];
+          const exhibits = Array.isArray(c.exhibits) ? (c.exhibits as Record<string, unknown>[]) : [];
+          const exHashes: string[] = [];
+          for (const ex of exhibits) {
+            const exPath = String(ex.path || '');
+            const exBytes = members.get(exPath);
+            if (exBytes) {
+              const exSha = await sha256HexBytes(exBytes);
+              if (exSha) exHashes.push(exSha);
+            }
+          }
+          exHashes.sort();
+          const rawSha = await sha256HexBytes(
+            JSON.stringify([
+              c.task ?? null,
+              msgs.map((m) => [m.role ?? null, m.content ?? '', m.tool_calls ?? null]),
+              exHashes,
+              c.answer ?? null,
+            ])
+          );
+          if (rawSha) v21CaseRawHashes.push(rawSha);
+        }
+      } catch {
+        // Fallback silently; validateR12ArchiveBytes reports exact defect details
       }
     }
 

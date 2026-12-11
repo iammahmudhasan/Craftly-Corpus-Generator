@@ -1050,13 +1050,13 @@ async function runTests() {
     assert.equal(sha50a, sha256BufferHex(zip50a));
     assert.notEqual(sha50a, sha50b);
 
-    assert.equal(dedupeMod.MAX_UPLOAD_ZIP_BYTES, 153600);
+    assert.equal(dedupeMod.MAX_UPLOAD_ZIP_BYTES, 5242880);
     const zip120kb = buildValidZipBuffer('mid.txt', 'mid-120kb-corpus');
-    const zip150kb = buildValidZipBuffer('max.txt', 'exact-150kb-corpus');
-    const zipOver150kb = buildValidZipBuffer('over.txt', 'over-150kb-corpus');
+    const zip5mb = buildValidZipBuffer('max.txt', 'exact-5mb-corpus');
+    const zipOver5mb = buildValidZipBuffer('over.txt', 'over-5mb-corpus');
     const sha120kb = await dedupeMod.computeBytesSha256Hex(zip120kb);
-    const sha150kb = await dedupeMod.computeBytesSha256Hex(zip150kb);
-    const shaOver150kb = await dedupeMod.computeBytesSha256Hex(zipOver150kb);
+    const sha5mb = await dedupeMod.computeBytesSha256Hex(zip5mb);
+    const shaOver5mb = await dedupeMod.computeBytesSha256Hex(zipOver5mb);
 
     const classified = dedupeMod.classifyIncomingFilesByHash(
       [
@@ -1064,8 +1064,8 @@ async function runTests() {
         { id: '2', file: zip50b, name: 'corpus (50).zip', size: zip50b.length, type: 'application/zip', sha256: sha50b },
         { id: '3', file: zip50a, name: 'corpus (53).zip', size: zip50a.length, type: 'application/zip', sha256: sha50a },
         { id: '4', file: zip120kb, name: 'corpus_120kb.zip', size: 122880, type: 'application/zip', sha256: sha120kb },
-        { id: '5', file: zip150kb, name: 'corpus_150kb.zip', size: 153600, type: 'application/zip', sha256: sha150kb },
-        { id: '6', file: zipOver150kb, name: 'corpus_151kb.zip', size: 153601, type: 'application/zip', sha256: shaOver150kb },
+        { id: '5', file: zip5mb, name: 'corpus_5mb.zip', size: 5242880, type: 'application/zip', sha256: sha5mb },
+        { id: '6', file: zipOver5mb, name: 'corpus_over_5mb.zip', size: 5242881, type: 'application/zip', sha256: shaOver5mb },
       ],
       []
     );
@@ -1076,7 +1076,7 @@ async function runTests() {
     assert.equal(classified[3].status, 'queued');
     assert.equal(classified[4].status, 'queued');
     assert.equal(classified[5].status, 'rejected_size');
-    assert.equal(classified[5].reason, 'Exceeds 150 KB limit');
+    assert.equal(classified[5].reason, 'Exceeds 5 MB limit');
 
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');
@@ -5797,7 +5797,8 @@ async function runTests() {
     assert.equal(fastUploadZoneSrc.includes('finalize_serial_storage_batch'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-dark'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
-    assert.equal(fastUploadZoneSrc.includes('MAX 150 KB'), true);
+    assert.equal(fastUploadZoneSrc.includes('MAX 5 MB'), true);
+    assert.equal(fastUploadZoneSrc.includes('r12.1-zip/1'), true);
     assert.equal(fastUploadZoneSrc.includes('uploadBadgePop'), true);
 
     // -------------------------------------------------------------------------
@@ -5939,6 +5940,178 @@ async function runTests() {
     assert.equal(fastUploadZoneSrc.includes('check_corpus_duplicates_batch'), true);
     assert.equal(fastUploadZoneSrc.includes('content_sha256'), true);
 
+    // -------------------------------------------------------------------------
+    // 41. r12.1-zip/1 Strict Validator (Browser + Edge Worker) & 5 MB Gate
+    // -------------------------------------------------------------------------
+    const r12ClientBundle = path.join(tempRoot, 'r12Validator.mjs');
+    const r12WorkerBundle = path.join(tempRoot, 'r12Worker.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/r12Validator.ts')],
+      outfile: r12ClientBundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/r12_worker.ts')],
+      outfile: r12WorkerBundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
+    const r12ClientMod = await import(pathToFileURL(r12ClientBundle).href);
+    const r12WorkerMod = await import(pathToFileURL(r12WorkerBundle).href);
+
+    const buildR12Fixture = (overrides = {}) => {
+      const batchId = overrides.batchId ?? 'r12-smoke-batch-001';
+      const ex1Path = 'exhibits/case-bn-01/source.txt';
+      const ex1Text =
+        overrides.ex1Text ??
+        'বাংলায় পরীক্ষামূলক দলিল। কেন্দ্রীয় গুদামে মোট ১২টি প্যাকেট জমা আছে এবং যাচাই সম্পন্ন হয়েছে।\n';
+      const progPath = 'programs/case-code-02/solve.py';
+      const progSrc =
+        overrides.progSrc ??
+        'def add_two(a: int, b: int) -> int:\n    return a + b\n\nassert add_two(2, 3) == 5\n';
+      const cases = overrides.cases ?? [
+        {
+          case_id: 'case-bn-01',
+          variant_of: null,
+          task: 'research.web',
+          language: 'bn',
+          difficulty: 3,
+          messages: [
+            { role: 'user', content: 'বাংলায় গুদামে কতটি প্যাকেট জমা আছে?' },
+            { role: 'assistant', content: 'গুদামে মোট ১২টি প্যাকেট জমা আছে।' },
+          ],
+          exhibits: [
+            {
+              exhibit_id: 'ex-1',
+              kind: 'web_page',
+              path: ex1Path,
+              source_url: 'https://example.org/warehouse-note',
+              retrieved_at: '2026-12-10T10:00:00Z',
+              licence: 'CC-BY-4.0',
+              first_visible_turn: 1,
+            },
+          ],
+          answer: '১২টি প্যাকেট',
+          check: { type: 'citations', expected_count: 1 },
+          citations: [
+            {
+              claim: 'গুদামে মোট ১২টি প্যাকেট জমা আছে।',
+              exhibit_id: 'ex-1',
+              quote: overrides.badQuote ?? 'মোট ১২টি প্যাকেট জমা আছে',
+            },
+          ],
+          noise: [
+            {
+              exhibit_id: 'ex-1',
+              quote: 'যাচাই সম্পন্ন হয়েছে',
+              relevant: false,
+            },
+          ],
+        },
+        {
+          case_id: 'case-code-02',
+          variant_of: null,
+          task: 'code.write',
+          language: 'en',
+          difficulty: 2,
+          messages: [
+            { role: 'user', content: 'Write a Python function add_two(a, b) returning a + b.' },
+            { role: 'assistant', content: 'Implemented add_two and verified with assertion.' },
+          ],
+          exhibits: [],
+          answer: 'add_two(2, 3) == 5',
+          check: { type: 'program_tests', entry: progPath },
+          citations: [],
+        },
+      ];
+      const casesJsonl = cases.map((c) => JSON.stringify(c)).join('\n') + '\n';
+      const filesMap = new Map([
+        ['cases.jsonl', casesJsonl],
+        [ex1Path, ex1Text],
+        [progPath, progSrc],
+      ]);
+      const shaMap = {};
+      for (const [fPath, content] of filesMap.entries()) {
+        shaMap[fPath] = overrides.badSha && fPath === ex1Path ? '0'.repeat(64) : sha256BufferHex(Buffer.from(content, 'utf8'));
+      }
+      const manifestObj = {
+        format_version: overrides.formatVersion ?? 'r12.1-zip/1',
+        batch_id: batchId,
+        created: '2026-12-11',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'CC-BY-4.0',
+        case_count: cases.length,
+        sha256: shaMap,
+      };
+      const entries = [['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...filesMap.entries()];
+      return buildMultiZip(entries);
+    };
+
+    const validR12Zip = buildR12Fixture();
+    const clientValidRes = await r12ClientMod.validateR12ArchiveBytes(validR12Zip);
+    assert.equal(clientValidRes.valid, true, `Expected valid r12 client result, got: ${clientValidRes.defects.join('; ')}`);
+    assert.equal(clientValidRes.batchId, 'r12-smoke-batch-001');
+    assert.equal(clientValidRes.summary.case_count, 2);
+    assert.equal(clientValidRes.summary.languages.bn, 1);
+    assert.equal(clientValidRes.summary.program_test_cases, 1);
+
+    const edgeValidRes = await r12WorkerMod.screenR12Archive(validR12Zip, 5_242_880);
+    assert.equal(edgeValidRes.format_version, 'r12.1-zip/1');
+    assert.equal(edgeValidRes.batch_id, 'r12-smoke-batch-001');
+    assert.equal(edgeValidRes.case_count, 2);
+    assert.equal(edgeValidRes.summary.tasks['research.web'], 1);
+    assert.equal(edgeValidRes.summary.tasks['code.write'], 1);
+
+    const inspectedR12 = await zipInspectMod.inspectZipContentBytes(validR12Zip);
+    assert.equal(inspectedR12.v21BatchId, 'r12-smoke-batch-001');
+    assert.equal(inspectedR12.v21CaseIds.length, 2);
+    assert.equal(inspectedR12.v21CaseRawHashes.length, 2);
+
+    // Reject legacy V21 MANIFEST.json archive under r12.1-zip/1 rules
+    const legacyV21Only = buildMultiZip([
+      ['MANIFEST.json', JSON.stringify({ format_version: 'craftly-v21', batch_id: 'legacy-1', case_count: 1 })],
+      ['CASES.jsonl', '{"cid":"c1"}\n'],
+    ]);
+    const v21ClientRes = await r12ClientMod.validateR12ArchiveBytes(legacyV21Only);
+    assert.equal(v21ClientRes.valid, false);
+    assert.match(v21ClientRes.defects[0], /r12\.1-zip\/1|Legacy V21/i);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(legacyV21Only, 5_242_880));
+
+    // Reject "Administrative appendix" padding
+    const paddedZip = buildR12Fixture({
+      ex1Text: 'বাংলায় মূল তথ্য এবং মোট ১২টি প্যাকেট জমা আছে।\nAdministrative appendix: repeated template padding note.\n',
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(paddedZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(paddedZip, 5_242_880));
+
+    // Reject unconfirmable verbatim citation quote
+    const badQuoteZip = buildR12Fixture({ badQuote: 'এই উদ্ধৃতি ফাইলে নেই' });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(badQuoteZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badQuoteZip, 5_242_880));
+
+    // Reject non-NFC Bangla (e.g. composition-excluded \u09df instead of NFC \u09af\u09bc)
+    const nonNfcZip = buildR12Fixture({
+      ex1Text: 'বাংলা\u09df পরীক্ষামূলক দলিল এবং মোট ১২টি প্যাকেট জমা আছে।\n',
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(nonNfcZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(nonNfcZip, 5_242_880));
+
+    // Reject manifest sha256 mismatch
+    const badShaZip = buildR12Fixture({ badSha: true });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(badShaZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badShaZip, 5_242_880));
+
+    // Reject personal phone PII in exhibit
+    const piiZip = buildR12Fixture({
+      ex1Text: 'বাংলায় দলিল: মোট ১২টি প্যাকেট জমা আছে। Contact: 01712345678\n',
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(piiZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(piiZip, 5_242_880));
+
     console.log(
       JSON.stringify(
         {
@@ -5990,6 +6163,7 @@ async function runTests() {
           hierarchical_unit_chat_verified: true,
           live_corpus_leaderboard_verified: true,
           pipelined_bulk_upload_and_animations_verified: true,
+          r12_1_validator_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

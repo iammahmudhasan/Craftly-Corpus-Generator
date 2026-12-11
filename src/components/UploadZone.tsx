@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import { fetchWithNetworkRetry } from '../lib/networkRetry';
+import { type R12Summary } from '../lib/r12Validator';
 import {
   chunkArray,
   classifyIncomingFilesByHash,
@@ -30,7 +31,7 @@ import {
   Ban,
 } from 'lucide-react';
 
-const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 150 KB
+const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 5 MB
 // Serialize Postgres DB commits cleanly in 25-row batch transactions while pipelining
 // 12x parallel Storage uploads and parallel batch serial-storage finalization.
 const CONCURRENCY_LIMIT = 1;
@@ -76,6 +77,8 @@ interface QueueItem {
   v21BatchId?: string | null;
   v21CaseIds?: string[];
   v21CaseRawHashes?: string[];
+  formatVersion?: string | null;
+  r12Summary?: R12Summary | null;
   corpusSeq?: number | null;
   batchId?: string;
   storagePath?: string;
@@ -247,6 +250,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           let v21BatchId: string | null = null;
           let v21CaseIds: string[] = [];
           let v21CaseRawHashes: string[] = [];
+          let validationError: string | null = null;
+          let r12Summary: R12Summary | null = null;
           let readError: string | null = null;
           if (isValidZipFileMeta(file.name, file.type) && file.size <= MAX_FILE_SIZE_BYTES) {
             const snap = await snapshotZipFileToMemory(file);
@@ -256,6 +261,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             v21BatchId = snap.v21BatchId;
             v21CaseIds = snap.v21CaseIds;
             v21CaseRawHashes = snap.v21CaseRawHashes;
+            validationError = snap.r12Defect ?? null;
+            r12Summary = snap.r12Summary ?? null;
             readError = snap.readError;
           }
           return {
@@ -269,6 +276,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             v21BatchId,
             v21CaseIds,
             v21CaseRawHashes,
+            validationError,
+            r12Summary,
             readError,
           };
         })
@@ -510,7 +519,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           preflightPatches.set(item.id, {
             status: 'rejected_size',
-            reason: 'Exceeds 150 KB limit',
+            reason: 'Exceeds 5 MB limit',
           });
           continue;
         }
@@ -769,6 +778,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
           mime_type: cand.mimeType,
           dataset_name: targetDataset,
           model_version: targetVersion,
+          format_version: cand.item.formatVersion ?? 'r12.1-zip/1',
+          r12_summary: cand.item.r12Summary ?? null,
         }));
 
         let rpcRows: BatchSubmitRpcRow[] | null = null;
@@ -1036,7 +1047,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   upsert: false,
                   contentType: safeMimeType,
                 }),
-              30000,
+              60000,
               'Storage upload timed out'
             );
           };
@@ -1379,7 +1390,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (&gt;150 KB)
+            Rejected (&gt;5 MB)
           </span>
         );
       case 'cancelled':
@@ -1406,7 +1417,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
           <span>Frictionless Corpus Ingestion</span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] leading-none font-mono font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200/90 uppercase tracking-wider shrink-0 whitespace-nowrap">
-            .ZIP ONLY • MAX 150 KB • BULK READY
+            .ZIP ONLY • r12.1-zip/1 • MAX 5 MB • BULK READY
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">
@@ -1501,7 +1512,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   Skipped (dup): {counts.skipped}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
-                  Rejected (&gt;150 KB): {counts.rejected}
+                  Rejected (&gt;5 MB): {counts.rejected}
                 </span>
                 {counts.cancelled > 0 && (
                   <span className="px-2.5 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-zinc-800 font-medium">

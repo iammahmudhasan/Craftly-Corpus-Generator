@@ -1,6 +1,7 @@
 import { inspectZipContentBytes } from './zipContentInspect';
+import { validateR12ArchiveBytes, type R12Summary } from './r12Validator';
 
-export const MAX_UPLOAD_ZIP_BYTES = 153600; // 150 KB
+export const MAX_UPLOAD_ZIP_BYTES = 5242880; // 5 MB
 
 export const ALLOWED_BUCKET_ZIP_MIMES = new Set([
   'application/zip',
@@ -73,18 +74,28 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
   v21BatchId: string | null;
   v21CaseIds: string[];
   v21CaseRawHashes: string[];
+  r12Defect?: string | null;
+  r12Summary?: R12Summary | null;
   readError: string | null;
 }> {
   try {
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    const [sha256, fingerprint] = await Promise.all([
+    const [sha256, fingerprint, r12Result] = await Promise.all([
       computeBytesSha256Hex(bytes).catch(() => null),
       inspectZipContentBytes(bytes).catch(() => ({
         contentSha256: null,
         v21BatchId: null,
         v21CaseIds: [] as string[],
         v21CaseRawHashes: [] as string[],
+      })),
+      validateR12ArchiveBytes(bytes).catch((err) => ({
+        valid: false,
+        defects: [err instanceof Error ? err.message : 'r12.1-zip/1 validation error'],
+        batchId: null,
+        caseIds: [] as string[],
+        caseRawHashes: [] as string[],
+        summary: null,
       })),
     ]);
     const normalizedType = normalizeZipMimeType(file.type);
@@ -99,9 +110,11 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
       file: memoryFile,
       sha256,
       contentSha256: fingerprint.contentSha256,
-      v21BatchId: fingerprint.v21BatchId,
-      v21CaseIds: fingerprint.v21CaseIds,
-      v21CaseRawHashes: fingerprint.v21CaseRawHashes,
+      v21BatchId: r12Result.batchId ?? fingerprint.v21BatchId,
+      v21CaseIds: r12Result.caseIds.length > 0 ? r12Result.caseIds : fingerprint.v21CaseIds,
+      v21CaseRawHashes: r12Result.caseRawHashes.length > 0 ? r12Result.caseRawHashes : fingerprint.v21CaseRawHashes,
+      r12Defect: r12Result.valid ? null : (r12Result.defects[0] || 'Invalid r12.1-zip/1 corpus archive'),
+      r12Summary: r12Result.summary,
       readError: null,
     };
   } catch (err) {
@@ -112,6 +125,8 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
       v21BatchId: null,
       v21CaseIds: [],
       v21CaseRawHashes: [],
+      r12Defect: null,
+      r12Summary: null,
       readError: err instanceof Error ? err.message : 'Unable to read file from device storage',
     };
   }
@@ -147,6 +162,8 @@ export interface IncomingHashCandidate<T = File> {
   v21BatchId?: string | null;
   v21CaseIds?: string[];
   v21CaseRawHashes?: string[];
+  validationError?: string | null;
+  r12Summary?: R12Summary | null;
   readError?: string | null;
 }
 
@@ -160,6 +177,8 @@ export interface ClassifiedQueueCandidate<T = File> {
   v21BatchId?: string | null;
   v21CaseIds?: string[];
   v21CaseRawHashes?: string[];
+  formatVersion?: string | null;
+  r12Summary?: R12Summary | null;
 }
 
 /**
@@ -193,7 +212,7 @@ export function classifyIncomingFilesByHash<T>(
         id: cand.id,
         file: cand.file,
         status: 'rejected_size',
-        reason: 'Exceeds 150 KB limit',
+        reason: 'Exceeds 5 MB limit',
       };
     }
 
@@ -203,6 +222,20 @@ export function classifyIncomingFilesByHash<T>(
         file: cand.file,
         status: 'failed',
         reason: `Could not read file (${cand.readError}). Save to Downloads and re-select.`,
+      };
+    }
+
+    if (cand.validationError) {
+      return {
+        id: cand.id,
+        file: cand.file,
+        status: 'failed',
+        reason: cand.validationError,
+        sha256: cand.sha256,
+        contentSha256: cand.contentSha256 ?? null,
+        v21BatchId: cand.v21BatchId ?? null,
+        v21CaseIds: cand.v21CaseIds ?? [],
+        v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
       };
     }
 
@@ -269,6 +302,8 @@ export function classifyIncomingFilesByHash<T>(
       v21BatchId: cand.v21BatchId ?? null,
       v21CaseIds: cand.v21CaseIds ?? [],
       v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
+      formatVersion: cand.r12Summary?.format_version ?? null,
+      r12Summary: cand.r12Summary ?? null,
     };
   });
 }

@@ -13,6 +13,11 @@ import {
   sha256Hex,
 } from './static_worker.ts';
 import {
+  isR12ArchiveBytes,
+  R12_FORMAT_VERSION,
+  screenR12Archive,
+} from './r12_worker.ts';
+import {
   clampPerItemBudgetMs,
   clampReconcileBudgetMs,
   clampReconcileLimit,
@@ -2368,7 +2373,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         bodyParams.reconcile !== false &&
         finalPath &&
         Number(targetRow.file_size_bytes || 0) > 0 &&
-        Number(targetRow.file_size_bytes || 0) <= 4 * 1024 * 1024;
+        Number(targetRow.file_size_bytes || 0) <= 6 * 1024 * 1024;
 
       if (shouldComputeSha || shouldBaselineIndex) {
         try {
@@ -2401,9 +2406,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
             }
             if (shouldBaselineIndex && fullMeta) {
               try {
-                const screened = await screenV21Archive(rawBytes, 4 * 1024 * 1024, {
-                  buildRepairedZip: false,
-                });
+                const isR12 = await isR12ArchiveBytes(rawBytes, 6 * 1024 * 1024);
+                const screened = isR12
+                  ? await screenR12Archive(rawBytes, 6 * 1024 * 1024)
+                  : await screenV21Archive(rawBytes, 6 * 1024 * 1024, {
+                      buildRepairedZip: false,
+                    });
                 await supabaseAdmin.rpc('commit_screened_corpus_batch', {
                   p_payload: {
                     batch_id: screened.batch_id,
@@ -2872,21 +2880,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       await fetch(`${staticWorkerUrl.replace(/\/+$/, '')}/health`).catch(() => null);
     }
 
-    // Screen archive deterministically
+    // Screen r12.1-zip/1 archive deterministically (legacy formats rejected)
     let screened;
     try {
-      screened = await screenV21Archive(rawBytes, maxUploadBytes);
+      screened = await screenR12Archive(rawBytes, maxUploadBytes);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Invalid V21 ZIP archive';
+      const reason = err instanceof Error ? err.message : `Invalid ${R12_FORMAT_VERSION} ZIP archive`;
       return jsonResponse(
         {
           code: 'invalid_archive',
           decision: 'REVIEW',
-          message: 'Archive could not be screened.',
+          message: `Archive failed ${R12_FORMAT_VERSION} validation.`,
           defects: [reason],
           source_sha256: sourceSha,
           training_authorized: false,
-          next_action: 'Correct the listed defect in the original V21 archive and submit a newly sealed revision.',
+          next_action: `Correct the listed defect and package strictly as ${R12_FORMAT_VERSION} (manifest.json + cases.jsonl + exhibits/ + programs/).`,
         },
         422
       );
@@ -3059,12 +3067,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const receiptBase = {
       code: 'screened_candidate',
       decision: 'PASS',
-      message: 'Passed static screening for candidate intake.',
+      format_version: R12_FORMAT_VERSION,
+      message: `Passed static screening for ${R12_FORMAT_VERSION} candidate intake.`,
       batch_id: screened.batch_id,
       source_sha256: screened.source_sha256,
       candidate_sha256: screened.candidate_sha256,
       case_count: screened.case_count,
       role_row_count: screened.role_row_count,
+      r12_summary: screened.summary,
       repairs: screened.events.filter((e) => e.level === 'repair'),
       novelty: {
         primary_cases_added: screened.cases.filter((c) => c.is_root).length,
@@ -3089,6 +3099,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         upload_batch_uuid: uploadBatchUuid,
         source_sha256: screened.source_sha256,
         candidate_sha256: screened.candidate_sha256,
+        content_sha256: screened.content_sha256,
+        case_raw_hashes: screened.case_raw_hashes,
         projection_hash: screened.projection_hash,
         mode: 'admit',
         uploaded_by: caller.userId,

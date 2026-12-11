@@ -5,6 +5,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
+import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
@@ -375,6 +376,10 @@ export const App: React.FC = () => {
                     currentUserName={displayName}
                     refreshTrigger={refreshKey}
                   />
+                </section>
+
+                <section aria-label="Next 5000 r12.1 Mix Progress">
+                  <R12MixCard refreshTrigger={refreshKey} />
                 </section>
 
                 {isAdmin && (

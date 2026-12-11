@@ -1,4 +1,5 @@
 import { computeZipContentSha256, readZipMembers, screenV21Archive, sha256Hex, type ScreenedArchive } from './static_worker.ts';
+import { isR12ArchiveBytes, screenR12Archive } from './r12_worker.ts';
 
 export const DEFAULT_RECONCILE_LIMIT = 1;
 export const MAX_RECONCILE_LIMIT = 5;
@@ -6,7 +7,7 @@ export const DEFAULT_RECONCILE_BUDGET_MS = 15_000;
 export const MAX_RECONCILE_BUDGET_MS = 30_000;
 export const DEFAULT_PER_ITEM_BUDGET_MS = 4_500;
 export const MAX_PER_ITEM_BUDGET_MS = 12_000;
-export const DEFAULT_MAX_RECONCILE_ITEM_BYTES = 4 << 20; // 4 MiB safety ceiling per reconcile item
+export const DEFAULT_MAX_RECONCILE_ITEM_BYTES = 6 << 20; // 6 MiB safety ceiling per reconcile item
 
 export interface ReconcileUploadRow {
   id: string;
@@ -186,7 +187,12 @@ export async function runBoundedReconcile(
       : DEFAULT_MAX_RECONCILE_ITEM_BYTES;
   const screenFn =
     options.screenFn ??
-    ((rawBytes: Uint8Array) => screenV21Archive(rawBytes, maxItemBytes, { buildRepairedZip: false }));
+    (async (rawBytes: Uint8Array) => {
+      if (await isR12ArchiveBytes(rawBytes, maxItemBytes)) {
+        return await screenR12Archive(rawBytes, maxItemBytes);
+      }
+      return await screenV21Archive(rawBytes, maxItemBytes, { buildRepairedZip: false });
+    });
   const decodedCursor = options.cursor ? decodeReconcileCursor(options.cursor) : null;
   const offset =
     !decodedCursor && typeof options.offset === 'number' && Number.isInteger(options.offset) && options.offset >= 0

@@ -1,0 +1,656 @@
+import {
+  IntakeError,
+  MAX_CRAFTLY_UPLOAD_BYTES,
+  computeZipContentSha256,
+  readZipMembers,
+  sha256Hex,
+  type ScreenedArchive,
+} from './static_worker.ts';
+
+export const R12_FORMAT_VERSION = 'r12.1-zip/1';
+
+export const R12_VALID_TASKS = new Set([
+  'research.web',
+  'documents.read',
+  'documents.create',
+  'tools.chain',
+  'code.write',
+  'code.debug',
+  'reasoning.math',
+  'output.structured',
+  'conversation.multiturn',
+  'discovery.search',
+  'safety.injection',
+  'abstain',
+]);
+
+export const R12_VALID_LANGUAGES = new Set(['en', 'bn', 'mixed']);
+export const R12_VALID_EXHIBIT_KINDS = new Set(['document', 'web_page', 'table', 'log']);
+export const R12_VALID_CHECK_TYPES = new Set([
+  'exact',
+  'number',
+  'json_schema',
+  'program_tests',
+  'citations',
+]);
+export const R12_VALID_ROLES = new Set(['system', 'user', 'assistant', 'tool']);
+const CITATION_REQUIRED_TASKS = new Set([
+  'research.web',
+  'documents.read',
+  'discovery.search',
+  'safety.injection',
+]);
+
+const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
+const CREATED_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+const PADDING_REGEX = /\badministrative\s+appendix\b/i;
+const SAFE_EMAIL_DOMAINS = new Set(['example.com', 'example.org', 'example.net', 'test.local', 'localhost']);
+const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
+const BD_MOBILE_REGEX = /(?:\+?88)?01[3-9]\d{8}\b/g;
+const NID_LABELED_REGEX = /\b(?:nid|national\s+id|জাতীয়\s*পরিচয়পত্র)\s*[:#-]?\s*\d{10,17}\b/i;
+const FENCE_CODE_REGEX = /```[\s\S]*?```|`[^`]*`/g;
+const URL_REGEX = /https?:\/\/[^\s"'<>]+/g;
+const ISO_DATE_REGEX = /\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b/g;
+
+export interface R12Summary {
+  format_version: 'r12.1-zip/1';
+  case_count: number;
+  tasks: Record<string, number>;
+  languages: Record<string, number>;
+  multiturn_10plus: number;
+  tools_chain_count: number;
+  tools_with_recovery: number;
+  noise_cases: number;
+  noise_late_correction: number;
+  program_test_cases: number;
+}
+
+export interface ScreenedR12Archive extends ScreenedArchive {
+  format_version: 'r12.1-zip/1';
+  content_sha256: string | null;
+  case_raw_hashes: string[];
+  summary: R12Summary;
+}
+
+function decodeStrictText(bytes: Uint8Array, label: string): string {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new IntakeError(`${label}: invalid UTF-8 encoding`);
+  }
+  if (text.startsWith('\uFEFF')) {
+    throw new IntakeError(`${label}: UTF-8 BOM is not allowed`);
+  }
+  if (text.includes('\r')) {
+    throw new IntakeError(`${label}: CRLF line endings found (use LF only)`);
+  }
+  if (typeof text.normalize === 'function' && text !== text.normalize('NFC')) {
+    throw new IntakeError(`${label}: text is not Unicode NFC normalized (Bangla য় ড় ঢ় must be NFC)`);
+  }
+  return text;
+}
+
+function isLikelyTextPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return (
+    lower.endsWith('.txt') ||
+    lower.endsWith('.md') ||
+    lower.endsWith('.json') ||
+    lower.endsWith('.jsonl') ||
+    lower.endsWith('.csv') ||
+    lower.endsWith('.tsv') ||
+    lower.endsWith('.html') ||
+    lower.endsWith('.htm') ||
+    lower.endsWith('.xml') ||
+    lower.endsWith('.py') ||
+    lower.endsWith('.js') ||
+    lower.endsWith('.ts') ||
+    lower.endsWith('.log') ||
+    lower.endsWith('.yaml') ||
+    lower.endsWith('.yml')
+  );
+}
+
+function assertNoPii(text: string, label: string): void {
+  for (const match of text.matchAll(EMAIL_REGEX)) {
+    const domain = String(match[1] || '').toLowerCase();
+    if (!SAFE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.example') && !domain.endsWith('.test')) {
+      throw new IntakeError(`${label}: possible personal email (${match[0]}) — remove real personal data`);
+    }
+  }
+  for (const match of text.matchAll(BD_MOBILE_REGEX)) {
+    const digits = match[0].replace(/^\+?88/, '');
+    if (!/^01[3-9]0{7,8}$/.test(digits) && digits !== '01700000000' && digits !== '01800000000') {
+      throw new IntakeError(`${label}: possible personal phone number (${match[0]}) — use anonymized placeholders`);
+    }
+  }
+  if (NID_LABELED_REGEX.test(text)) {
+    throw new IntakeError(`${label}: possible personal ID / NID number — remove real personal data`);
+  }
+}
+
+function assertNoPadding(text: string, label: string): void {
+  if (PADDING_REGEX.test(text)) {
+    throw new IntakeError(`${label}: contains forbidden "Administrative appendix" template padding`);
+  }
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l.length >= 80);
+  if (lines.length >= 6) {
+    const freq = new Map<string, number>();
+    for (const l of lines) {
+      const n = (freq.get(l) ?? 0) + 1;
+      if (n >= 6) {
+        throw new IntakeError(`${label}: repeated templated boilerplate lines detected`);
+      }
+      freq.set(l, n);
+    }
+  }
+}
+
+function assertConsistentDigits(proseSegments: string[], language: string, caseId: string): void {
+  if (language === 'mixed') return;
+  const prose = proseSegments
+    .join(' ')
+    .replace(FENCE_CODE_REGEX, ' ')
+    .replace(URL_REGEX, ' ')
+    .replace(ISO_DATE_REGEX, ' ');
+  if (/[\u09E6-\u09EF]/.test(prose) && /[0-9]/.test(prose)) {
+    throw new IntakeError(`Case ${caseId}: inconsistent numerals in prose (mixes Bangla and Western digits)`);
+  }
+}
+
+function validateSimpleJsonSchema(value: unknown, schema: Record<string, unknown>, path = '$'): string | null {
+  const expectedType = schema.type;
+  if (typeof expectedType === 'string') {
+    if (expectedType === 'object' && (typeof value !== 'object' || value === null || Array.isArray(value))) {
+      return `${path} expected object`;
+    }
+    if (expectedType === 'array' && !Array.isArray(value)) return `${path} expected array`;
+    if (expectedType === 'string' && typeof value !== 'string') return `${path} expected string`;
+    if (expectedType === 'number' && typeof value !== 'number') return `${path} expected number`;
+    if (expectedType === 'integer' && (typeof value !== 'number' || !Number.isInteger(value))) {
+      return `${path} expected integer`;
+    }
+    if (expectedType === 'boolean' && typeof value !== 'boolean') return `${path} expected boolean`;
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some((e) => JSON.stringify(e) === JSON.stringify(value))) {
+    return `${path} value not in enum`;
+  }
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const rec = value as Record<string, unknown>;
+    if (Array.isArray(schema.required)) {
+      for (const reqKey of schema.required) {
+        if (typeof reqKey === 'string' && !(reqKey in rec)) {
+          return `${path}.${reqKey} missing required field`;
+        }
+      }
+    }
+    if (schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)) {
+      const props = schema.properties as Record<string, Record<string, unknown>>;
+      for (const [k, propSchema] of Object.entries(props)) {
+        if (k in rec && propSchema && typeof propSchema === 'object') {
+          const err = validateSimpleJsonSchema(rec[k], propSchema, `${path}.${k}`);
+          if (err) return err;
+        }
+      }
+    }
+  }
+  if (Array.isArray(value) && schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items)) {
+    const itemSchema = schema.items as Record<string, unknown>;
+    for (let idx = 0; idx < value.length; idx++) {
+      const err = validateSimpleJsonSchema(value[idx], itemSchema, `${path}[${idx}]`);
+      if (err) return err;
+    }
+  }
+  return null;
+}
+
+function unwrapR12Members(rawMembers: Map<string, Uint8Array>): {
+  members: Map<string, Uint8Array>;
+  wrapperPrefix: string | null;
+} {
+  if (rawMembers.has('manifest.json') || rawMembers.has('MANIFEST.json')) {
+    return { members: rawMembers, wrapperPrefix: null };
+  }
+  const candidates = Array.from(rawMembers.keys()).filter((k) => k.endsWith('/manifest.json'));
+  if (candidates.length === 1) {
+    const prefix = candidates[0].slice(0, -'manifest.json'.length);
+    if (Array.from(rawMembers.keys()).every((k) => k.startsWith(prefix))) {
+      const unwrapped = new Map<string, Uint8Array>();
+      for (const [k, v] of rawMembers.entries()) {
+        unwrapped.set(k.slice(prefix.length), v);
+      }
+      return { members: unwrapped, wrapperPrefix: prefix.replace(/\/+$/, '') };
+    }
+  }
+  return { members: rawMembers, wrapperPrefix: null };
+}
+
+export async function isR12ArchiveBytes(rawBytes: Uint8Array, maxBytes = MAX_CRAFTLY_UPLOAD_BYTES): Promise<boolean> {
+  try {
+    const { members } = await readZipMembers(rawBytes, maxBytes, { requireV21Roots: false });
+    const unwrapped = unwrapR12Members(members);
+    return unwrapped.members.has('manifest.json') || unwrapped.members.has('cases.jsonl');
+  } catch {
+    return false;
+  }
+}
+
+export async function screenR12Archive(
+  rawBytes: Uint8Array,
+  maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES
+): Promise<ScreenedR12Archive> {
+  const { members: rawMembers, events } = await readZipMembers(rawBytes, maxUploadBytes, {
+    requireV21Roots: false,
+  });
+  const { members, wrapperPrefix } = unwrapR12Members(rawMembers);
+
+  if (members.has('MANIFEST.json') && !members.has('manifest.json')) {
+    throw new IntakeError('Legacy V21 format (MANIFEST.json) is no longer accepted — use r12.1-zip/1 (manifest.json + cases.jsonl)');
+  }
+  if (!members.has('manifest.json')) {
+    throw new IntakeError('Missing required root file: manifest.json (r12.1-zip/1 format required)');
+  }
+  if (!members.has('cases.jsonl')) {
+    throw new IntakeError('Missing required root file: cases.jsonl');
+  }
+
+  const manifestText = decodeStrictText(members.get('manifest.json')!, 'manifest.json');
+  let manifest: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(manifestText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('not object');
+    }
+    manifest = parsed as Record<string, unknown>;
+  } catch {
+    throw new IntakeError('manifest.json is not valid JSON');
+  }
+
+  if (manifest.format_version !== R12_FORMAT_VERSION) {
+    throw new IntakeError(`Unsupported format_version "${String(manifest.format_version ?? '')}" — expected "${R12_FORMAT_VERSION}"`);
+  }
+
+  const batchId = typeof manifest.batch_id === 'string' ? manifest.batch_id.trim() : '';
+  if (!SAFE_ID_REGEX.test(batchId)) {
+    throw new IntakeError('manifest.json: invalid or missing batch_id');
+  }
+  if (wrapperPrefix && wrapperPrefix !== batchId) {
+    throw new IntakeError(`ZIP outer folder "${wrapperPrefix}" must match manifest.batch_id "${batchId}"`);
+  }
+
+  const created = typeof manifest.created === 'string' ? manifest.created.trim() : '';
+  if (!CREATED_DATE_REGEX.test(created)) {
+    throw new IntakeError('manifest.json: invalid or missing created date');
+  }
+  if (!Array.isArray(manifest.authors) || manifest.authors.length === 0 || manifest.authors.some((a) => typeof a !== 'string' || !a.trim())) {
+    throw new IntakeError('manifest.json: authors must be a non-empty array of pseudonym strings');
+  }
+  if (
+    !Array.isArray(manifest.tools_used) ||
+    manifest.tools_used.some(
+      (t) =>
+        !t ||
+        typeof t !== 'object' ||
+        typeof (t as Record<string, unknown>).name !== 'string' ||
+        !(t as Record<string, unknown>).name ||
+        typeof (t as Record<string, unknown>).purpose !== 'string' ||
+        !(t as Record<string, unknown>).purpose
+    )
+  ) {
+    throw new IntakeError('manifest.json: tools_used items must have {name, purpose} strings');
+  }
+  if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
+    throw new IntakeError('manifest.json: missing licence string');
+  }
+  const caseCount = manifest.case_count;
+  if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < 1) {
+    throw new IntakeError('manifest.json: case_count must be a positive integer');
+  }
+
+  const rawHashMap =
+    manifest.sha256 && typeof manifest.sha256 === 'object' && !Array.isArray(manifest.sha256)
+      ? (manifest.sha256 as Record<string, unknown>)
+      : manifest.file_sha256 && typeof manifest.file_sha256 === 'object' && !Array.isArray(manifest.file_sha256)
+        ? (manifest.file_sha256 as Record<string, unknown>)
+        : null;
+  if (!rawHashMap) {
+    throw new IntakeError('manifest.json: missing sha256 object mapping archive files to digests');
+  }
+
+  for (const [entryPath, data] of members.entries()) {
+    if (entryPath === 'manifest.json') continue;
+    const expectedHash = rawHashMap[entryPath];
+    if (typeof expectedHash !== 'string' || !SHA256_HEX_REGEX.test(expectedHash.toLowerCase())) {
+      throw new IntakeError(`manifest.json: missing or invalid sha256 entry for ${entryPath}`);
+    }
+    const actualHash = await sha256Hex(data);
+    if (actualHash !== expectedHash.toLowerCase()) {
+      throw new IntakeError(`manifest.json: sha256 mismatch for ${entryPath}`);
+    }
+  }
+  for (const listedPath of Object.keys(rawHashMap)) {
+    if (listedPath !== 'manifest.json' && !members.has(listedPath)) {
+      throw new IntakeError(`manifest.json: lists sha256 for missing file ${listedPath}`);
+    }
+  }
+
+  const casesText = decodeStrictText(members.get('cases.jsonl')!, 'cases.jsonl');
+  const caseLines = casesText.split('\n').filter((l) => l.trim().length > 0);
+  if (caseLines.length !== caseCount) {
+    throw new IntakeError(`manifest.json: case_count (${caseCount}) does not match cases.jsonl lines (${caseLines.length})`);
+  }
+
+  const parsedCases: Record<string, unknown>[] = [];
+  const caseIdSet = new Set<string>();
+  for (let i = 0; i < caseLines.length; i++) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(caseLines[i]);
+    } catch {
+      throw new IntakeError(`cases.jsonl line ${i + 1}: invalid JSON`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new IntakeError(`cases.jsonl line ${i + 1}: must be a JSON object`);
+    }
+    const c = parsed as Record<string, unknown>;
+    const cid = typeof c.case_id === 'string' ? c.case_id.trim() : '';
+    if (!SAFE_ID_REGEX.test(cid)) {
+      throw new IntakeError(`cases.jsonl line ${i + 1}: invalid or missing case_id`);
+    }
+    if (caseIdSet.has(cid)) {
+      throw new IntakeError(`cases.jsonl: duplicate case_id "${cid}"`);
+    }
+    caseIdSet.add(cid);
+    parsedCases.push(c);
+  }
+
+  for (const entryPath of members.keys()) {
+    if (entryPath === 'manifest.json' || entryPath === 'cases.jsonl') continue;
+    const parts = entryPath.split('/');
+    if (parts.length < 3 || (parts[0] !== 'exhibits' && parts[0] !== 'programs') || !caseIdSet.has(parts[1])) {
+      throw new IntakeError(`Unexpected file outside r12.1-zip/1 layout: ${entryPath}`);
+    }
+    if (isLikelyTextPath(entryPath)) {
+      const txt = decodeStrictText(members.get(entryPath)!, entryPath);
+      if (parts[0] === 'exhibits') {
+        assertNoPadding(txt, entryPath);
+        assertNoPii(txt, entryPath);
+      }
+    }
+  }
+
+  const tasks: Record<string, number> = {};
+  const languages: Record<string, number> = {};
+  let multiturn10Plus = 0;
+  let toolsChainCount = 0;
+  let toolsWithRecovery = 0;
+  let noiseCases = 0;
+  let noiseLateCorrection = 0;
+  let programTestCases = 0;
+  const caseRawHashes: string[] = [];
+  const projections: ScreenedArchive['cases'] = [];
+
+  for (const c of parsedCases) {
+    const cid = String(c.case_id).trim();
+    const task = typeof c.task === 'string' ? c.task.trim() : '';
+    if (!R12_VALID_TASKS.has(task)) throw new IntakeError(`Case ${cid}: invalid task "${task}"`);
+    tasks[task] = (tasks[task] ?? 0) + 1;
+
+    const language = typeof c.language === 'string' ? c.language.trim() : '';
+    if (!R12_VALID_LANGUAGES.has(language)) throw new IntakeError(`Case ${cid}: invalid language`);
+    languages[language] = (languages[language] ?? 0) + 1;
+
+    const difficulty = c.difficulty;
+    if (typeof difficulty !== 'number' || !Number.isInteger(difficulty) || difficulty < 1 || difficulty > 5) {
+      throw new IntakeError(`Case ${cid}: difficulty must be integer 1-5`);
+    }
+    if (c.variant_of !== null && c.variant_of !== undefined) {
+      if (typeof c.variant_of !== 'string' || !SAFE_ID_REGEX.test(c.variant_of.trim()) || c.variant_of.trim() === cid) {
+        throw new IntakeError(`Case ${cid}: variant_of must be null or another valid case_id`);
+      }
+    }
+
+    if (!Array.isArray(c.messages) || c.messages.length === 0) {
+      throw new IntakeError(`Case ${cid}: messages must be non-empty array`);
+    }
+
+    const proseSegments: string[] = [];
+    let hasToolCall = false;
+    let hasToolFailureMsg = false;
+
+    for (let mi = 0; mi < c.messages.length; mi++) {
+      const m = c.messages[mi] as Record<string, unknown>;
+      if (!m || typeof m !== 'object' || !R12_VALID_ROLES.has(String(m.role || ''))) {
+        throw new IntakeError(`Case ${cid}: invalid message role at ${mi}`);
+      }
+      if (typeof m.content !== 'string' && !(m.role === 'assistant' && Array.isArray(m.tool_calls))) {
+        throw new IntakeError(`Case ${cid}: message ${mi} missing content string`);
+      }
+      if (typeof m.content === 'string') {
+        assertNoPii(m.content, `Case ${cid} message[${mi}]`);
+        if (m.role === 'user' || m.role === 'assistant') proseSegments.push(m.content);
+        if (m.role === 'tool' && /(error|failed|exception|timeout|retry|not found|unavailable)/i.test(m.content)) {
+          hasToolFailureMsg = true;
+        }
+      }
+      if (m.tool_calls !== undefined) {
+        if (!Array.isArray(m.tool_calls)) throw new IntakeError(`Case ${cid}: tool_calls must be array`);
+        for (const tc of m.tool_calls as Record<string, unknown>[]) {
+          if (!tc || typeof tc !== 'object' || typeof tc.id !== 'string' || typeof tc.name !== 'string') {
+            throw new IntakeError(`Case ${cid}: invalid tool_call entry in message ${mi}`);
+          }
+          hasToolCall = true;
+        }
+      }
+      if (m.role === 'tool' && (typeof m.tool_call_id !== 'string' || !m.tool_call_id.trim())) {
+        throw new IntakeError(`Case ${cid}: tool message ${mi} missing tool_call_id`);
+      }
+    }
+
+    const convTurns = c.messages.filter(
+      (m) => (m as Record<string, unknown>).role === 'user' || (m as Record<string, unknown>).role === 'assistant'
+    ).length;
+    if (task === 'conversation.multiturn' && convTurns >= 10) multiturn10Plus += 1;
+    if (task === 'tools.chain') {
+      if (!hasToolCall) throw new IntakeError(`Case ${cid}: tools.chain must include tool_calls`);
+      toolsChainCount += 1;
+      if (hasToolFailureMsg) toolsWithRecovery += 1;
+    }
+
+    if (!Array.isArray(c.exhibits)) throw new IntakeError(`Case ${cid}: exhibits must be an array`);
+    const exhibitTexts = new Map<string, string>();
+    const exhibitHashes: string[] = [];
+
+    for (const exRaw of c.exhibits) {
+      if (!exRaw || typeof exRaw !== 'object') throw new IntakeError(`Case ${cid}: invalid exhibit`);
+      const ex = exRaw as Record<string, unknown>;
+      const exId = typeof ex.exhibit_id === 'string' ? ex.exhibit_id.trim() : '';
+      const kind = typeof ex.kind === 'string' ? ex.kind.trim() : '';
+      const exPath = typeof ex.path === 'string' ? ex.path.trim() : '';
+      if (!SAFE_ID_REGEX.test(exId)) throw new IntakeError(`Case ${cid}: invalid exhibit_id`);
+      if (exhibitTexts.has(exId)) throw new IntakeError(`Case ${cid}: duplicate exhibit_id "${exId}"`);
+      if (!R12_VALID_EXHIBIT_KINDS.has(kind)) throw new IntakeError(`Case ${cid}: invalid exhibit kind "${kind}"`);
+      if (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath)) {
+        throw new IntakeError(`Case ${cid}: exhibit missing at ${exPath}`);
+      }
+      if (typeof ex.first_visible_turn !== 'number' || !Number.isInteger(ex.first_visible_turn) || ex.first_visible_turn < 1) {
+        throw new IntakeError(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn >= 1`);
+      }
+      if (ex.source_url && (typeof ex.licence !== 'string' || !ex.licence.trim())) {
+        throw new IntakeError(`Case ${cid}: exhibit "${exId}" has source_url without licence`);
+      }
+      const exBytes = members.get(exPath)!;
+      exhibitHashes.push(await sha256Hex(exBytes));
+      try {
+        exhibitTexts.set(exId, new TextDecoder('utf-8', { fatal: true }).decode(exBytes));
+      } catch {
+        exhibitTexts.set(exId, '');
+      }
+    }
+
+    if (c.answer === undefined || c.answer === null) throw new IntakeError(`Case ${cid}: missing answer`);
+    if (typeof c.answer === 'string') proseSegments.push(c.answer);
+    assertConsistentDigits(proseSegments, language, cid);
+
+    if (!c.check || typeof c.check !== 'object' || Array.isArray(c.check)) {
+      throw new IntakeError(`Case ${cid}: missing check object`);
+    }
+    const chk = c.check as Record<string, unknown>;
+    const chkType = typeof chk.type === 'string' ? chk.type.trim() : '';
+    if (!R12_VALID_CHECK_TYPES.has(chkType)) throw new IntakeError(`Case ${cid}: invalid check.type "${chkType}"`);
+
+    if (chkType === 'program_tests') {
+      const hasProg = Array.from(members.keys()).some((p) => p.startsWith(`programs/${cid}/`));
+      if (!hasProg) throw new IntakeError(`Case ${cid}: program_tests requires files under programs/${cid}/`);
+      programTestCases += 1;
+    } else if (chkType === 'json_schema') {
+      let parsedAns: unknown = c.answer;
+      if (typeof parsedAns === 'string') {
+        try {
+          parsedAns = JSON.parse(parsedAns);
+        } catch {
+          throw new IntakeError(`Case ${cid}: json_schema requires JSON-valid answer`);
+        }
+      }
+      if (chk.schema && typeof chk.schema === 'object' && !Array.isArray(chk.schema)) {
+        const schemaErr = validateSimpleJsonSchema(parsedAns, chk.schema as Record<string, unknown>);
+        if (schemaErr) throw new IntakeError(`Case ${cid}: answer failed check.schema (${schemaErr})`);
+      }
+    } else if (chkType === 'number') {
+      const ansNum = typeof c.answer === 'number' ? c.answer : Number(String(c.answer).trim());
+      if (!Number.isFinite(ansNum)) throw new IntakeError(`Case ${cid}: check.type="number" requires numeric answer`);
+      if (typeof chk.expected === 'number') {
+        const tol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
+        if (Math.abs(ansNum - chk.expected) > tol) {
+          throw new IntakeError(`Case ${cid}: numeric answer (${ansNum}) != check.expected (${chk.expected})`);
+        }
+      }
+    } else if (chkType === 'exact' && chk.expected !== undefined) {
+      if (JSON.stringify(c.answer) !== JSON.stringify(chk.expected)) {
+        throw new IntakeError(`Case ${cid}: answer does not match check.expected`);
+      }
+    }
+
+    if (!Array.isArray(c.citations)) throw new IntakeError(`Case ${cid}: citations must be an array`);
+    if (CITATION_REQUIRED_TASKS.has(task) && c.citations.length === 0) {
+      throw new IntakeError(`Case ${cid}: task "${task}" requires at least one verbatim citation`);
+    }
+    for (let ci = 0; ci < c.citations.length; ci++) {
+      const cit = c.citations[ci] as Record<string, unknown>;
+      if (!cit || typeof cit !== 'object') throw new IntakeError(`Case ${cid}: invalid citation ${ci}`);
+      const exId = typeof cit.exhibit_id === 'string' ? cit.exhibit_id.trim() : '';
+      const quote = typeof cit.quote === 'string' ? cit.quote : '';
+      const claim = typeof cit.claim === 'string' ? cit.claim.trim() : '';
+      if (!claim || !quote) throw new IntakeError(`Case ${cid}: citation ${ci} missing claim or quote`);
+      const exTxt = exhibitTexts.get(exId);
+      if (exTxt === undefined) throw new IntakeError(`Case ${cid}: citation ${ci} unknown exhibit_id "${exId}"`);
+      if (!exTxt.includes(quote)) {
+        throw new IntakeError(`Case ${cid}: citation ${ci} quote not found verbatim in exhibit "${exId}"`);
+      }
+    }
+
+    if (c.noise !== undefined) {
+      if (!Array.isArray(c.noise)) throw new IntakeError(`Case ${cid}: noise must be an array`);
+      if (c.noise.length > 0) {
+        noiseCases += 1;
+        let hasRel = false;
+        for (let ni = 0; ni < c.noise.length; ni++) {
+          const nItem = c.noise[ni] as Record<string, unknown>;
+          if (!nItem || typeof nItem !== 'object' || typeof nItem.relevant !== 'boolean') {
+            throw new IntakeError(`Case ${cid}: noise[${ni}] must include boolean relevant`);
+          }
+          const nExId = typeof nItem.exhibit_id === 'string' ? nItem.exhibit_id.trim() : '';
+          const nQuote = typeof nItem.quote === 'string' ? nItem.quote : '';
+          const exTxt = exhibitTexts.get(nExId);
+          if (exTxt === undefined || !nQuote || !exTxt.includes(nQuote)) {
+            throw new IntakeError(`Case ${cid}: noise[${ni}] quote not found in exhibit "${nExId}"`);
+          }
+          if (nItem.relevant) hasRel = true;
+        }
+        if (hasRel) noiseLateCorrection += 1;
+      }
+    }
+
+    exhibitHashes.sort();
+    const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) => [
+      m.role,
+      m.content ?? '',
+      m.tool_calls ?? null,
+    ]);
+    const rawSha = await sha256Hex(JSON.stringify([task, visiblePayload, exhibitHashes, c.answer]));
+    caseRawHashes.push(rawSha);
+
+    const rootCid = typeof c.variant_of === 'string' && c.variant_of.trim() ? c.variant_of.trim() : cid;
+    projections.push({
+      cid,
+      root_cid: rootCid,
+      is_root: rootCid === cid,
+      variant_relation: rootCid === cid ? 'primary' : 'equivalent_request',
+      track: 'r12.1',
+      language,
+      difficulty: `d${difficulty}`,
+      family: task,
+      domain: task.split('.')[0] || 'general',
+      keywords: [task],
+      novelty_signals: {
+        check_type: chkType,
+        has_tools: hasToolCall,
+        has_failure_recovery: hasToolFailureMsg,
+        citation_count: c.citations.length,
+      },
+      raw_sha256: rawSha,
+      norm_sha256: rawSha,
+      view_json: {
+        user: [],
+        sources: [],
+        work: [],
+        history: [],
+        mechanism: [],
+        user_words: proseSegments.join(' ').length,
+        source_words: exhibitHashes.length,
+        work_words: convTurns,
+        exhibit_count: exhibitHashes.length,
+        source_bytes: exhibitHashes,
+      },
+      keys: [task, language],
+    });
+  }
+
+  const [sourceSha, contentSha] = await Promise.all([
+    sha256Hex(rawBytes),
+    computeZipContentSha256(rawBytes, maxUploadBytes).catch(() => null),
+  ]);
+  const projectionHash = await sha256Hex(
+    JSON.stringify({ format: R12_FORMAT_VERSION, cases: projections.map((p) => [p.cid, p.raw_sha256]) })
+  );
+
+  return {
+    format_version: R12_FORMAT_VERSION,
+    batch_id: batchId,
+    source_sha256: sourceSha,
+    candidate_sha256: sourceSha,
+    repaired_bytes: rawBytes,
+    projection_hash: projectionHash,
+    case_count: projections.length,
+    role_row_count: 0,
+    cases: projections,
+    role_pairs: [],
+    events,
+    content_sha256: contentSha,
+    case_raw_hashes: Array.from(new Set(caseRawHashes)),
+    summary: {
+      format_version: R12_FORMAT_VERSION,
+      case_count: parsedCases.length,
+      tasks,
+      languages,
+      multiturn_10plus: multiturn10Plus,
+      tools_chain_count: toolsChainCount,
+      tools_with_recovery: toolsWithRecovery,
+      noise_cases: noiseCases,
+      noise_late_correction: noiseLateCorrection,
+      program_test_cases: programTestCases,
+    },
+  };
+}
