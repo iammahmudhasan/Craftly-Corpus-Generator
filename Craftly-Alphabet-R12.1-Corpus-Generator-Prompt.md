@@ -2,7 +2,7 @@
 
 **Format Version:** `r12.1-zip/1`  
 **Batch Target:** Next ~5,000 zips (`10–100` cases per zip)  
-**Deliverable:** One verified `<batch_id>.zip` (max **5 MB** for web/API upload; up to **200 MB** when validated locally with `static-suite/r12_validator.py`)
+**Deliverable:** One verified **`corpus.zip`** — **always name the ZIP file literally `corpus.zip`** (never a long filename like `b20261211-bn-mix-001.zip`), max **5 MB** for web/API upload (up to **200 MB** when validated locally with `static-suite/r12_validator.py`).
 
 ---
 
@@ -44,15 +44,15 @@ Aim for this category distribution across batches:
 Do **NOT** use the deprecated V21/V22 files (`MANIFEST.json`, `CASES.jsonl`, `ROLE-CANDIDATES.jsonl`, `coverage.json`). Every new archive uses **only** this exact layout:
 
 ```text
-<batch_id>.zip
+corpus.zip
   manifest.json
   cases.jsonl               (10 to 100 cases, 1 valid JSON object per line)
   exhibits/<case_id>/...    (documents, saved web pages, tables, logs)
   programs/<case_id>/...    (Python 3 stdlib programs, checkers, and unit tests)
 ```
 
-- Zero stray files anywhere else in the ZIP.
-- Either place `manifest.json` at ZIP root, or wrap everything inside one top folder named identically to `manifest.batch_id` (`<batch_id>/manifest.json`).
+- Always save and deliver the ZIP archive named literally **`corpus.zip`** (short filename, never `<batch_id>.zip` or `b20261211-...zip`), while still giving `"batch_id"` inside `manifest.json` a unique ID per archive.
+- Place `manifest.json`, `cases.jsonl`, `exhibits/`, and `programs/` **directly at the ZIP root** (do not put them inside an outer folder), with zero stray files.
 - **Case count per ZIP:** Strictly **10 to 100 cases** (`manifest.case_count` must equal exact non-empty lines in `cases.jsonl`).
 - **Max size:** **≤ 5 MB (5,242,880 bytes)** for web/dashboard & API upload (up to **200 MB** when validated offline via `static-suite/r12_validator.py`).
 
@@ -159,23 +159,24 @@ Each line is one JSON object with these required fields:
 
 Before uploading any `.zip` to Craftly Corpus Generator:
 
-1. Generate a **fresh unique `batch_id`** per ZIP (`secrets.token_hex(4)`) and matching `case_id` prefixes — never copy `"b20261211-bn-mix-001"`.
+1. Generate a **fresh unique `batch_id`** inside `manifest.json` (`secrets.token_hex(4)`) and matching `case_id` prefixes — never reuse `"b20261211-bn-mix-001"` — while keeping the output filename **`corpus.zip`**.
 2. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
-3. Compute exact SHA-256 hex digests for every file inside `<batch_id>.zip` (excluding `manifest.json`) and write them into `manifest.json -> sha256`.
+3. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
 4. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 
 ```python
 import datetime, hashlib, secrets, unicodedata
 
 batch_tag = secrets.token_hex(4)
-batch_id = f"r12-{datetime.date.today():%Y%m%d}-{batch_tag}"  # Unique per ZIP!
+batch_id = f"r12-{datetime.date.today():%Y%m%d}-{batch_tag}"  # Unique inside manifest.json!
+out_zip_name = "corpus.zip"  # Always deliver as corpus.zip (not long batch_id filename)
 # Example helper to normalize all text files before hashing & zipping:
 def norm_utf8(text: str) -> bytes:
     return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
 ```
 
 ```bash
-python3 static-suite/r12_validator.py path/to/<batch_id>.zip
+python3 static-suite/r12_validator.py path/to/corpus.zip
 ```
 
-Only upload archives that print `[PASS]` and are **≤ 5 MB** (for web upload).
+Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** (for web upload).
