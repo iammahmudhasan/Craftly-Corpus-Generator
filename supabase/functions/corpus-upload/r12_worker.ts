@@ -87,6 +87,11 @@ export interface R12Summary {
   reasoned_tool_turns?: number;
   tool_reasoning_cases?: number;
   repo_grounded_cases?: number;
+  frontier_32k_cases?: number;
+  multi_exhibit_cases?: number;
+  max_exhibit_chars?: number;
+  multi_file_repo_cases?: number;
+  max_repo_files?: number;
 }
 
 export interface ScreenedR12Archive extends ScreenedArchive {
@@ -705,6 +710,11 @@ export async function screenR12Archive(
   let longDocCases = 0;
   let repoAgentCases = 0;
   let repoGroundedCases = 0;
+  let frontier32kCases = 0;
+  let multiExhibitCases = 0;
+  let maxExhibitChars = 0;
+  let multiFileRepoCases = 0;
+  let maxRepoFiles = 0;
   let totalToolTurns = 0;
   let reasonedToolTurns = 0;
   let toolReasoningCases = 0;
@@ -924,6 +934,23 @@ export async function screenR12Archive(
       }
     }
     if (hasLongDocExhibit) longDocCases += 1;
+    let caseExhibitChars = 0;
+    let caseMaxPages = 0;
+    for (const exText of exhibitTexts.values()) {
+      caseExhibitChars += exText.length;
+      const pgCnt = exText.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0;
+      if (pgCnt > caseMaxPages) caseMaxPages = pgCnt;
+    }
+    if (caseExhibitChars > maxExhibitChars) maxExhibitChars = caseExhibitChars;
+    if (caseExhibitChars >= 90_000 || caseMaxPages >= 100) frontier32kCases += 1;
+    if (c.exhibits.length >= 3) multiExhibitCases += 1;
+    let caseProgFiles = 0;
+    const progPrefixCount = `programs/${cid}/`;
+    for (const k of members.keys()) {
+      if (k.startsWith(progPrefixCount)) caseProgFiles += 1;
+    }
+    if (caseProgFiles > maxRepoFiles) maxRepoFiles = caseProgFiles;
+    if (caseProgFiles >= 15) multiFileRepoCases += 1;
 
     for (const { id: tcId, content: tContent } of toolResults) {
       const tc = toolCallsById.get(tcId);
@@ -1229,6 +1256,11 @@ export async function screenR12Archive(
       long_doc_cases: longDocCases,
       repo_agent_cases: repoAgentCases,
       repo_grounded_cases: repoGroundedCases,
+      frontier_32k_cases: frontier32kCases,
+      multi_exhibit_cases: multiExhibitCases,
+      max_exhibit_chars: maxExhibitChars,
+      multi_file_repo_cases: multiFileRepoCases,
+      max_repo_files: maxRepoFiles,
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,

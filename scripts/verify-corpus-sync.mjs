@@ -6489,6 +6489,85 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(phantomFileZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(phantomFileZip, 5_242_880));
 
+    // Frontier 32K+ long-context (>=90K chars / 100+ pages) and >=15-file repo telemetry parity
+    const bigPages = Array.from({ length: 120 }, (_, p) =>
+      `[Page ${p + 1}] Station Telemetry Sheet ${p + 1}\n` +
+      Array.from({ length: 16 }, (__, r) => `Record L-${p + 1}-${r + 1}: sensor_reading=${(p * 17 + r * 31) % 900} kPa status=OK`).join('\n')
+    ).join('\n\n') + '\n';
+    assert.equal(bigPages.length >= 90000, true);
+    const frontierZip = (() => {
+      const fCases = Array.from({ length: 10 }, (_, idx) => {
+        if (idx === 0) {
+          return {
+            case_id: 'f32-1',
+            variant_of: null,
+            task: 'documents.read',
+            language: 'en',
+            difficulty: 4,
+            messages: [
+              { role: 'user', content: 'Check Page 105 record L-105-1 status across all 3 exhibits.' },
+              { role: 'assistant', content: 'Verified Record L-105-1 status=OK [e1][e2][e3].' },
+            ],
+            exhibits: [
+              { exhibit_id: 'e1', kind: 'document', path: 'exhibits/f32-1/big.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+              { exhibit_id: 'e2', kind: 'document', path: 'exhibits/f32-1/note2.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+              { exhibit_id: 'e3', kind: 'document', path: 'exhibits/f32-1/note3.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+            ],
+            answer: 'OK',
+            check: { type: 'citations', required: ['e1', 'e2', 'e3'], contains: ['OK'] },
+            citations: [
+              { claim: 'Page 105 status OK', exhibit_id: 'e1', quote: 'Record L-105-1:' },
+              { claim: 'Note 2 corroborates', exhibit_id: 'e2', quote: 'Corroborating note two.' },
+              { claim: 'Note 3 corroborates', exhibit_id: 'e3', quote: 'Corroborating note three.' },
+            ],
+          };
+        }
+        return {
+          case_id: `f32-${idx + 1}`,
+          variant_of: null,
+          task: 'code.write',
+          language: 'en',
+          difficulty: 2,
+          messages: [{ role: 'user', content: `Task ${idx + 1}` }, { role: 'assistant', content: 'Done.' }],
+          exhibits: [],
+          answer: 'Done',
+          check: { type: 'exact', value: 'Done' },
+          citations: [],
+        };
+      });
+      const files = new Map([
+        ['cases.jsonl', fCases.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['exhibits/f32-1/big.txt', bigPages],
+        ['exhibits/f32-1/note2.txt', 'Corroborating note two.\n'],
+        ['exhibits/f32-1/note3.txt', 'Corroborating note three.\n'],
+      ]);
+      for (let m = 1; m <= 16; m++) {
+        files.set(`programs/f32-2/m_${m}.py`, `VAL_${m} = ${m}\n`);
+      }
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-frontier-32k',
+        created: '2026-12-12',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    })();
+    const clientF32 = await r12ClientMod.validateR12ArchiveBytes(frontierZip);
+    assert.equal(clientF32.valid, true, `Expected frontier 32K ok, got: ${clientF32.defects.join('; ')}`);
+    assert.equal(clientF32.summary.frontier_32k_cases, 1);
+    assert.equal(clientF32.summary.multi_exhibit_cases, 1);
+    assert.equal(clientF32.summary.multi_file_repo_cases, 1);
+    assert.equal(clientF32.summary.max_repo_files, 16);
+    const edgeF32 = await r12WorkerMod.screenR12Archive(frontierZip, 5_242_880);
+    assert.equal(edgeF32.summary.frontier_32k_cases, 1);
+    assert.equal(edgeF32.summary.multi_file_repo_cases, 1);
+
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 
     // Ensure Retry Failed cannot bypass validation when r12Summary is absent

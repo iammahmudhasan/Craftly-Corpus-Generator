@@ -112,7 +112,8 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
-| **Long Documents (`60–200` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~35% of batches), author **1–2 multi-chapter exhibits hitting `long_doc_page_target` (`60–80`, `100–140`, or `150–200` pages; `[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!)** paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` (still staying `≤ 5 MB` compressed) |
+| **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 full-scale bundles reaching `90,000–250,000+` UTF-8 chars (`100–280` distinct `[Page N]` sections + `3–5` multi-exhibit distractors/errata)** using `build_multipage_dossier()` (`static-suite/r12_long_context.py`) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
+| **Multi-File Code Repos (`18–45` files)** | When `choose_r12_focus()["repo_scale_mode"] == "multi_module_20plus_files"` (~`50%` of batches), populate `18–45` realistic modules, configs, and test suites inside `RepoSandbox` (e.g., via `scaffold_distractor_repo_files()` in `static-suite/r12_long_context.py`) so `repo.search` & `file.read` operate across real noisy workspaces rather than 3-file toys. |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
@@ -123,8 +124,9 @@ def choose_r12_focus():
     import datetime, random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.35 else "standard_20_case_mix"
-    long_doc_page_target = rng.choice(["60-80", "100-140", "150-200"]) if batch_mode == "long_doc_50plus_pages" else None
+    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.45 else "standard_20_case_mix"
+    long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
+    repo_scale_mode = "multi_module_20plus_files" if rng.random() < 0.50 else "focused_4plus_files"
     doc_create_format = rng.choice([".docx", ".xlsx", ".pdf", ".docx", ".xlsx", ".pdf", ".csv"])
     multiturn_safety_abstain = rng.choice(["safety_injection_multiturn", "abstain_multiturn", "both_multiturn"])
     paraphrase_variant_plan = "include_1_variant_of" if rng.random() < 0.50 else "all_primary_null"
@@ -285,6 +287,7 @@ def choose_r12_focus():
         "case_prefix": f"r{tag[:5]}",
         "batch_mode": batch_mode,
         "long_doc_page_target": long_doc_page_target,
+        "repo_scale_mode": repo_scale_mode,
         "doc_create_format": doc_create_format,
         "multiturn_safety_abstain": multiturn_safety_abstain,
         "paraphrase_variant_plan": paraphrase_variant_plan,

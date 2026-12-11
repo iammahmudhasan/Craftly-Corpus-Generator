@@ -741,6 +741,11 @@ def validate_r12_zip_bytes(
         long_doc_cases = 0
         repo_agent_cases = 0
         repo_grounded_cases = 0
+        frontier_32k_cases = 0
+        multi_exhibit_cases = 0
+        max_exhibit_chars = 0
+        multi_file_repo_cases = 0
+        max_repo_files = 0
         total_tool_turns = 0
         reasoned_tool_turns = 0
         tool_reasoning_cases = 0
@@ -936,6 +941,19 @@ def validate_r12_zip_bytes(
                         exhibit_texts[ex_id] = ""
             if has_long_doc:
                 long_doc_cases += 1
+            case_ex_chars = sum(len(v) for v in exhibit_texts.values())
+            case_max_pages = max((len(re.findall(r"(?:\[Page\s+\d+\]|^===\s*Page\s+\d+)", v, re.I | re.M)) for v in exhibit_texts.values()), default=0)
+            if case_ex_chars > max_exhibit_chars:
+                max_exhibit_chars = case_ex_chars
+            if case_ex_chars >= 90_000 or case_max_pages >= 100:
+                frontier_32k_cases += 1
+            if len(exhibits) >= 3:
+                multi_exhibit_cases += 1
+            case_prog_count = sum(1 for k in members if k.startswith(f"programs/{cid}/"))
+            if case_prog_count > max_repo_files:
+                max_repo_files = case_prog_count
+            if case_prog_count >= 15:
+                multi_file_repo_cases += 1
 
             # Verify non-error tool outputs match declared exhibits
             for tc_id, t_content in tool_results_list:
@@ -1145,6 +1163,11 @@ def validate_r12_zip_bytes(
                 "long_doc_cases": long_doc_cases,
                 "repo_agent_cases": repo_agent_cases,
                 "repo_grounded_cases": repo_grounded_cases,
+                "frontier_32k_cases": frontier_32k_cases,
+                "multi_exhibit_cases": multi_exhibit_cases,
+                "max_exhibit_chars": max_exhibit_chars,
+                "multi_file_repo_cases": multi_file_repo_cases,
+                "max_repo_files": max_repo_files,
                 "total_tool_turns": total_tool_turns,
                 "reasoned_tool_turns": reasoned_tool_turns,
                 "tool_reasoning_cases": tool_reasoning_cases,

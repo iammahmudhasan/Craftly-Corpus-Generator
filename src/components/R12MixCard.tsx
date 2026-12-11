@@ -13,6 +13,10 @@ interface R12MixStats {
   noise_cases: number;
   noise_late_correction: number;
   program_test_cases: number;
+  long_doc_cases?: number;
+  frontier_32k_cases?: number;
+  multi_exhibit_cases?: number;
+  multi_file_repo_cases?: number;
   total_tool_turns?: number;
   reasoned_tool_turns?: number;
   tool_reasoning_cases?: number;
@@ -59,13 +63,24 @@ const MIX_BUCKETS: MixCategorySpec[] = [
     label: 'Propose-check-improve',
     targetPct: 15,
     tasks: ['code.write', 'code.debug', 'reasoning.math'],
-    subMetric: (s) => `${s.program_test_cases} w/ program_tests`,
+    subMetric: (s) => {
+      const base = `${s.program_test_cases} w/ program_tests`;
+      const multiRepo = Number(s.multi_file_repo_cases ?? 0);
+      return multiRepo > 0 ? `${base} • ${multiRepo} w/ 15+ file repos` : base;
+    },
   },
   {
     key: 'documents',
     label: 'Document & table work',
     targetPct: 15,
     tasks: ['documents.read', 'documents.create'],
+    subMetric: (s, n) => {
+      if (n <= 0) return null;
+      const longDocs = Number(s.long_doc_cases ?? 0);
+      const frontier = Number(s.frontier_32k_cases ?? 0);
+      if (longDocs === 0 && frontier === 0) return null;
+      return `${longDocs} long-doc • ${frontier} 32K+ tok`;
+    },
   },
   {
     key: 'structured',

@@ -12,9 +12,11 @@ import unicodedata
 import zipfile
 
 try:
+    import r12_long_context
     import r12_reasoning
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_long_context
     import r12_reasoning
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u0980-\u09FF]+")
@@ -79,6 +81,8 @@ def audit_r12_directory(
     noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = 0
     total_tool_turns = reasoned_tool_turns = tool_cases = reasoned_tool_cases = 0
     code_debug_edit_cases = code_debug_grounded_cases = 0
+    frontier_32k_cases = multi_exhibit_cases = max_exhibit_chars = max_exhibit_tokens = 0
+    multi_file_repo_cases = max_repo_files = 0
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -94,18 +98,37 @@ def audit_r12_directory(
             batch_id = str(man.get("batch_id") or zp.name)
 
             long_cids: set[str] = set()
+            ex_chars_by_cid: Counter[str] = Counter()
+            ex_tokens_by_cid: Counter[str] = Counter()
+            ex_pages_by_cid: Counter[str] = Counter()
+            prog_files_by_cid: Counter[str] = Counter()
             for n in names:
-                if n.startswith("programs/") and n.endswith(".py"):
-                    stem = Path(n).stem
-                    if not stem.startswith("test_") and stem not in ("checker", "attempt1", "attempt2", "attempt3"):
-                        program_stems[stem] += 1
-                elif n.startswith("exhibits/") and n.endswith(".txt"):
+                parts = n.split("/")
+                if n.startswith("programs/") and len(parts) >= 3:
+                    prog_files_by_cid[parts[1]] += 1
+                    if n.endswith(".py"):
+                        stem = Path(n).stem
+                        if not stem.startswith("test_") and stem not in ("checker", "attempt1", "attempt2", "attempt3"):
+                            program_stems[stem] += 1
+                elif n.startswith("exhibits/") and len(parts) >= 3 and n.endswith(".txt"):
                     txt = zf.read(n).decode("utf-8", "replace")
-                    if len(txt) >= 15000 or len(re.findall(r"(?im)\[Page\s+\d+\]|^===\s*Page\s+\d+", txt)) >= 40:
-                        parts = n.split("/")
-                        if len(parts) >= 2:
-                            long_cids.add(parts[1])
+                    cid_p = parts[1]
+                    ex_chars_by_cid[cid_p] += len(txt)
+                    ex_tokens_by_cid[cid_p] += r12_long_context.estimate_tokens(txt)
+                    pg_cnt = len(re.findall(r"(?im)\[Page\s+\d+\]|^===\s*Page\s+\d+", txt))
+                    ex_pages_by_cid[cid_p] = max(ex_pages_by_cid[cid_p], pg_cnt)
+                    if len(txt) >= 15000 or pg_cnt >= 40:
+                        long_cids.add(cid_p)
             long_docs += len(long_cids)
+            for cid_p, cnt in prog_files_by_cid.items():
+                max_repo_files = max(max_repo_files, cnt)
+                if cnt >= 15:
+                    multi_file_repo_cases += 1
+            for cid_p, ch_len in ex_chars_by_cid.items():
+                max_exhibit_chars = max(max_exhibit_chars, ch_len)
+                max_exhibit_tokens = max(max_exhibit_tokens, ex_tokens_by_cid[cid_p])
+                if ch_len >= 90000 or ex_pages_by_cid[cid_p] >= 100 or ex_tokens_by_cid[cid_p] >= 25000:
+                    frontier_32k_cases += 1
 
             for line in zf.read("cases.jsonl").decode("utf-8").splitlines():
                 if not line.strip():
@@ -137,6 +160,8 @@ def audit_r12_directory(
                     ):
                         tc_recovery += 1
                 noise = c.get("noise") or []
+                if len(c.get("exhibits") or []) >= 3:
+                    multi_exhibit_cases += 1
                 if noise:
                     noise_cases += 1
                     if any(n.get("relevant") is True for n in noise):
@@ -252,6 +277,14 @@ def audit_r12_directory(
         "repo_execution_grounding": {
             "code_debug_edit_cases": code_debug_edit_cases,
             "grounded_edit_cases": code_debug_grounded_cases,
+        },
+        "context_scale": {
+            "frontier_32k_cases": frontier_32k_cases,
+            "multi_exhibit_3plus_cases": multi_exhibit_cases,
+            "max_exhibit_chars": max_exhibit_chars,
+            "max_exhibit_tokens_est": max_exhibit_tokens,
+            "multi_file_repo_15plus_cases": multi_file_repo_cases,
+            "max_repo_files": max_repo_files,
         },
         "top_program_modules": program_stems.most_common(15),
         "near_duplicate_count": len(near_duplicates),

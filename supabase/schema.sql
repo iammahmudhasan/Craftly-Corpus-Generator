@@ -8061,6 +8061,10 @@ DECLARE
   v_noise_cases BIGINT := 0;
   v_noise_late_correction BIGINT := 0;
   v_program_test_cases BIGINT := 0;
+  v_long_doc_cases BIGINT := 0;
+  v_frontier_32k_cases BIGINT := 0;
+  v_multi_exhibit_cases BIGINT := 0;
+  v_multi_file_repo_cases BIGINT := 0;
   v_total_tool_turns BIGINT := 0;
   v_reasoned_tool_turns BIGINT := 0;
   v_tool_reasoning_cases BIGINT := 0;
@@ -8081,6 +8085,10 @@ BEGIN
     COALESCE(SUM(COALESCE((u.r12_summary->>'noise_cases')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'noise_late_correction')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'program_test_cases')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'long_doc_cases')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'frontier_32k_cases')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'multi_exhibit_cases')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'multi_file_repo_cases')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'total_tool_turns')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'reasoned_tool_turns')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'tool_reasoning_cases')::BIGINT, 0)), 0)
@@ -8092,6 +8100,10 @@ BEGIN
     v_noise_cases,
     v_noise_late_correction,
     v_program_test_cases,
+    v_long_doc_cases,
+    v_frontier_32k_cases,
+    v_multi_exhibit_cases,
+    v_multi_file_repo_cases,
     v_total_tool_turns,
     v_reasoned_tool_turns,
     v_tool_reasoning_cases
@@ -8136,6 +8148,10 @@ BEGIN
     'noise_cases', v_noise_cases,
     'noise_late_correction', v_noise_late_correction,
     'program_test_cases', v_program_test_cases,
+    'long_doc_cases', v_long_doc_cases,
+    'frontier_32k_cases', v_frontier_32k_cases,
+    'multi_exhibit_cases', v_multi_exhibit_cases,
+    'multi_file_repo_cases', v_multi_file_repo_cases,
     'total_tool_turns', v_total_tool_turns,
     'reasoned_tool_turns', v_reasoned_tool_turns,
     'tool_reasoning_cases', v_tool_reasoning_cases
