@@ -11,7 +11,15 @@ from test_r12_validator import _make_base_10_cases
 
 class R12EntropyAndOpenSeedTests(unittest.TestCase):
     def test_dynamic_planner_varies_batch_sizes_and_task_signatures(self) -> None:
-        plans = [plan_dynamic_r12_batch(seed=1000 + i) for i in range(12)]
+        from r12_entropy import _ARCHETYPE_MULTIPLIERS, _BASE_WEIGHTS
+
+        self.assertAlmostEqual(sum(_BASE_WEIGHTS.values()), 1.0, places=6)
+        self.assertGreaterEqual(_BASE_WEIGHTS["code.write"] + _BASE_WEIGHTS["code.debug"] + _BASE_WEIGHTS["discovery.search"], 0.24)
+        self.assertIn("medical_clinical_research", _ARCHETYPE_MULTIPLIERS)
+        self.assertIn("psychology_behavior_multiturn", _ARCHETYPE_MULTIPLIERS)
+        self.assertIn("long_doc_research_heavy", _ARCHETYPE_MULTIPLIERS)
+
+        plans = [plan_dynamic_r12_batch(seed=1000 + i) for i in range(18)]
         sizes = {p["case_count"] for p in plans}
         archetypes = {p["archetype"] for p in plans}
         self.assertGreaterEqual(len(sizes), 4, "Dynamic planner should vary case_count rather than fixed 20")

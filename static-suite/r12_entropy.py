@@ -29,18 +29,18 @@ OPEN_LICENCES = frozenset({
 _BENCHMARK_RE = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.I)
 
 _BASE_WEIGHTS = {
-    "conversation.multiturn": 0.20,
-    "tools.chain": 0.20,
+    "conversation.multiturn": 0.18,
+    "tools.chain": 0.18,
     "research.web": 0.08,
-    "discovery.search": 0.04,
-    "safety.injection": 0.05,
+    "discovery.search": 0.05,
+    "safety.injection": 0.04,
     "abstain": 0.04,
-    "code.write": 0.06,
-    "code.debug": 0.05,
+    "code.write": 0.10,
+    "code.debug": 0.10,
     "reasoning.math": 0.04,
-    "documents.read": 0.09,
+    "documents.read": 0.08,
     "documents.create": 0.05,
-    "output.structured": 0.10,
+    "output.structured": 0.06,
 }
 
 OPEN_LICENSE_SOURCES = [
@@ -56,10 +56,12 @@ OPEN_LICENSE_SOURCES = [
 
 _ARCHETYPE_MULTIPLIERS = {
     "balanced_frontier": {},
-    "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.0, "tools.chain": 1.4, "discovery.search": 1.6},
-    "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.7, "abstain": 1.5},
-    "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.8, "tools.chain": 1.3},
-    "structured_math_heavy": {"output.structured": 2.2, "reasoning.math": 2.0, "discovery.search": 1.8},
+    "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.1, "tools.chain": 1.3, "discovery.search": 1.5},
+    "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.8, "abstain": 1.4},
+    "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.6, "tools.chain": 1.3},
+    "structured_math_heavy": {"output.structured": 2.0, "reasoning.math": 2.0, "discovery.search": 1.7},
+    "medical_clinical_research": {"research.web": 1.9, "documents.read": 1.8, "abstain": 1.8, "tools.chain": 1.4, "reasoning.math": 1.3},
+    "psychology_behavior_multiturn": {"conversation.multiturn": 2.2, "safety.injection": 1.6, "abstain": 1.6, "research.web": 1.4, "output.structured": 1.2},
 }
 
 _SYSTEM_VARIANTS = [
@@ -68,6 +70,8 @@ _SYSTEM_VARIANTS = [
     "bilingual_field_specialist",
     "strict_schema_verifier",
     "skeptical_source_reconciler",
+    "empathetic_evidence_grounded_advisor",
+    "clinical_guideline_triage_verifier",
 ]
 
 _USER_VOICE_STYLES = [

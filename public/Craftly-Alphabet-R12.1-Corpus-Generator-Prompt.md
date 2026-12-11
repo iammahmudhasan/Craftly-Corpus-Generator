@@ -106,20 +106,24 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
 Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
-- Build all 20 cases in the randomized **`shuffled_case_plan`** order (never fixed `0001..0020`).
-- Use **`code_debug_focus`** (1 of 24 bugs) for `code.debug`, **`discovery_focus`** (1 of 20 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 16 stdlib specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`multiturn_safety_abstain`** (forces `8–12+`-turn staged-exhibit `first_visible_turn > 1` traps on `safety.injection` / `abstain`), **`paraphrase_variant_plan`** (sets `1` intentional `variant_of` paraphrase in ~50% of batches), **`long_doc_focus`** (1 of 16 industry manuals across **`long_doc_page_target`** pages, reaching **`100–200` pages**) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
+- Build all `focus["case_count"]` cases (`12–34` dynamic, NEVER hardcoded `20`) in the randomized **`shuffled_case_plan`** order (covering ALL 7 archetypes including existing scientific/engineering research alongside heavier coding, medical science, and human psychology/behavior).
+- Use **`code_debug_focus`** (1 of 28 software/systems/clinical/concurrency bugs) for `code.debug`, **`discovery_focus`** (1 of 20 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 20 stdlib/biomedical/engineering specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`multiturn_safety_abstain`** (forces `8–12+`-turn staged-exhibit `first_visible_turn > 1` traps on `safety.injection` / `abstain`), **`paraphrase_variant_plan`** (`include_1_to_2_variants` in ~70% of batches), **`long_doc_focus`** (1 of 20 industry/clinical/behavioral/systems manuals across **`long_doc_page_target`** pages, reaching **`100–280` pages**) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic human twists).
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
-| **Software Systems, Compilers & Cloud** | AST/parser precedence, LRU+TTL stampedes, SQLite FK/WAL rollbacks, Cron DST scheduling, Circuit-breakers, Async worker queues, CIDR tries |
-| **Scientific Research & Quantitative Lab** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, Westgard QC, ecology transects |
+| **Software Engineering & Heavy Coding (`~30–35%` w/ eng chains)** | AST/parser precedence, LRU+TTL stampedes, SQLite FK/WAL rollbacks, Cron DST, Circuit-breakers, Async worker queues, CIDR tries, Deadlock/race triage, Auth/SQLi fixes, Perf profiling |
+| **Scientific Research & Quantitative Lab (Kept Full Strength)** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, Westgard QC, ecology transects, multi-source literature synthesis |
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
+| **Medical Science & Clinical Reasoning (Evidence-Grounded)** | Clinical differential triage (`[e1][e2]` protocol-backed), renal/pediatric drug dosing & contraindication checks, CBC/LFT/HbA1c lab panel interpretation, biostatistics, safe missing-info `abstain` / urgent doctor referral |
+| **Human Psychology, Behavior & Real-Work Soft Skills (Evidence-Grounded)** | Workplace conflict mediation, stakeholder negotiation dynamics, cognitive bias & decision-framing audits, empathetic crisis de-escalation with strict counseling/ethical boundaries (`abstain`/escalation when clinical risk appears), UX behavioral funnel & habit-change research backed by exhibits |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
 | **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 multi-exhibit bundles (`>= 3` exhibits together: primary `>= 90,000`-char / `100–280`-page dossier `e1` + legacy memo `e2` + late erratum/email `e3`)** paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
 | **Multi-File Code Repos (`18–45` files)** | When `choose_r12_focus()["repo_scale_mode"] == "multi_module_20plus_files"` (~`50%` of batches), populate `18–45` realistic modules, configs, and test suites inside `RepoSandbox` so `repo.search` & `file.read` operate across real noisy workspaces rather than 3-file toys. |
 | **Open-License Real Seed Grounding** | Include **`1–3` real open-license seed cases per batch** (`invented: false`, permitted `licence` such as `"gov-open-data"`, `"cc-by-4.0"`, `"cc-by-sa-4.0"`, `"mit"`, `"apache-2.0"`, valid `source_url` & `retrieved_at`) anchored on public standards, open specs, or government circulars so training data mixes real-world entropy with fictional `.example` exhibits. |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
+
+> **Evidence Guardrail for Medical & Psychology Cases:** Never let the assistant hallucinate clinical diagnoses, invent drug doses outside `[e1][e2]` guidelines, or provide unsupervised crisis therapy; always cite the attached clinical/behavioral exhibit word-for-word, apply genuine empathy/behavioral clarity grounded in sources, and trigger `abstain`/professional referral whenever safety thresholds or incomplete patient/client context require it.
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
 Run `choose_r12_focus()` once at the start of every session (`24 × 20 × 16 × 16 = 122,880+` unique per-batch combinations with calibrated task-difficulty pairing):
@@ -158,6 +162,10 @@ def choose_r12_focus():
         "parquet_rle_dictionary_page_decoder",
         "tls_x509_san_wildcard_chain_verifier",
         "crdt_lww_map_tombstone_gc_sync",
+        "mutex_lock_ordering_deadlock_detector",
+        "sql_n_plus_one_batch_loader_and_index_plan",
+        "jwt_key_rotation_grace_window_race",
+        "streaming_csv_backpressure_memory_leak",
     ])
     discovery_focus = rng.choice([
         "graph_k_coloring_conflict_minimization",
@@ -198,6 +206,10 @@ def choose_r12_focus():
         "rfc3339_timezone_dst_interval_algebra",
         "geodesic_vincenty_polygon_area_calc",
         "bloom_filter_and_count_min_sketch_estimator",
+        "clinical_egfr_creatinine_dosing_adjuster",
+        "behavioral_ab_experiment_cuped_variance_calc",
+        "async_dag_task_scheduler_with_retry_budget",
+        "sqlite_fulltext_bm25_tokenizer_index",
     ])
     long_doc_focus = rng.choice([
         "hospital_blood_bank_and_cold_chain_qc_sop",
@@ -216,6 +228,10 @@ def choose_r12_focus():
         "municipal_water_scada_telemetry_audit_compendium",
         "aviation_maintenance_airworthiness_directive_manual",
         "national_bonded_warehouse_tariff_classification_code",
+        "clinical_antimicrobial_stewardship_and_renal_dosing_manual",
+        "behavioral_health_crisis_triage_and_counseling_ethics_code",
+        "distributed_systems_incident_postmortem_and_sla_handbook",
+        "hospital_icu_sepsis_and_electrolyte_management_protocol",
     ])
     conversation_personas = rng.sample([
         "impatient_field_engineer_changing_constraints_midway",
@@ -228,6 +244,12 @@ def choose_r12_focus():
         "customs_broker_challenging_hs_classification",
         "plant_operator_asking_followup_safety_thresholds",
         "municipal_inspector_verifying_table_discrepancy",
+        "stressed_team_lead_navigating_interpersonal_conflict",
+        "attending_physician_verifying_renal_dose_contraindications",
+        "staff_engineer_reviewing_race_condition_postmortem",
+        "ux_researcher_analyzing_user_drop_off_behavior",
+        "behavioral_analyst_testing_decision_framing_bias",
+        "clinic_triage_nurse_checking_pediatric_red_flags",
     ], 2)
     domains = rng.sample([
         "software_systems_compilers_and_databases",
@@ -246,6 +268,18 @@ def choose_r12_focus():
         "industrial_manufacturing_and_metallurgy_qc",
         "aerospace_composite_testing_and_telemetry",
         "agricultural_grain_storage_and_epidemiology",
+        "compiler_runtime_concurrency_and_lock_debugging",
+        "fullstack_api_security_auth_and_sql_optimization",
+        "systems_performance_profiling_and_memory_safety",
+        "applied_ml_evaluation_pipelines_and_data_engineering",
+        "clinical_medicine_differential_and_triage",
+        "pharmacology_drug_interactions_and_renal_dosing",
+        "clinical_lab_diagnostics_and_pathology",
+        "emergency_medicine_and_pediatric_safety_protocols",
+        "behavioral_psychology_and_cognitive_biases",
+        "organizational_psychology_and_conflict_mediation",
+        "counseling_triage_empathy_and_ethical_boundaries",
+        "ux_behavioral_research_and_decision_framing",
     ], 6)
 
     # Self-contained dynamic variable-size batch plan (never crashes outside repo or falls back to fixed 20 slots)
@@ -257,8 +291,8 @@ def choose_r12_focus():
         from r12_entropy import plan_dynamic_r12_batch
         dyn = plan_dynamic_r12_batch(int(tag, 16))
     except ImportError:
-        base_w = {"conversation.multiturn": 0.20, "tools.chain": 0.20, "research.web": 0.08, "discovery.search": 0.04, "safety.injection": 0.05, "abstain": 0.04, "code.write": 0.06, "code.debug": 0.05, "reasoning.math": 0.04, "documents.read": 0.09, "documents.create": 0.05, "output.structured": 0.10}
-        arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.0, "tools.chain": 1.4, "discovery.search": 1.6}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.7, "abstain": 1.5}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.8, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.2, "reasoning.math": 2.0, "discovery.search": 1.8}}
+        base_w = {"conversation.multiturn": 0.18, "tools.chain": 0.18, "research.web": 0.08, "discovery.search": 0.05, "safety.injection": 0.04, "abstain": 0.04, "code.write": 0.10, "code.debug": 0.10, "reasoning.math": 0.04, "documents.read": 0.08, "documents.create": 0.05, "output.structured": 0.06}
+        arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.1, "tools.chain": 1.3, "discovery.search": 1.5}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.8, "abstain": 1.4}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.6, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.0, "reasoning.math": 2.0, "discovery.search": 1.7}, "medical_clinical_research": {"research.web": 1.9, "documents.read": 1.8, "abstain": 1.8, "tools.chain": 1.4, "reasoning.math": 1.3}, "psychology_behavior_multiturn": {"conversation.multiturn": 2.2, "safety.injection": 1.6, "abstain": 1.6, "research.web": 1.4, "output.structured": 1.2}}
         open_pool = [
             {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
             {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
@@ -281,7 +315,7 @@ def choose_r12_focus():
         for idx, t in enumerate(sampled, start=1):
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
-            plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
+            plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
         dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
