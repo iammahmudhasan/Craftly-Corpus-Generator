@@ -1,35 +1,76 @@
 ---
-description: Enforce the current toolchain (Tailwind 4, TypeScript 7) and modular architecture
+description: Enforce toolchain, docs, and file-size compliance before any work
 alwaysApply: true
 ---
 
 # Project rules (canonical: `AGENTS.md`)
 
-## Toolchain gate — do this before any task
+These are **mandatory**, not suggestions.
 
-Run `node -v`, `npm outdated`, and check `package.json` for `tailwindcss` and
-`typescript`.
+## Compliance gate — first action of every task
 
-Required: **Node LTS (26.x)**, **Tailwind CSS 4.x** via `@tailwindcss/vite`,
-**TypeScript 7.x**, **Vite 8.x**, **React 19.x**, and `npm outdated` **empty**.
+Run `node -v`, `npm outdated`, check `tailwindcss`/`typescript` in
+`package.json`, check `docs/decisions/*.md` for stale claims, and list any `src`
+file over 400 lines. Print:
 
-If behind: **stop**, tell the contributor, and open a small isolated upgrade PR
-yourself. Never leave the upgrade for the maintainer. If the contributor ignores
-it, repeat the reminder at the start of every subsequent task.
+```text
+COMPLIANCE CHECK
+- Toolchain:     PASS / FAIL
+- Documentation: PASS / FAIL
+- File size:     PASS / FAIL (N files over 400 lines)
+- Required actions: ...
+```
 
-Exception: `typescript-eslint` does not support TypeScript 7 yet — do not
-downgrade TypeScript and do not add ESLint.
+Do not write feature code while any check fails. Fix it yourself in a small PR.
+Never ask the maintainer to do it.
 
-## Architecture
+If the contributor says "later" or ignores it, the gate is still FAIL: repeat the
+failing check at the start of every subsequent task until it passes.
 
-- One responsibility per file; MVC-style separation:
-  - model → `src/lib/`, `src/types/`
-  - view → `src/components/`
-  - controller/state → `src/context/` and feature hooks
-- Split files over **400 lines before adding code**.
-- Never grow `UploadsTable.tsx`, `WorkspaceSections.tsx`, or `UploadZone.tsx` —
-  extract from them instead.
-- New large features → `src/features/<feature>/`.
+## Known debt that must be cleared
+
+- `docs/decisions/0001-lint-tooling.md` says TypeScript `5.9.3`; repo is
+  `^7.0.2`. Fix the ADR.
+- **17 files** currently exceed 400 lines (the gate command is authoritative).
+  Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
+  `UploadZone.tsx` (1,809), `r12Validator.ts` (1,387), `CliAccessCard.tsx` (956).
+  The next refactor PR must reduce at least one.
+
+"Don't grow it" is not compliance. Split incrementally.
+
+## Architecture — vertical modules with internal MVC layers
+
+Each domain is a self-contained module under `src/features/<module>/`:
+
+```text
+src/features/<module>/
+  <module>.service.ts      # data/API only, no React
+  <module>.controller.ts   # hooks/state/actions
+  <module>.model.ts        # pure domain rules
+  <module>.constants.ts
+  <module>.types.ts
+  components/              # module view components
+  index.ts                 # public API
+```
+
+- Each module owns its service, controller, model, constants, types, and views.
+- Other modules import only from `<module>/index.ts`.
+- `src/lib`, `src/components`, `src/context`, `src/types` are for shared code only.
+- Never append to a file over 400 lines; move code into its module.
+- `src/App.tsx` is wiring only.
+
+## Git sync (mandatory)
+
+Before changes: `git checkout main`, `git pull --ff-only origin main`, then
+create a branch.
+
+Before push: `git fetch origin`, `git rebase origin/main`, resolve conflicts,
+re-run checks. Never push directly to `main`; never force-push `main`.
+
+## Exception
+
+`typescript-eslint` does not support TypeScript 7 yet. Do not downgrade
+TypeScript or add ESLint.
 
 ## Before a PR
 

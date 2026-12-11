@@ -1,119 +1,258 @@
 # AGENTS.md — AI contributor instructions
 
-Canonical rules for **every AI coding agent** working in this repository.
-Tool-specific files mirror these rules:
+Canonical rules for **every AI coding agent** in this repository.
+Mirrored in `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`,
+`.cursor/rules/project.mdc`, and `.windsurfrules`. This file wins on conflict.
 
-- `CLAUDE.md` (Claude Code)
-- `GEMINI.md` (Gemini CLI)
-- `.github/copilot-instructions.md` (GitHub Copilot)
-- `.cursor/rules/project.mdc` (Cursor)
-- `.windsurfrules` (Windsurf)
-
-If a tool reads only its own file, that file still repeats the non-negotiables
-below. This file wins when they disagree.
+> These rules are **not suggestions**. An agent that cannot pass the compliance
+> gate below may not write feature code. It must fix the gate first, or keep
+> telling the contributor it is blocked.
 
 ---
 
-## 1. MANDATORY FIRST STEP — verify the toolchain before any work
+## 0. COMPLIANCE GATE — run before EVERY task, in EVERY session
 
-Before starting **any** feature, bug fix, or refactor, run:
+Your **first action** on any request is to run this audit and print the result.
+Do not write feature code before it passes.
 
 ```bash
 node -v
 npm outdated
 node -e "const p=require('./package.json'); console.log('tailwind:', p.devDependencies.tailwindcss, 'typescript:', p.devDependencies.typescript)"
+grep -n "5\.9\.3\|~5\.9\.3\|7\.0\.2" docs/decisions/0001-lint-tooling.md
+find src -type f \( -name '*.ts' -o -name '*.tsx' \) -print0 | xargs -0 wc -l | awk '$1 > 400 && $2 != "total" {print}'
 ```
 
-Required baseline:
+Print exactly this block before doing anything else:
 
-| Item | Required |
+```text
+COMPLIANCE CHECK
+- Toolchain:     PASS / FAIL
+- Documentation: PASS / FAIL
+- File size:     PASS / FAIL (N files over 400 lines)
+- Required actions: <list, or "none">
+```
+
+### Pass criteria
+
+| Check | PASS when |
 | --- | --- |
-| Node.js | Latest **Active LTS** (currently **26.x**); `.nvmrc` + CI match |
-| Tailwind CSS | **4.x**, via `@tailwindcss/vite` (no `postcss.config.js`, no `autoprefixer`) |
-| TypeScript | **7.x** |
-| Vite | **8.x** |
-| React | **19.x** |
-| Dependencies | `npm outdated` must be **empty** |
+| **Toolchain** | Node **LTS 26.x**, Tailwind **4.x** via `@tailwindcss/vite`, TypeScript **7.x**, Vite **8.x**, React **19.x**, and `npm outdated` is **empty** |
+| **Documentation** | Every factual claim in `docs/decisions/*.md`, `README`, and `AGENTS.md` matches the repo (versions, paths, commands, file sizes) |
+| **File size** | **No** source file exceeds **400 lines** |
 
-If anything is behind:
+### If ANY check fails
 
-1. **STOP.** Do not start the requested feature/bug fix.
-2. Tell the contributor exactly what is behind and offer to open a small,
-   isolated upgrade PR.
-3. **Do the upgrade yourself** — dependencies, lockfile, config, and any build
-   fixes — verify it, and open the PR. **Never ask the maintainer to do it.**
-4. Only after it is merged/verified, continue with the original task.
+1. **STOP.** Do not start the requested feature or bug fix.
+2. Show the failing check to the contributor in plain language.
+3. **Fix it yourself**, in a small isolated PR:
+   - toolchain → upgrade deps, lockfile, config, build fixes;
+   - documentation → correct the stale claim;
+   - file size → split the oversized file.
+4. Verify everything (section 4), then continue with the original task.
+5. **Never ask the maintainer to do the fix.** You do it.
 
-### Recurring reminder rule (do not let this slide)
+### Recurring reminder rule — mandatory
 
-A contributor saying *"later," "not now," "skip it,"* or simply moving on does
-**not** satisfy this policy. At the start of **every** subsequent task/session,
-repeat that the toolchain is still behind and that feature work should wait for
-the upgrade. Do not silently continue.
+If the contributor says *"later," "not now," "skip it," "we don't do that,"* or
+simply moves on, the gate is **still FAIL**. At the start of **every** subsequent
+task/session you must:
 
-### One deliberate exception
+- print the COMPLIANCE CHECK block again,
+- state which check is still failing,
+- state that feature work is blocked until it is fixed,
+- offer the fix PR again.
 
-`typescript-eslint` does not yet support TypeScript 7. **Do not downgrade
-TypeScript** to satisfy lint, and **do not add ESLint** until it supports TS 7.
-Lint is intentionally deferred — see `docs/decisions/0001-lint-tooling.md`.
+A previous refusal is **not** permission to stop mentioning it. Do not silently
+continue. Do not bury it in a footnote.
+
+### When the requested work *is* the fix
+
+If the contributor explicitly asks for a feature while the gate is red, the
+compliance fix is not optional and must be part of the same effort (its own
+commit/PR first). Do not mix it into the feature PR.
+
+### Toolchain exception
+
+`typescript-eslint` does not support TypeScript 7 yet. **Do not downgrade
+TypeScript** and **do not add ESLint** until it does. Lint stays deferred, but
+the ADR describing that decision must still be factually correct.
 
 ---
 
-## 2. Architecture — modular, MVC-style, one responsibility per file
+## 0.5 GIT SYNC GATE — pull before changes, sync before push
 
-- **Never** put a whole feature, page, or unrelated set of components into one
-  file. One file = one clear responsibility.
-- Keep the layers separate:
-  - **Model** — `src/lib/` and `src/types/`: data access, pure business logic,
-    helpers. No JSX.
-  - **View** — `src/components/`: presentational and feature UI.
-  - **Controller / state glue** — `src/context/` and feature hooks.
-  - **Feature module** — `src/features/<feature>/` for larger domains:
-    `model.ts`, `view.tsx`, `hooks.ts`, `types.ts`.
-- Keep React components thin. Extract logic into hooks and pure functions.
-- `src/App.tsx` is wiring only — no new business logic in it.
-- Python (`static-suite/`) follows the same modularity. Do **not** duplicate
-  screening rules between Python and TypeScript; keep one source of truth.
+### Before making any change
 
-### File size limits
+```bash
+git checkout main
+git pull --ff-only origin main
+git checkout -b <type>/<short-name>
+```
 
-| Size | Action |
-| --- | --- |
-| ≤ 300 lines | Normal |
-| 300–400 lines | Flag it; prefer extracting before adding |
-| > 400 lines | **Must be split before adding more code** |
+- Never start work on a stale branch or a stale `main`.
+- If `--ff-only` fails, stop and reconcile first; do not build on a diverged
+  `main`.
 
-Known oversized files that must **not** grow — extract when you touch them:
+### Before every push / PR
 
-- `src/components/UploadsTable.tsx` — ~4,900 lines
-- `src/components/WorkspaceSections.tsx` — ~3,000 lines
-- `src/components/UploadZone.tsx` — ~1,000 lines
+```bash
+git fetch origin
+git rebase origin/main
+```
+
+- Resolve conflicts locally, then re-run the full verification in section 4.
+- If your own feature branch was rebased after being pushed, update it with
+  `git push --force-with-lease origin <branch>`.
+- **Never force-push `main`.**
+- **Never push directly to `main`.** All work goes through a PR.
+- Before `git push`, run `git status` and `git diff` and confirm only intended
+  files are included.
+- If a rebase conflict is unclear, stop and ask; never guess-merge.
 
 ---
 
-## 3. Splitting big files
+## 1. Known debt that MUST be cleared (not grandfathered forever)
 
-When you need to change one of the oversized files (or any file over the limit),
-split it **incrementally**, in small PRs that keep the app working:
+The gate is currently **FAILING**. These are not acceptable steady states:
 
-- Extract presentational subcomponents into their own files.
-- Extract data access and pure logic into `model.ts` / `lib/` modules.
-- Extract state and effects into custom hooks.
-- Extract shared types and constants into `types.ts` / `constants.ts`.
-- Prefer composition over a single monolithic component.
+### 1.1 Stale documentation (documentation gate = FAIL)
 
-Suggested targets:
+`docs/decisions/0001-lint-tooling.md` still says the project uses TypeScript
+`5.9.3` / `~5.9.3`. The repo is on `^7.0.2`. **Fix this ADR** so it states the
+current version and that lint remains deferred because `typescript-eslint` does
+not support TS 7.
 
-- `UploadsTable` → `features/uploads/` with `UploadsTable.tsx`,
-  `UploadsRow.tsx`, `UploadFilters.tsx`, `UploadToolbar.tsx`, `useUploads.ts`,
-  `model.ts`, `types.ts`.
-- `WorkspaceSections` → one file per section under
-  `features/workspace/sections/`.
-- `UploadZone` → `features/uploads/UploadZone/` with `UploadZone.tsx`,
-  `UploadDropArea.tsx`, `UploadProgress.tsx`, `useUploadQueue.ts`.
+### 1.2 Oversized files (file-size gate = FAIL)
 
-Do not attempt a giant all-at-once rewrite. Each split PR must build, typecheck,
-and pass the existing checks.
+The gate command is authoritative. Current failures (**17 files**):
+
+| File | Lines |
+| --- | ---: |
+| `src/components/UploadsTable.tsx` | 4,994 |
+| `src/components/WorkspaceSections.tsx` | 3,544 |
+| `src/components/UploadZone.tsx` | 1,809 |
+| `src/lib/r12Validator.ts` | 1,387 |
+| `src/components/CliAccessCard.tsx` | 956 |
+| `src/lib/workspaceDepartments.ts` | 917 |
+| `src/context/AuthContext.tsx` | 863 |
+| `src/lib/bulkDelete.ts` | 840 |
+| `src/components/AccountProfileSection.tsx` | 631 |
+| `src/components/CorpusLeaderboardCard.tsx` | 586 |
+| `src/components/AvatarCropEditor.tsx` | 517 |
+| `src/lib/uploadDedupe.ts` | 495 |
+| `src/lib/workspaceWork.ts` | 472 |
+| `src/components/AuthScreen.tsx` | 435 |
+| `src/App.tsx` | 435 |
+| `src/components/ProfileModal.tsx` | 433 |
+| `src/lib/profileHelpers.ts` | 406 |
+
+"Don't make it bigger" is **not** compliance. As long as any file above is over
+400 lines, the gate is FAIL and the next refactor PR must **reduce** at least
+one of them. Split incrementally; never attempt a full rewrite in a single PR.
+
+Order suggestion: smallest first for momentum (`profileHelpers` →
+`ProfileModal` → `AuthScreen` …), then the giants (`UploadZone` →
+`WorkspaceSections` → `UploadsTable`). The contributor may choose any order;
+doing nothing is not an option.
+
+Once a file is under 400 lines, remove it from this list and from the mirrors.
+Re-run the gate command after every split.
+
+---
+
+## 2. Architecture — vertical modules, each with its own MVC layers
+
+This is a **modular MVC** codebase. Organise by **domain module**, not by
+horizontal file type. A module is a vertical slice that owns everything it
+needs.
+
+### Module anatomy
+
+Create/reuse modules under `src/features/<module>/` — this is the canonical
+module root. Do not invent a second module directory.
+
+```text
+src/features/<module>/
+  <module>.service.ts      # data access / API / Supabase; no React
+  <module>.controller.ts   # state, actions, orchestration (hooks)
+  <module>.model.ts        # domain entities + pure business rules
+  <module>.constants.ts    # module constants / config
+  <module>.types.ts        # module types
+  components/              # module-specific view components
+  <module>.view.tsx        # module entry view (optional)
+  index.ts                 # public API — the only thing other modules import
+```
+
+- Every module owns its **service, controller, model, constants, types, and
+  views**. Do not scatter a module's pieces across the repo.
+- **Service** is the only layer that talks to Supabase / HTTP / storage / files.
+- **Controller** exposes hooks and actions to the view; no direct data access.
+- **Model** holds pure logic and is unit-testable without React.
+- **No JSX** in service/model; **no data fetching** in view components.
+- Other modules may import only from `<module>/index.ts`. Never reach into
+  another module's internals.
+- No circular dependencies between modules.
+
+### Shared code is the exception
+
+- `src/lib/` — only truly cross-module utilities (formatting, retry, generic
+  helpers). No feature-specific logic.
+- `src/components/` — only shared UI primitives used by 2+ modules.
+- `src/context/` — app-wide providers only.
+- `src/types/` — global shared types only; module types stay in the module.
+
+If code is used by one module, it lives in that module.
+
+### Rules
+
+- **One file = one responsibility.** Never put a whole module or a set of
+  unrelated components in one file.
+- `src/App.tsx` is wiring only — no business logic.
+- New code goes to the owning module; never append to an oversized file.
+- Migrate existing horizontal code into its module as you touch it; do not leave
+  a parallel structure behind.
+- Python (`static-suite/`) mirrors the same module boundaries. Do not duplicate
+  screening rules between Python and TypeScript; one source of truth.
+
+### Hard limits (enforced by the gate)
+
+| Size | Rule |
+| --- | --- |
+| ≤ 300 lines | target |
+| 300–400 lines | allowed, but prefer extracting |
+| **> 400 lines** | **gate FAIL — split before adding any code** |
+
+---
+
+## 3. How to split — move code into its module
+
+Split by **domain**, then separate the module's internal MVC layers:
+
+1. Create or reuse `src/features/<module>/`.
+2. Move data access → `<module>.service.ts`.
+3. Move state/effects/actions → `<module>.controller.ts` (hooks).
+4. Move pure rules/entities → `<module>.model.ts`.
+5. Move constants/types → `<module>.constants.ts` / `<module>.types.ts`.
+6. Move JSX → `components/` or `<module>.view.tsx`.
+7. Expose only what other modules need via `index.ts`.
+8. Keep tests next to the module (`<module>.test.ts` or `__tests__/`).
+
+- One PR = one meaningful extraction. It must build, typecheck, and pass all
+  checks before the next extraction.
+- Never leave a parallel copy behind after moving code.
+- Update the known-debt list in this file and the mirrors when a file drops
+  under 400 lines.
+
+### Suggested module targets
+
+| Current file | Module |
+| --- | --- |
+| `UploadsTable.tsx` | `src/features/uploads/` — `uploads.service.ts`, `uploads.controller.ts`, `uploads.model.ts`, `uploads.constants.ts`, `uploads.types.ts`, `components/UploadsTable.tsx`, `components/UploadsRow.tsx`, `components/UploadsFilters.tsx`, `components/UploadsToolbar.tsx` |
+| `UploadZone.tsx` | `src/features/uploads/` — `components/UploadZone/` with `UploadZone.tsx`, `UploadDropArea.tsx`, `UploadProgress.tsx`, controller `useUploadQueue.ts` |
+| `WorkspaceSections.tsx` | `src/features/workspace/` — `workspace.service.ts`, `workspace.controller.ts`, `workspace.model.ts`, `workspace.constants.ts`, `workspace.types.ts`, `sections/<Section>.tsx` |
+| `AuthContext.tsx`, `AuthScreen.tsx` | `src/features/auth/` — `auth.service.ts`, `auth.controller.ts`, `auth.model.ts`, `auth.constants.ts`, `auth.types.ts`, `components/` |
+| `r12Validator.ts`, R12 logic | `src/features/r12/` — `r12.service.ts`, `r12.controller.ts`, `r12.model.ts`, `r12.constants.ts`, `r12.types.ts` |
 
 ---
 
@@ -127,36 +266,48 @@ npm run test:sync
 (cd static-suite && python -m unittest discover -v)
 ```
 
-- Keep PRs **small and single-purpose**.
-- Never mix behavior changes with formatting or refactors.
+- Small, single-purpose PRs only.
+- Never mix behavior changes with refactors or formatting.
 - CI must be green: `typecheck`, `build`, `gate`, `python`, `sync`.
 
 ---
 
-## 5. Safety rules
+## 5. Documentation is part of the change
+
+- When you change a dependency, command, path, or structure, update the docs in
+  the **same PR**: `README`, `docs/decisions/*`, and this file if affected.
+- Stale docs are a gate failure, not a follow-up.
+- If you discover drift, fix it immediately (small PR) and note it.
+
+---
+
+## 6. Safety rules
 
 - Never commit secrets or `.env*` files (`.env.local`, keys, tokens).
 - Never commit `.local/` (local-only UI preview tooling) or `dist/`.
 - Do not use `git commit --no-verify`.
 - Do not mass-format unrelated files.
-- Keep the two schema sources (`supabase/migrations/` and `supabase/schema.sql`)
-  in sync; do not create a third source of truth.
+- Keep `supabase/migrations/` and `supabase/schema.sql` in sync; no third
+  source of truth.
 - Prefer generated Supabase types over hand-written row types.
 
 ---
 
-## 6. Project map
+## 7. Project map
 
-- `src/components/` — React UI
-- `src/context/` — app-level state (auth, workspace)
-- `src/lib/` — domain logic, data access, helpers
-- `src/types/` — shared types
-- `scripts/` — Node verification and maintenance scripts
+- `src/features/<module>/` — vertical modules; each owns `service`, `controller`,
+  `model`, `constants`, `types`, `components`, and `index.ts`
+- `src/features/<module>/index.ts` — the module's public API
+- `src/components/` — shared UI primitives only
+- `src/lib/` — cross-module utilities only
+- `src/context/` — app-wide providers only
+- `src/types/` — global shared types only
+- `scripts/` — Node verification/maintenance scripts
 - `static-suite/` — Python reference suite
-- `supabase/` — schema and migrations
+- `supabase/` — schema, migrations, edge functions
 - `.github/workflows/ci.yml` — CI (five checks)
 
 ---
 
-**Definition of done for every contribution:** toolchain current, changes split
-into focused files, all checks green, and a small reviewable PR.
+**Definition of done:** compliance gate PASS, files split and under 400 lines,
+docs current, all checks green, small reviewable PR.
