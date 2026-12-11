@@ -84,6 +84,69 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         self.assertGreaterEqual(res["summary"]["unique_system_prompts"], 2)
         self.assertGreater(shannon_entropy({"a": 5, "b": 5}), 0.9)
 
+    def test_standalone_prompt_gates_and_helpers(self) -> None:
+        from pathlib import Path
+        import re
+        import sys
+        import unicodedata
+
+        repo_root = Path(__file__).resolve().parent.parent
+        root_md = repo_root / "Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
+        pub_md = repo_root / "public" / "Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
+        raw_txt = root_md.read_text(encoding="utf-8")
+        self.assertEqual(root_md.read_bytes(), pub_md.read_bytes(), "Root and public prompts must stay byte-identical")
+        self.assertEqual(raw_txt, unicodedata.normalize("NFC", raw_txt), "Prompt must stay UTF-8 NFC")
+
+        blocks = re.findall(r"```python\n(.*?)\n```", raw_txt, re.S)
+        focus_src = next(b for b in blocks if "def choose_r12_focus" in b)
+        gate_src = next(b for b in blocks if "def pre_zip_hard_gate" in b)
+        pkg_src = next(b for b in blocks if "def build_long_dossier" in b and "def write_verified_corpus_zip" in b)
+
+        # Simulate external session without static-suite on sys.path by blocking r12_* imports
+        orig_modules = dict(sys.modules)
+        ns: dict = {}
+        try:
+            sys.modules["r12_entropy"] = None  # type: ignore[assignment]
+            sys.modules["r12_long_context"] = None  # type: ignore[assignment]
+            exec(focus_src + "\n" + gate_src + "\n" + pkg_src, ns)
+            counts = {ns["choose_r12_focus"]()["case_count"] for _ in range(10)}
+            self.assertGreaterEqual(len(counts), 3)
+
+            dossier = ns["build_long_dossier"]("Hydrology Audit", total_pages=140, facts_by_page={118: ["Revised threshold: 68 ms"]}, seed=7)
+            self.assertGreaterEqual(len(dossier), 90_000)
+            self.assertIn("[Page 140]", dossier)
+            self.assertGreaterEqual(len(ns["build_distractor_repo"](18)), 18)
+        finally:
+            sys.modules.clear()
+            sys.modules.update(orig_modules)
+
+        # Validate shallow multiturn, missing Bangla punctuation, and rubric must_not_contain rejection
+        bad_multi = {
+            "case_id": "m-0001", "variant_of": None, "task": "conversation.multiturn", "language": "en", "difficulty": 3,
+            "messages": [
+                {"role": "user", "content": "One?"}, {"role": "assistant", "content": "Ans 1."},
+                {"role": "user", "content": "Two?"}, {"role": "assistant", "content": "Ans 2."},
+                {"role": "tool", "tool_call_id": "x1", "content": "ok"},
+                {"role": "assistant", "content": "Ans 3 [e1]."},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}], "answer": "Ans 3", "check": {"type": "citations", "required": ["e1"]},
+            "citations": [{"exhibit_id": "e1", "quote": "fact", "claim": "Ans 3"}],
+        }
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](bad_multi, {"e1": "fact"})
+
+        bad_bn_punct = {
+            "case_id": "b-0001", "variant_of": None, "task": "documents.read", "language": "bn", "difficulty": 2,
+            "messages": [
+                {"role": "user", "content": "বাজেট কত?"},
+                {"role": "assistant", "content": "নথি অনুযায়ী অনুমোদিত বাজেট পঁয়তাল্লিশ লক্ষ টাকা নির্ধারণ করা হয়েছে [e1]"},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}], "answer": "৪৫ লক্ষ", "check": {"type": "citations", "required": ["e1"]},
+            "citations": [{"exhibit_id": "e1", "quote": "৪৫ লক্ষ", "claim": "৪৫ লক্ষ"}],
+        }
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](bad_bn_punct, {"e1": "৪৫ লক্ষ"})
+
 
 if __name__ == "__main__":
     unittest.main()

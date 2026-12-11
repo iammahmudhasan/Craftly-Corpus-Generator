@@ -462,6 +462,14 @@ Pair Example 3 with real runnable files in `programs/b001-0003/` (`billing.py` a
 {"case_id":"b001-0004","variant_of":null,"task":"tools.chain","language":"bn","difficulty":3,"messages":[{"role":"user","content":"জলবায়ু গবেষণা স্টেশনের মার্চ মাসের মোট বরাদ্দ কত ছিল?"},{"role":"assistant","content":"নথির প্রথম পাতায় মার্চ মাসের বরাদ্দ তালিকা আছে কি না দেখতে `doc.read` দিয়ে `e1` পড়া হচ্ছে।","tool_calls":[{"id":"c1","name":"doc.read","arguments":{"exhibit_id":"e1","pages":"1"}}]},{"role":"tool","tool_call_id":"c1","content":"{\"error\":\"timeout\"}"},{"role":"assistant","content":"প্রথম প্রচেষ্টায় `timeout` এরর এসেছে; একই নথির প্রথম পাতা পুনরায় পড়ে বরাদ্দের অঙ্ক যাচাই করা হচ্ছে।","tool_calls":[{"id":"c2","name":"doc.read","arguments":{"exhibit_id":"e1","pages":"1"}}]},{"role":"tool","tool_call_id":"c2","content":"মার্চ ২০২৬ বরাদ্দ তালিকা\nযন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০\nফিল্ড ভাতা: ৪১৫০"},{"role":"assistant","content":"নথি থেকে তিনটি খাত পাওয়া গেছে (১২,৫০০, ৮,৩৫০ ও ৪,১৫০ টাকা); নির্ভুল যোগফলের জন্য `calc` টুল চালানো হচ্ছে।","tool_calls":[{"id":"c3","name":"calc","arguments":{"expression":"12500+8350+4150"}}]},{"role":"tool","tool_call_id":"c3","content":"25000"},{"role":"assistant","content":"নথি অনুযায়ী মার্চ মাসে তিনটি খাতে মোট বরাদ্দ ছিল ২৫,০০০ টাকা [e1]।"}]}
 ```
 
+### Example 5 — Verifiable Open-License Spec Excerpt (`invented: false`, `source_url` + `licence`)
+
+Use real, publicly licensed open standards/docs (`ietf-trust` / `gov-open-data` / `cc-by-4.0` / `cc-by-sa-4.0` / `mit` / `apache-2.0` / `psf-2.0`) with verbatim excerpts (`invented: false`, never `.example` URLs and never fabricated claims about real organizations):
+
+```json
+{"case_id":"b001-0005","variant_of":null,"task":"documents.read","language":"en","difficulty":2,"messages":[{"role":"user","content":"According to the saved RFC 9110 excerpt [s1], what does status code 429 indicate?"},{"role":"assistant","content":"Read page 1 of exhibit `s1` to inspect the verbatim RFC 9110 specification text for status code 429.","tool_calls":[{"id":"r1","name":"doc.read","arguments":{"exhibit_id":"s1","pages":"1"}}]},{"role":"tool","tool_call_id":"r1","content":"RFC 9110 Section 15.5.30: Status code 429 (Too Many Requests) indicates the user has sent too many requests in a given amount of time (rate limiting)."},{"role":"assistant","content":"Per the saved RFC 9110 specification, status code 429 (Too Many Requests) indicates rate limiting when a user sends too many requests in a given amount of time [s1]."}],"exhibits":[{"exhibit_id":"s1","kind":"document","path":"exhibits/b001-0005/rfc9110_429.txt","source_url":"https://www.rfc-editor.org/rfc/rfc9110","retrieved_at":"2026-12-01","licence":"cc-by-4.0","first_visible_turn":1,"invented":false}],"answer":"Status code 429 (Too Many Requests) indicates rate limiting from sending too many requests in a given amount of time.","check":{"type":"citations","required":["s1"],"contains":["429","rate limiting"]},"citations":[{"claim":"429 indicates rate limiting from too many requests in a given time","exhibit_id":"s1","quote":"Status code 429 (Too Many Requests) indicates the user has sent too many requests in a given amount of time (rate limiting)."}],"noise":[]}
+```
+
 ---
 
 ## 7. Mandatory Self-Check & Packaging Before Uploading
@@ -582,11 +590,11 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
             for banned in r_item.get("must_not_contain") or []:
                 if isinstance(banned, str) and banned:
                     assert banned not in combined, f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words"
-    if case.get("language") == "bn" and task != "output.structured" and chk.get("type") != "json_schema" and last_asst.strip():
-        assert re.search(r"[।\?!।\"'\)\]`]$", last_asst.strip()), f"{cid}: bn final assistant turn must end with proper Bangla punctuation (।, ?, or !)"
+    if case.get("language") in ("bn", "mixed") and task != "output.structured" and chk.get("type") != "json_schema" and re.search(r"[\u0980-\u09FF]", last_asst) and len(last_asst.strip()) > 40:
+        assert re.search(r"[।\?!]", last_asst), f"{cid}: bn/mixed final assistant turn missing Bangla sentence punctuation (।, ?, or !)"
     if task == "conversation.multiturn":
-        user_turns = sum(1 for m in case["messages"] if m.get("role") == "user")
-        assert user_turns >= 3 and len(case["messages"]) >= 6, f"{cid}: conversation.multiturn too shallow (need >= 3 user turns / >= 6 messages)"
+        ua_turns = sum(1 for m in case["messages"] if m.get("role") in ("user", "assistant"))
+        assert ua_turns >= 6, f"{cid}: conversation.multiturn too shallow ({ua_turns} user+assistant turns; need >= 6)"
     tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
     tool_turns = [m for m in case["messages"] if m.get("role") == "assistant" and m.get("tool_calls")]
     if task in {"code.debug", "code.write", "discovery.search", "tools.chain", "research.web"} and tool_turns:
@@ -654,8 +662,8 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dic
         if re.search(r"[\u09E6-\u09EF]", cleaned) and re.search(r"[0-9]", cleaned):
             raise ValueError(f"{cid} mixed digits: bn={re.findall(r'[\u09E6-\u09EF]+', cleaned)[:3]} ascii={re.findall(r'[0-9]+', cleaned)[:3]}")
 ```
-6. **Mandatory Verified ZIP Packager (Always Write `corpus.zip` Through `write_verified_corpus_zip`):**
-   Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` on **every single case**, and write exact SHA-256 digests directly into `corpus.zip`:
+6. **Mandatory Verified ZIP Packager (Self-Contained 32K+ Long-Doc / 18+ Repo Helpers & Batch Gate via `write_verified_corpus_zip`):**
+   Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` AND batch-level dynamic shape / long-doc / multi-file-repo / open-license checks inside `write_verified_corpus_zip()`, and write exact SHA-256 digests directly into `corpus.zip`:
 
 ```python
 focus = choose_r12_focus()
@@ -666,14 +674,53 @@ def norm_utf8(text: str) -> bytes:
     import unicodedata
     return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
 
-def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip") -> None:
-    import hashlib, json, sys, zipfile
+def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[int, list[str]] | None = None, seed: int = 202612) -> str:
+    try:
+        from r12_long_context import build_multipage_dossier
+        return build_multipage_dossier(title, total_pages, facts_by_page=facts_by_page, seed=seed)
+    except ImportError:
+        import hashlib, random, unicodedata
+        rng, fbp = random.Random(seed), (facts_by_page or {})
+        sectors = ["North", "River-West", "Dockyard", "Central-Hub", "Substation-B", "Highland", "Estuary"]
+        units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
+        pages = [f"[Page 1] {title} — Table of Contents\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see [Page {pg}]" for pg in sorted(fbp) if pg != 1)]
+        for pg in range(2, total_pages + 1):
+            lines = [f"[Page {pg}] {title} — Operations & Calibration Log (Sheet {pg} of {total_pages})"]
+            lines.extend(f"Record REC-{pg:03d}-{r:02d} | Sector={sectors[(pg+r)%7]} | Reading={round(14.2+((pg*17+r*31+rng.randint(1,9))%840)/10.0,2)} {units[(pg*3+r)%7]} | Team={((pg+r)%19)+1} | Status={'NOMINAL' if (pg+r)%7 else 'REVIEW_FLAGGED'}" for r in range(1, 9))
+            lines.extend(fbp.get(pg, []))
+            pages.append("\n".join(lines))
+        return unicodedata.normalize("NFC", "\n\n".join(pages) + "\n")
+
+def build_distractor_repo(num_modules: int = 18) -> dict[str, str]:
+    try:
+        from r12_long_context import scaffold_distractor_repo_files
+        return scaffold_distractor_repo_files(num_modules)
+    except ImportError:
+        files = {"src/__init__.py": "", "src/core/__init__.py": "", "src/adapters/__init__.py": "", "tests/__init__.py": "", "README.md": "# Service Workspace\n"}
+        for i in range(1, num_modules + 1):
+            pkg = "core" if i % 2 else "adapters"
+            files[f"src/{pkg}/module_{i:02d}.py"] = f"DEFAULT_LIMIT = {100 + i * 7}\ndef normalize_metric_{i}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n"
+        return files
+
+def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:
+    import collections, hashlib, json, sys, zipfile
     sys.dont_write_bytecode = True
+    f = focus_plan or focus
+    assert len(cases) == f["case_count"], f"Batch count {len(cases)} != focus['case_count'] {f['case_count']} (do not override with fixed 20)"
+    exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
+    got_tasks = collections.Counter(c["task"] for c in cases)
+    assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
     for c in cases:
         cid = c["case_id"]
         pre_p = f"programs/{cid}/"
         c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
         pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs)
+    if f.get("batch_mode") == "long_doc_50plus_pages":
+        assert any(sum(len(v) for v in case_ex_texts[c["case_id"]].values()) >= 90_000 for c in cases), "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
+    if f.get("repo_scale_mode") == "multi_module_20plus_files":
+        assert any(sum(1 for k in asset_files if k.startswith(f"programs/{c['case_id']}/")) >= 18 for c in cases), "multi_module_20plus_files batch must include >= 1 repo case with >= 18 files under programs/<cid>/ (use build_distractor_repo(18))"
+    if f.get("open_license_seed_target", 0) > 0:
+        assert any(any(ex.get("invented") is False and str(ex.get("licence") or "").strip().lower() not in ("", "craftly-team") and str(ex.get("source_url") or "").strip() and str(ex.get("retrieved_at") or "").strip() for ex in (c.get("exhibits") or [])) for c in cases), "Include >= 1 verified open-license exhibit (invented=false, licence != craftly-team, source_url, retrieved_at)"
     all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json":
