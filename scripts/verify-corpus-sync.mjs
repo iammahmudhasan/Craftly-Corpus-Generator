@@ -6377,6 +6377,118 @@ async function runTests() {
     const edgeReasonedRes = await r12WorkerMod.screenR12Archive(tenReasonedZip, 5_242_880);
     assert.equal(edgeReasonedRes.summary.reasoned_tool_turns, 2);
 
+    // Real execution grounding: code.debug file.edit path & replacement must match packed programs/<cid>/
+    const buildCodeDebugFixture = (overrideReplacement, overrideEditPath = 'mod.py') => {
+      const dbgCases = Array.from({ length: 10 }, (_, idx) => {
+        if (idx === 0) {
+          return {
+            case_id: 'dbg-1',
+            variant_of: null,
+            task: 'code.debug',
+            language: 'en',
+            difficulty: 4,
+            messages: [
+              { role: 'user', content: 'Fix off-by-one bug in mod.py.' },
+              {
+                role: 'assistant',
+                content: 'Run tests first to reproduce the off-by-one bug.',
+                tool_calls: [{ id: 's1', name: 'shell.run', arguments: { command: 'python3 -m unittest' } }],
+              },
+              { role: 'tool', tool_call_id: 's1', content: 'FAIL: AssertionError: 4 != 5 (exit_code=1)' },
+              {
+                role: 'assistant',
+                content: 'Test confirmed return x - 1 bug; patch mod.py.',
+                tool_calls: [
+                  {
+                    id: 'e1',
+                    name: 'file.edit',
+                    arguments: {
+                      path: overrideEditPath,
+                      target: '    return x - 1',
+                      replacement: overrideReplacement,
+                    },
+                  },
+                ],
+              },
+              { role: 'tool', tool_call_id: 'e1', content: `Applied edit to ${overrideEditPath}` },
+              {
+                role: 'assistant',
+                content: 'Re-run unit test to confirm the fix passes.',
+                tool_calls: [{ id: 's2', name: 'shell.run', arguments: { command: 'python3 -m unittest' } }],
+              },
+              { role: 'tool', tool_call_id: 's2', content: 'Ran 1 test in 0.001s\n\nOK (exit_code=0)' },
+              { role: 'assistant', content: 'Fixed `mod.py` and verified 1/1 test passes [l1].' },
+            ],
+            exhibits: [
+              {
+                exhibit_id: 'l1',
+                kind: 'log',
+                path: 'exhibits/dbg-1/fail.log',
+                source_url: null,
+                retrieved_at: null,
+                licence: 'craftly-team',
+                first_visible_turn: 1,
+                invented: true,
+              },
+            ],
+            answer: 'Fixed mod.py',
+            check: { type: 'program_tests' },
+            citations: [{ claim: 'off by one failure', exhibit_id: 'l1', quote: 'AssertionError: 4 != 5' }],
+          };
+        }
+        return {
+          case_id: `dbg-${idx + 1}`,
+          variant_of: null,
+          task: 'code.write',
+          language: 'en',
+          difficulty: 2,
+          messages: [
+            { role: 'user', content: `Task ${idx + 1}` },
+            { role: 'assistant', content: 'Done.' },
+          ],
+          exhibits: [],
+          answer: 'Done',
+          check: { type: 'exact', value: 'Done' },
+          citations: [],
+        };
+      });
+      const files = new Map([
+        ['cases.jsonl', dbgCases.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['exhibits/dbg-1/fail.log', 'AssertionError: 4 != 5\n'],
+        ['programs/dbg-1/mod.py', 'def fn(x):\n    return x\n'],
+        ['programs/dbg-1/test_mod.py', 'import unittest\nfrom mod import fn\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertEqual(fn(5), 5)\n'],
+      ]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-repo-grounding',
+        created: '2026-12-12',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        custom_tools: { 'file.edit': {}, 'shell.run': {} },
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    };
+
+    const groundedDbgZip = buildCodeDebugFixture('    return x');
+    const clientDbgOk = await r12ClientMod.validateR12ArchiveBytes(groundedDbgZip);
+    assert.equal(clientDbgOk.valid, true, `Expected grounded dbg ok, got: ${clientDbgOk.defects.join('; ')}`);
+    assert.equal(clientDbgOk.summary.repo_grounded_cases, 1);
+    const edgeDbgOk = await r12WorkerMod.screenR12Archive(groundedDbgZip, 5_242_880);
+    assert.equal(edgeDbgOk.summary.repo_grounded_cases, 1);
+
+    const fakeReplZip = buildCodeDebugFixture('    return x + 999');
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(fakeReplZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(fakeReplZip, 5_242_880));
+
+    const phantomFileZip = buildCodeDebugFixture('    return x', 'src/phantom.py');
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(phantomFileZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(phantomFileZip, 5_242_880));
+
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 
     // Ensure Retry Failed cannot bypass validation when r12Summary is absent

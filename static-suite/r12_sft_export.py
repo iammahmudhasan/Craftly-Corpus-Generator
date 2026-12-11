@@ -82,7 +82,11 @@ def export_sft_dataset(
     for zp in zip_paths:
         raw = zp.read_bytes()
         if validate_archives:
-            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=require_tool_reasoning)
+            vres = r12.validate_r12_zip_bytes(
+                raw,
+                require_tool_reasoning=require_tool_reasoning,
+                require_repo_grounding=require_tool_reasoning,
+            )
             if not vres.get("ok"):
                 skipped_invalid_zips.append(zp.name)
                 continue

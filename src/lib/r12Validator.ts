@@ -5,6 +5,7 @@ import {
   validateBatchToolReasoning,
   validateCaseToolReasoning,
 } from './r12Reasoning';
+import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12RepoGrounding';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -78,6 +79,7 @@ export interface R12Summary {
   total_tool_turns?: number;
   reasoned_tool_turns?: number;
   tool_reasoning_cases?: number;
+  repo_grounded_cases?: number;
 }
 
 export interface R12ValidationResult {
@@ -510,9 +512,10 @@ function unwrapR12ArchiveMembers(rawMembers: Map<string, Uint8Array>): {
 
 export async function validateR12ArchiveBytes(
   raw: Uint8Array,
-  options?: { requireToolReasoning?: boolean }
+  options?: { requireToolReasoning?: boolean; requireRepoGrounding?: boolean }
 ): Promise<R12ValidationResult> {
   const requireToolReasoning = options?.requireToolReasoning ?? true;
+  const requireRepoGrounding = options?.requireRepoGrounding ?? true;
   const fail = (defect: string): R12ValidationResult => ({
     valid: false,
     defects: [defect],
@@ -706,6 +709,7 @@ export async function validateR12ArchiveBytes(
   let programTestCases = 0;
   let longDocCases = 0;
   let repoAgentCases = 0;
+  let repoGroundedCases = 0;
   let totalToolTurns = 0;
   let reasonedToolTurns = 0;
   let toolReasoningCases = 0;
@@ -749,6 +753,7 @@ export async function validateR12ArchiveBytes(
     const toolCallsById = new Map<string, { name: string; arguments: Record<string, unknown> }>();
     const toolResults: Array<{ id: string; content: string }> = [];
     const orderedCallEvents: Array<{ name: string; content: string }> = [];
+    const orderedCallPairs: OrderedToolCallPair[] = [];
     let lastAssistantText = '';
 
     for (let mi = 0; mi < c.messages.length; mi++) {
@@ -814,6 +819,7 @@ export async function validateR12ArchiveBytes(
           const matchedTc = toolCallsById.get(m.tool_call_id.trim());
           if (matchedTc) {
             orderedCallEvents.push({ name: matchedTc.name, content: m.content });
+            orderedCallPairs.push({ name: matchedTc.name, arguments: matchedTc.arguments, resultContent: m.content });
           }
         }
       }
@@ -822,6 +828,10 @@ export async function validateR12ArchiveBytes(
     if (hasRepoAgentTool) repoAgentCases += 1;
     const repoLoopErr = validateRepoEditDebugLoop(cid, task, orderedCallEvents);
     if (repoLoopErr) return fail(repoLoopErr);
+
+    const repoGround = validateRepoExecutionGrounding(cid, task, orderedCallPairs, members);
+    if (repoGround.isGrounded) repoGroundedCases += 1;
+    if (requireRepoGrounding && repoGround.error) return fail(repoGround.error);
 
     const caseReasoning = inspectCaseToolReasoning(c.messages);
     totalToolTurns += caseReasoning.turnCount;
@@ -1245,6 +1255,7 @@ export async function validateR12ArchiveBytes(
       program_test_cases: programTestCases,
       long_doc_cases: longDocCases,
       repo_agent_cases: repoAgentCases,
+      repo_grounded_cases: repoGroundedCases,
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,

@@ -83,6 +83,7 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
    - Using **only** the 4 declared `custom_tools` (`repo.search`, `file.read`, `file.edit`, `shell.run` — do NOT invent extra tool names), go beyond running `python3 -m unittest` alone:
      - Include realistic **Bash / CLI reconnaissance** before editing (`ls -la`, `grep -rn ...`, `tail -n 30 logs/ndk_build.log`, `head -n 20 config.json`, `git status` / `git diff --stat`, quick `python3 -c "..."` data checks).
      - Mix Python/CLI bugs with **systems, build, or native/NDK triage logs** (e.g., inspecting an `.example` NDK/CMake ABI/symbol failure log or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python verifier/parser/CLI pipeline + `unittest` suite in `programs/<case_id>/` so everything stays 100% Python 3 stdlib runnable!).
+     - **Real Sandbox Execution Mandatory (NEVER fabricate `file.read` / `file.edit` / `shell.run` traces!):** For `code.debug`, drive **`RepoSandbox` (`static-suite/r12_repo_sandbox.py`)** on disk starting from the real initial buggy repository (`repo_search` -> failing `shell_run` -> `file_read` -> `file_edit` -> edge-case `shell_run` -> `file_edit` -> green `shell_run`, plus `verify_hidden_tests` when available) and export `programs/<case_id>/` directly via `sb.export_program_files()`. Every non-error `file.edit` path and final `replacement` **must** match the packed `programs/<case_id>/` files verbatim, and validators reverse-replay edits to confirm the initial repo genuinely failed before editing.
      - Always maintain the strict sequence: recon (`shell.run` / `repo.search`) → failing test (`shell.run` `exit_code != 0`) → `file.read` → `file.edit #1` → edge-case check (`shell.run`) → `file.edit #2` → green verification (`shell.run` `exit_code=0`).
 4. **Propose → Check → Self-Correct via `python.run` (`code.write`, `discovery.search`, `reasoning.math`):**
    - Do **NOT** make every `code.write`, `discovery.search`, and `reasoning.math` `python.run` pass magically on the first try. Include genuine **draft failure → diagnosis → corrected re-run** loops:
@@ -532,7 +533,7 @@ def _strip_json_objects(text: str) -> str:
         i += 1
     return "".join(out)
 
-def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
+def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str], prog_texts: dict[str, str] | None = None) -> None:
     import json, re
     cid, task, chk = case["case_id"], case["task"], case["check"]
     v_of = case.get("variant_of")
@@ -600,6 +601,14 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
                 return bool(re.search(r"(error|failed|fail\b|exception|traceback|assertionerror|zerodivisionerror|exit(?:_?code)?[_\s=:]+[1-9])", s, re.I))
             assert any(n in ("shell.run", "python.run") and _is_fail(c) for n, c in ordered_events[:edit_idx[0]]), f"{cid}: code.debug must fail shell.run/python.run BEFORE file.edit"
             assert any(n in ("shell.run", "python.run") and not _is_fail(c) and c for n, c in ordered_events[edit_idx[-1] + 1:]), f"{cid}: code.debug must re-run shell.run/python.run AFTER final file.edit and confirm pass"
+        if prog_texts is not None:
+            for m in case["messages"]:
+                for tc in (m.get("tool_calls") or []):
+                    if tc.get("name") == "file.edit":
+                        p = str((tc.get("arguments") or {}).get("path") or "").replace("\\", "/").strip().lstrip("./")
+                        rep = str((tc.get("arguments") or {}).get("replacement") or "").replace("\r\n", "\n")
+                        assert p in prog_texts, f"{cid}: file.edit path {p!r} missing from programs/{cid}/"
+                        assert rep in prog_texts[p], f"{cid}: file.edit replacement missing from programs/{cid}/{p}"
     for cit in case.get("citations", []):
         assert cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing in {cit['exhibit_id']}"
     if case.get("language") != "mixed":
@@ -639,7 +648,10 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     import hashlib, json, sys, zipfile
     sys.dont_write_bytecode = True
     for c in cases:
-        pre_zip_hard_gate(c, case_ex_texts[c["case_id"]])
+        cid = c["case_id"]
+        pre_p = f"programs/{cid}/"
+        c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
+        pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs)
     all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json":

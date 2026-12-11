@@ -78,6 +78,7 @@ def audit_r12_directory(
     mt_total = mt_10plus = tc_total = tc_recovery = 0
     noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = 0
     total_tool_turns = reasoned_tool_turns = tool_cases = reasoned_tool_cases = 0
+    code_debug_edit_cases = code_debug_grounded_cases = 0
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -148,6 +149,26 @@ def audit_r12_directory(
                     reasoned_tool_turns += r_stats["reasoned_turn_count"]
                     if r_stats["reasoned_turn_count"] > 0:
                         reasoned_tool_cases += 1
+
+                if task == "code.debug":
+                    edit_tcs = [
+                        tc for m in msgs for tc in (m.get("tool_calls") or [])
+                        if tc.get("name") == "file.edit"
+                    ]
+                    if edit_tcs:
+                        code_debug_edit_cases += 1
+                        prog_prefix = f"programs/{cid}/"
+                        prog_map = {
+                            n[len(prog_prefix) :]: zf.read(n).decode("utf-8", "replace").replace("\r\n", "\n")
+                            for n in names if n.startswith(prog_prefix)
+                        }
+                        if all(
+                            str((tc.get("arguments") or {}).get("path") or "").lstrip("./") in prog_map
+                            and str((tc.get("arguments") or {}).get("replacement") or "").replace("\r\n", "\n")
+                            in prog_map.get(str((tc.get("arguments") or {}).get("path") or "").lstrip("./"), "")
+                            for tc in edit_tcs
+                        ):
+                            code_debug_grounded_cases += 1
 
                 user_text = " ".join(
                     str(m.get("content") or "") for m in msgs if m.get("role") == "user"
@@ -227,6 +248,10 @@ def audit_r12_directory(
             "reasoned_tool_pct": round(reasoned_tool_turns * 100 / max(total_tool_turns, 1), 1) if total_tool_turns else 0.0,
             "cases_with_tool_calls": tool_cases,
             "cases_with_tool_reasoning": reasoned_tool_cases,
+        },
+        "repo_execution_grounding": {
+            "code_debug_edit_cases": code_debug_edit_cases,
+            "grounded_edit_cases": code_debug_grounded_cases,
         },
         "top_program_modules": program_stems.most_common(15),
         "near_duplicate_count": len(near_duplicates),

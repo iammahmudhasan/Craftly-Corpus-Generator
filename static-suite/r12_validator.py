@@ -17,9 +17,11 @@ import zipfile
 
 try:
     import r12_reasoning
+    import r12_repo_grounding
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_reasoning
+    import r12_repo_grounding
 
 R12_FORMAT_VERSION = "r12.1-zip/1"
 MAX_R12_ZIP_BYTES = 200 * 1024 * 1024
@@ -317,7 +319,7 @@ def _verify_python_run_calls(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
         for idx, (tc, rec) in enumerate(py_calls):
             try:
                 parsed_err = json.loads(rec)
@@ -572,7 +574,7 @@ def _run_case_programs(
         if not py_files:
             raise R12ValidationError(f"Case {case_id}: no .py files found under {prog_prefix}")
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
         if test_files:
             for tf in test_files:
                 proc = subprocess.run(
@@ -615,6 +617,7 @@ def validate_r12_zip_bytes(
     run_programs: bool = True,
     program_timeout_sec: int = 10,
     require_tool_reasoning: bool = True,
+    require_repo_grounding: bool = True,
 ) -> dict:
     """Validate an r12.1-zip/1 archive in bytes and return structured report."""
     try:
@@ -737,6 +740,7 @@ def validate_r12_zip_bytes(
         program_test_cases = 0
         long_doc_cases = 0
         repo_agent_cases = 0
+        repo_grounded_cases = 0
         total_tool_turns = 0
         reasoned_tool_turns = 0
         tool_reasoning_cases = 0
@@ -829,6 +833,18 @@ def validate_r12_zip_bytes(
             if has_repo_agent_tool:
                 repo_agent_cases += 1
             _check_repo_edit_debug_loop(cid, task, ordered_events)
+            repo_err, is_repo_grounded = r12_repo_grounding.verify_repo_execution_grounding(
+                cid,
+                task,
+                ordered_call_pairs,
+                members,
+                replay_python_tests=run_programs,
+                timeout_sec=min(5, program_timeout_sec),
+            )
+            if is_repo_grounded:
+                repo_grounded_cases += 1
+            if require_repo_grounding and repo_err:
+                raise R12ValidationError(repo_err)
             case_reasoning = r12_reasoning.inspect_case_tool_reasoning(messages)
             total_tool_turns += case_reasoning["turn_count"]
             reasoned_tool_turns += case_reasoning["reasoned_turn_count"]
@@ -1128,6 +1144,7 @@ def validate_r12_zip_bytes(
                 "program_test_cases": program_test_cases,
                 "long_doc_cases": long_doc_cases,
                 "repo_agent_cases": repo_agent_cases,
+                "repo_grounded_cases": repo_grounded_cases,
                 "total_tool_turns": total_tool_turns,
                 "reasoned_tool_turns": reasoned_tool_turns,
                 "tool_reasoning_cases": tool_reasoning_cases,
@@ -1143,6 +1160,7 @@ def validate_r12_path(
     max_bytes: int = MAX_R12_ZIP_BYTES,
     run_programs: bool = True,
     require_tool_reasoning: bool = True,
+    require_repo_grounding: bool = True,
 ) -> dict:
     p = Path(target)
     if p.is_file():
@@ -1151,6 +1169,7 @@ def validate_r12_path(
             max_bytes=max_bytes,
             run_programs=run_programs,
             require_tool_reasoning=require_tool_reasoning,
+            require_repo_grounding=require_repo_grounding,
         )
         return {"ok": res["ok"], "files": [{**res, "file": p.name}], "mix": _aggregate_mix([res] if res["ok"] else [])}
 
@@ -1167,6 +1186,7 @@ def validate_r12_path(
             max_bytes=max_bytes,
             run_programs=run_programs,
             require_tool_reasoning=require_tool_reasoning,
+            require_repo_grounding=require_repo_grounding,
         )
         if res["ok"]:
             for ch in res["case_hashes"]:
