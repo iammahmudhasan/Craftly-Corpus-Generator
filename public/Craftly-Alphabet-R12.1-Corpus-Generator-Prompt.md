@@ -179,7 +179,7 @@ Each line is one JSON object with these required fields:
 
 4. **No Copied Benchmarks & No PII:** Never copy questions from GSM8K, MMLU, HumanEval, MBPP, HellaSwag, exam papers, or unlicenced text. Never include real emails, Bangladeshi phone numbers, NID numbers, or customer data.
 
-5. **No Templated Padding & No Shallow One-Liners:** Zero `"Administrative appendix"` filler or repeated boilerplate blocks in exhibits. At the same time, avoid ultra-short toy exhibits: include realistic domain details, multi-section context, tables, logs, and genuine `noise` distractors that force careful reading.
+5. **No Templated Padding & No Repeated Boilerplate Loops:** Zero `"Administrative appendix"` filler or repeated boilerplate blocks in exhibits. **NEVER build multi-page documents in Python by repeating an identical template line, sentence, clause, or disclaimer inside a `for` loop (`>= 6` identical `>= 80`-character prose lines in any exhibit are automatically rejected!).** Every page, table row, or section must carry distinct, authentic records/measurements/observations — avoid ultra-short toy exhibits too by giving realistic multi-section domain details and genuine `noise` distractors.
 
 6. **Discovery Cases (`task: "discovery.search"`):** Also include:
    - `problem`: `{"statement": "...", "score_direction": "min|max", "best_known": ..., "source_of_best_known": "..."}`

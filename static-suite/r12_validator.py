@@ -97,7 +97,11 @@ def _check_no_padding(text: str, label: str) -> None:
     freq: dict[str, int] = {}
     for line in text.split("\n"):
         stripped = line.strip()
-        if len(stripped) >= 80:
+        if (
+            len(stripped) >= 80
+            and re.search(r"[A-Za-z\u0980-\u09FF]", stripped)
+            and not re.fullmatch(r"[=_\-*~#|+:\s]+", stripped)
+        ):
             freq[stripped] = freq.get(stripped, 0) + 1
             if freq[stripped] >= 6:
                 raise R12ValidationError(f"{label}: repeated templated boilerplate lines detected")

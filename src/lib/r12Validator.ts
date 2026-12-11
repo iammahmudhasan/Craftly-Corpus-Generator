@@ -150,7 +150,10 @@ function checkNoPadding(text: string, label: string): string | null {
   if (PADDING_REGEX.test(text)) {
     return `${label}: contains forbidden "Administrative appendix" template padding`;
   }
-  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l.length >= 80);
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 80 && /[A-Za-z\u0980-\u09FF]/.test(l) && !/^[=_\-*~#|+:\s]+$/.test(l));
   if (lines.length >= 6) {
     const freq = new Map<string, number>();
     for (const l of lines) {
