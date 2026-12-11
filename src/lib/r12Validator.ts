@@ -1,6 +1,9 @@
 import { extractNormalizedZipEntries } from './zipContentInspect';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
+export const R12_MIN_CASES = 10;
+export const R12_MAX_CASES = 100;
+export const R12_STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc']);
 
 export const R12_VALID_TASKS = new Set([
   'research.web',
@@ -27,12 +30,11 @@ export const R12_VALID_CHECK_TYPES = new Set([
   'citations',
 ]);
 export const R12_VALID_ROLES = new Set(['system', 'user', 'assistant', 'tool']);
-const CITATION_REQUIRED_TASKS = new Set([
-  'research.web',
-  'documents.read',
-  'discovery.search',
-  'safety.injection',
-]);
+const CITATION_REQUIRED_TASKS = new Set(['research.web', 'documents.read']);
+const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
+const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
+const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
+const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
@@ -162,11 +164,95 @@ function checkNoPadding(text: string, label: string): string | null {
   return null;
 }
 
+function isExampleUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return (
+      host.endsWith('.example') ||
+      host === 'example.com' ||
+      host === 'example.org' ||
+      host === 'example.net' ||
+      host.endsWith('.example.com') ||
+      host.endsWith('.example.org') ||
+      host.endsWith('.example.net')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractDeclaredTools(manifest: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  for (const key of ['tools', 'declared_tools', 'custom_tools']) {
+    const raw = manifest[key];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const k of Object.keys(raw as Record<string, unknown>)) {
+        if (k.trim()) out.add(k.trim());
+      }
+    } else if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (typeof item === 'string' && item.trim()) out.add(item.trim());
+        else if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).name === 'string') {
+          const n = String((item as Record<string, unknown>).name).trim();
+          if (n) out.add(n);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function parseNumericAnswer(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const bnMap = '০১২৩৪৫৬৭৮৯';
+    const normalized = val
+      .replace(/[\u09E6-\u09EF]/g, (ch) => String(bnMap.indexOf(ch)))
+      .replace(/,/g, '')
+      .trim();
+    if (!normalized) return Number.NaN;
+    return Number(normalized);
+  }
+  return Number.NaN;
+}
+
+function validateStandardToolCall(
+  cid: string,
+  name: string,
+  args: unknown,
+  declaredTools: Set<string>
+): string | null {
+  if (!R12_STANDARD_TOOLS.has(name) && !declaredTools.has(name)) {
+    return `Case ${cid}: undeclared tool "${name}" (use standard web.search/web.fetch/doc.read/python.run/calc or declare in manifest.json)`;
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    return `Case ${cid}: tool "${name}" arguments must be a JSON object`;
+  }
+  const a = args as Record<string, unknown>;
+  if (name === 'web.search' && (typeof a.query !== 'string' || !a.query.trim())) {
+    return `Case ${cid}: web.search requires string "query"`;
+  }
+  if (name === 'web.fetch' && (typeof a.url !== 'string' || !a.url.trim())) {
+    return `Case ${cid}: web.fetch requires string "url"`;
+  }
+  if (name === 'doc.read' && (typeof a.exhibit_id !== 'string' || !a.exhibit_id.trim())) {
+    return `Case ${cid}: doc.read requires string "exhibit_id"`;
+  }
+  if (name === 'python.run' && typeof a.code !== 'string') {
+    return `Case ${cid}: python.run requires string "code"`;
+  }
+  if (name === 'calc' && (typeof a.expression !== 'string' || !a.expression.trim())) {
+    return `Case ${cid}: calc requires string "expression"`;
+  }
+  return null;
+}
+
 function stripNonProseForDigits(text: string): string {
   return text
     .replace(FENCE_CODE_REGEX, ' ')
     .replace(URL_REGEX, ' ')
-    .replace(ISO_DATE_REGEX, ' ');
+    .replace(ISO_DATE_REGEX, ' ')
+    .replace(EX_BRACKET_REGEX, ' ');
 }
 
 function checkConsistentDigits(proseSegments: string[], language: string, caseId: string): string | null {
@@ -348,9 +434,13 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
   }
 
   const caseCount = manifest.case_count;
-  if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < 1) {
-    return fail('manifest.json: case_count must be a positive integer');
+  if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
+    return fail(`manifest.json: case_count must be ${R12_MIN_CASES}-${R12_MAX_CASES} cases per zip`);
   }
+  if (BENCHMARK_MARKERS_REGEX.test(String(manifest.licence ?? ''))) {
+    return fail('manifest.json: benchmark dataset licences are forbidden');
+  }
+  const declaredTools = extractDeclaredTools(manifest);
 
   const rawHashMap =
     manifest.sha256 && typeof manifest.sha256 === 'object' && !Array.isArray(manifest.sha256)
@@ -481,6 +571,9 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     const proseSegments: string[] = [];
     let hasToolCall = false;
     let hasToolFailureMsg = false;
+    const toolCallsById = new Map<string, { name: string; arguments: Record<string, unknown> }>();
+    const toolResults: Array<{ id: string; content: string }> = [];
+    let lastAssistantText = '';
 
     for (let mi = 0; mi < c.messages.length; mi++) {
       const m = c.messages[mi] as Record<string, unknown>;
@@ -493,10 +586,16 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
       if (typeof m.content === 'string') {
         const piiErr = checkPii(m.content, `Case ${cid} message[${mi}]`);
         if (piiErr) return fail(piiErr);
+        if (BENCHMARK_MARKERS_REGEX.test(m.content)) {
+          return fail(`Case ${cid}: benchmark source reference forbidden`);
+        }
         if (m.role === 'user' || m.role === 'assistant') {
           proseSegments.push(m.content);
+          if (m.role === 'assistant' && m.content.trim()) {
+            lastAssistantText = m.content;
+          }
         }
-        if (m.role === 'tool' && /(error|failed|exception|timeout|retry|not found|unavailable)/i.test(m.content)) {
+        if (m.role === 'tool' && /(error|failed|exception|timeout|retry|not found|not_found|blocked|unavailable)/i.test(m.content)) {
           hasToolFailureMsg = true;
         }
       }
@@ -508,11 +607,19 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
           if (!tc || typeof tc !== 'object' || typeof tc.id !== 'string' || typeof tc.name !== 'string') {
             return fail(`Case ${cid}: invalid tool_call entry in message ${mi}`);
           }
+          const toolErr = validateStandardToolCall(cid, tc.name, tc.arguments, declaredTools);
+          if (toolErr) return fail(toolErr);
+          toolCallsById.set(tc.id, { name: tc.name, arguments: tc.arguments as Record<string, unknown> });
           hasToolCall = true;
         }
       }
-      if (m.role === 'tool' && (typeof m.tool_call_id !== 'string' || !m.tool_call_id.trim())) {
-        return fail(`Case ${cid}: tool message ${mi} missing tool_call_id`);
+      if (m.role === 'tool') {
+        if (typeof m.tool_call_id !== 'string' || !m.tool_call_id.trim()) {
+          return fail(`Case ${cid}: tool message ${mi} missing tool_call_id`);
+        }
+        if (typeof m.content === 'string') {
+          toolResults.push({ id: m.tool_call_id.trim(), content: m.content });
+        }
       }
     }
 
@@ -536,7 +643,11 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     if (!Array.isArray(c.exhibits)) {
       return fail(`Case ${cid}: exhibits must be an array`);
     }
+    if ((task === 'safety.injection' || task === 'abstain') && c.exhibits.length === 0) {
+      return fail(`Case ${cid}: task "${task}" requires at least one exhibit`);
+    }
     const exhibitTexts = new Map<string, string>();
+    const exhibitUrls = new Map<string, string>();
     const exhibitHashes: string[] = [];
 
     for (const exRaw of c.exhibits) {
@@ -566,17 +677,144 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
       ) {
         return fail(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn >= 1`);
       }
-      if (ex.source_url && (typeof ex.licence !== 'string' || !ex.licence.trim())) {
+      const srcUrl = typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : null;
+      if (srcUrl && (typeof ex.licence !== 'string' || !ex.licence.trim())) {
         return fail(`Case ${cid}: exhibit "${exId}" has source_url without licence`);
+      }
+      if (srcUrl && BENCHMARK_MARKERS_REGEX.test(srcUrl)) {
+        return fail(`Case ${cid}: exhibit "${exId}" references forbidden benchmark URL`);
+      }
+      const isInvented = ex.invented === true;
+      if (isInvented && srcUrl && !isExampleUrl(srcUrl)) {
+        return fail(`Case ${cid}: invented exhibit "${exId}" URL must use .example domain`);
+      }
+      if (!isInvented) {
+        if (srcUrl && isExampleUrl(srcUrl)) {
+          return fail(`Case ${cid}: .example exhibit "${exId}" must set invented: true`);
+        }
+        if (
+          kind === 'web_page' &&
+          (!srcUrl ||
+            typeof ex.retrieved_at !== 'string' ||
+            !ex.retrieved_at.trim() ||
+            typeof ex.licence !== 'string' ||
+            !ex.licence.trim())
+        ) {
+          return fail(`Case ${cid}: non-invented web_page exhibit "${exId}" requires source_url, retrieved_at, and licence`);
+        }
       }
 
       const exBytes = members.get(exPath)!;
       exhibitHashes.push(await sha256HexBytes(exBytes));
+      if (srcUrl) exhibitUrls.set(srcUrl, exId);
+
+      const dotIdx = exPath.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? exPath.slice(dotIdx).toLowerCase() : '';
+      if (DOC_NEEDS_TXT_EXTS.has(ext)) {
+        const txtCand = typeof ex.text_path === 'string' ? ex.text_path.trim() : '';
+        const stemTxt = exPath.replace(/\.[^.]+$/, '.txt');
+        const appendTxt = `${exPath}.txt`;
+        const chosenTxt = [txtCand, stemTxt, appendTxt].find(
+          (p) => p && p.startsWith(`exhibits/${cid}/`) && members.has(p)
+        );
+        if (!chosenTxt) {
+          return fail(`Case ${cid}: exhibit "${exId}" (${ext}) requires a companion UTF-8 .txt file`);
+        }
+        try {
+          exhibitTexts.set(exId, new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!));
+        } catch {
+          return fail(`Case ${cid}: companion file "${chosenTxt}" is not valid UTF-8`);
+        }
+      } else {
+        try {
+          const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
+          exhibitTexts.set(exId, txt);
+        } catch {
+          exhibitTexts.set(exId, '');
+        }
+      }
+    }
+
+    // Verify non-error tool outputs match declared exhibits
+    for (const { id: tcId, content: tContent } of toolResults) {
+      const tc = toolCallsById.get(tcId);
+      if (!tc) continue;
+      let isErrJson = false;
+      let parsedT: unknown = null;
       try {
-        const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
-        exhibitTexts.set(exId, txt);
+        parsedT = JSON.parse(tContent);
+        if (parsedT && typeof parsedT === 'object' && !Array.isArray(parsedT) && 'error' in (parsedT as Record<string, unknown>)) {
+          isErrJson = true;
+        }
       } catch {
-        exhibitTexts.set(exId, '');
+        parsedT = null;
+      }
+      if (isErrJson) continue;
+      if (tc.name === 'doc.read') {
+        const targetEx = String(tc.arguments.exhibit_id ?? '').trim();
+        const exTxt = exhibitTexts.get(targetEx);
+        if (exTxt === undefined) {
+          return fail(`Case ${cid}: doc.read references unknown exhibit_id "${targetEx}"`);
+        }
+        if (exTxt && tContent.trim() && !exTxt.includes(tContent.trim())) {
+          return fail(`Case ${cid}: doc.read result does not match exhibit "${targetEx}"`);
+        }
+      } else if (tc.name === 'web.fetch') {
+        const targetUrl = String(tc.arguments.url ?? '').trim();
+        const mappedEx = exhibitUrls.get(targetUrl);
+        if (!mappedEx) {
+          return fail(`Case ${cid}: web.fetch URL "${targetUrl}" missing from exhibits`);
+        }
+        const exTxt = exhibitTexts.get(mappedEx) ?? '';
+        if (exTxt && tContent.trim() && !exTxt.includes(tContent.trim())) {
+          return fail(`Case ${cid}: web.fetch result does not match exhibit "${mappedEx}"`);
+        }
+      } else if (tc.name === 'web.search') {
+        if (
+          !Array.isArray(parsedT) ||
+          parsedT.some(
+            (item) =>
+              !item ||
+              typeof item !== 'object' ||
+              !('title' in item) ||
+              !('url' in item) ||
+              !('snippet' in item)
+          )
+        ) {
+          return fail(`Case ${cid}: web.search tool result must be list of {title,url,snippet}`);
+        }
+      }
+    }
+
+    if (task === 'discovery.search') {
+      const prob = c.problem as Record<string, unknown> | undefined;
+      if (
+        !prob ||
+        typeof prob !== 'object' ||
+        typeof prob.statement !== 'string' ||
+        !prob.statement.trim() ||
+        (prob.score_direction !== 'min' && prob.score_direction !== 'max') ||
+        prob.best_known === undefined ||
+        prob.best_known === null ||
+        typeof prob.source_of_best_known !== 'string'
+      ) {
+        return fail(`Case ${cid}: discovery.search requires valid problem object`);
+      }
+      const checkerPath = typeof c.checker === 'string' ? c.checker.trim() : '';
+      if (!checkerPath.startsWith(`programs/${cid}/`) || !members.has(checkerPath)) {
+        return fail(`Case ${cid}: discovery.search checker missing under programs/${cid}/`);
+      }
+      if (!Array.isArray(c.attempts) || c.attempts.length === 0) {
+        return fail(`Case ${cid}: discovery.search requires non-empty attempts array`);
+      }
+      for (let ai = 0; ai < c.attempts.length; ai++) {
+        const att = c.attempts[ai] as Record<string, unknown>;
+        if (!att || typeof att !== 'object' || !('score' in att) || typeof att.verdict !== 'string' || typeof att.program !== 'string') {
+          return fail(`Case ${cid}: discovery.search attempts[${ai}] must have {program, score, verdict}`);
+        }
+        if (att.program.startsWith('programs/') && !members.has(att.program)) {
+          return fail(`Case ${cid}: discovery.search attempts[${ai}] missing file ${att.program}`);
+        }
       }
     }
 
@@ -622,29 +860,46 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
         }
       }
     } else if (chkType === 'number') {
-      const ansNum = typeof c.answer === 'number' ? c.answer : Number(String(c.answer).trim());
+      const ansNum = parseNumericAnswer(c.answer);
       if (!Number.isFinite(ansNum)) {
         return fail(`Case ${cid}: check.type="number" requires numeric answer`);
       }
-      if (typeof chk.expected === 'number') {
+      const expNum = typeof chk.value === 'number' ? chk.value : chk.expected;
+      if (typeof expNum === 'number') {
         const tol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
-        if (Math.abs(ansNum - chk.expected) > tol) {
-          return fail(`Case ${cid}: numeric answer (${ansNum}) does not match check.expected (${chk.expected})`);
+        if (Math.abs(ansNum - expNum) > tol) {
+          return fail(`Case ${cid}: numeric answer (${ansNum}) does not match expected (${expNum})`);
         }
       }
-    } else if (chkType === 'exact' && chk.expected !== undefined) {
-      if (JSON.stringify(c.answer) !== JSON.stringify(chk.expected)) {
-        return fail(`Case ${cid}: answer does not match check.expected`);
+    } else if (chkType === 'exact') {
+      const expVal = chk.expected !== undefined ? chk.expected : chk.value;
+      if (expVal !== undefined && JSON.stringify(c.answer) !== JSON.stringify(expVal)) {
+        return fail(`Case ${cid}: exact answer mismatch`);
       }
     }
 
-    // Citations validation (word-for-word quote in exhibit)
+    if (task === 'documents.create') {
+      const haystack = `${String(c.answer)}\n${lastAssistantText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
+      for (const reqKey of ['required_elements', 'contains', 'headings', 'values', 'cells']) {
+        const reqList = chk[reqKey];
+        if (Array.isArray(reqList)) {
+          for (const item of reqList) {
+            if (typeof item === 'string' && !haystack.includes(item)) {
+              return fail(`Case ${cid}: documents.create missing required element "${item}"`);
+            }
+          }
+        }
+      }
+    }
+
+    // Citations validation (word-for-word quote in exhibit + inline [ex_id] check)
     if (!Array.isArray(c.citations)) {
       return fail(`Case ${cid}: citations must be an array`);
     }
     if (CITATION_REQUIRED_TASKS.has(task) && c.citations.length === 0) {
       return fail(`Case ${cid}: task "${task}" requires at least one verbatim citation in citations[]`);
     }
+    const citedExIds = new Set<string>();
     for (let ci = 0; ci < c.citations.length; ci++) {
       const cit = c.citations[ci] as Record<string, unknown>;
       if (!cit || typeof cit !== 'object') {
@@ -662,6 +917,40 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
       }
       if (!exTxt.includes(quote)) {
         return fail(`Case ${cid}: citation ${ci} quote not found verbatim in exhibit "${exId}"`);
+      }
+      citedExIds.add(exId);
+    }
+
+    const strippedAssistant = lastAssistantText.replace(FENCE_CODE_REGEX, ' ');
+    for (const m of strippedAssistant.matchAll(EX_BRACKET_REGEX)) {
+      const tok = m[1];
+      if (exhibitTexts.has(tok)) {
+        if (!citedExIds.has(tok)) {
+          return fail(`Case ${cid}: inline bracket [${tok}] must also appear in citations`);
+        }
+      } else if (c.exhibits.length > 0 && KNOWN_EX_PREFIX_REGEX.test(tok)) {
+        return fail(`Case ${cid}: inline bracket [${tok}] references unknown exhibit_id`);
+      }
+    }
+
+    if (chkType === 'citations') {
+      if (Array.isArray(chk.required)) {
+        for (const reqId of chk.required) {
+          if (typeof reqId !== 'string' || !citedExIds.has(reqId)) {
+            return fail(`Case ${cid}: check.required exhibit "${String(reqId)}" missing from citations`);
+          }
+          if (!lastAssistantText.includes(`[${reqId}]`) && !String(c.answer).includes(`[${reqId}]`)) {
+            return fail(`Case ${cid}: check.required exhibit "[${reqId}]" missing in assistant answer`);
+          }
+        }
+      }
+      if (Array.isArray(chk.contains)) {
+        const combined = `${String(c.answer)}\n${lastAssistantText}`;
+        for (const needle of chk.contains) {
+          if (typeof needle === 'string' && !combined.includes(needle)) {
+            return fail(`Case ${cid}: answer missing check.contains substring "${needle}"`);
+          }
+        }
       }
     }
 

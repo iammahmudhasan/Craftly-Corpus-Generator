@@ -44,7 +44,7 @@ export function buildAuditAgentPrompt(options: AuditPromptOptions): string {
     '# curl -s -H "Authorization: Bearer $CLI_KEY" "$API_URL?action=audit&queue=quality_check&use_reference=1&limit=15"',
     '',
     '## Step 3 — Compare Inner Files Against Reference & Repair Discrepancies',
-    '1. Unzip each target archive and compare inner files (MANIFEST.json, CASES.jsonl, ROLE-CANDIDATES.jsonl, coverage.json) against ./ref_extracted/.',
+    '1. Unzip each target archive and compare inner files (r12.1-zip/1: manifest.json, cases.jsonl, exhibits/, programs/, or legacy MANIFEST.json/CASES.jsonl) against ./ref_extracted/.',
     '2. Verify schema validity, required fields, formatting rules, exact/near-duplicate rates, prompt/prefix templating, and record counts.',
     '3. If an archive needs manual review or cannot be auto-fixed cleanly, flag it with notes:',
     '   curl -s -X POST -H "Authorization: Bearer $CLI_KEY" -H "Content-Type: application/json" \\',

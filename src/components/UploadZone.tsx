@@ -1417,7 +1417,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
           <span>Frictionless Corpus Ingestion</span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] leading-none font-mono font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200/90 uppercase tracking-wider shrink-0 whitespace-nowrap">
-            .ZIP ONLY • r12.1-zip/1 • MAX 5 MB • BULK READY
+            .ZIP ONLY • r12.1-zip/1 • 10–100 CASES • MAX 5 MB
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">

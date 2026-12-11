@@ -12,11 +12,16 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from urllib.parse import urlparse
 import zipfile
 
 R12_FORMAT_VERSION = "r12.1-zip/1"
-MAX_R12_ZIP_BYTES = 5 * 1024 * 1024
-MAX_R12_EXPANDED_BYTES = 64 * 1024 * 1024
+MAX_R12_ZIP_BYTES = 200 * 1024 * 1024
+MAX_R12_EXPANDED_BYTES = 512 * 1024 * 1024
+MIN_CASES_PER_ZIP = 10
+MAX_CASES_PER_ZIP = 100
+
+STANDARD_TOOLS = frozenset({"web.search", "web.fetch", "doc.read", "python.run", "calc"})
 
 VALID_TASKS = frozenset({
     "research.web",
@@ -36,7 +41,11 @@ VALID_LANGUAGES = frozenset({"en", "bn", "mixed"})
 VALID_EXHIBIT_KINDS = frozenset({"document", "web_page", "table", "log"})
 VALID_CHECK_TYPES = frozenset({"exact", "number", "json_schema", "program_tests", "citations"})
 VALID_ROLES = frozenset({"system", "user", "assistant", "tool"})
-CITATION_REQUIRED_TASKS = frozenset({"research.web", "documents.read", "discovery.search", "safety.injection"})
+CITATION_REQUIRED_TASKS = frozenset({"research.web", "documents.read"})
+DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
+BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
+EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
+KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNORECASE)
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -107,6 +116,66 @@ def _check_pii(text: str, label: str) -> None:
         raise R12ValidationError(f"{label}: possible personal ID / NID number — remove personal data")
 
 
+def _is_example_url(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return (
+        host.endswith(".example")
+        or host in {"example.com", "example.org", "example.net"}
+        or host.endswith(".example.com")
+        or host.endswith(".example.org")
+        or host.endswith(".example.net")
+    )
+
+
+def _extract_declared_tools(manifest: dict) -> set[str]:
+    declared: set[str] = set()
+    for key in ("tools", "declared_tools", "custom_tools"):
+        raw = manifest.get(key)
+        if isinstance(raw, dict):
+            for k in raw:
+                if isinstance(k, str) and k.strip():
+                    declared.add(k.strip())
+        elif isinstance(raw, list):
+            for item in raw:
+                if isinstance(item, str) and item.strip():
+                    declared.add(item.strip())
+                elif isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
+                    declared.add(item["name"].strip())
+    return declared
+
+
+def _parse_numeric_answer(val: object) -> float:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    if isinstance(val, str):
+        trans = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+        cleaned = val.translate(trans).replace(",", "").strip()
+        return float(cleaned)
+    raise ValueError("not numeric")
+
+
+def _validate_standard_tool_call(cid: str, name: str, args: object, declared_tools: set[str]) -> None:
+    if name not in STANDARD_TOOLS and name not in declared_tools:
+        raise R12ValidationError(
+            f"Case {cid}: undeclared tool '{name}' (use standard web.search/web.fetch/doc.read/python.run/calc or declare in manifest.json)"
+        )
+    if not isinstance(args, dict):
+        raise R12ValidationError(f"Case {cid}: tool '{name}' arguments must be a JSON object")
+    if name == "web.search" and (not isinstance(args.get("query"), str) or not args["query"].strip()):
+        raise R12ValidationError(f"Case {cid}: web.search requires string 'query'")
+    elif name == "web.fetch" and (not isinstance(args.get("url"), str) or not args["url"].strip()):
+        raise R12ValidationError(f"Case {cid}: web.fetch requires string 'url'")
+    elif name == "doc.read" and (not isinstance(args.get("exhibit_id"), str) or not args["exhibit_id"].strip()):
+        raise R12ValidationError(f"Case {cid}: doc.read requires string 'exhibit_id'")
+    elif name == "python.run" and not isinstance(args.get("code"), str):
+        raise R12ValidationError(f"Case {cid}: python.run requires string 'code'")
+    elif name == "calc" and (not isinstance(args.get("expression"), str) or not args["expression"].strip()):
+        raise R12ValidationError(f"Case {cid}: calc requires string 'expression'")
+
+
 def _check_consistent_digits(prose_segments: list[str], language: str, case_id: str) -> None:
     if language == "mixed":
         return
@@ -114,6 +183,7 @@ def _check_consistent_digits(prose_segments: list[str], language: str, case_id: 
     prose = FENCE_CODE_RE.sub(" ", prose)
     prose = URL_RE.sub(" ", prose)
     prose = ISO_DATE_RE.sub(" ", prose)
+    prose = EX_BRACKET_RE.sub(" ", prose)
     if BANGLA_DIGIT_RE.search(prose) and ASCII_DIGIT_RE.search(prose):
         raise R12ValidationError(f"Case {case_id}: inconsistent numerals in prose (mixes Bangla and Western digits)")
 
@@ -328,8 +398,13 @@ def validate_r12_zip_bytes(
             raise R12ValidationError("manifest.json: missing licence string")
 
         case_count = manifest.get("case_count")
-        if type(case_count) is not int or case_count < 1:
-            raise R12ValidationError("manifest.json: case_count must be a positive integer")
+        if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
+            raise R12ValidationError(
+                f"manifest.json: case_count must be {MIN_CASES_PER_ZIP}-{MAX_CASES_PER_ZIP} cases per zip"
+            )
+        if BENCHMARK_MARKERS.search(str(manifest.get("licence") or "")):
+            raise R12ValidationError("manifest.json: benchmark dataset licences are forbidden")
+        declared_tools = _extract_declared_tools(manifest)
 
         hash_map = manifest.get("sha256")
         if not isinstance(hash_map, dict):
@@ -421,6 +496,10 @@ def validate_r12_zip_bytes(
             prose_segments: list[str] = []
             has_tool_call = False
             has_tool_failure = False
+            tool_calls_by_id: dict[str, dict] = {}
+            tool_results_list: list[tuple[str, str]] = []
+            last_assistant_text = ""
+
             for mi, m in enumerate(messages):
                 if not isinstance(m, dict) or m.get("role") not in VALID_ROLES:
                     raise R12ValidationError(f"Case {cid}: invalid message role at {mi}")
@@ -429,9 +508,13 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: message {mi} missing content")
                 if isinstance(content, str):
                     _check_pii(content, f"Case {cid} message[{mi}]")
+                    if BENCHMARK_MARKERS.search(content):
+                        raise R12ValidationError(f"Case {cid}: benchmark source reference forbidden")
                     if m["role"] in ("user", "assistant"):
                         prose_segments.append(content)
-                    if m["role"] == "tool" and re.search(r"(error|failed|exception|timeout|retry|not found|unavailable)", content, re.I):
+                        if m["role"] == "assistant" and content.strip():
+                            last_assistant_text = content
+                    if m["role"] == "tool" and re.search(r"(error|failed|exception|timeout|retry|not found|not_found|blocked|unavailable)", content, re.I):
                         has_tool_failure = True
                 if "tool_calls" in m and m["tool_calls"] is not None:
                     tcs = m["tool_calls"]
@@ -440,9 +523,15 @@ def validate_r12_zip_bytes(
                     for tc in tcs:
                         if not isinstance(tc, dict) or not isinstance(tc.get("id"), str) or not isinstance(tc.get("name"), str):
                             raise R12ValidationError(f"Case {cid}: invalid tool_call entry in message {mi}")
+                        _validate_standard_tool_call(cid, tc["name"], tc.get("arguments"), declared_tools)
+                        tool_calls_by_id[tc["id"]] = tc
                         has_tool_call = True
-                if m["role"] == "tool" and (not isinstance(m.get("tool_call_id"), str) or not m["tool_call_id"].strip()):
-                    raise R12ValidationError(f"Case {cid}: tool message {mi} missing tool_call_id")
+                if m["role"] == "tool":
+                    tc_id = m.get("tool_call_id")
+                    if not isinstance(tc_id, str) or not tc_id.strip():
+                        raise R12ValidationError(f"Case {cid}: tool message {mi} missing tool_call_id")
+                    if isinstance(content, str):
+                        tool_results_list.append((tc_id.strip(), content))
 
             conv_turns = sum(1 for m in messages if m.get("role") in ("user", "assistant"))
             if task == "conversation.multiturn" and conv_turns >= 10:
@@ -457,7 +546,10 @@ def validate_r12_zip_bytes(
             exhibits = c.get("exhibits")
             if not isinstance(exhibits, list):
                 raise R12ValidationError(f"Case {cid}: exhibits must be a list")
+            if task in ("safety.injection", "abstain") and not exhibits:
+                raise R12ValidationError(f"Case {cid}: task '{task}' requires at least one exhibit")
             exhibit_texts: dict[str, str] = {}
+            exhibit_urls: dict[str, str] = {}
             exhibit_hashes: list[str] = []
 
             for ex in exhibits:
@@ -476,15 +568,96 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: exhibit missing at {ex_path}")
                 if type(ex.get("first_visible_turn")) is not int or ex["first_visible_turn"] < 1:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs integer first_visible_turn >= 1")
-                if ex.get("source_url") and (not isinstance(ex.get("licence"), str) or not ex["licence"].strip()):
+                src_url = ex.get("source_url")
+                if src_url is not None and (not isinstance(src_url, str) or not src_url.strip()):
+                    src_url = None
+                if src_url and (not isinstance(ex.get("licence"), str) or not ex["licence"].strip()):
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' has source_url without licence")
+                if src_url and BENCHMARK_MARKERS.search(src_url):
+                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references forbidden benchmark URL")
+                is_invented = ex.get("invented") is True
+                if is_invented and src_url and not _is_example_url(src_url):
+                    raise R12ValidationError(f"Case {cid}: invented exhibit '{ex_id}' URL must use .example domain")
+                if not is_invented:
+                    if src_url and _is_example_url(src_url):
+                        raise R12ValidationError(f"Case {cid}: .example exhibit '{ex_id}' must set invented: true")
+                    if kind == "web_page" and (not src_url or not str(ex.get("retrieved_at") or "").strip() or not str(ex.get("licence") or "").strip()):
+                        raise R12ValidationError(f"Case {cid}: non-invented web_page exhibit '{ex_id}' requires source_url, retrieved_at, and licence")
 
                 ex_bytes = members[ex_path]
                 exhibit_hashes.append(_sha256_hex(ex_bytes))
+                if src_url:
+                    exhibit_urls[src_url] = ex_id
+
+                ext = Path(ex_path).suffix.lower()
+                if ext in DOC_NEEDS_TXT_EXTS:
+                    txt_candidate = str(ex.get("text_path") or "").strip()
+                    stem_txt = str(Path(ex_path).with_suffix(".txt"))
+                    append_txt = f"{ex_path}.txt"
+                    chosen_txt = next((p for p in (txt_candidate, stem_txt, append_txt) if p and p in members and p.startswith(f"exhibits/{cid}/")), None)
+                    if not chosen_txt:
+                        raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' ({ext}) requires a companion UTF-8 .txt file")
+                    exhibit_texts[ex_id] = members[chosen_txt].decode("utf-8", errors="strict")
+                else:
+                    try:
+                        exhibit_texts[ex_id] = ex_bytes.decode("utf-8", errors="strict")
+                    except UnicodeDecodeError:
+                        exhibit_texts[ex_id] = ""
+
+            # Verify non-error tool outputs match declared exhibits
+            for tc_id, t_content in tool_results_list:
+                tc = tool_calls_by_id.get(tc_id)
+                if not tc:
+                    continue
+                t_name = tc.get("name")
+                t_args = tc.get("arguments") or {}
+                is_err_json = False
+                parsed_t = None
                 try:
-                    exhibit_texts[ex_id] = ex_bytes.decode("utf-8", errors="strict")
-                except UnicodeDecodeError:
-                    exhibit_texts[ex_id] = ""
+                    parsed_t = json.loads(t_content)
+                    if isinstance(parsed_t, dict) and "error" in parsed_t:
+                        is_err_json = True
+                except Exception:
+                    parsed_t = None
+                if is_err_json:
+                    continue
+                if t_name == "doc.read":
+                    target_ex = str(t_args.get("exhibit_id") or "").strip()
+                    if target_ex not in exhibit_texts:
+                        raise R12ValidationError(f"Case {cid}: doc.read references unknown exhibit_id '{target_ex}'")
+                    if exhibit_texts[target_ex] and t_content.strip() and t_content.strip() not in exhibit_texts[target_ex]:
+                        raise R12ValidationError(f"Case {cid}: doc.read result does not match exhibit '{target_ex}'")
+                elif t_name == "web.fetch":
+                    target_url = str(t_args.get("url") or "").strip()
+                    mapped_ex = exhibit_urls.get(target_url)
+                    if not mapped_ex:
+                        raise R12ValidationError(f"Case {cid}: web.fetch URL '{target_url}' missing from exhibits")
+                    if exhibit_texts[mapped_ex] and t_content.strip() and t_content.strip() not in exhibit_texts[mapped_ex]:
+                        raise R12ValidationError(f"Case {cid}: web.fetch result does not match exhibit '{mapped_ex}'")
+                elif t_name == "web.search":
+                    if not isinstance(parsed_t, list) or any(
+                        not isinstance(item, dict) or "title" not in item or "url" not in item or "snippet" not in item
+                        for item in parsed_t
+                    ):
+                        raise R12ValidationError(f"Case {cid}: web.search tool result must be list of {{title,url,snippet}}")
+
+            if task == "discovery.search":
+                prob = c.get("problem")
+                if not isinstance(prob, dict) or not isinstance(prob.get("statement"), str) or not prob["statement"].strip():
+                    raise R12ValidationError(f"Case {cid}: discovery.search requires problem.statement")
+                if prob.get("score_direction") not in ("min", "max") or prob.get("best_known") is None or not isinstance(prob.get("source_of_best_known"), str):
+                    raise R12ValidationError(f"Case {cid}: discovery.search problem missing score_direction/best_known/source_of_best_known")
+                checker_path = str(c.get("checker") or "").strip()
+                if not checker_path.startswith(f"programs/{cid}/") or checker_path not in members:
+                    raise R12ValidationError(f"Case {cid}: discovery.search checker missing under programs/{cid}/")
+                attempts = c.get("attempts")
+                if not isinstance(attempts, list) or not attempts:
+                    raise R12ValidationError(f"Case {cid}: discovery.search requires non-empty attempts array")
+                for ai, att in enumerate(attempts):
+                    if not isinstance(att, dict) or "score" not in att or not isinstance(att.get("verdict"), str) or not isinstance(att.get("program"), str):
+                        raise R12ValidationError(f"Case {cid}: discovery.search attempts[{ai}] must have {{program, score, verdict}}")
+                    if att["program"].startswith("programs/") and att["program"] not in members:
+                        raise R12ValidationError(f"Case {cid}: discovery.search attempts[{ai}] missing file {att['program']}")
 
             if c.get("answer") is None:
                 raise R12ValidationError(f"Case {cid}: missing answer")
@@ -518,22 +691,34 @@ def validate_r12_zip_bytes(
                         raise R12ValidationError(f"Case {cid}: answer failed check.schema ({err})")
             elif chk_type == "number":
                 try:
-                    ans_num = float(c["answer"])
+                    ans_num = _parse_numeric_answer(c["answer"])
                 except (TypeError, ValueError) as exc:
                     raise R12ValidationError(f"Case {cid}: check.type='number' requires numeric answer") from exc
-                if isinstance(chk.get("expected"), (int, float)):
+                expected_num = chk.get("value") if isinstance(chk.get("value"), (int, float)) else chk.get("expected")
+                if isinstance(expected_num, (int, float)):
                     tol = float(chk.get("tolerance", 1e-6))
-                    if abs(ans_num - float(chk["expected"])) > tol:
-                        raise R12ValidationError(f"Case {cid}: numeric answer {ans_num} != expected {chk['expected']}")
-            elif chk_type == "exact" and "expected" in chk:
-                if c["answer"] != chk["expected"]:
+                    if abs(ans_num - float(expected_num)) > tol:
+                        raise R12ValidationError(f"Case {cid}: numeric answer {ans_num} != expected {expected_num}")
+            elif chk_type == "exact":
+                exp_val = chk.get("expected") if "expected" in chk else chk.get("value")
+                if exp_val is not None and c["answer"] != exp_val:
                     raise R12ValidationError(f"Case {cid}: exact answer mismatch")
+
+            if task == "documents.create":
+                haystack = f"{c['answer']}\n{last_assistant_text}\n" + "\n".join(exhibit_texts.values())
+                for key in ("required_elements", "contains", "headings", "values", "cells"):
+                    req_items = chk.get(key)
+                    if isinstance(req_items, list):
+                        for req_item in req_items:
+                            if isinstance(req_item, str) and req_item not in haystack:
+                                raise R12ValidationError(f"Case {cid}: documents.create missing required element '{req_item}'")
 
             citations = c.get("citations")
             if not isinstance(citations, list):
                 raise R12ValidationError(f"Case {cid}: citations must be a list")
             if task in CITATION_REQUIRED_TASKS and not citations:
                 raise R12ValidationError(f"Case {cid}: task '{task}' requires at least one verbatim citation")
+            cited_ex_ids: set[str] = set()
             for ci, cit in enumerate(citations):
                 if not isinstance(cit, dict):
                     raise R12ValidationError(f"Case {cid}: invalid citation {ci}")
@@ -546,6 +731,31 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: citation {ci} unknown exhibit_id '{ex_id}'")
                 if quote not in exhibit_texts[ex_id]:
                     raise R12ValidationError(f"Case {cid}: citation {ci} quote not found verbatim in '{ex_id}'")
+                cited_ex_ids.add(ex_id)
+
+            # Inline [exhibit_id] citations in final assistant turn must match exhibits + citations
+            inline_ids = EX_BRACKET_RE.findall(FENCE_CODE_RE.sub(" ", last_assistant_text))
+            for tok in inline_ids:
+                if tok in exhibit_texts:
+                    if tok not in cited_ex_ids:
+                        raise R12ValidationError(f"Case {cid}: inline bracket [{tok}] must also appear in citations")
+                elif exhibits and KNOWN_EX_PREFIX_RE.fullmatch(tok):
+                    raise R12ValidationError(f"Case {cid}: inline bracket [{tok}] references unknown exhibit_id")
+
+            if chk_type == "citations":
+                req_cits = chk.get("required")
+                if isinstance(req_cits, list):
+                    for req_id in req_cits:
+                        if not isinstance(req_id, str) or req_id not in cited_ex_ids:
+                            raise R12ValidationError(f"Case {cid}: check.required exhibit '{req_id}' missing from citations")
+                        if f"[{req_id}]" not in last_assistant_text and f"[{req_id}]" not in str(c["answer"]):
+                            raise R12ValidationError(f"Case {cid}: check.required exhibit '[{req_id}]' missing in assistant answer")
+                req_contains = chk.get("contains")
+                if isinstance(req_contains, list):
+                    combined = f"{c['answer']}\n{last_assistant_text}"
+                    for needle in req_contains:
+                        if isinstance(needle, str) and needle not in combined:
+                            raise R12ValidationError(f"Case {cid}: answer missing check.contains substring '{needle}'")
 
             noise = c.get("noise")
             if noise is not None:

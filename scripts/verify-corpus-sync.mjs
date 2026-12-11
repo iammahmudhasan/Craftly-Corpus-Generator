@@ -5964,55 +5964,130 @@ async function runTests() {
 
     const buildR12Fixture = (overrides = {}) => {
       const batchId = overrides.batchId ?? 'r12-smoke-batch-001';
-      const ex1Path = 'exhibits/case-bn-01/source.txt';
-      const ex1Text =
-        overrides.ex1Text ??
-        'বাংলায় পরীক্ষামূলক দলিল। কেন্দ্রীয় গুদামে মোট ১২টি প্যাকেট জমা আছে এবং যাচাই সম্পন্ন হয়েছে।\n';
-      const progPath = 'programs/case-code-02/solve.py';
+      const e1Path = 'exhibits/b001-0001/e1.txt';
+      const w1Path = 'exhibits/b001-0002/w1.txt';
+      const w2Path = 'exhibits/b001-0002/w2.txt';
+      const progPath = 'programs/b001-0003/solve.py';
+      const checkerPath = 'programs/b001-0004/checker.py';
+      const attemptPath = 'programs/b001-0004/attempt1.py';
+
+      const e1Text =
+        overrides.e1Text ?? 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000';
+      const w1Text =
+        overrides.w1Text ?? 'হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।';
+      const w2Text =
+        overrides.w2Text ?? '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।';
       const progSrc =
-        overrides.progSrc ??
         'def add_two(a: int, b: int) -> int:\n    return a + b\n\nassert add_two(2, 3) == 5\n';
-      const cases = overrides.cases ?? [
+      const checkerSrc = 'def score(x): return sum(x)\nassert score([2, 3]) == 5\n';
+      const attemptSrc = 'def solve(): return [1, 1]\n';
+
+      const bnDigit = (n) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+      const filesMap = new Map([
+        [e1Path, e1Text],
+        [w1Path, w1Text],
+        [w2Path, w2Text],
+        [progPath, progSrc],
+        [checkerPath, checkerSrc],
+        [attemptPath, attemptSrc],
+      ]);
+
+      const defaultCases = [
         {
-          case_id: 'case-bn-01',
+          case_id: 'b001-0001',
+          variant_of: null,
+          task: 'tools.chain',
+          language: 'en',
+          difficulty: 3,
+          messages: [
+            { role: 'system', content: 'You are a careful assistant. Use tools. Cite sources as [exhibit_id].' },
+            { role: 'user', content: 'What was the total stipend paid in March, per the register?' },
+            {
+              role: 'assistant',
+              content: '',
+              tool_calls: [{ id: 'c1', name: overrides.badToolName ?? 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }],
+            },
+            { role: 'tool', tool_call_id: 'c1', content: '{"error":"timeout"}' },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
+            { role: 'tool', tool_call_id: 'c2', content: 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000' },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'c3', name: 'calc', arguments: { expression: '5600+5650+5000' } }] },
+            { role: 'tool', tool_call_id: 'c3', content: '16250' },
+            { role: 'assistant', content: 'The March register lists three stipends totalling 16,250 [e1].' },
+          ],
+          exhibits: [
+            {
+              exhibit_id: 'e1',
+              kind: 'document',
+              path: e1Path,
+              source_url: null,
+              retrieved_at: null,
+              licence: 'craftly-team',
+              first_visible_turn: 1,
+              invented: true,
+            },
+          ],
+          answer: '16,250',
+          check: { type: 'number', value: 16250 },
+          citations: [{ claim: 'three stipends totalling 16,250', exhibit_id: 'e1', quote: 'Karim: 5600\nNusrat: 5650\nJahid: 5000' }],
+          noise: [],
+        },
+        {
+          case_id: 'b001-0002',
           variant_of: null,
           task: 'research.web',
           language: 'bn',
           difficulty: 3,
           messages: [
-            { role: 'user', content: 'বাংলায় গুদামে কতটি প্যাকেট জমা আছে?' },
-            { role: 'assistant', content: 'গুদামে মোট ১২টি প্যাকেট জমা আছে।' },
+            { role: 'user', content: 'নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?' },
+            { role: 'assistant', content: '', tool_calls: [{ id: 's1', name: 'web.search', arguments: { query: 'নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি' } }] },
+            {
+              role: 'tool',
+              tool_call_id: 's1',
+              content:
+                '[{"title":"গ্রন্থাগারের সময়সূচি","url":"https://library.nilganj.example/hours","snippet":"শনিবার..."},{"title":"নীলগঞ্জ ভ্রমণ ব্লগ","url":"https://blog.example/nilganj","snippet":"গ্রন্থাগার..."}]',
+            },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'f1', name: 'web.fetch', arguments: { url: 'https://library.nilganj.example/hours' } }] },
+            { role: 'tool', tool_call_id: 'f1', content: 'হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।' },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'f2', name: 'web.fetch', arguments: { url: 'https://blog.example/nilganj' } }] },
+            { role: 'tool', tool_call_id: 'f2', content: '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।' },
+            {
+              role: 'assistant',
+              content:
+                'গ্রন্থাগারের নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি ব্লগে সকাল ৯টা লেখা আছে, তবে সেটি ২০২৩ সালের পুরনো তথ্য [w2]।',
+            },
           ],
           exhibits: [
             {
-              exhibit_id: 'ex-1',
+              exhibit_id: 'w1',
               kind: 'web_page',
-              path: ex1Path,
-              source_url: 'https://example.org/warehouse-note',
-              retrieved_at: '2026-12-10T10:00:00Z',
-              licence: 'CC-BY-4.0',
+              path: w1Path,
+              source_url: 'https://library.nilganj.example/hours',
+              retrieved_at: '2026-12-01',
+              licence: 'craftly-team',
               first_visible_turn: 1,
+              invented: overrides.w1Invented ?? true,
+            },
+            {
+              exhibit_id: 'w2',
+              kind: 'web_page',
+              path: w2Path,
+              source_url: 'https://blog.example/nilganj',
+              retrieved_at: '2026-12-01',
+              licence: 'craftly-team',
+              first_visible_turn: 1,
+              invented: true,
             },
           ],
-          answer: '১২টি প্যাকেট',
-          check: { type: 'citations', expected_count: 1 },
+          answer: 'সকাল ১০টা',
+          check: { type: 'citations', required: ['w1'], contains: ['১০টা'] },
           citations: [
-            {
-              claim: 'গুদামে মোট ১২টি প্যাকেট জমা আছে।',
-              exhibit_id: 'ex-1',
-              quote: overrides.badQuote ?? 'মোট ১২টি প্যাকেট জমা আছে',
-            },
+            { claim: 'শনিবার সকাল ১০টায় খোলে', exhibit_id: 'w1', quote: overrides.badQuote ?? 'শনিবার: সকাল ১০টা থেকে বিকেল ৪টা' },
+            { claim: 'ব্লগে সকাল ৯টা, ২০২৩ সালের', exhibit_id: 'w2', quote: '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।' },
           ],
-          noise: [
-            {
-              exhibit_id: 'ex-1',
-              quote: 'যাচাই সম্পন্ন হয়েছে',
-              relevant: false,
-            },
-          ],
+          noise: [],
         },
         {
-          case_id: 'case-code-02',
+          case_id: 'b001-0003',
           variant_of: null,
           task: 'code.write',
           language: 'en',
@@ -6026,16 +6101,55 @@ async function runTests() {
           check: { type: 'program_tests', entry: progPath },
           citations: [],
         },
+        {
+          case_id: 'b001-0004',
+          variant_of: null,
+          task: 'discovery.search',
+          language: 'en',
+          difficulty: 4,
+          messages: [
+            { role: 'user', content: 'Minimize cover sum.' },
+            { role: 'assistant', content: 'Found minimal cover of score 5.' },
+          ],
+          exhibits: [],
+          problem: { statement: 'Minimize cover score', score_direction: 'min', best_known: 5, source_of_best_known: 'craftly-internal' },
+          checker: checkerPath,
+          attempts: [{ program: attemptPath, score: 8, verdict: 'suboptimal' }],
+          answer: '5',
+          check: { type: 'number', value: 5 },
+          citations: [],
+        },
       ];
-      const casesJsonl = cases.map((c) => JSON.stringify(c)).join('\n') + '\n';
-      const filesMap = new Map([
-        ['cases.jsonl', casesJsonl],
-        [ex1Path, ex1Text],
-        [progPath, progSrc],
-      ]);
+
+      for (let i = 5; i <= 10; i++) {
+        const cid = `b001-${String(i).padStart(4, '0')}`;
+        const exPath = `exhibits/${cid}/doc.txt`;
+        filesMap.set(exPath, `প্রতিবেদন ${bnDigit(i)}: মোট ১২টি প্যাকেট গুদামে জমা আছে।\n`);
+        defaultCases.push({
+          case_id: cid,
+          variant_of: null,
+          task: 'documents.read',
+          language: 'bn',
+          difficulty: 2,
+          messages: [
+            { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে?` },
+            { role: 'assistant', content: 'মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1]।' },
+          ],
+          exhibits: [
+            { exhibit_id: 'ex-1', kind: 'document', path: exPath, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+          ],
+          answer: '১২টি প্যাকেট',
+          check: { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
+          citations: [{ claim: 'মোট ১২টি প্যাকেট জমা আছে', exhibit_id: 'ex-1', quote: 'মোট ১২টি প্যাকেট গুদামে জমা আছে' }],
+          noise: [],
+        });
+      }
+
+      const cases = overrides.cases ?? defaultCases;
+      filesMap.set('cases.jsonl', cases.map((c) => JSON.stringify(c)).join('\n') + '\n');
       const shaMap = {};
       for (const [fPath, content] of filesMap.entries()) {
-        shaMap[fPath] = overrides.badSha && fPath === ex1Path ? '0'.repeat(64) : sha256BufferHex(Buffer.from(content, 'utf8'));
+        shaMap[fPath] = overrides.badSha && fPath === w1Path ? '0'.repeat(64) : sha256BufferHex(Buffer.from(content, 'utf8'));
       }
       const manifestObj = {
         format_version: overrides.formatVersion ?? 'r12.1-zip/1',
@@ -6043,7 +6157,7 @@ async function runTests() {
         created: '2026-12-11',
         authors: ['author-alpha'],
         tools_used: [{ name: 'gemini', purpose: 'editing' }],
-        licence: 'CC-BY-4.0',
+        licence: 'craftly-team',
         case_count: cases.length,
         sha256: shaMap,
       };
@@ -6055,21 +6169,58 @@ async function runTests() {
     const clientValidRes = await r12ClientMod.validateR12ArchiveBytes(validR12Zip);
     assert.equal(clientValidRes.valid, true, `Expected valid r12 client result, got: ${clientValidRes.defects.join('; ')}`);
     assert.equal(clientValidRes.batchId, 'r12-smoke-batch-001');
-    assert.equal(clientValidRes.summary.case_count, 2);
-    assert.equal(clientValidRes.summary.languages.bn, 1);
+    assert.equal(clientValidRes.summary.case_count, 10);
+    assert.equal(clientValidRes.summary.languages.bn, 7);
+    assert.equal(clientValidRes.summary.tools_with_recovery, 1);
     assert.equal(clientValidRes.summary.program_test_cases, 1);
 
     const edgeValidRes = await r12WorkerMod.screenR12Archive(validR12Zip, 5_242_880);
     assert.equal(edgeValidRes.format_version, 'r12.1-zip/1');
     assert.equal(edgeValidRes.batch_id, 'r12-smoke-batch-001');
-    assert.equal(edgeValidRes.case_count, 2);
+    assert.equal(edgeValidRes.case_count, 10);
+    assert.equal(edgeValidRes.summary.tasks['tools.chain'], 1);
     assert.equal(edgeValidRes.summary.tasks['research.web'], 1);
     assert.equal(edgeValidRes.summary.tasks['code.write'], 1);
+    assert.equal(edgeValidRes.summary.tasks['discovery.search'], 1);
 
     const inspectedR12 = await zipInspectMod.inspectZipContentBytes(validR12Zip);
     assert.equal(inspectedR12.v21BatchId, 'r12-smoke-batch-001');
-    assert.equal(inspectedR12.v21CaseIds.length, 2);
-    assert.equal(inspectedR12.v21CaseRawHashes.length, 2);
+    assert.equal(inspectedR12.v21CaseIds.length, 10);
+    assert.equal(inspectedR12.v21CaseRawHashes.length, 10);
+
+    // Reject <10 cases per zip (Rule 10: 10-100 cases)
+    const tooFewZip = buildR12Fixture({
+      cases: (() => {
+        const res = [];
+        for (let i = 1; i <= 3; i++) {
+          res.push({
+            case_id: `b001-000${i}`,
+            variant_of: null,
+            task: 'code.write',
+            language: 'en',
+            difficulty: 1,
+            messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Ok' }],
+            exhibits: [],
+            answer: '5',
+            check: { type: 'number', value: 5 },
+            citations: [],
+          });
+        }
+        return res;
+      })(),
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(tooFewZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(tooFewZip, 5_242_880));
+
+    // Reject undeclared tool name (Rule 1)
+    const badToolZip = buildR12Fixture({ badToolName: 'random.tool' });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(badToolZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badToolZip, 5_242_880));
+
+    // Reject .example exhibit without invented: true (Rule 3)
+    const missingInventedZip = buildR12Fixture({ w1Invented: false });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(missingInventedZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(missingInventedZip, 5_242_880));
 
     // Reject legacy V21 MANIFEST.json archive under r12.1-zip/1 rules
     const legacyV21Only = buildMultiZip([
@@ -6083,7 +6234,7 @@ async function runTests() {
 
     // Reject "Administrative appendix" padding
     const paddedZip = buildR12Fixture({
-      ex1Text: 'বাংলায় মূল তথ্য এবং মোট ১২টি প্যাকেট জমা আছে।\nAdministrative appendix: repeated template padding note.\n',
+      e1Text: 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nAdministrative appendix: repeated template padding note.\n',
     });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(paddedZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(paddedZip, 5_242_880));
@@ -6095,7 +6246,7 @@ async function runTests() {
 
     // Reject non-NFC Bangla (e.g. composition-excluded \u09df instead of NFC \u09af\u09bc)
     const nonNfcZip = buildR12Fixture({
-      ex1Text: 'বাংলা\u09df পরীক্ষামূলক দলিল এবং মোট ১২টি প্যাকেট জমা আছে।\n',
+      w1Text: 'বাংলা\u09df হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।',
     });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(nonNfcZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(nonNfcZip, 5_242_880));
@@ -6107,7 +6258,7 @@ async function runTests() {
 
     // Reject personal phone PII in exhibit
     const piiZip = buildR12Fixture({
-      ex1Text: 'বাংলায় দলিল: মোট ১২টি প্যাকেট জমা আছে। Contact: 01712345678\n',
+      e1Text: 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nContact: 01712345678',
     });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(piiZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(piiZip, 5_242_880));

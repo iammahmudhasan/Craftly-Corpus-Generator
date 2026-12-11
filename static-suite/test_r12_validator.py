@@ -9,6 +9,110 @@ from pathlib import Path
 import r12_validator as r12
 
 
+def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes]]:
+    """Build 10 valid r12.1-zip/1 cases including official Addendum Example 1 and Example 2."""
+    exhibits: dict[str, bytes] = {
+        "exhibits/b001-0001/e1.txt": b"Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000",
+        "exhibits/b001-0002/w1.txt": "হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।".encode("utf-8"),
+        "exhibits/b001-0002/w2.txt": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।".encode("utf-8"),
+    }
+    programs: dict[str, bytes] = {}
+
+    cases: list[dict] = [
+        {
+            "case_id": "b001-0001",
+            "variant_of": None,
+            "task": "tools.chain",
+            "language": "en",
+            "difficulty": 3,
+            "messages": [
+                {"role": "system", "content": "You are a careful assistant. Use tools. Cite sources as [exhibit_id]."},
+                {"role": "user", "content": "What was the total stipend paid in March, per the register?"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "{\"error\":\"timeout\"}"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+                {"role": "tool", "tool_call_id": "c2", "content": "Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "5600+5650+5000"}}]},
+                {"role": "tool", "tool_call_id": "c3", "content": "16250"},
+                {"role": "assistant", "content": "The March register lists three stipends totalling 16,250 [e1]."},
+            ],
+            "exhibits": [
+                {
+                    "exhibit_id": "e1",
+                    "kind": "document",
+                    "path": "exhibits/b001-0001/e1.txt",
+                    "source_url": None,
+                    "retrieved_at": None,
+                    "licence": "craftly-team",
+                    "first_visible_turn": 1,
+                    "invented": True,
+                }
+            ],
+            "answer": "16,250",
+            "check": {"type": "number", "value": 16250},
+            "citations": [
+                {"claim": "three stipends totalling 16,250", "exhibit_id": "e1", "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000"}
+            ],
+            "noise": [],
+        },
+        {
+            "case_id": "b001-0002",
+            "variant_of": None,
+            "task": "research.web",
+            "language": "bn",
+            "difficulty": 3,
+            "messages": [
+                {"role": "user", "content": "নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"query": "নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]},
+                {"role": "tool", "tool_call_id": "s1", "content": "[{\"title\":\"গ্রন্থাগারের সময়সূচি\",\"url\":\"https://library.nilganj.example/hours\",\"snippet\":\"শনিবার...\"},{\"title\":\"নীলগঞ্জ ভ্রমণ ব্লগ\",\"url\":\"https://blog.example/nilganj\",\"snippet\":\"গ্রন্থাগার...\"}]"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "f1", "name": "web.fetch", "arguments": {"url": "https://library.nilganj.example/hours"}}]},
+                {"role": "tool", "tool_call_id": "f1", "content": "হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "f2", "name": "web.fetch", "arguments": {"url": "https://blog.example/nilganj"}}]},
+                {"role": "tool", "tool_call_id": "f2", "content": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},
+                {"role": "assistant", "content": "গ্রন্থাগারের নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি ব্লগে সকাল ৯টা লেখা আছে, তবে সেটি ২০২৩ সালের পুরনো তথ্য [w2]।"},
+            ],
+            "exhibits": [
+                {"exhibit_id": "w1", "kind": "web_page", "path": "exhibits/b001-0002/w1.txt", "source_url": "https://library.nilganj.example/hours", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "w2", "kind": "web_page", "path": "exhibits/b001-0002/w2.txt", "source_url": "https://blog.example/nilganj", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+            ],
+            "answer": "সকাল ১০টা",
+            "check": {"type": "citations", "required": ["w1"], "contains": ["১০টা"]},
+            "citations": [
+                {"claim": "শনিবার সকাল ১০টায় খোলে", "exhibit_id": "w1", "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"},
+                {"claim": "ব্লগে সকাল ৯টা, ২০২৩ সালের", "exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},
+            ],
+            "noise": [],
+        },
+    ]
+
+    for idx in range(3, 11):
+        cid = f"b001-{idx:04d}"
+        bn_idx = str(idx).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+        ex_path = f"exhibits/{cid}/doc.txt"
+        exhibits[ex_path] = f"প্রতিবেদন {bn_idx}: মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।\n".encode("utf-8")
+        cases.append({
+            "case_id": cid,
+            "variant_of": None,
+            "task": "documents.read",
+            "language": "bn",
+            "difficulty": 2,
+            "messages": [
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ কত?"},
+                {"role": "assistant", "content": "প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।"},
+            ],
+            "exhibits": [
+                {"exhibit_id": "d1", "kind": "document", "path": ex_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}
+            ],
+            "answer": "৫০০ একক",
+            "check": {"type": "citations", "required": ["d1"], "contains": ["৫০০"]},
+            "citations": [
+                {"claim": "মোট মজুদ ৫০০ একক", "exhibit_id": "d1", "quote": "মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।"}
+            ],
+            "noise": [],
+        })
+    return cases, exhibits, programs
+
+
 def _make_r12_zip_bytes(
     *,
     batch_id: str = "r12_batch_001",
@@ -20,51 +124,16 @@ def _make_r12_zip_bytes(
     corrupt_hash_path: str | None = None,
     wrap_folder: str | None = None,
 ) -> bytes:
-    if cases is None:
-        cid = "case_001"
-        exhibits = exhibits if exhibits is not None else {
-            f"exhibits/{cid}/doc.txt": "রহমান ট্রেডার্স ২০২৫ সালের রিপোর্টে মোট বিক্রয় ১২,৫০০ টাকা উল্লেখ করেছে।\n".encode("utf-8"),
-        }
-        cases = [
-            {
-                "case_id": cid,
-                "variant_of": None,
-                "task": "documents.read",
-                "language": "bn",
-                "difficulty": 3,
-                "messages": [
-                    {"role": "user", "content": "২০২৫ সালের রিপোর্টে মোট বিক্রয় কত উল্লেখ আছে?"},
-                    {"role": "assistant", "content": "রিপোর্টে মোট বিক্রয় ১২,৫০০ টাকা উল্লেখ আছে।"},
-                ],
-                "exhibits": [
-                    {
-                        "exhibit_id": "ex1",
-                        "kind": "document",
-                        "path": f"exhibits/{cid}/doc.txt",
-                        "source_url": None,
-                        "retrieved_at": "2026-12-10T00:00:00Z",
-                        "licence": "CC-BY-4.0",
-                        "first_visible_turn": 1,
-                    }
-                ],
-                "answer": "১২,৫০০ টাকা",
-                "check": {"type": "exact", "expected": "১২,৫০০ টাকা"},
-                "citations": [
-                    {
-                        "claim": "মোট বিক্রয় ১২,৫০০ টাকা",
-                        "exhibit_id": "ex1",
-                        "quote": "মোট বিক্রয় ১২,৫০০ টাকা উল্লেখ করেছে।",
-                    }
-                ],
-                "noise": [],
-            }
-        ]
+    base_cases, base_ex, base_prog = _make_base_10_cases()
+    use_cases = cases if cases is not None else base_cases
+    use_ex = exhibits if exhibits is not None else base_ex
+    use_prog = programs if programs is not None else base_prog
+
     files: dict[str, bytes] = {}
-    cases_bytes = ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n").encode("utf-8")
-    files["cases.jsonl"] = cases_bytes
-    for k, v in (exhibits or {}).items():
+    files["cases.jsonl"] = ("\n".join(json.dumps(c, ensure_ascii=False) for c in use_cases) + "\n").encode("utf-8")
+    for k, v in use_ex.items():
         files[k] = v
-    for k, v in (programs or {}).items():
+    for k, v in use_prog.items():
         files[k] = v
     for k, v in (extra_files or {}).items():
         files[k] = v
@@ -79,8 +148,8 @@ def _make_r12_zip_bytes(
         "created": "2026-12-11",
         "authors": ["author_alpha"],
         "tools_used": [{"name": "gemini", "purpose": "editing"}],
-        "licence": "CC-BY-4.0",
-        "case_count": len(cases),
+        "licence": "craftly-team",
+        "case_count": len(use_cases),
         "sha256": sha_map,
     }
     files["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
@@ -94,103 +163,136 @@ def _make_r12_zip_bytes(
 
 
 class R12ValidatorTests(unittest.TestCase):
-    def test_valid_bangla_r12_zip_passes(self) -> None:
+    def test_valid_10_case_r12_examples_pass(self) -> None:
         raw = _make_r12_zip_bytes()
         res = r12.validate_r12_zip_bytes(raw)
         self.assertTrue(res["ok"], res.get("defects"))
-        self.assertEqual(res["summary"]["case_count"], 1)
-        self.assertEqual(res["summary"]["languages"]["bn"], 1)
+        self.assertEqual(res["summary"]["case_count"], 10)
+        self.assertEqual(res["summary"]["tools_with_recovery"], 1)
+        self.assertEqual(res["summary"]["languages"]["bn"], 9)
 
-    def test_program_tests_execute_and_fail_on_mismatch(self) -> None:
-        cid = "code_001"
-        ex_bytes = b"Requirement: compute fibonacci(6) = 8.\n"
-        good_prog = {
-            f"programs/{cid}/solution.py": b"def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n",
-            f"programs/{cid}/test_solution.py": b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 8)\nif __name__ == '__main__':\n    unittest.main()\n",
+    def test_program_tests_and_discovery_and_pdf_companion_pass(self) -> None:
+        cases, exhibits, programs = _make_base_10_cases()
+        # Replace b001-0003 with code.write + program_tests
+        cid3 = "b001-0003"
+        del exhibits[f"exhibits/{cid3}/doc.txt"]
+        exhibits[f"exhibits/{cid3}/spec.txt"] = b"Compute fib(6) = 8."
+        programs[f"programs/{cid3}/solution.py"] = b"def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n"
+        programs[f"programs/{cid3}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 8)\nif __name__ == '__main__':\n    unittest.main()\n"
+        cases[2] = {
+            "case_id": cid3,
+            "variant_of": None,
+            "task": "code.write",
+            "language": "en",
+            "difficulty": 2,
+            "messages": [
+                {"role": "user", "content": "Write fib(n) returning 8 for n=6."},
+                {"role": "assistant", "content": "Implemented fib(n) [ex1]."},
+            ],
+            "exhibits": [{"exhibit_id": "ex1", "kind": "document", "path": f"exhibits/{cid3}/spec.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "answer": "8",
+            "check": {"type": "program_tests"},
+            "citations": [{"claim": "fib(6)=8", "exhibit_id": "ex1", "quote": "Compute fib(6) = 8."}],
+            "noise": [],
         }
-        cases = [
-            {
-                "case_id": cid,
-                "variant_of": None,
-                "task": "code.write",
-                "language": "en",
-                "difficulty": 2,
-                "messages": [
-                    {"role": "user", "content": "Write fib(n) returning 8 for n=6."},
-                    {"role": "assistant", "content": "Implemented fib(n) iteratively."},
-                ],
-                "exhibits": [
-                    {
-                        "exhibit_id": "ex1",
-                        "kind": "document",
-                        "path": f"exhibits/{cid}/spec.txt",
-                        "source_url": None,
-                        "retrieved_at": "2026-12-10",
-                        "licence": "MIT",
-                        "first_visible_turn": 1,
-                    }
-                ],
-                "answer": "8",
-                "check": {"type": "program_tests"},
-                "citations": [{"claim": "fib(6)=8", "exhibit_id": "ex1", "quote": "compute fibonacci(6) = 8"}],
-                "noise": [],
-            }
-        ]
-        good_raw = _make_r12_zip_bytes(cases=cases, exhibits={f"exhibits/{cid}/spec.txt": ex_bytes}, programs=good_prog)
-        self.assertTrue(r12.validate_r12_zip_bytes(good_raw)["ok"])
 
-        bad_prog = {
-            **good_prog,
-            f"programs/{cid}/test_solution.py": b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 999)\nif __name__ == '__main__':\n    unittest.main()\n",
+        # Replace b001-0004 with discovery.search
+        cid4 = "b001-0004"
+        del exhibits[f"exhibits/{cid4}/doc.txt"]
+        programs[f"programs/{cid4}/checker.py"] = b"def score(x): return sum(x)\nassert score([2, 3]) == 5\n"
+        programs[f"programs/{cid4}/attempt1.py"] = b"def solve(): return [1, 1]\n"
+        cases[3] = {
+            "case_id": cid4,
+            "variant_of": None,
+            "task": "discovery.search",
+            "language": "en",
+            "difficulty": 4,
+            "messages": [
+                {"role": "user", "content": "Find minimum-cost cover."},
+                {"role": "assistant", "content": "Found optimal cover with score 5."},
+            ],
+            "exhibits": [],
+            "problem": {"statement": "Minimize cover size", "score_direction": "min", "best_known": 5, "source_of_best_known": "craftly-internal"},
+            "checker": f"programs/{cid4}/checker.py",
+            "attempts": [{"program": f"programs/{cid4}/attempt1.py", "score": 9, "verdict": "suboptimal"}],
+            "answer": "5",
+            "check": {"type": "number", "value": 5},
+            "citations": [],
+            "noise": [],
         }
-        bad_raw = _make_r12_zip_bytes(cases=cases, exhibits={f"exhibits/{cid}/spec.txt": ex_bytes}, programs=bad_prog)
-        bad_res = r12.validate_r12_zip_bytes(bad_raw)
+
+        # Replace b001-0005 with binary PDF + UTF-8 .txt companion pair
+        cid5 = "b001-0005"
+        del exhibits[f"exhibits/{cid5}/doc.txt"]
+        exhibits[f"exhibits/{cid5}/report.pdf"] = b"%PDF-1.4\n\xff\xfe\x00"
+        exhibits[f"exhibits/{cid5}/report.txt"] = "বার্ষিক প্রতিবেদনে নিট লাভ ৪০ কোটি টাকা।\n".encode("utf-8")
+        cases[4] = {
+            "case_id": cid5,
+            "variant_of": None,
+            "task": "documents.read",
+            "language": "bn",
+            "difficulty": 2,
+            "messages": [
+                {"role": "user", "content": "বার্ষিক প্রতিবেদনে নিট লাভ কত?"},
+                {"role": "assistant", "content": "নিট লাভ ৪০ কোটি টাকা [p1]।"},
+            ],
+            "exhibits": [{"exhibit_id": "p1", "kind": "document", "path": f"exhibits/{cid5}/report.pdf", "text_path": f"exhibits/{cid5}/report.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "answer": "৪০ কোটি টাকা",
+            "check": {"type": "citations", "required": ["p1"], "contains": ["৪০ কোটি"]},
+            "citations": [{"claim": "নিট লাভ ৪০ কোটি টাকা", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"}],
+            "noise": [],
+        }
+
+        raw_good = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
+        self.assertTrue(r12.validate_r12_zip_bytes(raw_good)["ok"])
+
+        # Failing test under programs/b001-0003 rejects archive
+        programs[f"programs/{cid3}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 999)\nif __name__ == '__main__':\n    unittest.main()\n"
+        raw_bad_prog = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
+        bad_res = r12.validate_r12_zip_bytes(raw_bad_prog)
         self.assertFalse(bad_res["ok"])
         self.assertTrue(any("failed" in d for d in bad_res["defects"]))
 
-    def test_rejects_padding_bad_citation_nfd_hash_and_duplicates(self) -> None:
-        # 1. Missing citation verbatim match
-        raw_bad_cit = _make_r12_zip_bytes(
-            exhibits={"exhibits/case_001/doc.txt": "এখানে বিক্রয়ের কোনো তথ্য নেই।\n".encode("utf-8")}
-        )
-        self.assertFalse(r12.validate_r12_zip_bytes(raw_bad_cit)["ok"])
+    def test_rejects_addendum_violations_and_duplicates(self) -> None:
+        # 1. Fewer than 10 cases rejected
+        cases10, ex10, prog10 = _make_base_10_cases()
+        raw_9 = _make_r12_zip_bytes(cases=cases10[:9], exhibits=ex10)
+        res_9 = r12.validate_r12_zip_bytes(raw_9)
+        self.assertFalse(res_9["ok"])
+        self.assertIn("10-100", res_9["defects"][0])
 
         # 2. Administrative appendix padding
-        raw_pad = _make_r12_zip_bytes(
-            exhibits={
-                "exhibits/case_001/doc.txt": (
-                    "মোট বিক্রয় ১২,৫০০ টাকা উল্লেখ করেছে।\n\nAdministrative appendix: repeated filler.\n"
-                ).encode("utf-8")
-            }
-        )
-        pad_res = r12.validate_r12_zip_bytes(raw_pad)
+        ex_pad = dict(ex10)
+        ex_pad["exhibits/b001-0001/e1.txt"] = b"Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nAdministrative appendix: repeated filler."
+        pad_res = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases10, exhibits=ex_pad))
         self.assertFalse(pad_res["ok"])
         self.assertIn("Administrative appendix", pad_res["defects"][0])
 
-        # 3. Non-NFC Bangla text (e.g. composition-excluded \u09DF instead of NFC \u09AF\u09BC)
-        non_nfc_text = "ম\u09C7\u09BEট বিক্র\u09DF ১২,৫০০ টাকা উল্লেখ করেছে।\n"
-        raw_nfd = _make_r12_zip_bytes(exhibits={"exhibits/case_001/doc.txt": non_nfc_text.encode("utf-8")})
-        nfd_res = r12.validate_r12_zip_bytes(raw_nfd)
+        # 3. Non-NFC Bangla text
+        ex_nfd = dict(ex10)
+        ex_nfd["exhibits/b001-0003/doc.txt"] = "প্রতিবেদন ৩: ম\u09C7\u09BEট মজুদ বিক্র\u09DF ৫০০ একক নির্ধারিত হয়েছে।\n".encode("utf-8")
+        nfd_res = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases10, exhibits=ex_nfd))
         self.assertFalse(nfd_res["ok"])
         self.assertIn("NFC", nfd_res["defects"][0])
 
-        # 4. SHA-256 mismatch
-        raw_bad_sha = _make_r12_zip_bytes(corrupt_hash_path="cases.jsonl")
-        sha_res = r12.validate_r12_zip_bytes(raw_bad_sha)
-        self.assertFalse(sha_res["ok"])
-        self.assertIn("sha256 mismatch", sha_res["defects"][0])
+        # 4. Undeclared tool name rejected
+        cases_bad_tool = json.loads(json.dumps(cases10))
+        cases_bad_tool[0]["messages"][2]["tool_calls"][0]["name"] = "random.tool"
+        self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_bad_tool, exhibits=ex10))["ok"])
 
-        # 5. Stray file outside layout
-        raw_stray = _make_r12_zip_bytes(extra_files={"random.txt": b"oops\n"})
-        stray_res = r12.validate_r12_zip_bytes(raw_stray)
-        self.assertFalse(stray_res["ok"])
-        self.assertIn("layout", stray_res["defects"][0])
+        # 5. .example URL without invented: true rejected
+        cases_no_inv = json.loads(json.dumps(cases10))
+        cases_no_inv[1]["exhibits"][0]["invented"] = False
+        self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_no_inv, exhibits=ex10))["ok"])
 
-        # 6. Directory validator catches duplicate case content across separate batch files
+        # 6. SHA-256 mismatch + stray file + cross-archive duplicates
+        self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(corrupt_hash_path="cases.jsonl"))["ok"])
+        self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(extra_files={"random.txt": b"oops\n"}))["ok"])
+
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
-            (p / "b1.zip").write_bytes(_make_r12_zip_bytes(batch_id="batch_1"))
-            (p / "b2.zip").write_bytes(_make_r12_zip_bytes(batch_id="batch_2"))
+            (p / "b1.zip").write_bytes(_make_r12_zip_bytes(batch_id="batch_1", programs=prog10))
+            (p / "b2.zip").write_bytes(_make_r12_zip_bytes(batch_id="batch_2", programs=prog10))
             dir_res = r12.validate_r12_path(p)
             self.assertFalse(dir_res["ok"])
             self.assertEqual(dir_res["failed_count"], 1)

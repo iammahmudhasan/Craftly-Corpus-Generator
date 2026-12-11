@@ -112,7 +112,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
                 Next 5,000 r12.1-zip/1 Mix Progress
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border border-zinc-200 bg-[#FAFAFA] text-zinc-700">
-                Target: 5,000 zips • ≥40% Bangla
+                Target: 5,000 zips • ≥40% Bangla • 10–100 cases/zip
               </span>
             </div>
             <p className="text-[12px] text-zinc-500 mt-0.5">
