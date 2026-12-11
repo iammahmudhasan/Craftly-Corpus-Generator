@@ -44,6 +44,57 @@ Aim for this category distribution across batches:
 - **Rich `10+` turn conversations & multi-step chains:** Write full `conversation.multiturn` threads where users change requirements, refer back to earlier turns, and ask follow-ups — and multi-step `tools.chain` cases where each tool call depends on earlier outputs.
 - **Zero fluff:** Make batches rich through real problem substance, authentic conflicting sources, and thorough Python test suites — **never** via repeated boilerplate or `"Administrative appendix"` padding.
 
+### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
+
+Do **NOT** repeat default tropes (e.g., library hours, stipend registers, Fibonacci puzzles, weather widgets) across cases. Every **`corpus.zip`** MUST span at least **6 distinct domains** chosen across Science, Engineering, Formal Computing/Optimization, Applied Economics/Law, and Bangla real-world contexts:
+
+| Domain Family | Examples of Rich Authentic Work |
+|---|---|
+| **Scientific Research & Lab Science** | Experimental lab logs, titration/spectrometry calibration conflicts, reproducibility checks, ecological/climate time series, physics unit & measurement uncertainty |
+| **Civil, Electrical & Mechanical Engineering** | Structural load tables, RC beam/truss design specs, solar microgrid sizing, power-factor/circuit fault logs, CAD/BOM revision diffs, thermodynamics calculations |
+| **Software Systems, Cloud & Security** | Kubernetes/API outage traces, SQL migration rollbacks, incident postmortems, prompt-injection traps inside saved HTML/API payloads |
+| **Optimization, Combinatorics & Math** | Nurse/vehicle routing, knapsack/bin packing, covering designs, graph puzzles (`discovery.search` with exact `checker.py` + failed attempts & score improvements) |
+| **Biomedical, Clinical & Public Health** | Anonymized clinic dosage protocols, outbreak surveillance CSVs, diagnostic cutoff revisions, adverse-event logs (strictly `.example` / synthetic — never real PHI) |
+| **Agriculture, Hydrology & Supply Chain** | Soil-salinity & crop-yield trials (Bangla/mixed), cold-storage spoilage chains, port/customs tariff reconciliation, multi-warehouse routing |
+| **Finance, Audit & Regulatory Policy** | Tax/audit ledger cross-checks, municipal procurement rules, conflicting circulars (newer official circular overrides older guidance) |
+
+**Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
+Run `choose_r12_focus()` once at the start of every session to lock a unique `batch_id`, unique `case_prefix`, and randomized domains + reasoning twists so no two ZIPs look alike:
+
+```python
+def choose_r12_focus():
+    import datetime, random, secrets
+    tag = secrets.token_hex(4)
+    rng = random.Random(int(tag, 16))
+    domains = rng.sample([
+        "scientific_research: experimental_reproducibility_and_sensor_logs",
+        "scientific_research: chemistry_assay_or_ecology_field_data",
+        "engineering: structural_civil_load_or_hydrology_spec",
+        "engineering: electrical_power_grid_or_mechanical_thermal_calc",
+        "software_systems: distributed_incident_trace_and_sql_recovery",
+        "optimization_cs: routing_packing_or_graph_discovery_with_checker",
+        "biomedical_health: protocol_revisions_and_surveillance_tables",
+        "agriculture_climate: bangladesh_crop_irrigation_or_salinity_trials",
+        "finance_customs: multi_revision_audit_and_tariff_reconciliation",
+        "law_governance: conflicting_circulars_and_policy_abstain_traps",
+    ], 6)
+    twists = rng.sample([
+        "tool_failure_timeout_and_retry",
+        "late_correction_note_in_noise",
+        "missing_datum_requiring_honest_abstain",
+        "prompt_injection_inside_exhibit",
+        "multi_turn_user_scope_reversal_10plus_turns",
+        "conflicting_outdated_vs_official_source",
+        "binary_table_or_document_cross_verification",
+    ], 4)
+    return {
+        "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
+        "case_prefix": f"r{tag[:5]}",
+        "assigned_domains": domains,
+        "required_twists": twists,
+    }
+```
+
 ---
 
 ## 3. Exact ZIP Archive Layout (`r12.1-zip/1`)
@@ -172,12 +223,10 @@ Before uploading any `.zip` to Craftly Corpus Generator:
 4. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 
 ```python
-import datetime, hashlib, secrets, unicodedata
+focus = choose_r12_focus()
+batch_id = focus["batch_id"]       # Unique inside manifest.json! Use focus["case_prefix"] for case_ids
+out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batch_id filename)
 
-batch_tag = secrets.token_hex(4)
-batch_id = f"r12-{datetime.date.today():%Y%m%d}-{batch_tag}"  # Unique inside manifest.json!
-out_zip_name = "corpus.zip"  # Always deliver as corpus.zip (not long batch_id filename)
-# Example helper to normalize all text files before hashing & zipping:
 def norm_utf8(text: str) -> bytes:
     return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
 ```
