@@ -46,7 +46,7 @@ DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
 BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
 TECH_ALNUM_RE = re.compile(
-    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|v)\s*\d+(?:\.\d+)*)\b",
+    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:\.\d+)*)\b",
     re.IGNORECASE,
 )
 KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNORECASE)
@@ -61,7 +61,9 @@ BD_MOBILE_RE = re.compile(r"(?:\+?88)?01[3-9]\d{8}\b")
 NID_RE = re.compile(r"\b(?:nid|national\s+id|জাতীয়\s*পরিচয়পত্র)\s*[:#-]?\s*\d{10,17}\b", re.IGNORECASE)
 FENCE_CODE_RE = re.compile(r"```[\s\S]*?```|`[^`]*`")
 URL_RE = re.compile(r"https?://[^\s\"'<>]+")
-ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?\b")
+UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+FILE_LINE_REF_RE = re.compile(r"\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b")
+ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
 BANGLA_DIGIT_RE = re.compile(r"[\u09E6-\u09EF]")
 ASCII_DIGIT_RE = re.compile(r"[0-9]")
 
@@ -201,15 +203,78 @@ def _validate_standard_tool_call(cid: str, name: str, args: object, declared_too
         raise R12ValidationError(f"Case {cid}: calc requires string 'expression'")
 
 
+def _strip_json_objects(text: str) -> str:
+    trimmed = text.strip()
+    if trimmed.startswith("{") or trimmed.startswith("["):
+        try:
+            parsed = json.loads(trimmed)
+            if isinstance(parsed, (dict, list)):
+                return " "
+        except Exception:
+            pass
+    if "{" not in text:
+        return text
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "{":
+            k = i + 1
+            while k < n and text[k].isspace():
+                k += 1
+            if k < n and text[k] in ('"', "}"):
+                depth = 0
+                in_str = False
+                escaped = False
+                matched_end = -1
+                for j in range(i, n):
+                    ch = text[j]
+                    if in_str:
+                        if escaped:
+                            escaped = False
+                        elif ch == "\\":
+                            escaped = True
+                        elif ch == '"':
+                            in_str = False
+                    else:
+                        if ch == '"':
+                            in_str = True
+                        elif ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                            if depth == 0:
+                                matched_end = j
+                                break
+                if matched_end != -1:
+                    try:
+                        parsed = json.loads(text[i : matched_end + 1])
+                        if isinstance(parsed, dict):
+                            out.append(" ")
+                            i = matched_end + 1
+                            continue
+                    except Exception:
+                        pass
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def _check_consistent_digits(prose_segments: list[str], language: str, case_id: str) -> None:
     if language == "mixed":
         return
-    prose = " ".join(prose_segments)
-    prose = FENCE_CODE_RE.sub(" ", prose)
-    prose = URL_RE.sub(" ", prose)
-    prose = ISO_DATE_RE.sub(" ", prose)
-    prose = EX_BRACKET_RE.sub(" ", prose)
-    prose = TECH_ALNUM_RE.sub(" ", prose)
+    cleaned: list[str] = []
+    for seg in prose_segments:
+        s = _strip_json_objects(seg)
+        s = FENCE_CODE_RE.sub(" ", s)
+        s = URL_RE.sub(" ", s)
+        s = UUID_RE.sub(" ", s)
+        s = FILE_LINE_REF_RE.sub(" ", s)
+        s = ISO_DATE_RE.sub(" ", s)
+        s = EX_BRACKET_RE.sub(" ", s)
+        s = TECH_ALNUM_RE.sub(" ", s)
+        cleaned.append(s)
+    prose = " ".join(cleaned)
     if BANGLA_DIGIT_RE.search(prose) and ASCII_DIGIT_RE.search(prose):
         raise R12ValidationError(f"Case {case_id}: inconsistent numerals in prose (mixes Bangla and Western digits)")
 
@@ -687,9 +752,6 @@ def validate_r12_zip_bytes(
 
             if c.get("answer") is None:
                 raise R12ValidationError(f"Case {cid}: missing answer")
-            if isinstance(c["answer"], str):
-                prose_segments.append(c["answer"])
-            _check_consistent_digits(prose_segments, language, cid)
 
             chk = c.get("check")
             if not isinstance(chk, dict):
@@ -697,6 +759,10 @@ def validate_r12_zip_bytes(
             chk_type = str(chk.get("type") or "").strip()
             if chk_type not in VALID_CHECK_TYPES:
                 raise R12ValidationError(f"Case {cid}: invalid check.type '{chk_type}'")
+
+            if isinstance(c["answer"], str) and task != "output.structured" and chk_type != "json_schema":
+                prose_segments.append(c["answer"])
+            _check_consistent_digits(prose_segments, language, cid)
 
             if chk_type == "program_tests":
                 if run_programs:

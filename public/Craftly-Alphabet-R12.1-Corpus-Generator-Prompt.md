@@ -230,7 +230,7 @@ Each line is one JSON object with these required fields:
 8. **Text Normalization & Digit Consistency:**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
    - **Unicode NFC** everywhere (`unicodedata.normalize("NFC", text)` — normalize Bangla strings programmatically in Python before writing!).
-   - Keep numerals strictly consistent per case: in `"language": "bn"` cases, write **ALL prose numbers, years (`২০২৬`), measurements, counts, and table values in Bangla digits (`০–৯`)** — never write bare ASCII numerals like `2026` or `15` inside Bangla prose (only `[ex_id]` brackets, URLs, ISO dates, fenced code, and technical/chemical tokens like `CO2`, `PM2.5`, `HTTP 404` are allowed). If a case legitimately requires mixing Bangla and English standalone numbers, set `"language": "mixed"`.
+   - Keep numerals strictly consistent per case: in `"language": "bn"` cases, write **ALL prose numbers, years (`২০২৬`), measurements, counts, and table values in Bangla digits (`০–৯`)** — never write bare ASCII numerals like `2026` or `15` inside Bangla prose (`[ex_id]` brackets, URLs, ISO dates, UUIDs, fenced code, `output.structured` / `json_schema` JSON payloads with ASCII numbers, file line refs like `app.py:14`, and technical tokens like `CO2`, `PM2.5`, `Python 3`, `HTTP 404` are automatically exempted). If prose genuinely mixes Bangla and English standalone numbers, set `"language": "mixed"`.
 
 9. **Runnable Python Programs (`program_tests`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and run them cleanly before packaging.
 

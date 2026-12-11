@@ -42,7 +42,7 @@ const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
 const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 const TECH_ALNUM_REGEX =
-  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|v)\s*\d+(?:\.\d+)*)\b/gi;
+  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:\.\d+)*)\b/gi;
 const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -55,7 +55,9 @@ const BD_MOBILE_REGEX = /(?:\+?88)?01[3-9]\d{8}\b/g;
 const NID_LABELED_REGEX = /\b(?:nid|national\s+id|জাতীয়\s*পরিচয়পত্র)\s*[:#-]?\s*\d{10,17}\b/i;
 const FENCE_CODE_REGEX = /```[\s\S]*?```|`[^`]*`/g;
 const URL_REGEX = /https?:\/\/[^\s"'<>]+/g;
-const ISO_DATE_REGEX = /\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b/g;
+const UUID_REGEX = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const FILE_LINE_REF_REGEX = /\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b/g;
+const ISO_DATE_REGEX = /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
 
 export interface R12Summary {
   format_version: 'r12.1-zip/1';
@@ -254,15 +256,80 @@ function assertValidStandardToolCall(
   }
 }
 
+function stripJsonObjectsFromText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') return ' ';
+    } catch {
+      // Fall through
+    }
+  }
+  if (!text.includes('{')) return text;
+  const out: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '{') {
+      let k = i + 1;
+      while (k < text.length && /\s/.test(text[k])) k++;
+      if (k < text.length && (text[k] === '"' || text[k] === '}')) {
+        let depth = 0;
+        let inStr = false;
+        let escaped = false;
+        let matchedEnd = -1;
+        for (let j = i; j < text.length; j++) {
+          const ch = text[j];
+          if (inStr) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inStr = false;
+          } else {
+            if (ch === '"') inStr = true;
+            else if (ch === '{') depth++;
+            else if (ch === '}') {
+              depth--;
+              if (depth === 0) {
+                matchedEnd = j;
+                break;
+              }
+            }
+          }
+        }
+        if (matchedEnd !== -1) {
+          try {
+            const parsed = JSON.parse(text.slice(i, matchedEnd + 1));
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              out.push(' ');
+              i = matchedEnd + 1;
+              continue;
+            }
+          } catch {
+            // Not valid JSON
+          }
+        }
+      }
+    }
+    out.push(text[i]);
+    i++;
+  }
+  return out.join('');
+}
+
 function assertConsistentDigits(proseSegments: string[], language: string, caseId: string): void {
   if (language === 'mixed') return;
   const prose = proseSegments
-    .join(' ')
-    .replace(FENCE_CODE_REGEX, ' ')
-    .replace(URL_REGEX, ' ')
-    .replace(ISO_DATE_REGEX, ' ')
-    .replace(EX_BRACKET_REGEX, ' ')
-    .replace(TECH_ALNUM_REGEX, ' ');
+    .map((s) =>
+      stripJsonObjectsFromText(s)
+        .replace(FENCE_CODE_REGEX, ' ')
+        .replace(URL_REGEX, ' ')
+        .replace(UUID_REGEX, ' ')
+        .replace(FILE_LINE_REF_REGEX, ' ')
+        .replace(ISO_DATE_REGEX, ' ')
+        .replace(EX_BRACKET_REGEX, ' ')
+        .replace(TECH_ALNUM_REGEX, ' ')
+    )
+    .join(' ');
   if (/[\u09E6-\u09EF]/.test(prose) && /[0-9]/.test(prose)) {
     throw new IntakeError(`Case ${caseId}: inconsistent numerals in prose (mixes Bangla and Western digits)`);
   }
@@ -748,8 +815,6 @@ export async function screenR12Archive(
     }
 
     if (c.answer === undefined || c.answer === null) throw new IntakeError(`Case ${cid}: missing answer`);
-    if (typeof c.answer === 'string') proseSegments.push(c.answer);
-    assertConsistentDigits(proseSegments, language, cid);
 
     if (!c.check || typeof c.check !== 'object' || Array.isArray(c.check)) {
       throw new IntakeError(`Case ${cid}: missing check object`);
@@ -757,6 +822,11 @@ export async function screenR12Archive(
     const chk = c.check as Record<string, unknown>;
     const chkType = typeof chk.type === 'string' ? chk.type.trim() : '';
     if (!R12_VALID_CHECK_TYPES.has(chkType)) throw new IntakeError(`Case ${cid}: invalid check.type "${chkType}"`);
+
+    if (typeof c.answer === 'string' && task !== 'output.structured' && chkType !== 'json_schema') {
+      proseSegments.push(c.answer);
+    }
+    assertConsistentDigits(proseSegments, language, cid);
 
     if (chkType === 'program_tests') {
       const hasProg = Array.from(members.keys()).some((p) => p.startsWith(`programs/${cid}/`));

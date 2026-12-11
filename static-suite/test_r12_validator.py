@@ -289,8 +289,17 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(corrupt_hash_path="cases.jsonl"))["ok"])
         self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(extra_files={"random.txt": b"oops\n"}))["ok"])
 
-        # 7. Scientific tokens (CO2, PM2.5, HTTP 200) inside Bangla prose pass, while standalone mixed digits (25 + ১০) fail
+        # 7. Scientific tokens (CO2, PM2.5, HTTP 200), timestamps, file line refs, and JSON payloads inside Bangla prose pass, while standalone mixed digits (25 + ১০) fail
         r12._check_consistent_digits(["বায়ুতে CO2 এবং PM2.5 মাত্রা ১০ পিপিএম (HTTP 200)।"], "bn", "tok_ok")
+        r12._check_consistent_digits(
+            [
+                "২০২৬ সালের ৩টি ফলাফল নিচে JSON আকারে দেওয়া হলো:\n{\"count\": 3, \"year\": 2026, \"exit_code\": 0}",
+                '{"count": 3, "year": 2026}',
+            ],
+            "bn",
+            "json_ok",
+        )
+        r12._check_consistent_digits(["Python 3.12-এ src/billing.py:14 ফাইলে ১০টি লাইন।"], "bn", "tech_ok")
         with self.assertRaises(r12.R12ValidationError):
             r12._check_consistent_digits(["মোট 25টি এবং ১০টি বই আছে।"], "bn", "mix_fail")
 
