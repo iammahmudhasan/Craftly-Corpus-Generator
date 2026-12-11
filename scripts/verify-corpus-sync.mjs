@@ -6138,8 +6138,8 @@ async function runTests() {
           exhibits: [
             { exhibit_id: 'ex-1', kind: 'document', path: exPath, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
           ],
-          answer: '১২টি প্যাকেট',
-          check: { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
+          answer: i === 6 ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
+          check: i === 6 ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
           citations: [{ claim: 'মোট ১২টি প্যাকেট জমা আছে', exhibit_id: 'ex-1', quote: 'মোট ১২টি প্যাকেট গুদামে জমা আছে' }],
           noise: [],
         });

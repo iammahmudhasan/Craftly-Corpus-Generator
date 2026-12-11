@@ -103,8 +103,8 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "exhibits": [
                 {"exhibit_id": "d1", "kind": "document", "path": ex_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}
             ],
-            "answer": "৫০০ একক",
-            "check": {"type": "citations", "required": ["d1"], "contains": ["৫০০"]},
+            "answer": "মোট ৫০০ একক [d1]" if idx == 6 else "৫০০ একক",
+            "check": {"type": "number", "value": 500} if idx == 6 else {"type": "citations", "required": ["d1"], "contains": ["৫০০"]},
             "citations": [
                 {"claim": "মোট মজুদ ৫০০ একক", "exhibit_id": "d1", "quote": "মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।"}
             ],

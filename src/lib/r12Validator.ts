@@ -202,18 +202,23 @@ function extractDeclaredTools(manifest: Record<string, unknown>): Set<string> {
   return out;
 }
 
-function parseNumericAnswer(val: unknown): number {
-  if (typeof val === 'number' && Number.isFinite(val)) return val;
-  if (typeof val === 'string') {
-    const bnMap = '০১২৩৪৫৬৭৮৯';
-    const normalized = val
-      .replace(/[\u09E6-\u09EF]/g, (ch) => String(bnMap.indexOf(ch)))
-      .replace(/,/g, '')
-      .trim();
-    if (!normalized) return Number.NaN;
-    return Number(normalized);
+function extractNumericCandidates(val: unknown): number[] {
+  if (typeof val === 'number') return Number.isFinite(val) ? [val] : [];
+  if (typeof val !== 'string') return [];
+  const bnMap = '০১২৩৪৫৬৭৮৯';
+  const cleaned = val
+    .replace(EX_BRACKET_REGEX, ' ')
+    .replace(/[\u09E6-\u09EF]/g, (ch) => String(bnMap.indexOf(ch)))
+    .replace(/,/g, '')
+    .trim();
+  if (!cleaned) return [];
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(cleaned)) {
+    const direct = Number(cleaned);
+    return Number.isFinite(direct) ? [direct] : [];
   }
-  return Number.NaN;
+  const matches = cleaned.match(/[+-]?\d+(?:\.\d+)?/g);
+  if (!matches) return [];
+  return matches.map((m) => Number(m)).filter((n) => Number.isFinite(n));
 }
 
 function validateStandardToolCall(
@@ -860,15 +865,17 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
         }
       }
     } else if (chkType === 'number') {
-      const ansNum = parseNumericAnswer(c.answer);
-      if (!Number.isFinite(ansNum)) {
+      const candidates = extractNumericCandidates(c.answer);
+      if (candidates.length === 0) {
         return fail(`Case ${cid}: check.type="number" requires numeric answer`);
       }
-      const expNum = typeof chk.value === 'number' ? chk.value : chk.expected;
-      if (typeof expNum === 'number') {
+      const rawExp = chk.value !== undefined ? chk.value : chk.expected;
+      const expCandidates = rawExp !== undefined ? extractNumericCandidates(rawExp) : [];
+      if (expCandidates.length > 0) {
+        const expNum = expCandidates[0];
         const tol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
-        if (Math.abs(ansNum - expNum) > tol) {
-          return fail(`Case ${cid}: numeric answer (${ansNum}) does not match expected (${expNum})`);
+        if (!candidates.some((cand) => Math.abs(cand - expNum) <= tol)) {
+          return fail(`Case ${cid}: numeric answer (${candidates[0]}) does not match expected (${expNum})`);
         }
       }
     } else if (chkType === 'exact') {

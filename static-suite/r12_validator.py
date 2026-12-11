@@ -147,14 +147,24 @@ def _extract_declared_tools(manifest: dict) -> set[str]:
     return declared
 
 
-def _parse_numeric_answer(val: object) -> float:
+def _extract_numeric_candidates(val: object) -> list[float]:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
-        return float(val)
-    if isinstance(val, str):
-        trans = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
-        cleaned = val.translate(trans).replace(",", "").strip()
-        return float(cleaned)
-    raise ValueError("not numeric")
+        return [float(val)]
+    if not isinstance(val, str):
+        return []
+    trans = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+    cleaned = EX_BRACKET_RE.sub(" ", val).translate(trans).replace(",", "").strip()
+    if not cleaned:
+        return []
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", cleaned):
+        return [float(cleaned)]
+    out: list[float] = []
+    for m in re.findall(r"[+-]?\d+(?:\.\d+)?", cleaned):
+        try:
+            out.append(float(m))
+        except ValueError:
+            pass
+    return out
 
 
 def _validate_standard_tool_call(cid: str, name: str, args: object, declared_tools: set[str]) -> None:
@@ -690,15 +700,16 @@ def validate_r12_zip_bytes(
                     if err:
                         raise R12ValidationError(f"Case {cid}: answer failed check.schema ({err})")
             elif chk_type == "number":
-                try:
-                    ans_num = _parse_numeric_answer(c["answer"])
-                except (TypeError, ValueError) as exc:
-                    raise R12ValidationError(f"Case {cid}: check.type='number' requires numeric answer") from exc
-                expected_num = chk.get("value") if isinstance(chk.get("value"), (int, float)) else chk.get("expected")
-                if isinstance(expected_num, (int, float)):
+                candidates = _extract_numeric_candidates(c["answer"])
+                if not candidates:
+                    raise R12ValidationError(f"Case {cid}: check.type='number' requires numeric answer")
+                raw_exp = chk.get("value") if "value" in chk else chk.get("expected")
+                exp_cands = _extract_numeric_candidates(raw_exp) if raw_exp is not None else []
+                if exp_cands:
+                    exp_num = exp_cands[0]
                     tol = float(chk.get("tolerance", 1e-6))
-                    if abs(ans_num - float(expected_num)) > tol:
-                        raise R12ValidationError(f"Case {cid}: numeric answer {ans_num} != expected {expected_num}")
+                    if not any(abs(cand - exp_num) <= tol for cand in candidates):
+                        raise R12ValidationError(f"Case {cid}: numeric answer {candidates[0]} != expected {exp_num}")
             elif chk_type == "exact":
                 exp_val = chk.get("expected") if "expected" in chk else chk.get("value")
                 if exp_val is not None and c["answer"] != exp_val:
