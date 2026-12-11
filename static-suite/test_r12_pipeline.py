@@ -27,6 +27,8 @@ class R12PipelineTests(unittest.TestCase):
             self.assertEqual(rep["total_cases"], 20)
             self.assertGreaterEqual(rep["near_duplicate_count"], 1)
             self.assertGreater(rep["mix_percentages"]["variant_of_pct"], 0.0)
+            self.assertIn("tool_reasoning", rep)
+            self.assertGreater(rep["tool_reasoning"]["total_tool_turns"], 0)
 
     def test_sft_export_mixes_80_15_5_and_keeps_variant_groups_together(self) -> None:
         cases_a, ex_a, prog_a = _make_base_10_cases()
@@ -65,6 +67,7 @@ class R12PipelineTests(unittest.TestCase):
             root = Path(tmp)
             zips_dir = root / "zips"
             zips_dir.mkdir()
+            cases_a[0]["messages"][2]["reasoning_content"] = "Check March stipend register page 1 first."
             (zips_dir / "good_1.zip").write_bytes(_make_r12_zip_bytes(batch_id="good_1", cases=cases_a, exhibits=ex_a, programs=prog_a))
             (zips_dir / "good_2.zip").write_bytes(_make_r12_zip_bytes(batch_id="good_2", cases=cases_b, exhibits=ex_b, programs=prog_b))
             # Bad zip should be skipped when validate_archives=True
@@ -93,10 +96,12 @@ class R12PipelineTests(unittest.TestCase):
                 general_share=0.15,
                 safety_share=0.05,
                 val_ratio=0.25,
+                reasoning_style="think_tag",
             )
             self.assertEqual(summary["skipped_invalid_zips"], ["bad.zip"])
             self.assertGreaterEqual(summary["dropped_near_duplicates"], 1)
             self.assertEqual(summary["r12_cases_exported"] + summary["dropped_near_duplicates"], 20)
+            self.assertGreaterEqual(summary["reasoned_tool_turns"], 1)
             self.assertGreaterEqual(summary["general_helpful_added"], 3)
             self.assertGreaterEqual(summary["safety_refusal_added"], 1)
             self.assertEqual(
@@ -104,13 +109,20 @@ class R12PipelineTests(unittest.TestCase):
                 summary["r12_cases_exported"] + summary["general_helpful_added"] + summary["safety_refusal_added"],
             )
 
-            # Verify parent case and variant_of sibling landed in the same split
+            # Verify parent case and variant_of sibling landed in the same split & think_tag preserved thought
+            all_exported = {
+                json.loads(line)["id"]: json.loads(line)
+                for p in (out_dir / "train.jsonl", out_dir / "val.jsonl")
+                for line in p.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            }
             train_ids = {json.loads(line)["id"] for line in (out_dir / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()}
             val_ids = {json.loads(line)["id"] for line in (out_dir / "val.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()}
             parent_id = f"good_1:{cases_a[0]['case_id']}"
             child_id = f"good_1:{cases_a[1]['case_id']}"
             self.assertEqual(parent_id in train_ids, child_id in train_ids)
             self.assertEqual(parent_id in val_ids, child_id in val_ids)
+            self.assertIn("<thinking>", all_exported[parent_id]["messages"][2]["content"])
 
 
 if __name__ == "__main__":

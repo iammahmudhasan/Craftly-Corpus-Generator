@@ -189,7 +189,7 @@ export async function runBoundedReconcile(
     options.screenFn ??
     (async (rawBytes: Uint8Array) => {
       if (await isR12ArchiveBytes(rawBytes, maxItemBytes)) {
-        return await screenR12Archive(rawBytes, maxItemBytes);
+        return await screenR12Archive(rawBytes, maxItemBytes, { requireToolReasoning: false });
       }
       return await screenV21Archive(rawBytes, maxItemBytes, { buildRepairedZip: false });
     });

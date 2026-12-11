@@ -1,5 +1,10 @@
 import { extractNormalizedZipEntries } from './zipContentInspect';
 import { buildDeflatedZipBytes } from './zipBundle';
+import {
+  inspectCaseToolReasoning,
+  validateBatchToolReasoning,
+  validateCaseToolReasoning,
+} from './r12Reasoning';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -70,6 +75,9 @@ export interface R12Summary {
   program_test_cases: number;
   long_doc_cases?: number;
   repo_agent_cases?: number;
+  total_tool_turns?: number;
+  reasoned_tool_turns?: number;
+  tool_reasoning_cases?: number;
 }
 
 export interface R12ValidationResult {
@@ -500,7 +508,11 @@ function unwrapR12ArchiveMembers(rawMembers: Map<string, Uint8Array>): {
   return { members: rawMembers, wrapperPrefix: null };
 }
 
-export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12ValidationResult> {
+export async function validateR12ArchiveBytes(
+  raw: Uint8Array,
+  options?: { requireToolReasoning?: boolean }
+): Promise<R12ValidationResult> {
+  const requireToolReasoning = options?.requireToolReasoning ?? true;
   const fail = (defect: string): R12ValidationResult => ({
     valid: false,
     defects: [defect],
@@ -694,6 +706,9 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
   let programTestCases = 0;
   let longDocCases = 0;
   let repoAgentCases = 0;
+  let totalToolTurns = 0;
+  let reasonedToolTurns = 0;
+  let toolReasoningCases = 0;
   const caseRawHashes: string[] = [];
 
   for (const c of parsedCases) {
@@ -760,6 +775,19 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
           hasToolFailureMsg = true;
         }
       }
+      if (m.reasoning_content !== undefined && m.reasoning_content !== null) {
+        if (typeof m.reasoning_content !== 'string') {
+          return fail(`Case ${cid}: message ${mi} reasoning_content must be a string`);
+        }
+        const rcPiiErr = checkPii(m.reasoning_content, `Case ${cid} message[${mi}].reasoning_content`);
+        if (rcPiiErr) return fail(rcPiiErr);
+        if (BENCHMARK_MARKERS_REGEX.test(m.reasoning_content)) {
+          return fail(`Case ${cid}: benchmark source reference forbidden`);
+        }
+        if (m.role === 'assistant') {
+          proseSegments.push(m.reasoning_content);
+        }
+      }
       if (m.tool_calls !== undefined) {
         if (!Array.isArray(m.tool_calls)) {
           return fail(`Case ${cid}: message ${mi} tool_calls must be an array`);
@@ -794,6 +822,15 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     if (hasRepoAgentTool) repoAgentCases += 1;
     const repoLoopErr = validateRepoEditDebugLoop(cid, task, orderedCallEvents);
     if (repoLoopErr) return fail(repoLoopErr);
+
+    const caseReasoning = inspectCaseToolReasoning(c.messages);
+    totalToolTurns += caseReasoning.turnCount;
+    reasonedToolTurns += caseReasoning.reasonedTurnCount;
+    if (caseReasoning.reasonedTurnCount > 0) toolReasoningCases += 1;
+    if (requireToolReasoning) {
+      const reasoningErr = validateCaseToolReasoning(cid, task, caseReasoning);
+      if (reasoningErr) return fail(reasoningErr);
+    }
 
     const convTurns = c.messages.filter(
       (m) => (m as Record<string, unknown>).role === 'user' || (m as Record<string, unknown>).role === 'assistant'
@@ -1173,14 +1210,19 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
 
     // Exact normalized per-case dedupe fingerprint
     exhibitHashes.sort();
-    const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) => [
-      m.role,
-      m.content ?? '',
-      m.tool_calls ?? null,
-    ]);
+    const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) =>
+      typeof m.reasoning_content === 'string' && m.reasoning_content
+        ? [m.role, m.content ?? '', m.tool_calls ?? null, m.reasoning_content]
+        : [m.role, m.content ?? '', m.tool_calls ?? null]
+    );
     caseRawHashes.push(
       await sha256HexBytes(JSON.stringify([task, visiblePayload, exhibitHashes, c.answer]))
     );
+  }
+
+  if (requireToolReasoning) {
+    const batchReasoningErr = validateBatchToolReasoning(totalToolTurns, reasonedToolTurns);
+    if (batchReasoningErr) return fail(batchReasoningErr);
   }
 
   return {
@@ -1203,6 +1245,9 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
       program_test_cases: programTestCases,
       long_doc_cases: longDocCases,
       repo_agent_cases: repoAgentCases,
+      total_tool_turns: totalToolTurns,
+      reasoned_tool_turns: reasonedToolTurns,
+      tool_reasoning_cases: toolReasoningCases,
     },
   };
 }

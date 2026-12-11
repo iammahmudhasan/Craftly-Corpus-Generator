@@ -7,9 +7,15 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import sys
 import zipfile
 
 from r12_corpus_audit import jaccard_similarity, normalize_for_similarity, simhash64, text_shingles
+try:
+    import r12_reasoning
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_reasoning
 import r12_validator as r12
 
 
@@ -27,6 +33,21 @@ def _group_bucket(group_key: str, val_ratio: float, seed: int) -> str:
     return "val" if ratio < val_ratio else "train"
 
 
+def _format_messages_for_sft(messages: list[dict], reasoning_style: str) -> list[dict]:
+    if reasoning_style != "think_tag":
+        return messages
+    out: list[dict] = []
+    for m in messages:
+        msg = dict(m)
+        if msg.get("role") == "assistant" and msg.get("tool_calls"):
+            thought = r12_reasoning.extract_assistant_tool_reasoning(msg)
+            msg.pop("reasoning_content", None)
+            if thought and not thought.startswith("<thinking>"):
+                msg["content"] = f"<thinking>\n{thought}\n</thinking>"
+        out.append(msg)
+    return out
+
+
 def export_sft_dataset(
     r12_dir: str | Path,
     out_dir: str | Path,
@@ -38,6 +59,8 @@ def export_sft_dataset(
     val_ratio: float = 0.05,
     dedupe_threshold: float = 0.85,
     validate_archives: bool = True,
+    require_tool_reasoning: bool = False,
+    reasoning_style: str = "preserve",
     seed: int = 202612,
 ) -> dict:
     """Export validated r12.1-zip/1 cases + optional general/safety mix into grouped train.jsonl / val.jsonl."""
@@ -50,14 +73,16 @@ def export_sft_dataset(
 
     rng = random.Random(seed)
     r12_rows: list[dict] = []
-    seen_buckets: dict[tuple[int, int], list[set[str]]] = {}
+    seen_buckets: dict[tuple[str, str, int, int], list[set[str]]] = {}
     skipped_invalid_zips: list[str] = []
     dropped_near_dups = 0
+    total_tool_turns = 0
+    reasoned_tool_turns = 0
 
     for zp in zip_paths:
         raw = zp.read_bytes()
         if validate_archives:
-            vres = r12.validate_r12_zip_bytes(raw)
+            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=require_tool_reasoning)
             if not vres.get("ok"):
                 skipped_invalid_zips.append(zp.name)
                 continue
@@ -86,6 +111,10 @@ def export_sft_dataset(
                         bkey = (c["task"], c["language"], band, (sig >> (band * 16)) & 0xFFFF)
                         seen_buckets.setdefault(bkey, []).append(shingles)
 
+                r_stats = r12_reasoning.inspect_case_tool_reasoning(c["messages"])
+                total_tool_turns += r_stats["turn_count"]
+                reasoned_tool_turns += r_stats["reasoned_turn_count"]
+
                 root_group = f"{batch_id}:{c.get('variant_of')}" if c.get("variant_of") else f"{batch_id}:{c['case_id']}"
                 r12_rows.append({
                     "id": f"{batch_id}:{c['case_id']}",
@@ -95,7 +124,7 @@ def export_sft_dataset(
                     "difficulty": c["difficulty"],
                     "variant_of": c.get("variant_of"),
                     "group_key": root_group,
-                    "messages": c["messages"],
+                    "messages": _format_messages_for_sft(c["messages"], reasoning_style),
                 })
 
     all_rows = list(r12_rows)
@@ -151,6 +180,9 @@ def export_sft_dataset(
         "skipped_invalid_zips": skipped_invalid_zips,
         "r12_cases_exported": r12_count,
         "dropped_near_duplicates": dropped_near_dups,
+        "total_tool_turns": total_tool_turns,
+        "reasoned_tool_turns": reasoned_tool_turns,
+        "tool_reasoning_pct": round(reasoned_tool_turns * 100 / max(total_tool_turns, 1), 1) if total_tool_turns else 0.0,
         "general_helpful_added": gen_added,
         "safety_refusal_added": saf_added,
         "train_count": len(train_rows),
@@ -174,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--val-ratio", type=float, default=0.05)
     ap.add_argument("--dedupe-threshold", type=float, default=0.85)
     ap.add_argument("--no-validate", action="store_true", help="Skip re-running r12_validator on pre-validated archives")
+    ap.add_argument("--require-tool-reasoning", action="store_true", help="Skip/reject archives that lack grounded tool-call reasoning")
+    ap.add_argument("--reasoning-style", choices=["preserve", "think_tag"], default="preserve", help="Keep original messages or wrap tool-call reasoning in <thinking> blocks")
     ap.add_argument("--seed", type=int, default=202612)
     args = ap.parse_args(argv)
 
@@ -187,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
         val_ratio=args.val_ratio,
         dedupe_threshold=args.dedupe_threshold,
         validate_archives=not args.no_validate,
+        require_tool_reasoning=args.require_tool_reasoning,
+        reasoning_style=args.reasoning_style,
         seed=args.seed,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))

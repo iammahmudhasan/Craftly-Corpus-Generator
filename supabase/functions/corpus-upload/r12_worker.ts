@@ -7,6 +7,11 @@ import {
   sha256Hex,
   type ScreenedArchive,
 } from './static_worker.ts';
+import {
+  inspectCaseToolReasoning,
+  validateBatchToolReasoning,
+  validateCaseToolReasoning,
+} from './r12_reasoning.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -77,6 +82,9 @@ export interface R12Summary {
   program_test_cases: number;
   long_doc_cases?: number;
   repo_agent_cases?: number;
+  total_tool_turns?: number;
+  reasoned_tool_turns?: number;
+  tool_reasoning_cases?: number;
 }
 
 export interface ScreenedR12Archive extends ScreenedArchive {
@@ -492,8 +500,10 @@ export async function isR12ArchiveBytes(rawBytes: Uint8Array, maxBytes = MAX_CRA
 
 export async function screenR12Archive(
   rawBytes: Uint8Array,
-  maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES
+  maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES,
+  options?: { requireToolReasoning?: boolean }
 ): Promise<ScreenedR12Archive> {
+  const requireToolReasoning = options?.requireToolReasoning ?? true;
   const { members: rawMembers, events } = await readZipMembers(rawBytes, maxUploadBytes, {
     requireV21Roots: false,
   });
@@ -691,6 +701,9 @@ export async function screenR12Archive(
   let programTestCases = 0;
   let longDocCases = 0;
   let repoAgentCases = 0;
+  let totalToolTurns = 0;
+  let reasonedToolTurns = 0;
+  let toolReasoningCases = 0;
   const caseRawHashes: string[] = [];
   const projections: ScreenedArchive['cases'] = [];
 
@@ -752,6 +765,16 @@ export async function screenR12Archive(
           hasToolFailureMsg = true;
         }
       }
+      if (m.reasoning_content !== undefined && m.reasoning_content !== null) {
+        if (typeof m.reasoning_content !== 'string') {
+          throw new IntakeError(`Case ${cid}: message ${mi} reasoning_content must be string`);
+        }
+        assertNoPii(m.reasoning_content, `Case ${cid} message[${mi}].reasoning_content`);
+        if (BENCHMARK_MARKERS_REGEX.test(m.reasoning_content)) {
+          throw new IntakeError(`Case ${cid}: benchmark source reference forbidden`);
+        }
+        if (m.role === 'assistant') proseSegments.push(m.reasoning_content);
+      }
       if (m.tool_calls !== undefined) {
         if (!Array.isArray(m.tool_calls)) throw new IntakeError(`Case ${cid}: tool_calls must be array`);
         for (const tc of m.tool_calls as Record<string, unknown>[]) {
@@ -780,6 +803,15 @@ export async function screenR12Archive(
 
     if (hasRepoAgentTool) repoAgentCases += 1;
     assertRepoEditDebugLoop(cid, task, orderedCallEvents);
+
+    const caseReasoning = inspectCaseToolReasoning(c.messages);
+    totalToolTurns += caseReasoning.turnCount;
+    reasonedToolTurns += caseReasoning.reasonedTurnCount;
+    if (caseReasoning.reasonedTurnCount > 0) toolReasoningCases += 1;
+    if (requireToolReasoning) {
+      const reasoningErr = validateCaseToolReasoning(cid, task, caseReasoning);
+      if (reasoningErr) throw new IntakeError(reasoningErr);
+    }
 
     const convTurns = c.messages.filter(
       (m) => (m as Record<string, unknown>).role === 'user' || (m as Record<string, unknown>).role === 'assistant'
@@ -1099,11 +1131,11 @@ export async function screenR12Archive(
     }
 
     exhibitHashes.sort();
-    const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) => [
-      m.role,
-      m.content ?? '',
-      m.tool_calls ?? null,
-    ]);
+    const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) =>
+      typeof m.reasoning_content === 'string' && m.reasoning_content
+        ? [m.role, m.content ?? '', m.tool_calls ?? null, m.reasoning_content]
+        : [m.role, m.content ?? '', m.tool_calls ?? null]
+    );
     const rawSha = await sha256Hex(JSON.stringify([task, visiblePayload, exhibitHashes, c.answer]));
     caseRawHashes.push(rawSha);
 
@@ -1143,6 +1175,11 @@ export async function screenR12Archive(
     });
   }
 
+  if (requireToolReasoning) {
+    const batchReasoningErr = validateBatchToolReasoning(totalToolTurns, reasonedToolTurns);
+    if (batchReasoningErr) throw new IntakeError(batchReasoningErr);
+  }
+
   const [sourceSha, contentSha] = await Promise.all([
     sha256Hex(repairedRawBytes),
     computeZipContentSha256(repairedRawBytes, maxUploadBytes).catch(() => null),
@@ -1179,6 +1216,9 @@ export async function screenR12Archive(
       program_test_cases: programTestCases,
       long_doc_cases: longDocCases,
       repo_agent_cases: repoAgentCases,
+      total_tool_turns: totalToolTurns,
+      reasoned_tool_turns: reasonedToolTurns,
+      tool_reasoning_cases: toolReasoningCases,
     },
   };
 }

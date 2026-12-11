@@ -373,7 +373,7 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_blind["ok"])
         self.assertIn("before editing", res_blind["defects"][0])
 
-        # Add pre-edit shell.run FAIL and verify it passes cleanly + counts repo_agent_cases
+        # Add pre-edit shell.run FAIL without reasoning: rejected; adding grounded diagnosis passes & counts reasoning turns
         cases_blind_edit[0]["messages"].insert(3, {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "shell.run", "arguments": {"command": "python3 -m unittest"}}]})
         cases_blind_edit[0]["messages"].insert(4, {"role": "tool", "tool_call_id": "s1", "content": "FAIL: AssertionError: 4 != 5 (exit_code=1)"})
         files_map2 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
@@ -384,9 +384,55 @@ class R12ValidatorTests(unittest.TestCase):
             zf.writestr("manifest.json", man_bytes2)
             for k, v in files_map2.items():
                 zf.writestr(k, v)
-        res_good_dbg = r12.validate_r12_zip_bytes(zb2.getvalue())
+        res_no_reason_dbg = r12.validate_r12_zip_bytes(zb2.getvalue())
+        self.assertFalse(res_no_reason_dbg["ok"])
+        self.assertIn("reasoning", res_no_reason_dbg["defects"][0])
+
+        # Add grounded diagnosis in assistant content and optional reasoning_content -> passes & reports telemetry
+        cases_blind_edit[0]["messages"][5]["content"] = "AssertionError shows fn returns x - 1 instead of x; remove the off-by-one decrement."
+        cases_blind_edit[0]["messages"][3]["reasoning_content"] = "Run existing unit tests first to reproduce the off-by-one bug."
+        files_map3 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        sha_m3 = {k: hashlib.sha256(v).hexdigest() for k, v in files_map3.items()}
+        man_bytes3 = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg3", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m3}).encode("utf-8")
+        zb3 = io.BytesIO()
+        with zipfile.ZipFile(zb3, "w") as zf:
+            zf.writestr("manifest.json", man_bytes3)
+            for k, v in files_map3.items():
+                zf.writestr(k, v)
+        res_good_dbg = r12.validate_r12_zip_bytes(zb3.getvalue())
         self.assertTrue(res_good_dbg["ok"], res_good_dbg["defects"])
         self.assertEqual(res_good_dbg["summary"]["repo_agent_cases"], 1)
+        self.assertGreaterEqual(res_good_dbg["summary"]["reasoned_tool_turns"], 2)
+
+        # Reject batches with >= 10 blank tool-call turns unless grounded reasoning is present
+        cases_10_blank_tools = []
+        ex_blank = {}
+        for idx in range(10):
+            cid_t = f"tblank-{idx:04d}"
+            ex_blank[f"exhibits/{cid_t}/e1.txt"] = f"Ledger {idx}: amount 100\n".encode("utf-8")
+            cases_10_blank_tools.append({
+                "case_id": cid_t,
+                "variant_of": None,
+                "task": "tools.chain",
+                "language": "en",
+                "difficulty": 2,
+                "messages": [
+                    {"role": "user", "content": f"Check ledger item {idx}."},
+                    {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+                    {"role": "tool", "tool_call_id": "c1", "content": f"Ledger {idx}: amount 100"},
+                    {"role": "assistant", "content": "The ledger amount is 100 [e1]."},
+                ],
+                "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": f"exhibits/{cid_t}/e1.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+                "answer": "100",
+                "check": {"type": "number", "value": 100},
+                "citations": [{"claim": "amount 100", "exhibit_id": "e1", "quote": f"Ledger {idx}: amount 100"}],
+                "noise": [],
+            })
+        raw_10_blank = _make_r12_zip_bytes(batch_id="b_blank_tools", cases=cases_10_blank_tools, exhibits=ex_blank, programs={})
+        res_blank = r12.validate_r12_zip_bytes(raw_10_blank)
+        self.assertFalse(res_blank["ok"])
+        self.assertIn("0 grounded reasoning traces", res_blank["defects"][0])
+        self.assertTrue(r12.validate_r12_zip_bytes(raw_10_blank, require_tool_reasoning=False)["ok"])
 
         # Verbose passing test names containing 'error'/'fail' with OK / exit_code=0 must count as pass
         self.assertFalse(r12._is_tool_result_failure("test_raises_error (t.T) ... ok\nRan 1 test in 0.001s\n\nOK (exit_code=0)"))

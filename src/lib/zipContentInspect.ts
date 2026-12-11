@@ -249,7 +249,7 @@ export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipConten
           const cid = typeof c.case_id === 'string' ? c.case_id.trim() : '';
           if (cid) v21CaseIds.push(cid);
           const msgs = Array.isArray(c.messages)
-            ? (c.messages as { role?: string; content?: string; tool_calls?: unknown }[])
+            ? (c.messages as { role?: string; content?: string; tool_calls?: unknown; reasoning_content?: string }[])
             : [];
           const exhibits = Array.isArray(c.exhibits) ? (c.exhibits as Record<string, unknown>[]) : [];
           const exHashes: string[] = [];
@@ -265,7 +265,11 @@ export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipConten
           const rawSha = await sha256HexBytes(
             JSON.stringify([
               c.task ?? null,
-              msgs.map((m) => [m.role ?? null, m.content ?? '', m.tool_calls ?? null]),
+              msgs.map((m) =>
+                typeof m.reasoning_content === 'string' && m.reasoning_content
+                  ? [m.role ?? null, m.content ?? '', m.tool_calls ?? null, m.reasoning_content]
+                  : [m.role ?? null, m.content ?? '', m.tool_calls ?? null]
+              ),
               exHashes,
               c.answer ?? null,
             ])

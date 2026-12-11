@@ -60,7 +60,12 @@ with zipfile.ZipFile(zip_path, "r") as zf:
             raw_b = zf.read(ex["path"])
             ex_hashes.append(hashlib.sha256(raw_b).hexdigest())
         ex_hashes.sort()
-        vis = [[m["role"], m.get("content") if m.get("content") is not None else "", m.get("tool_calls")] for m in c["messages"]]
+        vis = [
+            [m["role"], m.get("content") if m.get("content") is not None else "", m.get("tool_calls"), m["reasoning_content"]]
+            if isinstance(m.get("reasoning_content"), str) and m.get("reasoning_content")
+            else [m["role"], m.get("content") if m.get("content") is not None else "", m.get("tool_calls")]
+            for m in c["messages"]
+        ]
         raw_sha = hashlib.sha256(json.dumps([task, vis, ex_hashes, c["answer"]], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
         raw_hashes.append(raw_sha)
         root_cid = str(c.get("variant_of") or "").strip() or cid

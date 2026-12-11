@@ -8061,6 +8061,9 @@ DECLARE
   v_noise_cases BIGINT := 0;
   v_noise_late_correction BIGINT := 0;
   v_program_test_cases BIGINT := 0;
+  v_total_tool_turns BIGINT := 0;
+  v_reasoned_tool_turns BIGINT := 0;
+  v_tool_reasoning_cases BIGINT := 0;
   v_tasks JSONB := '{}'::JSONB;
   v_languages JSONB := '{}'::JSONB;
 BEGIN
@@ -8077,7 +8080,10 @@ BEGIN
     COALESCE(SUM(COALESCE((u.r12_summary->>'tools_with_recovery')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'noise_cases')::BIGINT, 0)), 0),
     COALESCE(SUM(COALESCE((u.r12_summary->>'noise_late_correction')::BIGINT, 0)), 0),
-    COALESCE(SUM(COALESCE((u.r12_summary->>'program_test_cases')::BIGINT, 0)), 0)
+    COALESCE(SUM(COALESCE((u.r12_summary->>'program_test_cases')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'total_tool_turns')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'reasoned_tool_turns')::BIGINT, 0)), 0),
+    COALESCE(SUM(COALESCE((u.r12_summary->>'tool_reasoning_cases')::BIGINT, 0)), 0)
   INTO
     v_total_batches,
     v_total_cases,
@@ -8085,7 +8091,10 @@ BEGIN
     v_tools_with_recovery,
     v_noise_cases,
     v_noise_late_correction,
-    v_program_test_cases
+    v_program_test_cases,
+    v_total_tool_turns,
+    v_reasoned_tool_turns,
+    v_tool_reasoning_cases
   FROM public.corpus_uploads u
   WHERE u.is_trashed = false
     AND u.status <> 'failed'
@@ -8126,7 +8135,10 @@ BEGIN
     'tools_with_recovery', v_tools_with_recovery,
     'noise_cases', v_noise_cases,
     'noise_late_correction', v_noise_late_correction,
-    'program_test_cases', v_program_test_cases
+    'program_test_cases', v_program_test_cases,
+    'total_tool_turns', v_total_tool_turns,
+    'reasoned_tool_turns', v_reasoned_tool_turns,
+    'tool_reasoning_cases', v_tool_reasoning_cases
   );
 END;
 $$;

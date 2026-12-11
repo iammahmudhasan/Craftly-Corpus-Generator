@@ -6294,6 +6294,89 @@ async function runTests() {
     });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(mixedNumZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(mixedNumZip, 5_242_880));
+
+    // Grounded interleaved reasoning: reject >=10 blind unreasoned tool turns; accept reasoned tool turns & reasoning_content
+    const tenBlankToolCases = Array.from({ length: 10 }, (_, idx) => ({
+      case_id: `bt-${idx + 1}`,
+      variant_of: null,
+      task: 'tools.chain',
+      language: 'en',
+      difficulty: 2,
+      messages: [
+        { role: 'user', content: `Read item ${idx + 1} from exhibit e1.` },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'c1', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: 'Karim: 5600' },
+        { role: 'assistant', content: 'Stipend is 5600 [e1].' },
+      ],
+      exhibits: [
+        {
+          exhibit_id: 'e1',
+          kind: 'document',
+          path: 'exhibits/b001-0001/e1.txt',
+          source_url: null,
+          retrieved_at: null,
+          licence: 'craftly-team',
+          first_visible_turn: 1,
+          invented: true,
+        },
+      ],
+      answer: '5600',
+      check: { type: 'number', value: 5600 },
+      citations: [{ claim: 'stipend 5600', exhibit_id: 'e1', quote: 'Karim: 5600' }],
+    }));
+    // Adjust exhibit paths per case_id
+    const blankToolExtraEntries = [];
+    for (let i = 0; i < 10; i++) {
+      const p = `exhibits/bt-${i + 1}/e1.txt`;
+      tenBlankToolCases[i].exhibits[0].path = p;
+      blankToolExtraEntries.push([p, 'Karim: 5600']);
+    }
+    const tenBlankZip = (() => {
+      const rawCases = tenBlankToolCases.map((c) => JSON.stringify(c)).join('\n') + '\n';
+      const files = new Map([['cases.jsonl', rawCases], ...blankToolExtraEntries]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-blank-tools',
+        created: '2026-12-12',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    })();
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(tenBlankZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(tenBlankZip, 5_242_880));
+
+    tenBlankToolCases[0].messages[1].content = 'Read exhibit e1 page 1 first to verify the March stipend entry for Karim.';
+    tenBlankToolCases[1].messages[1].reasoning_content = 'Inspect page 1 of exhibit e1 before calculating any totals.';
+    const tenReasonedZip = (() => {
+      const rawCases = tenBlankToolCases.map((c) => JSON.stringify(c)).join('\n') + '\n';
+      const files = new Map([['cases.jsonl', rawCases], ...blankToolExtraEntries]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-reasoned-tools',
+        created: '2026-12-12',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    })();
+    const clientReasonedRes = await r12ClientMod.validateR12ArchiveBytes(tenReasonedZip);
+    assert.equal(clientReasonedRes.valid, true, `Expected reasoned r12 valid, got: ${clientReasonedRes.defects.join('; ')}`);
+    assert.equal(clientReasonedRes.summary.total_tool_turns, 10);
+    assert.equal(clientReasonedRes.summary.reasoned_tool_turns, 2);
+    const edgeReasonedRes = await r12WorkerMod.screenR12Archive(tenReasonedZip, 5_242_880);
+    assert.equal(edgeReasonedRes.summary.reasoned_tool_turns, 2);
+
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 
     // Ensure Retry Failed cannot bypass validation when r12Summary is absent

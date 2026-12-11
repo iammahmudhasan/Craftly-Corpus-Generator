@@ -15,6 +15,12 @@ import unicodedata
 from urllib.parse import urlparse
 import zipfile
 
+try:
+    import r12_reasoning
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_reasoning
+
 R12_FORMAT_VERSION = "r12.1-zip/1"
 MAX_R12_ZIP_BYTES = 200 * 1024 * 1024
 MAX_R12_EXPANDED_BYTES = 512 * 1024 * 1024
@@ -608,6 +614,7 @@ def validate_r12_zip_bytes(
     max_bytes: int = MAX_R12_ZIP_BYTES,
     run_programs: bool = True,
     program_timeout_sec: int = 10,
+    require_tool_reasoning: bool = True,
 ) -> dict:
     """Validate an r12.1-zip/1 archive in bytes and return structured report."""
     try:
@@ -730,6 +737,9 @@ def validate_r12_zip_bytes(
         program_test_cases = 0
         long_doc_cases = 0
         repo_agent_cases = 0
+        total_tool_turns = 0
+        reasoned_tool_turns = 0
+        tool_reasoning_cases = 0
         case_hashes: list[str] = []
 
         for c in parsed_cases:
@@ -784,6 +794,15 @@ def validate_r12_zip_bytes(
                             last_assistant_text = content
                     if m["role"] == "tool" and re.search(r"(error|failed|exception|timeout|retry|not found|not_found|blocked|unavailable)", content, re.I):
                         has_tool_failure = True
+                if "reasoning_content" in m and m["reasoning_content"] is not None:
+                    rc = m["reasoning_content"]
+                    if not isinstance(rc, str):
+                        raise R12ValidationError(f"Case {cid}: message {mi} reasoning_content must be string")
+                    _check_pii(rc, f"Case {cid} message[{mi}].reasoning_content")
+                    if BENCHMARK_MARKERS.search(rc):
+                        raise R12ValidationError(f"Case {cid}: benchmark source reference forbidden")
+                    if m["role"] == "assistant":
+                        prose_segments.append(rc)
                 if "tool_calls" in m and m["tool_calls"] is not None:
                     tcs = m["tool_calls"]
                     if not isinstance(tcs, list):
@@ -810,6 +829,15 @@ def validate_r12_zip_bytes(
             if has_repo_agent_tool:
                 repo_agent_cases += 1
             _check_repo_edit_debug_loop(cid, task, ordered_events)
+            case_reasoning = r12_reasoning.inspect_case_tool_reasoning(messages)
+            total_tool_turns += case_reasoning["turn_count"]
+            reasoned_tool_turns += case_reasoning["reasoned_turn_count"]
+            if case_reasoning["reasoned_turn_count"] > 0:
+                tool_reasoning_cases += 1
+            if require_tool_reasoning:
+                r_err = r12_reasoning.validate_case_tool_reasoning(cid, task, case_reasoning)
+                if r_err:
+                    raise R12ValidationError(r_err)
             if run_programs:
                 _verify_python_run_calls(cid, task, ordered_call_pairs, members, timeout_sec=min(5, program_timeout_sec))
 
@@ -1068,8 +1096,18 @@ def validate_r12_zip_bytes(
                         noise_late_correction += 1
 
             exhibit_hashes.sort()
-            vis = [[m.get("role"), m.get("content", ""), m.get("tool_calls")] for m in messages]
+            vis = [
+                [m.get("role"), m.get("content", ""), m.get("tool_calls"), m["reasoning_content"]]
+                if isinstance(m.get("reasoning_content"), str) and m.get("reasoning_content")
+                else [m.get("role"), m.get("content", ""), m.get("tool_calls")]
+                for m in messages
+            ]
             case_hashes.append(_sha256_hex(json.dumps([task, vis, exhibit_hashes, c["answer"]], sort_keys=False, ensure_ascii=False)))
+
+        if require_tool_reasoning:
+            batch_r_err = r12_reasoning.validate_batch_tool_reasoning(total_tool_turns, reasoned_tool_turns)
+            if batch_r_err:
+                raise R12ValidationError(batch_r_err)
 
         return {
             "ok": True,
@@ -1090,16 +1128,30 @@ def validate_r12_zip_bytes(
                 "program_test_cases": program_test_cases,
                 "long_doc_cases": long_doc_cases,
                 "repo_agent_cases": repo_agent_cases,
+                "total_tool_turns": total_tool_turns,
+                "reasoned_tool_turns": reasoned_tool_turns,
+                "tool_reasoning_cases": tool_reasoning_cases,
             },
         }
     except R12ValidationError as exc:
         return {"ok": False, "batch_id": None, "defects": [str(exc)], "case_hashes": [], "summary": None}
 
 
-def validate_r12_path(target: str | Path, *, max_bytes: int = MAX_R12_ZIP_BYTES, run_programs: bool = True) -> dict:
+def validate_r12_path(
+    target: str | Path,
+    *,
+    max_bytes: int = MAX_R12_ZIP_BYTES,
+    run_programs: bool = True,
+    require_tool_reasoning: bool = True,
+) -> dict:
     p = Path(target)
     if p.is_file():
-        res = validate_r12_zip_bytes(p.read_bytes(), max_bytes=max_bytes, run_programs=run_programs)
+        res = validate_r12_zip_bytes(
+            p.read_bytes(),
+            max_bytes=max_bytes,
+            run_programs=run_programs,
+            require_tool_reasoning=require_tool_reasoning,
+        )
         return {"ok": res["ok"], "files": [{**res, "file": p.name}], "mix": _aggregate_mix([res] if res["ok"] else [])}
 
     if not p.is_dir():
@@ -1110,7 +1162,12 @@ def validate_r12_path(target: str | Path, *, max_bytes: int = MAX_R12_ZIP_BYTES,
     seen_case_hashes: dict[str, str] = {}
     all_ok = bool(zips)
     for zp in zips:
-        res = validate_r12_zip_bytes(zp.read_bytes(), max_bytes=max_bytes, run_programs=run_programs)
+        res = validate_r12_zip_bytes(
+            zp.read_bytes(),
+            max_bytes=max_bytes,
+            run_programs=run_programs,
+            require_tool_reasoning=require_tool_reasoning,
+        )
         if res["ok"]:
             for ch in res["case_hashes"]:
                 if ch in seen_case_hashes:
@@ -1143,6 +1200,8 @@ def _aggregate_mix(passing: list[dict]) -> dict:
     noise_late = 0
     long_doc_cases = 0
     repo_agent_cases = 0
+    total_tool_turns = 0
+    reasoned_tool_turns = 0
     for r in passing:
         s = r.get("summary") or {}
         total_cases += int(s.get("case_count", 0))
@@ -1157,6 +1216,8 @@ def _aggregate_mix(passing: list[dict]) -> dict:
         noise_late += int(s.get("noise_late_correction", 0))
         long_doc_cases += int(s.get("long_doc_cases", 0))
         repo_agent_cases += int(s.get("repo_agent_cases", 0))
+        total_tool_turns += int(s.get("total_tool_turns", 0))
+        reasoned_tool_turns += int(s.get("reasoned_tool_turns", 0))
 
     pct = lambda n: round((n / total_cases) * 100, 1) if total_cases else 0.0
     bn_cases = languages.get("bn", 0) + languages.get("mixed", 0)
@@ -1180,6 +1241,9 @@ def _aggregate_mix(passing: list[dict]) -> dict:
         "noise_late_correction": noise_late,
         "long_doc_cases": long_doc_cases,
         "repo_agent_cases": repo_agent_cases,
+        "total_tool_turns": total_tool_turns,
+        "reasoned_tool_turns": reasoned_tool_turns,
+        "tool_reasoning_pct": round((reasoned_tool_turns / total_tool_turns) * 100, 1) if total_tool_turns else 0.0,
     }
 
 

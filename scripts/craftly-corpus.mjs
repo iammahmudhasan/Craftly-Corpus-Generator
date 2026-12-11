@@ -1319,8 +1319,11 @@ async function runFromCli() {
     const pyArgs = [pyScript, path.resolve(sftExportDir), '--out-dir', path.resolve(outDir || './sft_out')];
     const genChat = getCliArgValue(args, '--general-chat');
     const safChat = getCliArgValue(args, '--safety-chat');
+    const reasoningStyle = getCliArgValue(args, '--reasoning-style');
     if (genChat) pyArgs.push('--general-chat', path.resolve(genChat));
     if (safChat) pyArgs.push('--safety-chat', path.resolve(safChat));
+    if (reasoningStyle) pyArgs.push('--reasoning-style', reasoningStyle);
+    if (args.includes('--require-tool-reasoning')) pyArgs.push('--require-tool-reasoning');
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }

@@ -13,6 +13,9 @@ interface R12MixStats {
   noise_cases: number;
   noise_late_correction: number;
   program_test_cases: number;
+  total_tool_turns?: number;
+  reasoned_tool_turns?: number;
+  tool_reasoning_cases?: number;
 }
 
 interface MixCategorySpec {
@@ -36,7 +39,14 @@ const MIX_BUCKETS: MixCategorySpec[] = [
     label: 'Dependent tool-call chains',
     targetPct: 20,
     tasks: ['tools.chain'],
-    subMetric: (s, n) => (n > 0 ? `${s.tools_with_recovery} w/ recovery` : 'target ≥10% failure/recovery'),
+    subMetric: (s, n) => {
+      if (n <= 0) return 'target ≥10% failure/recovery';
+      const rec = `${s.tools_with_recovery} w/ recovery`;
+      const totTurns = Number(s.total_tool_turns ?? 0);
+      if (totTurns <= 0) return rec;
+      const pct = ((Number(s.reasoned_tool_turns ?? 0) / totTurns) * 100).toFixed(0);
+      return `${rec} • ${pct}% reasoned tool calls`;
+    },
   },
   {
     key: 'research',

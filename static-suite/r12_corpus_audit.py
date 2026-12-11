@@ -11,6 +11,12 @@ import sys
 import unicodedata
 import zipfile
 
+try:
+    import r12_reasoning
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_reasoning
+
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u0980-\u09FF]+")
 _NUM_NORM_RE = re.compile(r"[\u09E6-\u09EF0-9]+")
 
@@ -71,6 +77,7 @@ def audit_r12_directory(
     sys_prefixes = Counter()
     mt_total = mt_10plus = tc_total = tc_recovery = 0
     noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = 0
+    total_tool_turns = reasoned_tool_turns = tool_cases = reasoned_tool_cases = 0
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -133,6 +140,14 @@ def audit_r12_directory(
                     noise_cases += 1
                     if any(n.get("relevant") is True for n in noise):
                         noise_late_fix += 1
+
+                r_stats = r12_reasoning.inspect_case_tool_reasoning(msgs)
+                if r_stats["turn_count"] > 0:
+                    tool_cases += 1
+                    total_tool_turns += r_stats["turn_count"]
+                    reasoned_tool_turns += r_stats["reasoned_turn_count"]
+                    if r_stats["reasoned_turn_count"] > 0:
+                        reasoned_tool_cases += 1
 
                 user_text = " ".join(
                     str(m.get("content") or "") for m in msgs if m.get("role") == "user"
@@ -206,6 +221,13 @@ def audit_r12_directory(
         "languages": dict(langs),
         "difficulties": dict(sorted(diffs.items())),
         "noise": {"cases": noise_cases, "late_corrections": noise_late_fix},
+        "tool_reasoning": {
+            "total_tool_turns": total_tool_turns,
+            "reasoned_tool_turns": reasoned_tool_turns,
+            "reasoned_tool_pct": round(reasoned_tool_turns * 100 / max(total_tool_turns, 1), 1) if total_tool_turns else 0.0,
+            "cases_with_tool_calls": tool_cases,
+            "cases_with_tool_reasoning": reasoned_tool_cases,
+        },
         "top_program_modules": program_stems.most_common(15),
         "near_duplicate_count": len(near_duplicates),
         "near_duplicates": near_duplicates[:max_pairs],
