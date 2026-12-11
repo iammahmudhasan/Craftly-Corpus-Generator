@@ -15,10 +15,12 @@ import tempfile
 import zipfile
 
 try:
+    import r12_golden_eval
     import r12_rubric
     import r12_validator as r12
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_golden_eval
     import r12_rubric
     import r12_validator as r12
 
@@ -224,6 +226,7 @@ def export_rlvr_dataset(
     *,
     val_ratio: float = 0.05,
     validate_archives: bool = False,
+    holdout_jsonl: str | Path | None = None,
     seed: int = 202612,
 ) -> dict:
     """Export RLVR environments (prompt + exhibits + deterministic verifier, zero leaked golden answer)."""
@@ -234,11 +237,13 @@ def export_rlvr_dataset(
     if not zip_paths:
         raise ValueError(f"No .zip archives found under {src_root}")
 
+    holdout_fps = r12_golden_eval.load_holdout_fingerprints(holdout_jsonl)
     train_rows: list[dict] = []
     val_rows: list[dict] = []
     task_counts = Counter()
     check_counts = Counter()
     skipped_zips: list[str] = []
+    dropped_holdout_leaks = 0
 
     for zp in zip_paths:
         raw = zp.read_bytes()
@@ -262,6 +267,9 @@ def export_rlvr_dataset(
                 c = json.loads(line)
                 cid = str(c["case_id"])
                 msgs = c.get("messages") or []
+                if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{cid}", msgs, holdout_fps):
+                    dropped_holdout_leaks += 1
+                    continue
                 prompt = _extract_initial_prompt(msgs)
                 if not prompt:
                     continue
@@ -334,6 +342,7 @@ def export_rlvr_dataset(
     summary = {
         "total_zips_scanned": len(zip_paths),
         "skipped_invalid_zips": skipped_zips,
+        "dropped_holdout_leaks": dropped_holdout_leaks,
         "train_tasks": len(train_rows),
         "val_tasks": len(val_rows),
         "total_tasks": len(train_rows) + len(val_rows),
@@ -352,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", required=True, help="Output directory for rlvr_train.jsonl, rlvr_val.jsonl, rlvr_manifest.json")
     ap.add_argument("--val-ratio", type=float, default=0.05)
     ap.add_argument("--validate", action="store_true", help="Run r12_validator structural checks while exporting")
+    ap.add_argument("--holdout-jsonl", help="Private Golden Holdout JSONL to quarantine from RLVR exports")
     ap.add_argument("--seed", type=int, default=202612)
     args = ap.parse_args(argv)
     res = export_rlvr_dataset(
@@ -359,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         args.out_dir,
         val_ratio=args.val_ratio,
         validate_archives=args.validate,
+        holdout_jsonl=args.holdout_jsonl,
         seed=args.seed,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))

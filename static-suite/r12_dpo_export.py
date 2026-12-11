@@ -12,9 +12,11 @@ import sys
 import zipfile
 
 try:
+    import r12_golden_eval
     import r12_validator as r12
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_golden_eval
     import r12_validator as r12
 
 _BN_DIGITS_TRANS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -137,6 +139,7 @@ def export_dpo_dataset(
     rejected_dir: str | Path | None = None,
     val_ratio: float = 0.05,
     validate_archives: bool = False,
+    holdout_jsonl: str | Path | None = None,
     seed: int = 202612,
 ) -> dict:
     """Export grouped DPO (prompt, chosen, rejected) JSONL pairs from verified r12.1-zip/1 corpora."""
@@ -148,11 +151,13 @@ def export_dpo_dataset(
         raise ValueError(f"No .zip archives found under {src_root}")
 
     rejected_lookup = _index_rejected_batches(rejected_dir)
+    holdout_fps = r12_golden_eval.load_holdout_fingerprints(holdout_jsonl)
     train_rows: list[dict] = []
     val_rows: list[dict] = []
     mode_counts = Counter()
     source_counts = Counter()
     skipped_zips: list[str] = []
+    dropped_holdout_leaks = 0
 
     for zp in zip_paths:
         raw = zp.read_bytes()
@@ -173,6 +178,9 @@ def export_dpo_dataset(
                     continue
                 c = json.loads(line)
                 msgs = c.get("messages") or []
+                if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", msgs, holdout_fps):
+                    dropped_holdout_leaks += 1
+                    continue
                 last_idx = _last_assistant_index(msgs)
                 if last_idx <= 0:
                     continue
@@ -221,6 +229,7 @@ def export_dpo_dataset(
     summary = {
         "total_zips_scanned": len(zip_paths),
         "skipped_invalid_zips": skipped_zips,
+        "dropped_holdout_leaks": dropped_holdout_leaks,
         "train_pairs": len(train_rows),
         "val_pairs": len(val_rows),
         "total_pairs": len(train_rows) + len(val_rows),
@@ -240,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rejected-dir", help="Optional directory of failed/rejected candidate ZIPs to pair directly")
     ap.add_argument("--val-ratio", type=float, default=0.05)
     ap.add_argument("--validate", action="store_true", help="Run r12_validator structural checks while exporting")
+    ap.add_argument("--holdout-jsonl", help="Private Golden Holdout JSONL to quarantine from DPO exports")
     ap.add_argument("--seed", type=int, default=202612)
     args = ap.parse_args(argv)
     res = export_dpo_dataset(
@@ -248,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         rejected_dir=args.rejected_dir,
         val_ratio=args.val_ratio,
         validate_archives=args.validate,
+        holdout_jsonl=args.holdout_jsonl,
         seed=args.seed,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))

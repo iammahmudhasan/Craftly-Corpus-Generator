@@ -1194,10 +1194,11 @@ Commands:
   7) Large & CLI Upload (supports 1 byte up to 200 MB via Signed Storage URL + r12_validator.py):
      node scripts/craftly-corpus.mjs --upload ./corpus.zip [--dataset "<name>"] [--model-version "v1.0"]
      node scripts/craftly-corpus.mjs --r12-audit ./training_zips [--sim-threshold 0.78]
-     node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl]
-     node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips]
-     node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out
+     node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl] [--holdout-jsonl ./golden.holdout.jsonl]
+     node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips] [--holdout-jsonl ./golden.holdout.jsonl]
+     node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out [--holdout-jsonl ./golden.holdout.jsonl]
      node scripts/craftly-corpus.mjs --rubric-eval ./training_zips [--min-score 0.80] [--hard-negatives-out ./hard_negatives.jsonl]
+     node scripts/craftly-corpus.mjs --golden-eval --holdout ./.craftly-private-holdout/golden.holdout.jsonl [--init-starter | --build-from-zips ./eval_zips | --predictions ./preds.jsonl | --model-cmd "..."] [--baseline-report ./base.json] [--max-regression 0.02] [--out-report ./eval_report.json]
 
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
@@ -1298,6 +1299,8 @@ async function runFromCli() {
   const dpoExportDir = getCliArgValue(args, '--dpo-export');
   const rlvrExportDir = getCliArgValue(args, '--rlvr-export');
   const rubricEvalDir = getCliArgValue(args, '--rubric-eval');
+  const goldenEvalMode = args.includes('--golden-eval') || subcmd === 'golden-eval';
+  const holdoutJsonlFlag = getCliArgValue(args, '--holdout-jsonl');
   const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
@@ -1330,6 +1333,7 @@ async function runFromCli() {
     if (safChat) pyArgs.push('--safety-chat', path.resolve(safChat));
     if (reasoningStyle) pyArgs.push('--reasoning-style', reasoningStyle);
     if (args.includes('--require-tool-reasoning')) pyArgs.push('--require-tool-reasoning');
+    if (holdoutJsonlFlag) pyArgs.push('--holdout-jsonl', path.resolve(holdoutJsonlFlag));
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }
@@ -1339,6 +1343,7 @@ async function runFromCli() {
     const pyArgs = [pyScript, path.resolve(dpoExportDir), '--out-dir', path.resolve(outDir || './dpo_out')];
     const rejectedDir = getCliArgValue(args, '--rejected-dir');
     if (rejectedDir) pyArgs.push('--rejected-dir', path.resolve(rejectedDir));
+    if (holdoutJsonlFlag) pyArgs.push('--holdout-jsonl', path.resolve(holdoutJsonlFlag));
     if (args.includes('--validate')) pyArgs.push('--validate');
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
@@ -1347,6 +1352,7 @@ async function runFromCli() {
   if (rlvrExportDir) {
     const pyScript = path.resolve(process.cwd(), 'static-suite/r12_rlvr.py');
     const pyArgs = [pyScript, path.resolve(rlvrExportDir), '--out-dir', path.resolve(outDir || './rlvr_out')];
+    if (holdoutJsonlFlag) pyArgs.push('--holdout-jsonl', path.resolve(holdoutJsonlFlag));
     if (args.includes('--validate')) pyArgs.push('--validate');
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
@@ -1361,6 +1367,30 @@ async function runFromCli() {
     if (minScore) pyArgs.push('--min-score', minScore);
     if (hnOut) pyArgs.push('--hard-negatives-out', path.resolve(hnOut));
     if (judgeCmd) pyArgs.push('--judge-cmd', judgeCmd);
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (goldenEvalMode) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_golden_eval.py');
+    const holdoutPath = getCliArgValue(args, '--holdout');
+    if (!holdoutPath) {
+      throw new Error('--golden-eval requires --holdout <path>');
+    }
+    const pyArgs = [pyScript, '--holdout', path.resolve(holdoutPath)];
+    const buildFromZips = getCliArgValue(args, '--build-from-zips');
+    const predictionsPath = getCliArgValue(args, '--predictions');
+    const modelCmd = getCliArgValue(args, '--model-cmd');
+    const baselineReport = getCliArgValue(args, '--baseline-report');
+    const maxRegression = getCliArgValue(args, '--max-regression');
+    const outReport = getCliArgValue(args, '--out-report');
+    if (args.includes('--init-starter')) pyArgs.push('--init-starter');
+    if (buildFromZips) pyArgs.push('--build-from-zips', path.resolve(buildFromZips));
+    if (predictionsPath) pyArgs.push('--predictions', path.resolve(predictionsPath));
+    if (modelCmd) pyArgs.push('--model-cmd', modelCmd);
+    if (baselineReport) pyArgs.push('--baseline-report', path.resolve(baselineReport));
+    if (maxRegression) pyArgs.push('--max-regression', maxRegression);
+    if (outReport) pyArgs.push('--out-report', path.resolve(outReport));
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }

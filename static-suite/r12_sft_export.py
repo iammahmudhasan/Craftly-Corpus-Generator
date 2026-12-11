@@ -12,9 +12,11 @@ import zipfile
 
 from r12_corpus_audit import jaccard_similarity, normalize_for_similarity, simhash64, text_shingles
 try:
+    import r12_golden_eval
     import r12_reasoning
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_golden_eval
     import r12_reasoning
 import r12_validator as r12
 
@@ -61,6 +63,7 @@ def export_sft_dataset(
     validate_archives: bool = True,
     require_tool_reasoning: bool = False,
     reasoning_style: str = "preserve",
+    holdout_jsonl: str | Path | None = None,
     seed: int = 202612,
 ) -> dict:
     """Export validated r12.1-zip/1 cases + optional general/safety mix into grouped train.jsonl / val.jsonl."""
@@ -74,8 +77,10 @@ def export_sft_dataset(
     rng = random.Random(seed)
     r12_rows: list[dict] = []
     seen_buckets: dict[tuple[str, str, int, int], list[set[str]]] = {}
+    holdout_fps = r12_golden_eval.load_holdout_fingerprints(holdout_jsonl)
     skipped_invalid_zips: list[str] = []
     dropped_near_dups = 0
+    dropped_holdout_leaks = 0
     total_tool_turns = 0
     reasoned_tool_turns = 0
 
@@ -97,6 +102,9 @@ def export_sft_dataset(
                 if not line.strip():
                     continue
                 c = json.loads(line)
+                if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", c["messages"], holdout_fps):
+                    dropped_holdout_leaks += 1
+                    continue
                 user_text = " ".join(str(m.get("content") or "") for m in c["messages"] if m.get("role") == "user")
                 shingles = text_shingles(normalize_for_similarity(f"{user_text} {c.get('answer', '')}"), k=3)
                 sig = simhash64(shingles)
@@ -184,6 +192,7 @@ def export_sft_dataset(
         "skipped_invalid_zips": skipped_invalid_zips,
         "r12_cases_exported": r12_count,
         "dropped_near_duplicates": dropped_near_dups,
+        "dropped_holdout_leaks": dropped_holdout_leaks,
         "total_tool_turns": total_tool_turns,
         "reasoned_tool_turns": reasoned_tool_turns,
         "tool_reasoning_pct": round(reasoned_tool_turns * 100 / max(total_tool_turns, 1), 1) if total_tool_turns else 0.0,
@@ -212,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-validate", action="store_true", help="Skip re-running r12_validator on pre-validated archives")
     ap.add_argument("--require-tool-reasoning", action="store_true", help="Skip/reject archives that lack grounded tool-call reasoning")
     ap.add_argument("--reasoning-style", choices=["preserve", "think_tag"], default="preserve", help="Keep original messages or wrap tool-call reasoning in <thinking> blocks")
+    ap.add_argument("--holdout-jsonl", help="Private Golden Holdout JSONL to quarantine from SFT exports")
     ap.add_argument("--seed", type=int, default=202612)
     args = ap.parse_args(argv)
 
@@ -227,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
         validate_archives=not args.no_validate,
         require_tool_reasoning=args.require_tool_reasoning,
         reasoning_style=args.reasoning_style,
+        holdout_jsonl=args.holdout_jsonl,
         seed=args.seed,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
