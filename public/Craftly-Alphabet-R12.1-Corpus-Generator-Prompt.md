@@ -62,6 +62,23 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 - **Rich `10+` turn conversations & multi-step chains:** Write full `conversation.multiturn` threads where users change requirements, refer back to earlier turns, and ask follow-ups — and multi-step `tools.chain` cases where each tool call depends on earlier outputs.
 - **Zero fluff:** Make batches rich through real problem substance, authentic conflicting sources, and thorough Python test suites — **never** via repeated boilerplate or `"Administrative appendix"` padding.
 
+### Deep Agentic Skill Workflows (Same `r12.1-zip/1` Schema — Zero Schema Changes)
+
+Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raising the **cognitive depth** of assistant trajectories to frontier AGI standards:
+
+1. **Iterative Cross-Domain Scientific Research (`research.web` + `tools.chain`):**
+   - Never stop after a single `web.search`. Model **multi-query hypothesis testing**:
+     `web.search` (broad query) → `web.fetch` hits outdated summary, conflicting claim, or `{"error":"blocked"}` → **refined `web.search`** targeting primary `.example` lab/regulatory/engineering bulletin → `web.fetch` multiple sources → **`python.run` / `calc` quantitative cross-check** (unit conversion, statistical variance, concentration/load balance) → cite word-for-word `[w1][w2]`.
+   - Combine multi-domain knowledge cleanly from the sources (e.g., clinical pharmacology + biostatistics, hydrology + civil structure, chemical ETP effluent + environmental statute).
+2. **Multi-Hop Agentic RAG (`documents.read` + `long_doc` + `noise`):**
+   - On `60–200` page exhibits and multi-document bundles, trace explicit **retrieval hops** instead of magically guessing the right page:
+     `doc.read(..., pages="1-2")` (scan index/TOC) → `doc.read` target chapter → **spot cross-reference or conflicting footnote** (*"Amended per Annex D / Erratum p. 164"*) → `doc.read(..., pages="164-165")` to inspect `"relevant": true` late correction → reconcile via `calc`/`python.run` and cite `[e1][e2]`.
+3. **AGI-Style Terminal / Bash & Native/NDK Diagnostics (`shell.run` via Declared `custom_tools`):**
+   - Using **only** the 4 declared `custom_tools` (`repo.search`, `file.read`, `file.edit`, `shell.run` — do NOT invent extra tool names), go beyond running `python3 -m unittest` alone:
+     - Include realistic **Bash / CLI reconnaissance** before editing (`ls -la`, `grep -rn ...`, `tail -n 30 logs/ndk_build.log`, `head -n 20 config.json`, `git status` / `git diff --stat`, quick `python3 -c "..."` data checks).
+     - Mix Python/CLI bugs with **systems, build, or native/NDK triage logs** (e.g., inspecting an `.example` NDK/CMake ABI/symbol failure log or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python verifier/parser/CLI pipeline + `unittest` suite in `programs/<case_id>/` so everything stays 100% Python 3 stdlib runnable!).
+     - Always maintain the strict sequence: recon (`shell.run` / `repo.search`) → failing test (`shell.run` `exit_code != 0`) → `file.read` → `file.edit #1` → edge-case check (`shell.run`) → `file.edit #2` → green verification (`shell.run` `exit_code=0`).
+
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
 Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
@@ -352,7 +369,7 @@ Each line is one JSON object with these required fields:
    Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim** (`tool_content.strip() in exhibit_text`).  
    **CRITICAL `doc.read` Rule on Long Documents (`50–150+` pages):** NEVER wrap `doc.read` results in synthetic headers (`[Pages 42-45]`) or JSON (`{"text": ...}`), NEVER join non-adjacent pages with `"..."` (issue two separate `doc.read` calls instead), and ALWAYS extract the contiguous raw substring using `slice_doc_pages()` in Section 7!  
    **Claude / Codex-Style Repo & Shell Agentic Loop (Mandatory Verification Order for `file.edit`):** When declaring `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` for `code.debug`:
-   - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!).
+   - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!). Earlier recon `shell.run` commands (e.g., `ls -la`, `grep -rn`, `tail -n 30 ...`) are encouraged before the failing test run.
    - In `Difficulty 4–5` cases, author **3–4 interacting module + test files** (e.g., `config.py`, `core.py`, `cli.py`, `test_suite.py`) with multi-file `repo.search` → reading 2–3 files → `shell.run FAIL` → 2+ targeted `file.edit` steps (including an edge-case failure or intermediate regression before green `shell.run exit_code=0`).
    - **Never** leak build-script variables like `{cid}` or hardcode `cwd='programs/...'` inside `python.run`: always run `python.run` directly inside the unpacked case directory via `run_python_sandbox()` below and record genuine untruncated stdout/stderr/exit_code!
 
