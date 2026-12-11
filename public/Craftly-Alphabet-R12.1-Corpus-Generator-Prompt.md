@@ -64,20 +64,22 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
-Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity trial .xlsx`, or `bridge inspection .docx` back-to-back!). Rotate broadly across the 25+ domains returned by `choose_r12_focus()` and **ALWAYS build cases in the randomized `shuffled_case_plan` order** returned by `choose_r12_focus()` (never emit `0001..0004 multiturn ... 0019..0020 output.structured` in the same fixed sequence!):
+Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
+- Build all 20 cases in the randomized **`shuffled_case_plan`** order (never fixed `0001..0020`).
+- Use **`code_debug_focus`** (1 of 18 bugs) for `code.debug`, **`discovery_focus`** (1 of 14 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 12 stdlib specs) for `code.write`, **`long_doc_focus`** (1 of 12 industry 50–150p manuals) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
-| **Software Systems, Compilers & Cloud** | AST/parser fixes, async deadlock / token-bucket / rate-limit races, SQL FK migration rollbacks, TLS cert rotation logs, Linux/systemd troubleshooting |
-| **Scientific Research & Quantitative Lab** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, fluid viscosity / heat-transfer logs, ecology biodiversity transects |
-| **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/battery sizing, transformer thermal derating, substation fault-relay timing, HVAC chiller COP tables, pump station cavitation specs |
-| **Optimization, Combinatorics & Discovery** | Cold-chain routing, shift/operating-room scheduling, cutting-stock/bin packing, Steiner/graph covering (`discovery.search` with exact `checker.py` + improved attempts) |
-| **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, hospital cold-chain excursion logs, lab SOP Westgard QC rules, anonymized epidemiological weekly bulletins (synthetic `.example` only) |
-| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~1 in 5 batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated template lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via targeted `doc.read(pages="42-46")` |
-| **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, conflicting regulatory notices |
+| **Software Systems, Compilers & Cloud** | AST/parser precedence, LRU+TTL stampedes, SQLite FK/WAL rollbacks, Cron DST scheduling, Circuit-breakers, Async worker queues, CIDR tries |
+| **Scientific Research & Quantitative Lab** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, Westgard QC, ecology transects |
+| **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
+| **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
+| **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
+| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~30% of batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` |
+| **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
-Run `choose_r12_focus()` once at the start of every session to lock a unique `batch_id`, `batch_mode`, randomized domain pool, and **pre-shuffled 20-case slot plan** (`shuffled_case_plan`):
+Run `choose_r12_focus()` once at the start of every session (`18 × 14 × 12 × 12 = 36,000+` unique per-batch combinations with calibrated task-difficulty pairing):
 
 ```python
 def choose_r12_focus():
@@ -85,54 +87,141 @@ def choose_r12_focus():
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
     batch_mode = "long_doc_50plus_pages" if rng.random() < 0.30 else "standard_20_case_mix"
-    core_eng = rng.sample([
-        "software_systems: multi_file_parser_or_compiler_ast_bug",
-        "software_systems: lru_cache_eviction_or_cron_scheduler_fix",
-        "software_systems: circuit_breaker_or_trie_router_concurrency",
-        "software_systems: sql_fk_migration_rollback_and_deadlock_trace",
-        "engineering: substation_relay_coordination_or_transformer_thermal_spec",
-        "engineering: microgrid_battery_mppt_or_hvac_chiller_thermodynamics",
-        "engineering: fluid_pipe_headloss_or_structural_truss_buckling",
-    ], 2)
-    core_sci = rng.sample([
-        "scientific_research: hplc_spectroscopy_drift_and_qc_calibration",
-        "scientific_research: pcr_assay_cutoff_or_ecology_transect_log",
-        "biomedical_health: pharmacokinetic_dosing_or_westgard_sop_audit",
-    ], 1)
-    other = rng.sample([
-        "optimization_cs: graph_coloring_or_hospital_shift_scheduling_discovery",
-        "optimization_cs: job_shop_or_1d_knapsack_scheduler_discovery",
-        "optimization_cs: max_flow_network_or_facility_location_discovery",
-        "climate_hydrology: reservoir_gate_discharge_or_groundwater_piezometer",
-        "finance_customs: reinsurance_treaty_or_bonded_warehouse_tariff",
-        "law_governance: conflicting_procurement_circulars_and_abstain_traps",
-        "logistics_rail: freight_wagon_allocation_or_port_berth_scheduling",
-    ], 3)
-    domains = core_eng + core_sci + other
-    rng.shuffle(domains)
 
-    # Shuffled 20-case blueprint: NEVER keep tasks in identical 0001..0020 order!
-    tasks = (
+    code_debug_focus = rng.choice([
+        "ast_expression_precedence_and_associativity",
+        "lru_ttl_cache_eviction_and_stampede",
+        "sqlite_fk_migration_rollback_and_wal_lock",
+        "cron_dst_and_month_end_scheduler",
+        "semver_dependency_topological_cycle_resolver",
+        "http_chunked_encoding_and_range_header_parser",
+        "regex_backtracking_catastrophic_guard",
+        "merkle_chunk_sha256_tree_rebuilder",
+        "prometheus_histogram_bucket_quantile_estimator",
+        "cidr_ipv4_longest_prefix_trie_router",
+        "webhook_hmac_replay_window_verifier",
+        "async_worker_poison_pill_graceful_shutdown",
+        "csv_rfc4180_multiline_quote_state_machine",
+        "json_patch_rfc6902_atomic_rollback",
+        "fixed_point_fx_ledger_rounding_reconciler",
+        "raft_term_stale_vote_and_log_truncation",
+        "ring_buffer_wal_checkpoint_recovery",
+        "circuit_breaker_half_open_probe_jitter",
+    ])
+    discovery_focus = rng.choice([
+        "graph_k_coloring_conflict_minimization",
+        "job_shop_makespan_machine_scheduling",
+        "weighted_set_cover_emergency_sensor_siting",
+        "min_cost_max_flow_pipeline_routing",
+        "exam_or_courtroom_slot_timetabling",
+        "capacitated_facility_location_warehouse_siting",
+        "1d_rebar_or_cable_waste_cutting_stock",
+        "2d_guillotine_sheet_nesting_packing",
+        "steiner_tree_fiber_network_layout",
+        "hospital_icu_nurse_shift_rostering",
+        "knapsack_with_mutual_exclusion_conflicts",
+        "quadratic_assignment_warehouse_slotting",
+        "frequency_assignment_interference_tower_allocation",
+        "freight_flatcar_weight_and_cg_balance_packing",
+    ])
+    code_write_focus = rng.choice([
+        "westgard_multi_rule_lab_qc_evaluator",
+        "myers_shortest_edit_diff_engine",
+        "kalman_1d_noisy_sensor_smoother",
+        "event_sourcing_snapshot_projection_reducer",
+        "cidr_firewall_acl_rule_compiler",
+        "fixed_width_customs_edi_record_parser",
+        "markdown_ast_broken_anchor_linter",
+        "huffman_canonical_bitstream_codec",
+        "sliding_window_streaming_p95_tdigest",
+        "psychrometric_wetbulb_air_density_calc",
+        "pipe_network_hardy_cross_flow_solver",
+        "double_entry_fx_trial_balance_reconciler",
+    ])
+    long_doc_focus = rng.choice([
+        "hospital_blood_bank_and_cold_chain_qc_sop",
+        "port_imdg_hazardous_cargo_inspection_code",
+        "substation_protection_relay_and_fault_manual",
+        "municipal_seismic_retrofit_and_rcc_building_code",
+        "telecom_fiber_splice_and_otdr_acceptance_handbook",
+        "pharma_gmp_cleanroom_hvac_validation_dossier",
+        "railway_signaling_interlocking_and_track_manual",
+        "industrial_etp_effluent_and_emissions_compendium",
+        "customs_vat_appellate_tribunal_tariff_digest",
+        "maritime_hull_ballast_and_drydock_survey_guide",
+        "grid_battery_bess_fire_and_inverter_manual",
+        "river_basin_piezometer_and_hydrology_compendium",
+    ])
+    conversation_personas = rng.sample([
+        "impatient_field_engineer_changing_constraints_midway",
+        "auditor_spotting_contradictory_annex_footnote",
+        "junior_developer_pasting_partial_traceback",
+        "clinic_supervisor_correcting_wrong_unit_conversion",
+        "procurement_officer_comparing_revised_amendments",
+        "logistics_planner_handling_sudden_equipment_outage",
+        "research_analyst_questioning_calibration_outlier",
+        "customs_broker_challenging_hs_classification",
+        "plant_operator_asking_followup_safety_thresholds",
+        "municipal_inspector_verifying_table_discrepancy",
+    ], 2)
+    domains = rng.sample([
+        "software_systems_compilers_and_databases",
+        "distributed_cloud_observability_and_queues",
+        "electrical_substation_and_bess_microgrid",
+        "mechanical_hvac_chiller_and_thermodynamics",
+        "civil_hydraulics_pipe_network_and_geotech",
+        "scientific_hplc_spectroscopy_and_chemistry",
+        "biomedical_pharmacokinetics_and_qc_assays",
+        "climate_hydrology_and_environmental_etp",
+        "logistics_rail_freight_and_port_scheduling",
+        "finance_reinsurance_and_fx_treasury_audit",
+        "customs_maritime_hs_tariff_reconciliation",
+        "law_procurement_circulars_and_tax_tribunals",
+        "telecom_fiber_otdr_and_rf_interference",
+        "industrial_manufacturing_and_metallurgy_qc",
+        "aerospace_composite_testing_and_telemetry",
+        "agricultural_grain_storage_and_epidemiology",
+    ], 6)
+
+    # Calibrated task-difficulty pairing matching {1:2, 2:5, 3:7, 4:4, 5:2}
+    # Guarantees discovery.search is D4-D5 and code.debug is D3-D5 while shuffling slots
+    d5_tasks = ["discovery.search"] + rng.sample(["code.debug", "reasoning.math"], 1)
+    d4_tasks = (["code.debug"] if "code.debug" not in d5_tasks else ["tools.chain"]) + rng.sample(
+        ["conversation.multiturn", "documents.read", "code.write", "research.web"], 3
+    )
+    high_set = d5_tasks + d4_tasks
+    remaining_pool = (
         ["conversation.multiturn"] * 4
         + ["tools.chain"] * 4
-        + ["research.web", "discovery.search", "safety.injection", "abstain"]
-        + ["code.debug", "code.write", "reasoning.math"]
+        + ["research.web", "safety.injection", "abstain"]
+        + ["code.write", "reasoning.math"]
         + ["documents.read", "documents.read", "documents.create"]
         + ["output.structured"] * 2
     )
-    diffs = [1]*2 + [2]*5 + [3]*7 + [4]*4 + [5]*2
+    for t in high_set:
+        if t in remaining_pool:
+            remaining_pool.remove(t)
+    # Add back code.debug only if missed (already placed in d4 or d5)
+    assert len(remaining_pool) == 14
+    mid_low_diffs = [3]*7 + [2]*5 + [1]*2
+    rng.shuffle(mid_low_diffs)
+    pairs = [(t, 5) for t in d5_tasks] + [(t, 4) for t in d4_tasks] + list(zip(remaining_pool, mid_low_diffs))
     langs = ["bn"] * 10 + ["en"] * 9 + rng.sample(["bn", "en", "mixed"], 1)
-    rng.shuffle(tasks)
-    rng.shuffle(diffs)
+    rng.shuffle(pairs)
     rng.shuffle(langs)
     shuffled_case_plan = [
-        {"slot": i + 1, "task": tasks[i], "difficulty": diffs[i], "language": langs[i]}
+        {"slot": i + 1, "task": pairs[i][0], "difficulty": pairs[i][1], "language": langs[i]}
         for i in range(20)
     ]
     return {
         "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
         "case_prefix": f"r{tag[:5]}",
         "batch_mode": batch_mode,
+        "code_debug_focus": code_debug_focus,
+        "discovery_focus": discovery_focus,
+        "code_write_focus": code_write_focus,
+        "long_doc_focus": long_doc_focus,
+        "conversation_personas": conversation_personas,
         "assigned_domains": domains,
         "shuffled_case_plan": shuffled_case_plan,
         "overused_tropes_banned": [
