@@ -66,7 +66,7 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 
 Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
 - Build all 20 cases in the randomized **`shuffled_case_plan`** order (never fixed `0001..0020`).
-- Use **`code_debug_focus`** (1 of 18 bugs) for `code.debug`, **`discovery_focus`** (1 of 14 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 12 stdlib specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`long_doc_focus`** (1 of 12 industry 50–150p manuals) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
+- Use **`code_debug_focus`** (1 of 24 bugs) for `code.debug`, **`discovery_focus`** (1 of 20 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 16 stdlib specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`long_doc_focus`** (1 of 16 industry manuals across **`long_doc_page_target`** pages, reaching **`100–200` pages**) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic twists).
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
@@ -75,11 +75,11 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
-| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~35% of batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` |
+| **Long Documents (`60–200` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~35% of batches), author **1–2 multi-chapter exhibits hitting `long_doc_page_target` (`60–80`, `100–140`, or `150–200` pages; `[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated lines!)** paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()` (still staying `≤ 5 MB` compressed) |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
-Run `choose_r12_focus()` once at the start of every session (`18 × 14 × 12 × 12 = 36,000+` unique per-batch combinations with calibrated task-difficulty pairing):
+Run `choose_r12_focus()` once at the start of every session (`24 × 20 × 16 × 16 = 122,880+` unique per-batch combinations with calibrated task-difficulty pairing):
 
 ```python
 def choose_r12_focus():
@@ -87,6 +87,7 @@ def choose_r12_focus():
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
     batch_mode = "long_doc_50plus_pages" if rng.random() < 0.35 else "standard_20_case_mix"
+    long_doc_page_target = rng.choice(["60-80", "100-140", "150-200"]) if batch_mode == "long_doc_50plus_pages" else None
     doc_create_format = rng.choice([".docx", ".xlsx", ".pdf", ".docx", ".xlsx", ".pdf", ".csv"])
 
     code_debug_focus = rng.choice([
@@ -108,6 +109,12 @@ def choose_r12_focus():
         "raft_term_stale_vote_and_log_truncation",
         "ring_buffer_wal_checkpoint_recovery",
         "circuit_breaker_half_open_probe_jitter",
+        "bplus_tree_page_split_and_cursor_merge",
+        "ssa_dead_code_and_phi_elimination_compiler",
+        "oauth2_pkce_state_and_clock_skew_validator",
+        "parquet_rle_dictionary_page_decoder",
+        "tls_x509_san_wildcard_chain_verifier",
+        "crdt_lww_map_tombstone_gc_sync",
     ])
     discovery_focus = rng.choice([
         "graph_k_coloring_conflict_minimization",
@@ -124,6 +131,12 @@ def choose_r12_focus():
         "quadratic_assignment_warehouse_slotting",
         "frequency_assignment_interference_tower_allocation",
         "freight_flatcar_weight_and_cg_balance_packing",
+        "satellite_ground_station_pass_scheduling",
+        "port_berth_quay_crane_allocation",
+        "microgrid_economic_dispatch_with_ramp_limits",
+        "multi_echelon_blood_inventory_transshipment",
+        "railway_single_track_timetable_conflict_min",
+        "clinic_diagnostic_lab_equipment_batching",
     ])
     code_write_focus = rng.choice([
         "westgard_multi_rule_lab_qc_evaluator",
@@ -138,6 +151,10 @@ def choose_r12_focus():
         "psychrometric_wetbulb_air_density_calc",
         "pipe_network_hardy_cross_flow_solver",
         "double_entry_fx_trial_balance_reconciler",
+        "fixed_point_biquad_iir_filter_dsp",
+        "rfc3339_timezone_dst_interval_algebra",
+        "geodesic_vincenty_polygon_area_calc",
+        "bloom_filter_and_count_min_sketch_estimator",
     ])
     long_doc_focus = rng.choice([
         "hospital_blood_bank_and_cold_chain_qc_sop",
@@ -152,6 +169,10 @@ def choose_r12_focus():
         "maritime_hull_ballast_and_drydock_survey_guide",
         "grid_battery_bess_fire_and_inverter_manual",
         "river_basin_piezometer_and_hydrology_compendium",
+        "clinical_oncology_trial_adverse_event_protocol",
+        "municipal_water_scada_telemetry_audit_compendium",
+        "aviation_maintenance_airworthiness_directive_manual",
+        "national_bonded_warehouse_tariff_classification_code",
     ])
     conversation_personas = rng.sample([
         "impatient_field_engineer_changing_constraints_midway",
@@ -224,6 +245,7 @@ def choose_r12_focus():
         "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
         "case_prefix": f"r{tag[:5]}",
         "batch_mode": batch_mode,
+        "long_doc_page_target": long_doc_page_target,
         "doc_create_format": doc_create_format,
         "code_debug_focus": code_debug_focus,
         "discovery_focus": discovery_focus,
@@ -331,7 +353,7 @@ Each line is one JSON object with these required fields:
    **CRITICAL `doc.read` Rule on Long Documents (`50–150+` pages):** NEVER wrap `doc.read` results in synthetic headers (`[Pages 42-45]`) or JSON (`{"text": ...}`), NEVER join non-adjacent pages with `"..."` (issue two separate `doc.read` calls instead), and ALWAYS extract the contiguous raw substring using `slice_doc_pages()` in Section 7!  
    **Claude / Codex-Style Repo & Shell Agentic Loop (Mandatory Verification Order for `file.edit`):** When declaring `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` for `code.debug`:
    - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!).
-   - In `Difficulty 4–5` cases, prefer **2+ source files or a 2-step edit-test-fix cycle** (`shell.run FAIL → file.edit #1 → shell.run edge-case FAIL → file.edit #2 → shell.run exit_code=0`).
+   - In `Difficulty 4–5` cases, author **3–4 interacting module + test files** (e.g., `config.py`, `core.py`, `cli.py`, `test_suite.py`) with multi-file `repo.search` → reading 2–3 files → `shell.run FAIL` → 2+ targeted `file.edit` steps (including an edge-case failure or intermediate regression before green `shell.run exit_code=0`).
    - **Never** leak build-script variables like `{cid}` or hardcode `cwd='programs/...'` inside `python.run`: always run `python.run` directly inside the unpacked case directory via `run_python_sandbox()` below and record genuine untruncated stdout/stderr/exit_code!
 
 2. **HARD RULE — Valid `check.type`, `check.required` & Substring Preservation (`[exhibit_id]`):**
