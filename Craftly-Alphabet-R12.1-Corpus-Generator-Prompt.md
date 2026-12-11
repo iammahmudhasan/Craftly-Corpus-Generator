@@ -87,7 +87,8 @@ def choose_r12_focus():
     batch_mode = "long_doc_50plus_pages" if rng.random() < 0.30 else "standard_20_case_mix"
     core_eng = rng.sample([
         "software_systems: multi_file_parser_or_compiler_ast_bug",
-        "software_systems: async_queue_concurrency_or_rate_limiter_fix",
+        "software_systems: lru_cache_eviction_or_cron_scheduler_fix",
+        "software_systems: circuit_breaker_or_trie_router_concurrency",
         "software_systems: sql_fk_migration_rollback_and_deadlock_trace",
         "engineering: substation_relay_coordination_or_transformer_thermal_spec",
         "engineering: microgrid_battery_mppt_or_hvac_chiller_thermodynamics",
@@ -100,11 +101,12 @@ def choose_r12_focus():
     ], 1)
     other = rng.sample([
         "optimization_cs: graph_coloring_or_hospital_shift_scheduling_discovery",
-        "optimization_cs: 2d_cutting_stock_or_warehouse_slotting_discovery",
+        "optimization_cs: job_shop_or_1d_knapsack_scheduler_discovery",
+        "optimization_cs: max_flow_network_or_facility_location_discovery",
         "climate_hydrology: reservoir_gate_discharge_or_groundwater_piezometer",
         "finance_customs: reinsurance_treaty_or_bonded_warehouse_tariff",
         "law_governance: conflicting_procurement_circulars_and_abstain_traps",
-        "logistics_rail: freight_wagon_allocation_or_pipeline_maxflow",
+        "logistics_rail: freight_wagon_allocation_or_port_berth_scheduling",
     ], 3)
     domains = core_eng + core_sci + other
     rng.shuffle(domains)
@@ -137,6 +139,8 @@ def choose_r12_focus():
             "coastal_salinity_xlsx",
             "bridge_culvert_inspection_docx",
             "cold_chain_vaccine_vrp",
+            "token_bucket_rate_limiter",
+            "cutting_stock_steel_sheets",
             "library_hours",
             "stipend_register",
         ],
@@ -226,13 +230,17 @@ Each line is one JSON object with these required fields:
    - `doc.read` `{"exhibit_id": "...", "pages": "3-5"}` → returns verbatim exhibit text OR `{"error": "..."}`
    - `python.run` `{"code": "..."}` → returns real `stdout`, `stderr`, exit code
    - `calc` `{"expression": "..."}` → returns exact numeric value
-   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim**.  
+   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim** (`tool_content.strip() in exhibit_text`).  
+   **CRITICAL `doc.read` Rule on Long Documents (`50–150+` pages):** NEVER wrap `doc.read` results in synthetic headers (`[Pages 42-45]`) or JSON (`{"text": ...}`), NEVER join non-adjacent pages with `"..."` (issue two separate `doc.read` calls instead), and ALWAYS extract the contiguous raw substring using `slice_doc_pages()` in Section 7!  
    **Claude / Codex-Style Repo & Shell Agentic Loop (Mandatory Verification Order for `file.edit`):** When declaring `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` for `code.debug`:
    - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!).
    - In `Difficulty 4–5` cases, prefer **2+ source files or a 2-step edit-test-fix cycle** (`shell.run FAIL → file.edit #1 → shell.run edge-case FAIL → file.edit #2 → shell.run exit_code=0`).
    - **Never** leak build-script variables like `{cid}` or hardcode `cwd='programs/...'` inside `python.run`: always run `python.run` directly inside the unpacked case directory via `run_python_sandbox()` below and record genuine untruncated stdout/stderr/exit_code!
 
-2. **Citations Inside Answers (`[exhibit_id]`):** Put `[exhibit_id]` right after factual claims in the final assistant turn (e.g., `"The fee rose to 5,650 taka [e2]."`). Every `[exhibit_id]` cited must also have a verbatim entry in `citations[]`. For `check.type = "citations"`, set `"required": ["w1"]` and `"contains": ["..."]` as needed. For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
+2. **HARD RULE — Valid `check.type` & Substring Preservation (`[exhibit_id]`):**
+   - `check.type` **MUST ONLY** be one of the exact 5 strings: **`"exact"` | `"number"` | `"json_schema"` | `"program_tests"` | `"citations"`**. **NEVER set `"check": {"type": "contains"}`!** (Put `"contains": [...]` inside `"type": "citations"`, never as `"type"`!)
+   - Every `[exhibit_id]` cited in the final assistant turn must match a verbatim entry in `citations[]`.
+   - Every substring in `check.contains` **must appear verbatim** inside `f"{answer}\n{last_assistant_text}"` — preserve exact decimal trailing zeroes (e.g. write `"১৫.২০"`, NEVER `"১৫.২"` when `check.contains` has `["১৫.২০"]`!). For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
 
 3. **Invented vs Real Content:**
    - Fictional people, companies, places, and web pages **must** use domains ending in `.example` (e.g., `https://library.nilganj.example/hours`) AND set `"invented": true` on the exhibit.
@@ -253,7 +261,7 @@ Each line is one JSON object with these required fields:
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
    - **Unicode NFC** everywhere (`unicodedata.normalize("NFC", text)` — normalize Bangla strings programmatically in Python before writing!).
-   - **Bangla Digit Purity (NEVER mix digits in `"bn"` prose!):** In `"language": "bn"` cases, write **EVERY** prose number, count, percentage, year (`২০২৬`), section/day number, and measurement in **Bangla digits (`০–৯`)** across ALL `user`/`assistant` messages and non-JSON `answer` — **never** let a stray Western `0–9` slip into Bangla prose! Wrap code tokens in backticks (`` `exit_code=0` ``, `` `src/app.py:14` ``). (`[ex_id]` brackets, URLs, ISO dates, `HH:MM:SS` times, UUIDs, valid `{...}`/`[...]` JSON payloads, and technical codes like `HS 8504.40.90`, `CO2`, `Python 3.12`, `HTTP 404` are exempted; ONLY set `"language": "mixed"` when prose legitimately mixes both scripts.) **Run `assert_bn_digit_purity()` in Section 7 before building `corpus.zip` so ZERO mixed-digit errors ever reach upload!**
+   - **Bangla Digit Purity (NEVER mix digits in `"bn"` prose!):** In `"language": "bn"` cases, write **EVERY** prose number, count, percentage, year (`২০২৬`), section/day number, and measurement in **Bangla digits (`০–৯`)** across ALL `user`/`assistant` messages and non-JSON `answer` — **never** let a stray Western `0–9` slip into Bangla prose! Wrap code tokens in backticks (`` `exit_code=0` ``, `` `src/app.py:14` ``). (`[ex_id]` brackets, URLs, ISO dates, `HH:MM:SS` times, UUIDs, valid `{...}`/`[...]` JSON payloads, and technical codes like `HS 8504.40.90`, `CO2`, `Python 3.12`, `HTTP 404` are exempted; ONLY set `"language": "mixed"` when prose legitimately mixes both scripts.) **Run `pre_zip_hard_gate()` in Section 7 before building `corpus.zip` so ZERO mixed-digit, invalid `check.type`, or `doc.read` mismatch errors ever reach upload!**
    - **Never put shell commands in `python.run`:** `python.run` runs pure Python code ONLY (`import unittest; ...`) — use `shell.run` for terminal commands like `python3 -m unittest ...`.
 
 9. **Runnable Python Programs (`program_tests`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and run them cleanly before packaging.
@@ -310,22 +318,49 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
         return json.dumps({"stdout": p.stdout, "stderr": p.stderr, "exit_code": p.returncode})
 ```
 4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
-5. **HARD PRE-ZIP GATE (Run `assert_bn_digit_purity` Before Packaging):** Always run the exact check below on every case before writing `corpus.zip` so zero mixed-digit rejections can ever happen:
+5. **HARD PRE-ZIP GATE (Run `pre_zip_hard_gate` & `slice_doc_pages` Before Packaging):** Always use `slice_doc_pages()` for `doc.read` on multi-page exhibits and run `pre_zip_hard_gate()` on **every** case before writing `corpus.zip` so zero mixed-digit, invalid `check.type`, missing `check.contains`, or `doc.read` mismatch errors can ever occur:
 ```python
-def assert_bn_digit_purity(case: dict) -> None:
-    import re
-    if case.get("language") == "mixed":
-        return
-    segs = [m.get("content", "") for m in case.get("messages", []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
-    chk_type = (case.get("check") or {}).get("type")
-    if isinstance(case.get("answer"), str) and case.get("task") != "output.structured" and chk_type != "json_schema":
-        segs.append(case["answer"])
-    txt = " ".join(segs)
-    txt = re.sub(r"```[\s\S]*?```|`[^`]*`|https?://\S+|\[[A-Za-z0-9._-]+\]|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2})?\b|\b\d{2}:\d{2}:\d{2}\b", " ", txt)
-    txt = re.sub(r"\{[^{}]*\}", " ", txt)
-    txt = re.sub(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HS|ISO|IEC|ASTM|HTTP|Python|SOP|REV)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", " ", txt, flags=re.I)
-    if re.search(r"[\u09E6-\u09EF]", txt) and re.search(r"[0-9]", txt):
-        raise ValueError(f"{case['case_id']} mixed digits found: bn={re.findall(r'[\u09E6-\u09EF]+', txt)[:3]} ascii={re.findall(r'[0-9]+', txt)[:3]}")
+def slice_doc_pages(ex_text: str, start_page: int, end_page: int) -> str:
+    s_marker = f"[Page {start_page}]"
+    s_idx = ex_text.find(s_marker)
+    if s_idx == -1:
+        raise ValueError(f"Missing {s_marker} in exhibit")
+    e_marker = f"[Page {end_page + 1}]"
+    e_idx = ex_text.find(e_marker, s_idx)
+    return (ex_text[s_idx:] if e_idx == -1 else ex_text[s_idx:e_idx]).strip()
+
+def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
+    import json, re
+    cid = case["case_id"]
+    chk = case["check"]
+    assert chk.get("type") in {"exact", "number", "json_schema", "program_tests", "citations"}, f"{cid}: invalid check.type {chk.get('type')}"
+    last_asst = next((m.get("content", "") for m in reversed(case["messages"]) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
+    combined = f"{case['answer']}\n{last_asst}"
+    for needle in chk.get("contains", []) or []:
+        assert needle in combined, f"{cid}: answer/assistant missing check.contains {needle!r}"
+    tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
+    for m in case["messages"]:
+        if m.get("role") == "tool" and m.get("tool_call_id") in tc_map:
+            tc = tc_map[m["tool_call_id"]]
+            txt = str(m.get("content") or "").strip()
+            try:
+                if "error" in (json.loads(txt) if txt.startswith("{") else {}):
+                    continue
+            except Exception:
+                pass
+            if tc["name"] == "doc.read":
+                ex_id = tc["arguments"]["exhibit_id"]
+                assert txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
+    for cit in case.get("citations", []):
+        assert cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing in {cit['exhibit_id']}"
+    if case.get("language") != "mixed":
+        segs = [m.get("content", "") for m in case["messages"] if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        if isinstance(case.get("answer"), str) and case.get("task") != "output.structured" and chk.get("type") != "json_schema":
+            segs.append(case["answer"])
+        cleaned = re.sub(r"```[\s\S]*?```|`[^`]*`|https?://\S+|\[[A-Za-z0-9._-]+\]|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2})?\b|\b\d{2}:\d{2}:\d{2}\b|\{[^{}]*\}", " ", " ".join(segs))
+        cleaned = re.sub(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HS|ISO|IEC|ASTM|HTTP|Python|SOP|REV)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", " ", cleaned, flags=re.I)
+        if re.search(r"[\u09E6-\u09EF]", cleaned) and re.search(r"[0-9]", cleaned):
+            raise ValueError(f"{cid} mixed digits: bn={re.findall(r'[\u09E6-\u09EF]+', cleaned)[:3]} ascii={re.findall(r'[0-9]+', cleaned)[:3]}")
 ```
 6. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
 7. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
