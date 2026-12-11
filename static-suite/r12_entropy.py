@@ -44,14 +44,27 @@ _BASE_WEIGHTS = {
 }
 
 OPEN_LICENSE_SOURCES = [
-    {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
-    {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
-    {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
-    {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
-    {"topic": "Python 3.12 stdlib sqlite3 / ssl docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
-    {"topic": "W3C WCAG 2.2 Contrast & Aria Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
     {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
+    {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
     {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
+    {"topic": "O*NET Behavioral Skills Open Dataset", "url": "https://www.onetcenter.org/database.html", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
+    {"topic": "Python 3.12 stdlib sqlite3 / ssl docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+    {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
+    {"topic": "W3C WCAG 2.2 Contrast & Aria Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
+]
+
+_ARCHETYPE_POOL = [
+    "balanced_frontier",
+    "engineering_repo_heavy",
+    "engineering_repo_heavy",
+    "long_doc_research_heavy",
+    "bangla_multiturn_heavy",
+    "structured_math_heavy",
+    "medical_clinical_research",
+    "psychology_behavior_multiturn",
+    "psychology_behavior_multiturn",
 ]
 
 _ARCHETYPE_MULTIPLIERS = {
@@ -88,7 +101,7 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
     tag = f"{seed & 0xFFFFFFFF:08x}" if seed is not None else secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
 
-    archetype = rng.choice(list(_ARCHETYPE_MULTIPLIERS))
+    archetype = rng.choice(_ARCHETYPE_POOL)
     case_count = rng.randint(12, 34)
     batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
     repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"

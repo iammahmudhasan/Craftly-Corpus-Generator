@@ -23,6 +23,9 @@ except ModuleNotFoundError:  # pragma: no cover
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u0980-\u09FF]+")
 _NUM_NORM_RE = re.compile(r"[\u09E6-\u09EF0-9]+")
+_ENTITY_CODE_RE = re.compile(
+    r"\b(?:INC|SOP|INV|CLM|TKT|PRJ|CAPA|NCR|BATCH)-(?:[A-Z0-9]{2,8}-)*\d{2,5}\b"
+)
 
 
 def normalize_for_similarity(text: str) -> str:
@@ -93,6 +96,7 @@ def audit_r12_directory(
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
+    entity_batches: dict[str, dict[str, dict]] = defaultdict(dict)
 
     for zp in zip_paths:
         with zipfile.ZipFile(zp, "r") as zf:
@@ -225,7 +229,16 @@ def audit_r12_directory(
                 user_text = " ".join(
                     str(m.get("content") or "") for m in msgs if m.get("role") == "user"
                 )
-                norm = normalize_for_similarity(f"{user_text} {c.get('answer', '')}")
+                asst_ans = f"{user_text} {c.get('answer', '')}"
+                for ent_code in _ENTITY_CODE_RE.findall(asst_ans):
+                    entity_batches[ent_code].setdefault(batch_id, {
+                        "zip": zp.name,
+                        "batch_id": batch_id,
+                        "case_id": cid,
+                        "language": lang,
+                        "task": task,
+                    })
+                norm = normalize_for_similarity(asst_ans)
                 shingles = text_shingles(norm, k=3)
                 sig = simhash64(shingles)
                 rec_idx = len(records)
@@ -279,6 +292,11 @@ def audit_r12_directory(
                     })
 
     near_duplicates.sort(key=lambda x: -x["similarity"])
+    cross_lang_entity_clones = [
+        {"entity_code": code, "batch_count": len(bmap), "occurrences": list(bmap.values())[:max_pairs]}
+        for code, bmap in sorted(entity_batches.items(), key=lambda kv: -len(kv[1]))
+        if len(bmap) >= 2
+    ]
     bn_mixed = langs["bn"] + langs["mixed"]
     return {
         "total_zips": len(zip_paths),
@@ -329,6 +347,8 @@ def audit_r12_directory(
             "authors": dict(authors_seen),
         },
         "top_program_modules": program_stems.most_common(15),
+        "cross_language_entity_clones_count": len(cross_lang_entity_clones),
+        "cross_language_entity_clones": cross_lang_entity_clones[:max_pairs],
         "near_duplicate_count": len(near_duplicates),
         "near_duplicates": near_duplicates[:max_pairs],
     }

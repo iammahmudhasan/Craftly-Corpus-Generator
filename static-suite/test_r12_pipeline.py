@@ -124,6 +124,25 @@ class R12PipelineTests(unittest.TestCase):
             self.assertEqual(parent_id in val_ids, child_id in val_ids)
             self.assertIn("<thinking>", all_exported[parent_id]["messages"][2]["content"])
 
+    def test_cross_language_entity_clone_detector_catches_shared_incident_id(self) -> None:
+        cases_en, ex_en, pr_en = _make_base_10_cases()
+        cases_bn, ex_bn, pr_bn = _make_base_10_cases()
+        next(m for m in cases_en[0]["messages"] if m["role"] == "user")["content"] = (
+            "Review incident INC-2026-884 duplicate payout postmortem."
+        )
+        cases_bn[0]["language"] = "mixed"
+        next(m for m in cases_bn[0]["messages"] if m["role"] == "user")["content"] = (
+            "INC-2026-884 postmortem ta dekho to duplicate payout keno hoise?"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            zdir = Path(tmp)
+            (zdir / "en.zip").write_bytes(_make_r12_zip_bytes(batch_id="ent_en", cases=cases_en, exhibits=ex_en, programs=pr_en))
+            (zdir / "mx.zip").write_bytes(_make_r12_zip_bytes(batch_id="ent_mx", cases=cases_bn, exhibits=ex_bn, programs=pr_bn))
+            rep = audit.audit_r12_directory(zdir)
+            self.assertGreaterEqual(rep["cross_language_entity_clones_count"], 1)
+            codes = {c["entity_code"] for c in rep["cross_language_entity_clones"]}
+            self.assertIn("INC-2026-884", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

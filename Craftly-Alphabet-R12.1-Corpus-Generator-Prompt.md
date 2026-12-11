@@ -294,16 +294,18 @@ def choose_r12_focus():
         base_w = {"conversation.multiturn": 0.18, "tools.chain": 0.18, "research.web": 0.08, "discovery.search": 0.05, "safety.injection": 0.04, "abstain": 0.04, "code.write": 0.10, "code.debug": 0.10, "reasoning.math": 0.04, "documents.read": 0.08, "documents.create": 0.05, "output.structured": 0.06}
         arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.1, "tools.chain": 1.3, "discovery.search": 1.5}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.8, "abstain": 1.4}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.6, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.0, "reasoning.math": 2.0, "discovery.search": 1.7}, "medical_clinical_research": {"research.web": 1.9, "documents.read": 1.8, "abstain": 1.8, "tools.chain": 1.4, "reasoning.math": 1.3}, "psychology_behavior_multiturn": {"conversation.multiturn": 2.2, "safety.injection": 1.6, "abstain": 1.6, "research.web": 1.4, "output.structured": 1.2}}
         open_pool = [
-            {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
-            {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
-            {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
-            {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
-            {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
-            {"topic": "W3C WCAG 2.2 Contrast Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
             {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
+            {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
             {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
+            {"topic": "O*NET Behavioral Skills Open Dataset", "url": "https://www.onetcenter.org/database.html", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
+            {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+            {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
+            {"topic": "W3C WCAG 2.2 Contrast Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
         ]
-        archetype = rng.choice(list(arch_m))
+        arch_pool = ["balanced_frontier", "engineering_repo_heavy", "engineering_repo_heavy", "long_doc_research_heavy", "bangla_multiturn_heavy", "structured_math_heavy", "medical_clinical_research", "psychology_behavior_multiturn", "psychology_behavior_multiturn"]
+        archetype = rng.choice(arch_pool)
         case_count = rng.randint(12, 34)
         batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
         repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
@@ -347,7 +349,10 @@ def choose_r12_focus():
             "cutting_stock_steel_sheets",
             "library_hours",
             "stipend_register",
+            "inc_2026_884_duplicate_payout_postmortem",
+            "sop_ped_044_pediatric_uti",
         ],
+        "unique_id_rule": f"Prefix synthetic incident/SOP/contract IDs with {dyn['case_prefix'].upper()} (e.g. INC-{dyn['case_prefix'].upper()}-01, SOP-{dyn['case_prefix'].upper()}-02) — NEVER reuse INC-2026-884 or SOP-PED-044 across batches!",
     }
 ```
 
@@ -943,7 +948,9 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 proc = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"], cwd=td, capture_output=True, text=True, timeout=20)
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     if f.get("batch_mode") == "long_doc_50plus_pages":
-        assert any(sum(len(v) for v in case_ex_texts[c["case_id"]].values()) >= 90_000 for c in cases), "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
+        long_ex_texts = [v for c in cases for v in case_ex_texts[c["case_id"]].values() if len(v) >= 90_000]
+        assert long_ex_texts, "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
+        assert any(any(p in t for p in ("Policy Memo", "Operational Directive", "Excursion Watch", "Clause ")) and ("| --- |" in t or "Inspection Note" in t or "Record " in t) for t in long_ex_texts), "long_doc >= 90,000 chars must mix narrative prose clauses with Markdown tables or logs (use build_long_dossier())"
         assert any(len(c.get("exhibits") or []) >= 3 for c in cases), "long_doc_50plus_pages batch must include >= 1 multi-exhibit case (>= 3 exhibits combining the long dossier with companion memo/addendum)"
     if f.get("repo_scale_mode") == "multi_module_20plus_files":
         assert any(sum(1 for k in asset_files if k.startswith(f"programs/{c['case_id']}/")) >= 18 for c in cases), "multi_module_20plus_files batch must include >= 1 repo case with >= 18 files under programs/<cid>/ (use build_distractor_repo(18))"
