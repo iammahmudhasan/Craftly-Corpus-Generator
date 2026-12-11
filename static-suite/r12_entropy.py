@@ -33,15 +33,26 @@ _BASE_WEIGHTS = {
     "tools.chain": 0.20,
     "research.web": 0.08,
     "discovery.search": 0.04,
-    "safety.injection": 0.04,
+    "safety.injection": 0.05,
     "abstain": 0.04,
     "code.write": 0.06,
     "code.debug": 0.05,
     "reasoning.math": 0.04,
-    "documents.read": 0.10,
+    "documents.read": 0.09,
     "documents.create": 0.05,
     "output.structured": 0.10,
 }
+
+OPEN_LICENSE_SOURCES = [
+    {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
+    {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
+    {"topic": "Python 3.12 stdlib sqlite3 / ssl docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+    {"topic": "W3C WCAG 2.2 Contrast & Aria Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
+    {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
+    {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
+]
 
 _ARCHETYPE_MULTIPLIERS = {
     "balanced_frontier": {},
@@ -119,6 +130,7 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
         "long_doc_page_target": long_doc_page_target,
         "repo_scale_mode": repo_scale_mode,
         "open_license_seed_target": rng.randint(2, max(2, case_count // 5)),
+        "open_license_focus": rng.choice(OPEN_LICENSE_SOURCES),
         "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
         "shuffled_case_plan": plan,
     }

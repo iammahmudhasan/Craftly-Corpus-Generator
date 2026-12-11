@@ -18,6 +18,8 @@ class R12LongContextTests(unittest.TestCase):
         )
         self.assertGreaterEqual(len(dossier), 90_000)
         self.assertGreaterEqual(estimate_tokens(dossier), 25_000)
+        self.assertIn("| Ref Code |", dossier)
+        self.assertIn("Clause CL-", dossier)
 
         cases, exhibits, programs = _make_base_10_cases()
         # Case 2: 140-page long doc + 2 companion exhibits (3 total exhibits) with doc.read slice
@@ -68,6 +70,7 @@ class R12LongContextTests(unittest.TestCase):
         del exhibits[f"exhibits/{cid_repo}/doc.txt"]
         scaffold = scaffold_distractor_repo_files(18)
         self.assertGreaterEqual(len(scaffold), 20)
+        self.assertFalse(any("module_01" in p for p in scaffold))
         for rel, body in scaffold.items():
             programs[f"programs/{cid_repo}/{rel}"] = body.encode("utf-8")
         cases[3] = {

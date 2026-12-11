@@ -131,7 +131,7 @@ def choose_r12_focus():
     rng = random.Random(int(tag, 16))
     doc_create_format = rng.choice([".docx", ".xlsx", ".pdf", ".docx", ".xlsx", ".pdf", ".csv"])
     multiturn_safety_abstain = rng.choice(["safety_injection_multiturn", "abstain_multiturn", "both_multiturn"])
-    paraphrase_variant_plan = "include_1_variant_of" if rng.random() < 0.50 else "all_primary_null"
+    paraphrase_variant_plan = "include_1_to_2_variants" if rng.random() < 0.70 else "all_primary_null"
 
     code_debug_focus = rng.choice([
         "ast_expression_precedence_and_associativity",
@@ -257,8 +257,18 @@ def choose_r12_focus():
         from r12_entropy import plan_dynamic_r12_batch
         dyn = plan_dynamic_r12_batch(int(tag, 16))
     except ImportError:
-        base_w = {"conversation.multiturn": 0.20, "tools.chain": 0.20, "research.web": 0.08, "discovery.search": 0.04, "safety.injection": 0.04, "abstain": 0.04, "code.write": 0.06, "code.debug": 0.05, "reasoning.math": 0.04, "documents.read": 0.10, "documents.create": 0.05, "output.structured": 0.10}
+        base_w = {"conversation.multiturn": 0.20, "tools.chain": 0.20, "research.web": 0.08, "discovery.search": 0.04, "safety.injection": 0.05, "abstain": 0.04, "code.write": 0.06, "code.debug": 0.05, "reasoning.math": 0.04, "documents.read": 0.09, "documents.create": 0.05, "output.structured": 0.10}
         arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.0, "tools.chain": 1.4, "discovery.search": 1.6}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.7, "abstain": 1.5}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.8, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.2, "reasoning.math": 2.0, "discovery.search": 1.8}}
+        open_pool = [
+            {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
+            {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
+            {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+            {"topic": "W3C WCAG 2.2 Contrast Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
+            {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
+            {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
+        ]
         archetype = rng.choice(list(arch_m))
         case_count = rng.randint(12, 34)
         batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
@@ -272,7 +282,7 @@ def choose_r12_focus():
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
             plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
-        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(1, max(2, case_count // 6)), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
+        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
         "batch_id": dyn["batch_id"],
@@ -283,6 +293,7 @@ def choose_r12_focus():
         "long_doc_page_target": dyn["long_doc_page_target"],
         "repo_scale_mode": dyn["repo_scale_mode"],
         "open_license_seed_target": dyn["open_license_seed_target"],
+        "open_license_focus": dyn["open_license_focus"],
         "messy_colloquial_target": dyn["messy_colloquial_target"],
         "doc_create_format": doc_create_format,
         "multiturn_safety_abstain": multiturn_safety_abstain,
@@ -828,25 +839,36 @@ def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[i
     except ImportError:
         import hashlib, random, unicodedata
         rng, fbp = random.Random(seed), (facts_by_page or {})
-        sectors = ["North", "River-West", "Dockyard", "Central-Hub", "Substation-B", "Highland", "Estuary"]
+        sectors = ["North-Corridor", "River-Basin", "Dockyard", "Central-Substation", "Bay-West", "Highland", "Estuary"]
         units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
         pages = [f"[Page 1] {title} — Table of Contents\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see [Page {pg}]" for pg in sorted(fbp) if pg != 1)]
         for pg in range(2, total_pages + 1):
-            lines = [f"[Page {pg}] {title} — Operations & Calibration Log (Sheet {pg} of {total_pages})"]
-            lines.extend(f"Record REC-{pg:03d}-{r:02d} | Sector={sectors[(pg+r)%7]} | Reading={round(14.2+((pg*17+r*31+rng.randint(1,9))%840)/10.0,2)} {units[(pg*3+r)%7]} | Team={((pg+r)%19)+1} | Status={'NOMINAL' if (pg+r)%7 else 'REVIEW_FLAGGED'}" for r in range(1, 9))
+            lines = [f"[Page {pg}] {title} — Section {pg // 5 + 1}.{pg % 5 + 1} (Page {pg} of {total_pages})"]
+            if pg % 3 == 0:
+                for k in range(1, 5):
+                    lim = round(25.0 + ((pg * 13 + k * 29 + rng.randint(1, 9)) % 650) / 10.0, 2)
+                    lines.append(f"Clause CL-{pg:03d}.{k}: Regulatory tolerance at {sectors[(pg+k)%7]} was calibrated at {lim} {units[(pg*2+k)%7]} and verified in round #{pg%11+1}. অনুচ্ছেদ CL-{pg:03d}.{k} অনুযায়ী মানটি যাচাইকৃত ও সংরক্ষিত হয়েছে।")
+            elif pg % 3 == 1:
+                lines.extend(["| Ref Code | Zone | Baseline | Measured | Unit | Compliance |", "| --- | --- | ---: | ---: | --- | --- |"])
+                lines.extend(f"| TBL-{pg:03d}-{r:02d} | {sectors[(pg+r)%7]} | {round(18+((pg*19+r*11)%410)/10,2)} | {round(19+((pg*17+r*13)%390)/10,2)} | {units[(pg*3+r)%7]} | {'PASS' if (pg+r)%3 else 'WATCH'} |" for r in range(1, 9))
+            else:
+                lines.extend(f"Inspection Note REC-{pg:03d}-{r:02d}: Sector {sectors[(pg+r)%7]} measured {round(14.2+((pg*17+r*31+rng.randint(1,9))%840)/10.0,2)} {units[(pg*3+r)%7]} during shift {(pg+r)%4+1} ({'NOMINAL' if (pg+r)%7 else 'REVIEW_FLAGGED'})." for r in range(1, 9))
             lines.extend(fbp.get(pg, []))
             pages.append("\n".join(lines))
         return unicodedata.normalize("NFC", "\n\n".join(pages) + "\n")
 
-def build_distractor_repo(num_modules: int = 18) -> dict[str, str]:
+def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612) -> dict[str, str]:
     try:
         from r12_long_context import scaffold_distractor_repo_files
-        return scaffold_distractor_repo_files(num_modules)
+        return scaffold_distractor_repo_files(num_modules, seed=seed)
     except ImportError:
-        files = {"src/__init__.py": "", "src/core/__init__.py": "", "src/adapters/__init__.py": "", "tests/__init__.py": "", "README.md": "# Service Workspace\n"}
-        for i in range(1, num_modules + 1):
-            pkg = "core" if i % 2 else "adapters"
-            files[f"src/{pkg}/module_{i:02d}.py"] = f"DEFAULT_LIMIT = {100 + i * 7}\ndef normalize_metric_{i}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n"
+        import random
+        mods = [("core", "tariff_rules"), ("core", "relay_trip"), ("core", "dose_guard"), ("core", "ledger_post"), ("core", "dispatch_opt"), ("core", "cache_evict"), ("core", "wal_replay"), ("core", "rate_quota"), ("adapters", "hs_lookup"), ("adapters", "breaker_sync"), ("adapters", "pkce_store"), ("adapters", "webhook_sig"), ("adapters", "otdr_filter"), ("adapters", "vlan_route"), ("adapters", "fx_close"), ("adapters", "edi_parser"), ("metrics", "audit_sink"), ("metrics", "bess_soc"), ("metrics", "assay_qc"), ("metrics", "flow_solver")]
+        random.Random(seed).shuffle(mods)
+        files = {"src/__init__.py": "", "src/core/__init__.py": "", "src/adapters/__init__.py": "", "src/metrics/__init__.py": "", "tests/__init__.py": "", "README.md": "# Service Workspace\n"}
+        for i in range(num_modules):
+            pkg, m = mods[i] if i < len(mods) else (["core", "adapters", "metrics"][i % 3], f"worker_policy_{i}")
+            files[f"src/{pkg}/{m}.py"] = f"DEFAULT_LIMIT = {100 + i * 7}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n"
         return files
 
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:

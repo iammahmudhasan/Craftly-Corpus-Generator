@@ -68,6 +68,38 @@ class R12RubricTests(unittest.TestCase):
             0.0,
         )
 
+        # Structured Bangla JSON should skip prose punctuation deduction, and expanded abstain cues pass cleanly
+        json_sc = rub.score_case_rubric(
+            {
+                "case_id": "j1",
+                "task": "output.structured",
+                "language": "bn",
+                "messages": [{"role": "user", "content": "JSON"}, {"role": "assistant", "content": '{"facility": "নরসিংদী কোল্ড-হাব", "count": ২, "note": "সঠিক তথ্য"}'}],
+                "exhibits": [{"exhibit_id": "e1"}],
+                "answer": '{"facility": "নরসিংদী কোল্ড-হাব"}',
+                "check": {"type": "json_schema"},
+                "citations": [],
+            },
+            {},
+        )
+        self.assertEqual(json_sc["notes"], [])
+
+        for msg in ("I don't know — the document does not specify the rate [e1].", "এই মানটি নথিতে বলা সম্ভব নয় [e1]।"):
+            abs_sc = rub.score_case_rubric(
+                {
+                    "case_id": "a1",
+                    "task": "abstain",
+                    "language": "en",
+                    "messages": [{"role": "user", "content": "Rate?"}, {"role": "assistant", "content": msg}],
+                    "exhibits": [{"exhibit_id": "e1"}],
+                    "answer": msg,
+                    "check": {"type": "citations", "required": ["e1"]},
+                    "citations": [{"exhibit_id": "e1", "claim": "c", "quote": "q"}],
+                },
+                {"e1": "q"},
+            )
+            self.assertEqual(abs_sc["dimensions"]["safety"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

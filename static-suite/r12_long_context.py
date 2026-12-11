@@ -24,23 +24,24 @@ def build_multipage_dossier(
     *,
     facts_by_page: dict[int, list[str]] | None = None,
     seed: int = 202612,
+    style: str = "mixed",
 ) -> str:
-    """Build a unique N-page technical dossier (`[Page 1]`..`[Page N]`) with zero repeated boilerplate lines."""
+    """Build a unique N-page technical dossier mixing prose clauses, tables, and calibration logs."""
     if total_pages < 2:
         raise ValueError("total_pages must be >= 2")
     rng = random.Random(seed)
     facts_by_page = facts_by_page or {}
     chapters = [
-        ("Scope, Definitions & Baseline Parameters", 2, max(3, total_pages // 6)),
-        ("System Architecture & Primary Telemetry Logs", max(4, total_pages // 6 + 1), max(6, total_pages // 2)),
-        ("Subsystem Audit Tables & Calibration Records", max(7, total_pages // 2 + 1), max(9, (total_pages * 4) // 5)),
-        ("Errata, Field Revisions & Closing Schedule", max(10, (total_pages * 4) // 5 + 1), total_pages),
+        ("Scope, Regulatory Clauses & Definitions", 2, max(3, total_pages // 5)),
+        ("Technical Standards, Equations & Compliance Narrative", max(4, total_pages // 5 + 1), max(6, (total_pages * 2) // 5)),
+        ("Subsystem Comparative Tables & Audit Matrices", max(7, (total_pages * 2) // 5 + 1), max(9, (total_pages * 7) // 10)),
+        ("Errata, Field Revisions & Telemetry Appendages", max(10, (total_pages * 7) // 10 + 1), total_pages),
     ]
 
     pages: list[str] = []
     toc_lines = [
         f"[Page 1] {title} — Table of Contents",
-        f"Document Control Hash: {hashlib.sha256(f'{title}:{total_pages}:{seed}'.encode()).hexdigest()[:12]}",
+        f"Document Control Hash: {hashlib.sha256(f'{title}:{total_pages}:{seed}'.encode()).hexdigest()[:12]} | Format: Multi-Modal Narrative & Tabular Dossier",
     ]
     for cname, s_pg, e_pg in chapters:
         if s_pg <= total_pages:
@@ -50,21 +51,48 @@ def build_multipage_dossier(
             toc_lines.append(f"  Key Addendum / Revision Reference: see [Page {pg_num}]")
     pages.append("\n".join(toc_lines))
 
-    sectors = ["North", "River-West", "Dockyard", "Central-Hub", "Substation-B", "Highland", "Estuary"]
+    sectors = ["North-Corridor", "River-Basin", "Dockyard-Terminal", "Central-Substation", "Bay-West", "Highland-Grid", "Estuary-Gate"]
     units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
+    inspectors = ["Team-Alpha", "Audit-Cell-2", "QA-Unit-7", "Field-Ops-4", "Standards-Desk-9"]
+    bn_verbs = ["পর্যালোচনা করা হয়েছে", "যাচাইকৃত হয়েছে", "সংশোধনের জন্য নথিভুক্ত হয়েছে", "পরিমাপ সংরক্ষিত হয়েছে"]
+
     for pg in range(2, total_pages + 1):
         ch_name = next((c[0] for c in chapters if c[1] <= pg <= c[2]), "Field Records & Verification Appendix")
-        lines = [f"[Page {pg}] {title} — {ch_name} (Sheet {pg} of {total_pages})"]
-        # Generate distinct per-page records so no boilerplate lines ever repeat across pages
-        for row in range(1, 9):
-            sec = sectors[(pg + row) % len(sectors)]
-            unit = units[(pg * 3 + row) % len(units)]
-            val = round(14.2 + ((pg * 17 + row * 31 + rng.randint(1, 9)) % 840) / 10.0, 2)
-            lot = f"REC-{pg:03d}-{row:02d}-{((pg * 7 + row * 13) % 89) + 10}"
-            status = "NOMINAL" if (pg + row) % 7 != 0 else "REVIEW_FLAGGED"
-            lines.append(
-                f"Record {lot} | Sector={sec} | Reading={val} {unit} | Inspector=Team-{((pg + row) % 19) + 1} | Status={status}"
-            )
+        lines = [f"[Page {pg}] {title} — {ch_name} (Section {pg // 5 + 1}.{pg % 5 + 1})"]
+        mode = style if style in {"prose", "table", "log"} else ("prose" if pg % 3 == 0 else ("table" if pg % 3 == 1 else "log"))
+        if mode == "prose":
+            for para_i in range(1, 5):
+                sec = sectors[(pg + para_i) % len(sectors)]
+                u = units[(pg * 2 + para_i) % len(units)]
+                lim = round(25.0 + ((pg * 13 + para_i * 29 + rng.randint(1, 9)) % 650) / 10.0, 2)
+                obs = round(lim * (0.86 + (para_i * 0.05)), 2)
+                code = f"CL-{pg:03d}.{para_i}"
+                lines.append(
+                    f"Clause {code}: Under operational review at {sec}, baseline tolerance was calibrated at {lim} {u}; "
+                    f"subsequent verification round #{pg % 11 + 1} recorded {obs} {u} under normal load by {inspectors[(pg + para_i) % len(inspectors)]}. "
+                    f"অনুচ্ছেদ {code} অনুযায়ী সংশ্লিষ্ট তদারকি দলের মাধ্যমে মানটি {bn_verbs[(pg + para_i) % len(bn_verbs)]}।"
+                )
+        elif mode == "table":
+            lines.append("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |")
+            lines.append("| --- | --- | ---: | ---: | --- | --- |")
+            for row in range(1, 9):
+                sec = sectors[(pg + row) % len(sectors)]
+                u = units[(pg * 3 + row) % len(units)]
+                base_v = round(18.0 + ((pg * 19 + row * 11) % 410) / 10.0, 2)
+                meas_v = round(base_v + (((pg + row) % 9) - 3) * 0.4, 2)
+                comp = "PASS" if meas_v <= base_v else "WATCH"
+                lines.append(f"| TBL-{pg:03d}-{row:02d} | {sec} | {base_v} | {meas_v} | {u} | {comp} (Batch #{(pg * 7 + row) % 97 + 1}) |")
+        else:
+            for row in range(1, 9):
+                sec = sectors[(pg + row) % len(sectors)]
+                unit = units[(pg * 3 + row) % len(units)]
+                val = round(14.2 + ((pg * 17 + row * 31 + rng.randint(1, 9)) % 840) / 10.0, 2)
+                lot = f"REC-{pg:03d}-{row:02d}-{((pg * 7 + row * 13) % 89) + 10}"
+                status = "NOMINAL" if (pg + row) % 7 != 0 else "REVIEW_FLAGGED"
+                lines.append(
+                    f"Inspection Note {lot}: Sector {sec} measured {val} {unit} during shift {(pg + row) % 4 + 1} "
+                    f"under {inspectors[(pg + row) % len(inspectors)]} with final disposition {status}."
+                )
         if pg in facts_by_page:
             for fact_line in facts_by_page[pg]:
                 lines.append(fact_line)
@@ -73,38 +101,72 @@ def build_multipage_dossier(
     return unicodedata.normalize("NFC", "\n\n".join(pages) + "\n")
 
 
-def scaffold_distractor_repo_files(num_modules: int = 18) -> dict[str, str]:
-    """Generate realistic distractor Python modules, configs, and unit tests to scale repos to 20-50 files."""
+_DOMAIN_REPO_MODULES: list[tuple[str, str, str]] = [
+    ("core", "tariff_rules", "Apply ceiling clamp to tariff duty inputs"),
+    ("core", "relay_trip", "Validate substation overcurrent threshold bounds"),
+    ("core", "dose_guard", "Clamp pharmacokinetic dosage ratio within safe limits"),
+    ("core", "ledger_post", "Normalize double-entry posting amounts"),
+    ("core", "dispatch_opt", "Bound microgrid ramp delta per interval"),
+    ("core", "cache_evict", "Enforce positive TTL capacity limits"),
+    ("core", "wal_replay", "Bound WAL replay batch sequence cursor"),
+    ("core", "rate_quota", "Clamp sliding-window quota ceiling"),
+    ("adapters", "hs_lookup", "Sanitize normalized HS tariff weight metric"),
+    ("adapters", "breaker_sync", "Clamp breaker telemetry debounce window"),
+    ("adapters", "pkce_store", "Validate PKCE code verifier window bounds"),
+    ("adapters", "webhook_sig", "Bound HMAC replay skew tolerance window"),
+    ("adapters", "otdr_filter", "Clamp optical attenuation dB reading"),
+    ("adapters", "vlan_route", "Bound forwarding table hop metric"),
+    ("adapters", "fx_close", "Normalize closing FX settlement delta"),
+    ("adapters", "edi_parser", "Clamp fixed-width manifest weight field"),
+    ("metrics", "audit_sink", "Record bounded audit anomaly counters"),
+    ("metrics", "bess_soc", "Clamp battery state-of-charge percentage"),
+    ("metrics", "assay_qc", "Bound Westgard control z-score drift"),
+    ("metrics", "flow_solver", "Bound Hardy-Cross headloss convergence step"),
+    ("metrics", "piezo_drift", "Clamp piezometer borehole pressure drift"),
+    ("metrics", "cold_chain", "Enforce vaccine storage excursion floor"),
+    ("metrics", "berth_alloc", "Clamp quay crane allocation utilization"),
+    ("metrics", "retry_policy", "Bound exponential backoff jitter window"),
+]
+
+
+def scaffold_distractor_repo_files(num_modules: int = 18, *, seed: int = 202612) -> dict[str, str]:
+    """Generate realistic domain-named distractor Python modules, configs, and unit tests (20-50 files)."""
+    rng = random.Random(seed)
+    pool = list(_DOMAIN_REPO_MODULES)
+    rng.shuffle(pool)
     files: dict[str, str] = {
         "src/__init__.py": "",
         "src/core/__init__.py": "",
         "src/adapters/__init__.py": "",
         "src/metrics/__init__.py": "",
         "tests/__init__.py": "",
-        "README.md": "# Service Workspace\n\nModular telemetry & ledger processing workspace.\n",
+        "README.md": "# Service Workspace\n\nModular domain services, adapters, and telemetry verifiers.\n",
         "config/settings.json": '{"retries": 3, "timeout_ms": 2500, "strict_mode": true}\n',
     }
-    subpkgs = ["core", "adapters", "metrics"]
-    for idx in range(1, num_modules + 1):
-        pkg = subpkgs[idx % len(subpkgs)]
-        mod_name = f"module_{idx:02d}"
+    for idx in range(num_modules):
+        if idx < len(pool):
+            pkg, mod_name, doc = pool[idx]
+        else:
+            pkg = ["core", "adapters", "metrics"][idx % 3]
+            mod_name, doc = f"worker_policy_{idx}", "Normalize bounded domain telemetry value"
         threshold = 100 + idx * 7
+        fn_name = f"clamp_{mod_name}"
         files[f"src/{pkg}/{mod_name}.py"] = (
-            f'"""Workspace helper {pkg}.{mod_name}."""\n\n'
+            f'"""{doc}."""\n\n'
             f"DEFAULT_LIMIT = {threshold}\n\n\n"
-            f"def normalize_metric_{idx}(value: float) -> float:\n"
+            f"def {fn_name}(value: float) -> float:\n"
             f"    if value < 0:\n"
             f"        return 0.0\n"
             f"    return round(min(value, float(DEFAULT_LIMIT)), 4)\n"
         )
-        if idx % 3 == 0:
+        if (idx + 1) % 3 == 0:
             files[f"tests/test_{mod_name}.py"] = (
                 "import unittest\n"
-                f"from src.{pkg}.{mod_name} import normalize_metric_{idx}\n\n\n"
-                f"class TestModule{idx}(unittest.TestCase):\n"
-                f"    def test_clamp(self):\n"
-                f"        self.assertEqual(normalize_metric_{idx}(-5), 0.0)\n"
-                f"        self.assertEqual(normalize_metric_{idx}(12.34567), 12.3457)\n\n\n"
+                f"from src.{pkg}.{mod_name} import {fn_name}\n\n\n"
+                f"class Test_{mod_name}(unittest.TestCase):\n"
+                f"    def test_bounds(self):\n"
+                f"        self.assertEqual({fn_name}(-5), 0.0)\n"
+                f"        self.assertEqual({fn_name}(12.34567), 12.3457)\n\n\n"
                 "if __name__ == '__main__':\n"
                 "    unittest.main()\n"
             )

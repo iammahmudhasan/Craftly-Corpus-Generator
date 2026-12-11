@@ -111,11 +111,16 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
             exec(focus_src + "\n" + gate_src + "\n" + pkg_src, ns)
             counts = {ns["choose_r12_focus"]()["case_count"] for _ in range(10)}
             self.assertGreaterEqual(len(counts), 3)
+            self.assertIn("open_license_focus", ns["choose_r12_focus"]())
 
             dossier = ns["build_long_dossier"]("Hydrology Audit", total_pages=140, facts_by_page={118: ["Revised threshold: 68 ms"]}, seed=7)
             self.assertGreaterEqual(len(dossier), 90_000)
             self.assertIn("[Page 140]", dossier)
-            self.assertGreaterEqual(len(ns["build_distractor_repo"](18)), 18)
+            self.assertIn("| Ref Code |", dossier)
+            self.assertIn("Clause CL-", dossier)
+            repo_map = ns["build_distractor_repo"](18)
+            self.assertGreaterEqual(len(repo_map), 18)
+            self.assertFalse(any("module_01" in p for p in repo_map))
         finally:
             sys.modules.clear()
             sys.modules.update(orig_modules)
