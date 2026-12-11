@@ -46,9 +46,10 @@ DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
 BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
 TECH_ALNUM_RE = re.compile(
-    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
+    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
     re.IGNORECASE,
 )
+DOTTED_TRIPLE_RE = re.compile(r"\b\d+(?:\.\d+){2,}\b")
 KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNORECASE)
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -427,6 +428,7 @@ def _check_consistent_digits(prose_segments: list[str], language: str, case_id: 
         s = HMS_TIME_RE.sub(" ", s)
         s = EX_BRACKET_RE.sub(" ", s)
         s = TECH_ALNUM_RE.sub(" ", s)
+        s = DOTTED_TRIPLE_RE.sub(" ", s)
         cleaned.append(s)
     prose = " ".join(cleaned)
     bn_m = re.search(r"[\u09E6-\u09EF]+", prose)

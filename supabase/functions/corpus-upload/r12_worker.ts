@@ -43,7 +43,8 @@ const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
 const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 const TECH_ALNUM_REGEX =
-  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b/gi;
+  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b/gi;
+const DOTTED_TRIPLE_REGEX = /\b\d+(?:\.\d+){2,}\b/g;
 const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -393,6 +394,7 @@ function assertConsistentDigits(proseSegments: string[], language: string, caseI
         .replace(HMS_TIME_REGEX, ' ')
         .replace(EX_BRACKET_REGEX, ' ')
         .replace(TECH_ALNUM_REGEX, ' ')
+        .replace(DOTTED_TRIPLE_REGEX, ' ')
     )
     .join(' ');
   const bnMatch = prose.match(/[\u09E6-\u09EF]+/);

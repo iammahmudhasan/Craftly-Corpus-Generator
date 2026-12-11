@@ -301,6 +301,7 @@ class R12ValidatorTests(unittest.TestCase):
             "json_ok",
         )
         r12._check_consistent_digits(["Python 3.12-এ src/billing.py:14 ফাইলে ১০টি লাইন।"], "bn", "tech_ok")
+        r12._check_consistent_digits(["দ্রবণের pH 7.2 এবং Section 2 ও Table 4 অনুযায়ী ট্যারিফ কোড 8448.39.00-এর শুল্ক ১০%।"], "bn", "label_triple_ok")
         with self.assertRaises(r12.R12ValidationError) as mix_ctx:
             r12._check_consistent_digits(["মোট 25টি এবং ১০টি বই আছে।"], "bn", "mix_fail")
         self.assertIn("25", str(mix_ctx.exception))

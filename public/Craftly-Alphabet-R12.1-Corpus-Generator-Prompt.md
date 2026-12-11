@@ -184,10 +184,10 @@ def choose_r12_focus():
     ], 6)
 
     # Calibrated task-difficulty pairing matching {1:2, 2:5, 3:7, 4:4, 5:2}
-    # Guarantees discovery.search is D4-D5 and code.debug is D3-D5 while shuffling slots
+    # Guarantees discovery.search=D5, code.debug=D4-D5, code.write=D4, reasoning.math=D3/D5
     d5_tasks = ["discovery.search"] + rng.sample(["code.debug", "reasoning.math"], 1)
-    d4_tasks = (["code.debug"] if "code.debug" not in d5_tasks else ["tools.chain"]) + rng.sample(
-        ["conversation.multiturn", "documents.read", "code.write", "research.web"], 3
+    d4_tasks = (["code.debug"] if "code.debug" not in d5_tasks else ["tools.chain"]) + ["code.write"] + rng.sample(
+        ["conversation.multiturn", "documents.read", "research.web"], 2
     )
     high_set = d5_tasks + d4_tasks
     remaining_pool = (
@@ -201,11 +201,17 @@ def choose_r12_focus():
     for t in high_set:
         if t in remaining_pool:
             remaining_pool.remove(t)
-    # Add back code.debug only if missed (already placed in d4 or d5)
     assert len(remaining_pool) == 14
-    mid_low_diffs = [3]*7 + [2]*5 + [1]*2
+    pairs = [(t, 5) for t in d5_tasks] + [(t, 4) for t in d4_tasks]
+    if "reasoning.math" in remaining_pool:
+        remaining_pool.remove("reasoning.math")
+        pairs.append(("reasoning.math", 3))
+        mid_low_diffs = [3] * 6 + [2] * 5 + [1] * 2
+    else:
+        mid_low_diffs = [3] * 7 + [2] * 5 + [1] * 2
+    rng.shuffle(remaining_pool)
     rng.shuffle(mid_low_diffs)
-    pairs = [(t, 5) for t in d5_tasks] + [(t, 4) for t in d4_tasks] + list(zip(remaining_pool, mid_low_diffs))
+    pairs += list(zip(remaining_pool, mid_low_diffs))
     langs = ["bn"] * 10 + ["en"] * 9 + rng.sample(["bn", "en", "mixed"], 1)
     rng.shuffle(pairs)
     rng.shuffle(langs)
@@ -346,7 +352,7 @@ Each line is one JSON object with these required fields:
    - `checker`: `"programs/<case_id>/checker.py"`
    - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
 
-7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, list required headings/values/cells in `check.required_elements` or `check.contains`.
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **rotate `.docx`, `.xlsx`, `.pdf`, and `.csv`** across batches (avoid outputting only `.csv`), and list required headings/values/cells in `check.required_elements` or `check.contains`.
 
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
@@ -404,7 +410,7 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
             dest = root / "exhibits" / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
-        p = subprocess.run([sys.executable, "-c", code], cwd=str(root), capture_output=True, text=True, timeout=10)
+        p = subprocess.run([sys.executable, "-B", "-c", code], cwd=str(root), capture_output=True, text=True, timeout=10)
         return json.dumps({"stdout": p.stdout, "stderr": p.stderr, "exit_code": p.returncode})
 ```
 4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
@@ -419,11 +425,53 @@ def slice_doc_pages(ex_text: str, start_page: int, end_page: int) -> str:
     e_idx = ex_text.find(e_marker, s_idx)
     return (ex_text[s_idx:] if e_idx == -1 else ex_text[s_idx:e_idx]).strip()
 
+def _strip_json_objects(text: str) -> str:
+    import json
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text[i] == "{":
+            depth, in_str, esc, matched = 0, False, False, -1
+            for j in range(i, n):
+                ch = text[j]
+                if esc:
+                    esc = False
+                elif in_str:
+                    if ch == "\\":
+                        esc = True
+                    elif ch == '"':
+                        in_str = False
+                else:
+                    if ch == '"':
+                        in_str = True
+                    elif ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            matched = j
+                            break
+            if matched != -1:
+                try:
+                    if isinstance(json.loads(text[i : matched + 1]), dict):
+                        out.append(" ")
+                        i = matched + 1
+                        continue
+                except Exception:
+                    pass
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
 def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
     import json, re
-    cid = case["case_id"]
-    chk = case["check"]
+    cid, task, chk = case["case_id"], case["task"], case["check"]
     assert chk.get("type") in {"exact", "number", "json_schema", "program_tests", "citations"}, f"{cid}: invalid check.type {chk.get('type')}"
+    if task == "discovery.search":
+        assert case["difficulty"] == 5, f"{cid}: discovery.search must be difficulty 5"
+    if task == "code.debug":
+        assert case["difficulty"] >= 4, f"{cid}: code.debug must be difficulty >= 4"
+    if task in {"code.write", "reasoning.math"}:
+        assert case["difficulty"] >= 3, f"{cid}: {task} must be difficulty >= 3"
     last_asst = next((m.get("content", "") for m in reversed(case["messages"]) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"
     prose_last = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", last_asst)
@@ -455,15 +503,21 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
         assert cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing in {cit['exhibit_id']}"
     if case.get("language") != "mixed":
         segs = [m.get("content", "") for m in case["messages"] if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
-        if isinstance(case.get("answer"), str) and case.get("task") != "output.structured" and chk.get("type") != "json_schema":
+        if isinstance(case.get("answer"), str) and task != "output.structured" and chk.get("type") != "json_schema":
             segs.append(case["answer"])
-        cleaned = re.sub(r"```[\s\S]*?```|`[^`]*`|https?://\S+|\[[A-Za-z0-9._-]+\]|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2})?\b|\b\d{2}:\d{2}:\d{2}\b|\{[^{}]*\}", " ", " ".join(segs))
-        cleaned = re.sub(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HS|ISO|IEC|ASTM|HTTP|Python|SOP|REV)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", " ", cleaned, flags=re.I)
+        cleaned_parts = []
+        for s in segs:
+            s = _strip_json_objects(s)
+            s = re.sub(r"```[\s\S]*?```|`[^`]*`|\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]|https?://\S+|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b|\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b|\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]", " ", s)
+            s = re.sub(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", " ", s, flags=re.I)
+            s = re.sub(r"\b\d+(?:\.\d+){2,}\b", " ", s)
+            cleaned_parts.append(s)
+        cleaned = " ".join(cleaned_parts)
         if re.search(r"[\u09E6-\u09EF]", cleaned) and re.search(r"[0-9]", cleaned):
             raise ValueError(f"{cid} mixed digits: bn={re.findall(r'[\u09E6-\u09EF]+', cleaned)[:3]} ascii={re.findall(r'[0-9]+', cleaned)[:3]}")
 ```
-6. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
-7. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+6. **Mandatory Verified ZIP Packager (Always Write `corpus.zip` Through `write_verified_corpus_zip`):**
+   Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` on **every single case**, and write exact SHA-256 digests directly into `corpus.zip`:
 
 ```python
 focus = choose_r12_focus()
@@ -471,8 +525,26 @@ batch_id = focus["batch_id"]       # Unique inside manifest.json! Use focus["cas
 out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batch_id filename)
 
 def norm_utf8(text: str) -> bytes:
+    import unicodedata
     return unicodedata.normalize("NFC", text.replace("\r\n", "\n")).encode("utf-8")
+
+def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip") -> None:
+    import hashlib, json, sys, zipfile
+    sys.dont_write_bytecode = True
+    for c in cases:
+        pre_zip_hard_gate(c, case_ex_texts[c["case_id"]])
+    all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
+    for rel, raw in asset_files.items():
+        if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json":
+            raise ValueError(f"Forbidden zip entry: {rel}")
+        all_files[rel] = norm_utf8(raw.decode("utf-8")) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
+    manifest = {**manifest_base, "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", norm_utf8(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"))
+        for k, v in sorted(all_files.items()):
+            zf.writestr(k, v)
 ```
+7. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 
 ```bash
 python3 static-suite/r12_validator.py path/to/corpus.zip
