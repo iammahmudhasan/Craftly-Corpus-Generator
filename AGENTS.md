@@ -132,7 +132,7 @@ The gate command is authoritative. Current failures (**17 files**):
 | `src/components/UploadsTable.tsx` | 4,994 |
 | `src/components/WorkspaceSections.tsx` | 3,544 |
 | `src/components/UploadZone.tsx` | 1,809 |
-| `src/lib/r12Validator.ts` | 1,344 |
+| `src/lib/r12Validator.ts` | 1,387 |
 | `src/components/CliAccessCard.tsx` | 956 |
 | `src/lib/workspaceDepartments.ts` | 917 |
 | `src/context/AuthContext.tsx` | 863 |
