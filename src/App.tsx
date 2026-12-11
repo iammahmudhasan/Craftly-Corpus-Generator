@@ -378,9 +378,11 @@ export const App: React.FC = () => {
                   />
                 </section>
 
-                <section aria-label="Next 5000 r12.1 Mix Progress">
-                  <R12MixCard refreshTrigger={refreshKey} />
-                </section>
+                {isAdmin && (
+                  <section aria-label="Next 5000 r12.1 Mix Progress">
+                    <R12MixCard refreshTrigger={refreshKey} />
+                  </section>
+                )}
 
                 {isAdmin && (
                   <section aria-label="CLI and Agent Access">
