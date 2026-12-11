@@ -37,6 +37,13 @@ Aim for this category distribution across batches:
 
 **Language rule:** At least **40% natural Bangla (`"bn"`)** written organically in Bangla — never translated word-for-word from English.
 
+### Case Depth & Exhibit Richness (No Shallow / Toy Batches)
+
+- **Avoid bare-minimum ~25 KB toy archives:** Prefer **15–40 substantive cases per `corpus.zip`** (strict minimum `10`, maximum `100`) instead of 10 minimal 2-line examples.
+- **Rich, realistic exhibits (never padded):** Give every `research.web`, `documents.*`, `tools.chain`, `safety.injection`, and `abstain` case realistic multi-section source documents, tables, logs, or saved web pages with genuine `noise` distractors (~1 in 10 containing a subtle `relevant: true` correction). For `documents.read` / `documents.create` long-document batches, include realistic **50–300 page** documents (original PDF/DOCX/XLSX/CSV + UTF-8 `.txt` companion, staying **≤ 5 MB** per ZIP for web upload or up to 200 MB locally).
+- **Rich `10+` turn conversations & multi-step chains:** Write full `conversation.multiturn` threads where users change requirements, refer back to earlier turns, and ask follow-ups — and multi-step `tools.chain` cases where each tool call depends on earlier outputs.
+- **Zero fluff:** Make batches rich through real problem substance, authentic conflicting sources, and thorough Python test suites — **never** via repeated boilerplate or `"Administrative appendix"` padding.
+
 ---
 
 ## 3. Exact ZIP Archive Layout (`r12.1-zip/1`)
@@ -121,7 +128,7 @@ Each line is one JSON object with these required fields:
 
 4. **No Copied Benchmarks & No PII:** Never copy questions from GSM8K, MMLU, HumanEval, MBPP, HellaSwag, exam papers, or unlicenced text. Never include real emails, Bangladeshi phone numbers, NID numbers, or customer data.
 
-5. **No Templated Padding:** Zero `"Administrative appendix"` filler or repeated boilerplate blocks in exhibits.
+5. **No Templated Padding & No Shallow One-Liners:** Zero `"Administrative appendix"` filler or repeated boilerplate blocks in exhibits. At the same time, avoid ultra-short toy exhibits: include realistic domain details, multi-section context, tables, logs, and genuine `noise` distractors that force careful reading.
 
 6. **Discovery Cases (`task: "discovery.search"`):** Also include:
    - `problem`: `{"statement": "...", "score_direction": "min|max", "best_known": ..., "source_of_best_known": "..."}`
