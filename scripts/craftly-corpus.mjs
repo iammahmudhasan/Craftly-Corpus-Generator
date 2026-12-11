@@ -1195,6 +1195,8 @@ Commands:
      node scripts/craftly-corpus.mjs --upload ./corpus.zip [--dataset "<name>"] [--model-version "v1.0"]
      node scripts/craftly-corpus.mjs --r12-audit ./training_zips [--sim-threshold 0.78]
      node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl]
+     node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips]
+     node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out
 
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
@@ -1292,6 +1294,8 @@ async function runFromCli() {
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
   const r12AuditDir = getCliArgValue(args, '--r12-audit');
   const sftExportDir = getCliArgValue(args, '--sft-export');
+  const dpoExportDir = getCliArgValue(args, '--dpo-export');
+  const rlvrExportDir = getCliArgValue(args, '--rlvr-export');
   const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
@@ -1324,6 +1328,24 @@ async function runFromCli() {
     if (safChat) pyArgs.push('--safety-chat', path.resolve(safChat));
     if (reasoningStyle) pyArgs.push('--reasoning-style', reasoningStyle);
     if (args.includes('--require-tool-reasoning')) pyArgs.push('--require-tool-reasoning');
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (dpoExportDir) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_dpo_export.py');
+    const pyArgs = [pyScript, path.resolve(dpoExportDir), '--out-dir', path.resolve(outDir || './dpo_out')];
+    const rejectedDir = getCliArgValue(args, '--rejected-dir');
+    if (rejectedDir) pyArgs.push('--rejected-dir', path.resolve(rejectedDir));
+    if (args.includes('--validate')) pyArgs.push('--validate');
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (rlvrExportDir) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_rlvr.py');
+    const pyArgs = [pyScript, path.resolve(rlvrExportDir), '--out-dir', path.resolve(outDir || './rlvr_out')];
+    if (args.includes('--validate')) pyArgs.push('--validate');
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }
