@@ -1,0 +1,233 @@
+"""Cross-batch semantic near-duplicate auditor & SFT readiness scorer for r12.1-zip/1."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import unicodedata
+import zipfile
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u0980-\u09FF]+")
+_NUM_NORM_RE = re.compile(r"[\u09E6-\u09EF0-9]+")
+
+
+def normalize_for_similarity(text: str) -> str:
+    """Normalize NFC, lowercase ASCII, and collapse numbers to detect template clones."""
+    nfc = unicodedata.normalize("NFC", text or "").lower()
+    collapsed = _NUM_NORM_RE.sub("#", nfc)
+    return " ".join(_TOKEN_RE.findall(collapsed) or collapsed.split())
+
+
+def text_shingles(norm_text: str, k: int = 3) -> set[str]:
+    tokens = norm_text.split()
+    if len(tokens) < k:
+        return {" ".join(tokens)} if tokens else set()
+    return {" ".join(tokens[i : i + k]) for i in range(len(tokens) - k + 1)}
+
+
+def jaccard_similarity(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    inter = len(a & b)
+    return inter / len(a | b) if inter else 0.0
+
+
+def simhash64(shingles: set[str]) -> int:
+    """Deterministic 64-bit SimHash for O(1) LSH band bucketing across 5,000+ zips."""
+    if not shingles:
+        return 0
+    weights = [0] * 64
+    for s in shingles:
+        h = int.from_bytes(hashlib.blake2b(s.encode("utf-8"), digest_size=8).digest(), "little")
+        for bit in range(64):
+            weights[bit] += 1 if (h >> bit) & 1 else -1
+    out = 0
+    for bit, w in enumerate(weights):
+        if w > 0:
+            out |= 1 << bit
+    return out
+
+
+def audit_r12_directory(
+    target_dir: str | Path,
+    *,
+    sim_threshold: float = 0.78,
+    max_pairs: int = 100,
+) -> dict:
+    """Scan all *.zip r12.1 archives under target_dir for mix health, tropes, and near-duplicates."""
+    root = Path(target_dir)
+    zip_paths = sorted(p for p in root.rglob("*.zip") if p.is_file())
+    if not zip_paths:
+        raise ValueError(f"No .zip archives found under {root}")
+
+    tasks = Counter()
+    langs = Counter()
+    diffs = Counter()
+    program_stems = Counter()
+    sys_prefixes = Counter()
+    mt_total = mt_10plus = tc_total = tc_recovery = 0
+    noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = 0
+
+    records: list[dict] = []
+    buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
+
+    for zp in zip_paths:
+        with zipfile.ZipFile(zp, "r") as zf:
+            names = zf.namelist()
+            if "cases.jsonl" not in names or "manifest.json" not in names:
+                continue
+            man = json.loads(zf.read("manifest.json").decode("utf-8"))
+            if man.get("format_version") != "r12.1-zip/1":
+                continue
+            batch_id = str(man.get("batch_id") or zp.name)
+
+            long_cids: set[str] = set()
+            for n in names:
+                if n.startswith("programs/") and n.endswith(".py"):
+                    stem = Path(n).stem
+                    if not stem.startswith("test_") and stem not in ("checker", "attempt1", "attempt2", "attempt3"):
+                        program_stems[stem] += 1
+                elif n.startswith("exhibits/") and n.endswith(".txt"):
+                    txt = zf.read(n).decode("utf-8", "replace")
+                    if len(txt) >= 15000 or len(re.findall(r"(?im)\[Page\s+\d+\]|^===\s*Page\s+\d+", txt)) >= 40:
+                        parts = n.split("/")
+                        if len(parts) >= 2:
+                            long_cids.add(parts[1])
+            long_docs += len(long_cids)
+
+            for line in zf.read("cases.jsonl").decode("utf-8").splitlines():
+                if not line.strip():
+                    continue
+                c = json.loads(line)
+                total_cases += 1
+                cid = str(c["case_id"])
+                task = str(c["task"])
+                lang = str(c["language"])
+                diffs[int(c["difficulty"])] += 1
+                tasks[task] += 1
+                langs[lang] += 1
+                if c.get("variant_of"):
+                    variant_cases += 1
+
+                msgs = c.get("messages", [])
+                if msgs and msgs[0].get("role") == "system":
+                    sys_prefixes[str(msgs[0].get("content") or "")[:64]] += 1
+                conv_turns = sum(1 for m in msgs if m.get("role") in ("user", "assistant"))
+                if task == "conversation.multiturn":
+                    mt_total += 1
+                    if conv_turns >= 10:
+                        mt_10plus += 1
+                if task == "tools.chain":
+                    tc_total += 1
+                    if any(
+                        m.get("role") == "tool" and re.search(r"error|timeout|not_found|blocked", str(m.get("content") or ""), re.I)
+                        for m in msgs
+                    ):
+                        tc_recovery += 1
+                noise = c.get("noise") or []
+                if noise:
+                    noise_cases += 1
+                    if any(n.get("relevant") is True for n in noise):
+                        noise_late_fix += 1
+
+                user_text = " ".join(
+                    str(m.get("content") or "") for m in msgs if m.get("role") == "user"
+                )
+                norm = normalize_for_similarity(f"{user_text} {c.get('answer', '')}")
+                shingles = text_shingles(norm, k=3)
+                sig = simhash64(shingles)
+                rec_idx = len(records)
+                records.append({
+                    "zip": zp.name,
+                    "batch_id": batch_id,
+                    "case_id": cid,
+                    "root_id": str(c.get("variant_of") or cid),
+                    "task": task,
+                    "language": lang,
+                    "shingles": shingles,
+                    "sig": sig,
+                    "preview": user_text[:90],
+                })
+                # 4 x 16-bit LSH bands catch items within Hamming distance <= ~6 fast
+                for band in range(4):
+                    band_val = (sig >> (band * 16)) & 0xFFFF
+                    buckets[(band, band_val)].append(rec_idx)
+
+    seen_pairs: set[tuple[int, int]] = set()
+    near_duplicates: list[dict] = []
+    for idx_list in buckets.values():
+        if len(idx_list) < 2 or len(idx_list) > 64:
+            continue
+        for pos, i in enumerate(idx_list):
+            ri = records[i]
+            for j in idx_list[pos + 1 :]:
+                pair = (min(i, j), max(i, j))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                rj = records[j]
+                if ri["batch_id"] == rj["batch_id"] and (ri["root_id"] == rj["case_id"] or rj["root_id"] == ri["case_id"]):
+                    continue
+                if ri["root_id"] == rj["root_id"] and ri["root_id"]:
+                    continue
+                if ri["task"] != rj["task"] or ri["language"] != rj["language"]:
+                    continue
+                sim = jaccard_similarity(ri["shingles"], rj["shingles"])
+                if sim >= sim_threshold:
+                    near_duplicates.append({
+                        "similarity": round(sim, 3),
+                        "task": ri["task"],
+                        "language": ri["language"],
+                        "a": {"zip": ri["zip"], "batch_id": ri["batch_id"], "case_id": ri["case_id"]},
+                        "b": {"zip": rj["zip"], "batch_id": rj["batch_id"], "case_id": rj["case_id"]},
+                        "preview": ri["preview"],
+                    })
+
+    near_duplicates.sort(key=lambda x: -x["similarity"])
+    bn_mixed = langs["bn"] + langs["mixed"]
+    return {
+        "total_zips": len(zip_paths),
+        "total_cases": total_cases,
+        "mix_percentages": {
+            "conversation_multiturn_pct": round(tasks["conversation.multiturn"] * 100 / max(total_cases, 1), 1),
+            "multiturn_10plus_share_pct": round(mt_10plus * 100 / max(mt_total, 1), 1),
+            "tools_chain_pct": round(tasks["tools.chain"] * 100 / max(total_cases, 1), 1),
+            "tools_recovery_share_pct": round(tc_recovery * 100 / max(tc_total, 1), 1),
+            "bangla_or_mixed_pct": round(bn_mixed * 100 / max(total_cases, 1), 1),
+            "mixed_only_pct": round(langs["mixed"] * 100 / max(total_cases, 1), 1),
+            "long_doc_zip_rate_pct": round(long_docs * 100 / max(len(zip_paths), 1), 1),
+            "variant_of_pct": round(variant_cases * 100 / max(total_cases, 1), 2),
+        },
+        "tasks": dict(tasks),
+        "languages": dict(langs),
+        "difficulties": dict(sorted(diffs.items())),
+        "noise": {"cases": noise_cases, "late_corrections": noise_late_fix},
+        "top_program_modules": program_stems.most_common(15),
+        "near_duplicate_count": len(near_duplicates),
+        "near_duplicates": near_duplicates[:max_pairs],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Cross-batch r12.1-zip/1 corpus quality & near-duplicate auditor")
+    ap.add_argument("target_dir", help="Directory containing *.zip r12.1-zip/1 archives")
+    ap.add_argument("--sim-threshold", type=float, default=0.78, help="Jaccard near-duplicate threshold (default: 0.78)")
+    ap.add_argument("--max-dup-rate", type=float, default=1.0, help="Fail non-zero if near-dup percentage exceeds threshold")
+    args = ap.parse_args(argv)
+
+    report = audit_r12_directory(args.target_dir, sim_threshold=args.sim_threshold)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.max_dup_rate < 1.0 and report["total_cases"] > 0:
+        rate = report["near_duplicate_count"] / report["total_cases"]
+        if rate > args.max_dup_rate:
+            print(f"[FAIL] near-duplicate rate {rate:.3f} > {args.max_dup_rate:.3f}", file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

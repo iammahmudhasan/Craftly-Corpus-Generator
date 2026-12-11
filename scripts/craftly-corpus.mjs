@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import {
@@ -1193,6 +1193,8 @@ Commands:
 
   7) Large & CLI Upload (supports 1 byte up to 200 MB via Signed Storage URL + r12_validator.py):
      node scripts/craftly-corpus.mjs --upload ./corpus.zip [--dataset "<name>"] [--model-version "v1.0"]
+     node scripts/craftly-corpus.mjs --r12-audit ./training_zips [--sim-threshold 0.78]
+     node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl]
 
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
@@ -1288,6 +1290,8 @@ async function runFromCli() {
     subcmd === 'audit-reference';
   const compareMode =
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
+  const r12AuditDir = getCliArgValue(args, '--r12-audit');
+  const sftExportDir = getCliArgValue(args, '--sft-export');
   const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
@@ -1302,6 +1306,24 @@ async function runFromCli() {
     getCliArgValue(args, '--state-file') ||
     process.env.CRAFTLY_STATE_FILE ||
     path.join(outDir, defaultStateFilename);
+
+  if (r12AuditDir) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_corpus_audit.py');
+    const simThresh = getCliArgValue(args, '--sim-threshold') || '0.78';
+    execFileSync('python3', [pyScript, path.resolve(r12AuditDir), '--sim-threshold', simThresh], { stdio: 'inherit' });
+    return;
+  }
+
+  if (sftExportDir) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_sft_export.py');
+    const pyArgs = [pyScript, path.resolve(sftExportDir), '--out-dir', path.resolve(outDir || './sft_out')];
+    const genChat = getCliArgValue(args, '--general-chat');
+    const safChat = getCliArgValue(args, '--safety-chat');
+    if (genChat) pyArgs.push('--general-chat', path.resolve(genChat));
+    if (safChat) pyArgs.push('--safety-chat', path.resolve(safChat));
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
 
   if (!apiUrl || !apiKey) {
     console.error(
