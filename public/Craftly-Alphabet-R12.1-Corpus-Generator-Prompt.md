@@ -84,7 +84,7 @@ def choose_r12_focus():
     import datetime, random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.20 else "standard_20_case_mix"
+    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.30 else "standard_20_case_mix"
     core_eng = rng.sample([
         "software_systems: multi_file_parser_or_compiler_ast_bug",
         "software_systems: async_queue_concurrency_or_rate_limiter_fix",
@@ -99,11 +99,12 @@ def choose_r12_focus():
         "biomedical_health: pharmacokinetic_dosing_or_westgard_sop_audit",
     ], 1)
     other = rng.sample([
-        "optimization_cs: cold_chain_routing_or_shift_scheduling_discovery",
+        "optimization_cs: graph_coloring_or_hospital_shift_scheduling_discovery",
+        "optimization_cs: 2d_cutting_stock_or_warehouse_slotting_discovery",
         "climate_hydrology: reservoir_gate_discharge_or_groundwater_piezometer",
         "finance_customs: reinsurance_treaty_or_bonded_warehouse_tariff",
         "law_governance: conflicting_procurement_circulars_and_abstain_traps",
-        "logistics_rail: freight_wagon_allocation_or_port_berth_scheduling",
+        "logistics_rail: freight_wagon_allocation_or_pipeline_maxflow",
     ], 3)
     domains = core_eng + core_sci + other
     rng.shuffle(domains)
@@ -132,7 +133,13 @@ def choose_r12_focus():
         "batch_mode": batch_mode,
         "assigned_domains": domains,
         "shuffled_case_plan": shuffled_case_plan,
-        "overused_tropes_banned": ["coastal_salinity_xlsx", "bridge_culvert_inspection_docx", "library_hours", "stipend_register"],
+        "overused_tropes_banned": [
+            "coastal_salinity_xlsx",
+            "bridge_culvert_inspection_docx",
+            "cold_chain_vaccine_vrp",
+            "library_hours",
+            "stipend_register",
+        ],
     }
 ```
 
@@ -243,10 +250,11 @@ Each line is one JSON object with these required fields:
 
 7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, list required headings/values/cells in `check.required_elements` or `check.contains`.
 
-8. **Text Normalization & Digit Consistency:**
+8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
    - **Unicode NFC** everywhere (`unicodedata.normalize("NFC", text)` — normalize Bangla strings programmatically in Python before writing!).
-   - Keep numerals strictly consistent per case: in `"language": "bn"` cases, write **ALL prose numbers, years (`২০২৬`), measurements, counts, and table values in Bangla digits (`০–৯`)** — never write bare ASCII numerals like `2026` or `15` inside Bangla prose (`[ex_id]` brackets, URLs, ISO dates, UUIDs, fenced code, `output.structured` / `json_schema` JSON payloads with ASCII numbers, file line refs like `app.py:14`, and technical tokens like `CO2`, `PM2.5`, `Python 3`, `HTTP 404` are automatically exempted). If prose genuinely mixes Bangla and English standalone numbers, set `"language": "mixed"`.
+   - **Bangla Digit Purity (NEVER mix digits in `"bn"` prose!):** In `"language": "bn"` cases, write **EVERY** prose number, count, percentage, year (`২০২৬`), section/day number, and measurement in **Bangla digits (`০–৯`)** across ALL `user`/`assistant` messages and non-JSON `answer` — **never** let a stray Western `0–9` slip into Bangla prose! Wrap code tokens in backticks (`` `exit_code=0` ``, `` `src/app.py:14` ``). (`[ex_id]` brackets, URLs, ISO dates, `HH:MM:SS` times, UUIDs, valid `{...}`/`[...]` JSON payloads, and technical codes like `HS 8504.40.90`, `CO2`, `Python 3.12`, `HTTP 404` are exempted; ONLY set `"language": "mixed"` when prose legitimately mixes both scripts.) **Run `assert_bn_digit_purity()` in Section 7 before building `corpus.zip` so ZERO mixed-digit errors ever reach upload!**
+   - **Never put shell commands in `python.run`:** `python.run` runs pure Python code ONLY (`import unittest; ...`) — use `shell.run` for terminal commands like `python3 -m unittest ...`.
 
 9. **Runnable Python Programs (`program_tests`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and run them cleanly before packaging.
 
@@ -302,8 +310,25 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
         return json.dumps({"stdout": p.stdout, "stderr": p.stderr, "exit_code": p.returncode})
 ```
 4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
-5. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
-6. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+5. **HARD PRE-ZIP GATE (Run `assert_bn_digit_purity` Before Packaging):** Always run the exact check below on every case before writing `corpus.zip` so zero mixed-digit rejections can ever happen:
+```python
+def assert_bn_digit_purity(case: dict) -> None:
+    import re
+    if case.get("language") == "mixed":
+        return
+    segs = [m.get("content", "") for m in case.get("messages", []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+    chk_type = (case.get("check") or {}).get("type")
+    if isinstance(case.get("answer"), str) and case.get("task") != "output.structured" and chk_type != "json_schema":
+        segs.append(case["answer"])
+    txt = " ".join(segs)
+    txt = re.sub(r"```[\s\S]*?```|`[^`]*`|https?://\S+|\[[A-Za-z0-9._-]+\]|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2})?\b|\b\d{2}:\d{2}:\d{2}\b", " ", txt)
+    txt = re.sub(r"\{[^{}]*\}", " ", txt)
+    txt = re.sub(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HS|ISO|IEC|ASTM|HTTP|Python|SOP|REV)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", " ", txt, flags=re.I)
+    if re.search(r"[\u09E6-\u09EF]", txt) and re.search(r"[0-9]", txt):
+        raise ValueError(f"{case['case_id']} mixed digits found: bn={re.findall(r'[\u09E6-\u09EF]+', txt)[:3]} ascii={re.findall(r'[0-9]+', txt)[:3]}")
+```
+6. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
+7. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 
 ```python
 focus = choose_r12_focus()

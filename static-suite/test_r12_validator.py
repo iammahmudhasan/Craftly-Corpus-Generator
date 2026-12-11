@@ -289,8 +289,9 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(corrupt_hash_path="cases.jsonl"))["ok"])
         self.assertFalse(r12.validate_r12_zip_bytes(_make_r12_zip_bytes(extra_files={"random.txt": b"oops\n"}))["ok"])
 
-        # 7. Scientific tokens (CO2, PM2.5, HTTP 200), timestamps, file line refs, and JSON payloads inside Bangla prose pass, while standalone mixed digits (25 + ১০) fail
-        r12._check_consistent_digits(["বায়ুতে CO2 এবং PM2.5 মাত্রা ১০ পিপিএম (HTTP 200)।"], "bn", "tok_ok")
+        # 7. Scientific tokens, HS/IS standards, HH:MM:SS, JSON route arrays, and JSON objects inside Bangla prose pass, while standalone mixed digits fail with exact offending tokens
+        r12._check_consistent_digits(["বায়ুতে CO2 এবং PM2.5 মাত্রা ১০ পিপিএম (HTTP 200), সময় 14:08:33, কোড HS 8504.40.90 ও IS 456:2000।"], "bn", "tok_ok")
+        r12._check_consistent_digits(["সর্বোত্তম রুট [0, 1, 3, 0] যার মোট দূরত্ব ১২৫ কিলোমিটার।"], "bn", "arr_ok")
         r12._check_consistent_digits(
             [
                 "২০২৬ সালের ৩টি ফলাফল নিচে JSON আকারে দেওয়া হলো:\n{\"count\": 3, \"year\": 2026, \"exit_code\": 0}",
@@ -300,8 +301,13 @@ class R12ValidatorTests(unittest.TestCase):
             "json_ok",
         )
         r12._check_consistent_digits(["Python 3.12-এ src/billing.py:14 ফাইলে ১০টি লাইন।"], "bn", "tech_ok")
-        with self.assertRaises(r12.R12ValidationError):
+        with self.assertRaises(r12.R12ValidationError) as mix_ctx:
             r12._check_consistent_digits(["মোট 25টি এবং ১০টি বই আছে।"], "bn", "mix_fail")
+        self.assertIn("25", str(mix_ctx.exception))
+        self.assertIn("১০", str(mix_ctx.exception))
+
+        with self.assertRaises(r12.R12ValidationError):
+            r12._validate_standard_tool_call("c_sh", "python.run", {"code": "python3 -m unittest test_x.py"}, set())
 
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)

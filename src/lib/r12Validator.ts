@@ -36,7 +36,7 @@ const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
 const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 const TECH_ALNUM_REGEX =
-  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:\.\d+)*)\b/gi;
+  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b/gi;
 const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -52,6 +52,8 @@ const URL_REGEX = /https?:\/\/[^\s"'<>]+/g;
 const UUID_REGEX = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const FILE_LINE_REF_REGEX = /\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b/g;
 const ISO_DATE_REGEX = /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
+const HMS_TIME_REGEX = /\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g;
+const JSON_ARRAY_LITERAL_REGEX = /\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]/g;
 
 export interface R12Summary {
   format_version: 'r12.1-zip/1';
@@ -268,6 +270,9 @@ function validateStandardToolCall(
     if (typeof a.code !== 'string' || !a.code.trim()) {
       return `Case ${cid}: python.run requires non-empty string "code"`;
     }
+    if (/^\s*(?:python3?|pytest|pip3?)\s+/i.test(a.code)) {
+      return `Case ${cid}: python.run expects Python source code, not a shell command — use shell.run or import unittest`;
+    }
     if (/cwd\s*=\s*['"]programs\//.test(a.code)) {
       return `Case ${cid}: python.run must not hardcode cwd="programs/..." (runs inside the case directory directly)`;
     }
@@ -385,10 +390,12 @@ function stripJsonObjectsFromText(text: string): string {
 function stripNonProseForDigits(text: string): string {
   return stripJsonObjectsFromText(text)
     .replace(FENCE_CODE_REGEX, ' ')
+    .replace(JSON_ARRAY_LITERAL_REGEX, ' ')
     .replace(URL_REGEX, ' ')
     .replace(UUID_REGEX, ' ')
     .replace(FILE_LINE_REF_REGEX, ' ')
     .replace(ISO_DATE_REGEX, ' ')
+    .replace(HMS_TIME_REGEX, ' ')
     .replace(EX_BRACKET_REGEX, ' ')
     .replace(TECH_ALNUM_REGEX, ' ');
 }
@@ -396,10 +403,10 @@ function stripNonProseForDigits(text: string): string {
 function checkConsistentDigits(proseSegments: string[], language: string, caseId: string): string | null {
   if (language === 'mixed') return null;
   const prose = proseSegments.map((s) => stripNonProseForDigits(s)).join(' ');
-  const hasBanglaDigit = /[\u09E6-\u09EF]/.test(prose);
-  const hasAsciiDigit = /[0-9]/.test(prose);
-  if (hasBanglaDigit && hasAsciiDigit) {
-    return `Case ${caseId}: inconsistent numerals in prose (mixes Bangla and Western digits)`;
+  const bnMatch = prose.match(/[\u09E6-\u09EF]+/);
+  const asciiMatch = prose.match(/[0-9]+(?:\.[0-9]+)?/);
+  if (bnMatch && asciiMatch) {
+    return `Case ${caseId}: inconsistent numerals in prose (mixes Bangla "${bnMatch[0]}" and Western "${asciiMatch[0]}")`;
   }
   return null;
 }

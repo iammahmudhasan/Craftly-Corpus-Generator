@@ -46,7 +46,7 @@ DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
 BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
 TECH_ALNUM_RE = re.compile(
-    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:\.\d+)*)\b",
+    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
     re.IGNORECASE,
 )
 KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNORECASE)
@@ -64,6 +64,10 @@ URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
 FILE_LINE_REF_RE = re.compile(r"\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b")
 ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
+HMS_TIME_RE = re.compile(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b")
+JSON_ARRAY_LITERAL_RE = re.compile(
+    r"\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]"
+)
 BANGLA_DIGIT_RE = re.compile(r"[\u09E6-\u09EF]")
 ASCII_DIGIT_RE = re.compile(r"[0-9]")
 
@@ -201,6 +205,10 @@ def _validate_standard_tool_call(cid: str, name: str, args: object, declared_too
         code = args.get("code")
         if not isinstance(code, str) or not code.strip():
             raise R12ValidationError(f"Case {cid}: python.run requires non-empty string 'code'")
+        if re.match(r"^\s*(?:python3?|pytest|pip3?)\s+", code, re.IGNORECASE):
+            raise R12ValidationError(
+                f"Case {cid}: python.run expects Python source code, not a shell command — use shell.run or import unittest"
+            )
         if re.search(r"cwd\s*=\s*['\"]programs/", code):
             raise R12ValidationError(
                 f"Case {cid}: python.run must not hardcode cwd='programs/...' (runs inside the case directory directly)"
@@ -411,16 +419,22 @@ def _check_consistent_digits(prose_segments: list[str], language: str, case_id: 
     for seg in prose_segments:
         s = _strip_json_objects(seg)
         s = FENCE_CODE_RE.sub(" ", s)
+        s = JSON_ARRAY_LITERAL_RE.sub(" ", s)
         s = URL_RE.sub(" ", s)
         s = UUID_RE.sub(" ", s)
         s = FILE_LINE_REF_RE.sub(" ", s)
         s = ISO_DATE_RE.sub(" ", s)
+        s = HMS_TIME_RE.sub(" ", s)
         s = EX_BRACKET_RE.sub(" ", s)
         s = TECH_ALNUM_RE.sub(" ", s)
         cleaned.append(s)
     prose = " ".join(cleaned)
-    if BANGLA_DIGIT_RE.search(prose) and ASCII_DIGIT_RE.search(prose):
-        raise R12ValidationError(f"Case {case_id}: inconsistent numerals in prose (mixes Bangla and Western digits)")
+    bn_m = re.search(r"[\u09E6-\u09EF]+", prose)
+    asc_m = re.search(r"[0-9]+(?:\.[0-9]+)?", prose)
+    if bn_m and asc_m:
+        raise R12ValidationError(
+            f'Case {case_id}: inconsistent numerals in prose (mixes Bangla "{bn_m.group(0)}" and Western "{asc_m.group(0)}")'
+        )
 
 
 def _validate_simple_json_schema(value: object, schema: dict, path: str = "$") -> str | None:
