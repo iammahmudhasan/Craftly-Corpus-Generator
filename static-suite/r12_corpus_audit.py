@@ -12,10 +12,12 @@ import unicodedata
 import zipfile
 
 try:
+    import r12_entropy
     import r12_long_context
     import r12_reasoning
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_entropy
     import r12_long_context
     import r12_reasoning
 
@@ -77,8 +79,13 @@ def audit_r12_directory(
     diffs = Counter()
     program_stems = Counter()
     sys_prefixes = Counter()
+    batch_sizes = Counter()
+    task_signatures = Counter()
+    open_licences = Counter()
+    tool_names_used = Counter()
+    authors_seen = Counter()
     mt_total = mt_10plus = tc_total = tc_recovery = 0
-    noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = 0
+    noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = open_license_seed_cases = 0
     total_tool_turns = reasoned_tool_turns = tool_cases = reasoned_tool_cases = 0
     code_debug_edit_cases = code_debug_grounded_cases = 0
     frontier_32k_cases = multi_exhibit_cases = max_exhibit_chars = max_exhibit_tokens = 0
@@ -96,6 +103,14 @@ def audit_r12_directory(
             if man.get("format_version") != "r12.1-zip/1":
                 continue
             batch_id = str(man.get("batch_id") or zp.name)
+            for t in (man.get("tools_used") or []):
+                if isinstance(t, dict) and t.get("name"):
+                    tool_names_used[str(t["name"]).strip()] += 1
+            for a in (man.get("authors") or []):
+                if isinstance(a, str) and a.strip():
+                    authors_seen[a.strip()] += 1
+            zip_tasks = Counter()
+            zip_case_count = 0
 
             long_cids: set[str] = set()
             ex_chars_by_cid: Counter[str] = Counter()
@@ -135,8 +150,10 @@ def audit_r12_directory(
                     continue
                 c = json.loads(line)
                 total_cases += 1
+                zip_case_count += 1
                 cid = str(c["case_id"])
                 task = str(c["task"])
+                zip_tasks[task] += 1
                 lang = str(c["language"])
                 diffs[int(c["difficulty"])] += 1
                 tasks[task] += 1
@@ -160,8 +177,18 @@ def audit_r12_directory(
                     ):
                         tc_recovery += 1
                 noise = c.get("noise") or []
-                if len(c.get("exhibits") or []) >= 3:
+                ex_list = c.get("exhibits") or []
+                if len(ex_list) >= 3:
                     multi_exhibit_cases += 1
+                has_open_seed = False
+                for ex in ex_list:
+                    if isinstance(ex, dict) and ex.get("invented") is False:
+                        lic = str(ex.get("licence") or "").strip()
+                        if lic and lic.lower() != "craftly-team":
+                            has_open_seed = True
+                            open_licences[lic] += 1
+                if has_open_seed:
+                    open_license_seed_cases += 1
                 if noise:
                     noise_cases += 1
                     if any(n.get("relevant") is True for n in noise):
@@ -217,6 +244,9 @@ def audit_r12_directory(
                 for band in range(4):
                     band_val = (sig >> (band * 16)) & 0xFFFF
                     buckets[(band, band_val)].append(rec_idx)
+
+            batch_sizes[zip_case_count] += 1
+            task_signatures[json.dumps(sorted(zip_tasks.items()))] += 1
 
     seen_pairs: set[tuple[int, int]] = set()
     near_duplicates: list[dict] = []
@@ -285,6 +315,18 @@ def audit_r12_directory(
             "max_exhibit_tokens_est": max_exhibit_tokens,
             "multi_file_repo_15plus_cases": multi_file_repo_cases,
             "max_repo_files": max_repo_files,
+        },
+        "entropy_and_diversity": {
+            "unique_batch_sizes": len(batch_sizes),
+            "batch_size_distribution": dict(sorted(batch_sizes.items())),
+            "unique_task_signatures": len(task_signatures),
+            "task_signature_diversity_pct": round(len(task_signatures) * 100 / max(len(zip_paths), 1), 1),
+            "unique_system_prompts": len(sys_prefixes),
+            "system_prompt_entropy_bits": r12_entropy.shannon_entropy(sys_prefixes),
+            "open_license_seed_cases": open_license_seed_cases,
+            "open_licences": dict(open_licences),
+            "tools_used": dict(tool_names_used),
+            "authors": dict(authors_seen),
         },
         "top_program_modules": program_stems.most_common(15),
         "near_duplicate_count": len(near_duplicates),

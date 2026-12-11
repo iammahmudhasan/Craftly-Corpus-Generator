@@ -6511,7 +6511,7 @@ async function runTests() {
             exhibits: [
               { exhibit_id: 'e1', kind: 'document', path: 'exhibits/f32-1/big.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
               { exhibit_id: 'e2', kind: 'document', path: 'exhibits/f32-1/note2.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
-              { exhibit_id: 'e3', kind: 'document', path: 'exhibits/f32-1/note3.txt', source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+              { exhibit_id: 'e3', kind: 'document', path: 'exhibits/f32-1/note3.txt', source_url: 'https://commons.wikimedia.org/wiki/Data:Note3', retrieved_at: '2026-12-12', licence: 'CC-BY-4.0', first_visible_turn: 1, invented: false },
             ],
             answer: 'OK',
             check: { type: 'citations', required: ['e1', 'e2', 'e3'], contains: ['OK'] },
@@ -6564,9 +6564,11 @@ async function runTests() {
     assert.equal(clientF32.summary.multi_exhibit_cases, 1);
     assert.equal(clientF32.summary.multi_file_repo_cases, 1);
     assert.equal(clientF32.summary.max_repo_files, 16);
+    assert.equal(clientF32.summary.open_license_cases, 1);
     const edgeF32 = await r12WorkerMod.screenR12Archive(frontierZip, 5_242_880);
     assert.equal(edgeF32.summary.frontier_32k_cases, 1);
     assert.equal(edgeF32.summary.multi_file_repo_cases, 1);
+    assert.equal(edgeF32.summary.open_license_cases, 1);
 
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 

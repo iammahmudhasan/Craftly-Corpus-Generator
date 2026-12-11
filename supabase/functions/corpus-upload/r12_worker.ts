@@ -92,6 +92,8 @@ export interface R12Summary {
   max_exhibit_chars?: number;
   multi_file_repo_cases?: number;
   max_repo_files?: number;
+  open_license_cases?: number;
+  unique_system_prompts?: number;
 }
 
 export interface ScreenedR12Archive extends ScreenedArchive {
@@ -715,6 +717,8 @@ export async function screenR12Archive(
   let maxExhibitChars = 0;
   let multiFileRepoCases = 0;
   let maxRepoFiles = 0;
+  let openLicenseCases = 0;
+  const uniqueSystemPrompts = new Set<string>();
   let totalToolTurns = 0;
   let reasonedToolTurns = 0;
   let toolReasoningCases = 0;
@@ -775,6 +779,8 @@ export async function screenR12Archive(
           if (m.role === 'assistant' && m.content.trim()) {
             lastAssistantText = m.content;
           }
+        } else if (m.role === 'system' && m.content.trim()) {
+          uniqueSystemPrompts.add(m.content.trim().slice(0, 80));
         }
         if (m.role === 'tool' && /(error|failed|exception|timeout|retry|not found|not_found|blocked|unavailable)/i.test(m.content)) {
           hasToolFailureMsg = true;
@@ -951,6 +957,18 @@ export async function screenR12Archive(
     }
     if (caseProgFiles > maxRepoFiles) maxRepoFiles = caseProgFiles;
     if (caseProgFiles >= 15) multiFileRepoCases += 1;
+    if (
+      (c.exhibits as Record<string, unknown>[]).some(
+        (ex) =>
+          ex &&
+          ex.invented === false &&
+          typeof ex.licence === 'string' &&
+          ex.licence.trim().length > 0 &&
+          ex.licence.trim().toLowerCase() !== 'craftly-team'
+      )
+    ) {
+      openLicenseCases += 1;
+    }
 
     for (const { id: tcId, content: tContent } of toolResults) {
       const tc = toolCallsById.get(tcId);
@@ -1261,6 +1279,8 @@ export async function screenR12Archive(
       max_exhibit_chars: maxExhibitChars,
       multi_file_repo_cases: multiFileRepoCases,
       max_repo_files: maxRepoFiles,
+      open_license_cases: openLicenseCases,
+      unique_system_prompts: uniqueSystemPrompts.size,
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,

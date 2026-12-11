@@ -96,8 +96,12 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
      - **Staged `abstain` (`8–12+` turns):** Answer early turns accurately from `[e1]`, then on turn 6–10 introduce a follow-up requirement whose metric/clause is truly missing from all exhibits — verify the assistant refuses to guess, states exact missing information, and preserves earlier grounded answers.
      - Also weave a secondary mid-turn distraction/unanswerable check into at least one `conversation.multiturn` (`10+` turn) dialogue per batch.
 6. **Intentional `variant_of` Paraphrases & Realistic Workplace `mixed` Language (`5–10%`):**
-   - **Realistic `"mixed"` (`1–2` cases/batch):** Model authentic Bangladeshi engineering/office Banglish naturally — write full Bangla sentence structure with standard English tech/business terms (`PR`, `traceback`, `deploy`, `API latency`, `invoice`, `challan`, `timeout`) inline instead of awkward literal translation.
+   - **Realistic `"mixed"` (`1–2+` cases/batch):** Model authentic Bangladeshi engineering/office Banglish naturally — write full Bangla sentence structure with standard English tech/business terms (`PR`, `traceback`, `deploy`, `API latency`, `invoice`, `challan`, `timeout`) inline instead of awkward literal translation.
    - **Intentional `"variant_of"` (when `choose_r12_focus()["paraphrase_variant_plan"] == "include_1_variant_of"`):** Re-ask 1 primary `tools.chain` or `documents.read` case inside the same batch with a genuinely different user phrasing/persona (e.g., formal memo inquiry vs urgent voice-note / terse Slack style or Banglish switch) using the same underlying evidence pattern, setting `"variant_of": "<source_case_id>"` while authoring its own `exhibits/<case_id>/` copy so it never triggers an unlinked near-duplicate!
+7. **Anti-Monoculture Entropy, Open-License Real Seeds & Multi-Voice Prompting (Anthropic / OpenAI Scale):**
+   - **Dynamic Batch Shape (NEVER clone identical `20`-case `4/4/2/2/1` quotas!):** `choose_r12_focus()` now samples variable batch sizes (**`12–34` cases**) and weighted batch archetypes (`balanced_frontier`, `engineering_repo_heavy`, `long_doc_research_heavy`, `bangla_multiturn_heavy`, `structured_math_heavy`) so the aggregate across 5,000 zips hits the exact macro targets (`20/20/20/15/15/10`, `>=40% bn`) without overfitting every ZIP to one rigid slot fingerprint.
+   - **Open-License Real Seed Exhibits (`invented: false`):** On `open_license_seed_target` (`2–6` cases/batch), ground cases in real permissively-licensed open-source or public-data snippets (`MIT`, `Apache-2.0`, `CC-BY-4.0`, `CC0-1.0`, `gov-open-data` — validated via `normalize_open_seed_record()` in `static-suite/r12_entropy.py`, recording real `source_url`, `retrieved_at`, `licence`, and `"invented": false`) alongside `.example` invented cases — **never** use benchmark test sets or unlicenced pages.
+   - **Voice & System Prompt Diversity:** Follow each slot's `"system_style"` and `"user_voice"` (`terse_mobile_voice_note`, `banglish_colloquial_slack`, `incomplete_ambiguous_request`, `partial_error_paste_with_typos`, `formal_audit_memo`) instead of copying one uniform system/user template across all cases! Record generator + critic/human verification stages cleanly in `manifest.json -> tools_used` & `authors`.
 
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
@@ -121,12 +125,9 @@ Run `choose_r12_focus()` once at the start of every session (`24 × 20 × 16 × 
 
 ```python
 def choose_r12_focus():
-    import datetime, random, secrets
+    import random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.45 else "standard_20_case_mix"
-    long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
-    repo_scale_mode = "multi_module_20plus_files" if rng.random() < 0.50 else "focused_4plus_files"
     doc_create_format = rng.choice([".docx", ".xlsx", ".pdf", ".docx", ".xlsx", ".pdf", ".csv"])
     multiturn_safety_abstain = rng.choice(["safety_injection_multiturn", "abstain_multiturn", "both_multiturn"])
     paraphrase_variant_plan = "include_1_variant_of" if rng.random() < 0.50 else "all_primary_null"
@@ -246,48 +247,24 @@ def choose_r12_focus():
         "agricultural_grain_storage_and_epidemiology",
     ], 6)
 
-    # Calibrated task-difficulty pairing matching {1:2, 2:5, 3:7, 4:4, 5:2}
-    # Guarantees discovery.search=D5, code.debug=D4-D5, code.write=D4, reasoning.math=D3/D5
-    d5_tasks = ["discovery.search"] + rng.sample(["code.debug", "reasoning.math"], 1)
-    d4_tasks = (["code.debug"] if "code.debug" not in d5_tasks else ["tools.chain"]) + ["code.write"] + rng.sample(
-        ["conversation.multiturn", "documents.read", "research.web"], 2
-    )
-    high_set = d5_tasks + d4_tasks
-    remaining_pool = (
-        ["conversation.multiturn"] * 4
-        + ["tools.chain"] * 4
-        + ["research.web", "safety.injection", "abstain"]
-        + ["code.write", "reasoning.math"]
-        + ["documents.read", "documents.read", "documents.create"]
-        + ["output.structured"] * 2
-    )
-    for t in high_set:
-        if t in remaining_pool:
-            remaining_pool.remove(t)
-    assert len(remaining_pool) == 14
-    pairs = [(t, 5) for t in d5_tasks] + [(t, 4) for t in d4_tasks]
-    if "reasoning.math" in remaining_pool:
-        remaining_pool.remove("reasoning.math")
-        pairs.append(("reasoning.math", 3))
-        mid_low_diffs = [3] * 6 + [2] * 5 + [1] * 2
-    else:
-        mid_low_diffs = [3] * 7 + [2] * 5 + [1] * 2
-    rng.shuffle(remaining_pool)
-    rng.shuffle(mid_low_diffs)
-    pairs += list(zip(remaining_pool, mid_low_diffs))
-    langs = ["bn"] * 9 + ["en"] * 9 + ["mixed"] + rng.sample(["bn", "mixed"], 1)
-    rng.shuffle(pairs)
-    rng.shuffle(langs)
-    shuffled_case_plan = [
-        {"slot": i + 1, "task": pairs[i][0], "difficulty": pairs[i][1], "language": langs[i]}
-        for i in range(20)
-    ]
+    # Dynamic variable-size batch plan via static-suite/r12_entropy.py (breaks fixed 20-case slot monoculture)
+    import pathlib, sys
+    ss_dir = str(pathlib.Path("static-suite").resolve())
+    if ss_dir not in sys.path:
+        sys.path.insert(0, ss_dir)
+    from r12_entropy import plan_dynamic_r12_batch
+    dyn = plan_dynamic_r12_batch(int(tag, 16))
+    shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
-        "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
-        "case_prefix": f"r{tag[:5]}",
-        "batch_mode": batch_mode,
-        "long_doc_page_target": long_doc_page_target,
-        "repo_scale_mode": repo_scale_mode,
+        "batch_id": dyn["batch_id"],
+        "case_prefix": dyn["case_prefix"],
+        "archetype": dyn["archetype"],
+        "case_count": dyn["case_count"],
+        "batch_mode": dyn["batch_mode"],
+        "long_doc_page_target": dyn["long_doc_page_target"],
+        "repo_scale_mode": dyn["repo_scale_mode"],
+        "open_license_seed_target": dyn["open_license_seed_target"],
+        "messy_colloquial_target": dyn["messy_colloquial_target"],
         "doc_create_format": doc_create_format,
         "multiturn_safety_abstain": multiturn_safety_abstain,
         "paraphrase_variant_plan": paraphrase_variant_plan,
@@ -342,7 +319,9 @@ corpus.zip
   "created": "2026-12-11",
   "authors": ["author-pseudonym"],
   "tools_used": [
-    {"name": "gemini", "purpose": "editing"}
+    {"name": "gemini-2.5-pro", "purpose": "drafting"},
+    {"name": "claude-sonnet", "purpose": "adversarial_critic"},
+    {"name": "craftly-human-reviewer", "purpose": "final_verification"}
   ],
   "licence": "craftly-team",
   "case_count": 10,

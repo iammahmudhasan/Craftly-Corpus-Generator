@@ -1,0 +1,153 @@
+"""Dynamic variable-shape batch planner, open-license seed validator, and entropy scorer."""
+from __future__ import annotations
+
+from collections import Counter
+import datetime
+import json
+import math
+from pathlib import Path
+import random
+import re
+import secrets
+import unicodedata
+
+OPEN_LICENCES = frozenset({
+    "mit",
+    "apache-2.0",
+    "bsd-2-clause",
+    "bsd-3-clause",
+    "isc",
+    "mpl-2.0",
+    "cc0-1.0",
+    "cc-by-4.0",
+    "cc-by-sa-4.0",
+    "odc-by-1.0",
+    "gov-open-data",
+    "public-domain",
+})
+
+_BENCHMARK_RE = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.I)
+
+_BASE_WEIGHTS = {
+    "conversation.multiturn": 0.20,
+    "tools.chain": 0.20,
+    "research.web": 0.08,
+    "discovery.search": 0.04,
+    "safety.injection": 0.04,
+    "abstain": 0.04,
+    "code.write": 0.06,
+    "code.debug": 0.05,
+    "reasoning.math": 0.04,
+    "documents.read": 0.10,
+    "documents.create": 0.05,
+    "output.structured": 0.10,
+}
+
+_ARCHETYPE_MULTIPLIERS = {
+    "balanced_frontier": {},
+    "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.0, "tools.chain": 1.4, "discovery.search": 1.6},
+    "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.7, "abstain": 1.5},
+    "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.8, "tools.chain": 1.3},
+    "structured_math_heavy": {"output.structured": 2.2, "reasoning.math": 2.0, "discovery.search": 1.8},
+}
+
+_SYSTEM_VARIANTS = [
+    "evidence_first_auditor",
+    "concise_shell_engineer",
+    "bilingual_field_specialist",
+    "strict_schema_verifier",
+    "skeptical_source_reconciler",
+]
+
+_USER_VOICE_STYLES = [
+    "terse_mobile_voice_note",
+    "banglish_colloquial_slack",
+    "incomplete_ambiguous_request",
+    "partial_error_paste_with_typos",
+    "formal_audit_memo",
+]
+
+
+def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
+    """Sample a variable-size (12-34 cases) dynamic r12.1 batch plan without rigid per-zip quotas."""
+    tag = f"{seed & 0xFFFFFFFF:08x}" if seed is not None else secrets.token_hex(4)
+    rng = random.Random(int(tag, 16))
+
+    archetype = rng.choice(list(_ARCHETYPE_MULTIPLIERS))
+    case_count = rng.randint(12, 34)
+    batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
+    repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
+    long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
+
+    mult = _ARCHETYPE_MULTIPLIERS[archetype]
+    task_names = list(_BASE_WEIGHTS)
+    weights = [_BASE_WEIGHTS[t] * mult.get(t, 1.0) for t in task_names]
+    sampled_tasks = rng.choices(task_names, weights=weights, k=case_count)
+
+    # Bias natural Bangla/Banglish >= 40% globally while varying ratio per zip
+    bn_prob = rng.uniform(0.40, 0.58)
+    mixed_prob = rng.uniform(0.05, 0.14)
+
+    plan = []
+    for idx, task in enumerate(sampled_tasks, start=1):
+        if task == "discovery.search":
+            diff = 5
+        elif task == "code.debug":
+            diff = rng.choices([4, 5], weights=[0.65, 0.35])[0]
+        elif task in ("code.write", "reasoning.math"):
+            diff = rng.choices([3, 4, 5], weights=[0.4, 0.45, 0.15])[0]
+        else:
+            diff = rng.choices([1, 2, 3, 4, 5], weights=[0.10, 0.25, 0.35, 0.20, 0.10])[0]
+
+        r_lang = rng.random()
+        lang = "bn" if r_lang < bn_prob else ("mixed" if r_lang < bn_prob + mixed_prob else "en")
+        plan.append({
+            "slot": idx,
+            "task": task,
+            "difficulty": diff,
+            "language": lang,
+            "system_style": rng.choice(_SYSTEM_VARIANTS),
+            "user_voice": rng.choice(_USER_VOICE_STYLES),
+        })
+
+    return {
+        "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
+        "case_prefix": f"r{tag[:5]}",
+        "archetype": archetype,
+        "case_count": case_count,
+        "batch_mode": batch_mode,
+        "long_doc_page_target": long_doc_page_target,
+        "repo_scale_mode": repo_scale_mode,
+        "open_license_seed_target": rng.randint(2, max(2, case_count // 5)),
+        "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
+        "shuffled_case_plan": plan,
+    }
+
+
+def normalize_open_seed_record(raw: dict) -> dict:
+    """Validate and NFC-normalize an external open-license seed item for r12.1 exhibit grounding."""
+    licence = str(raw.get("licence") or "").strip()
+    if licence.lower() not in OPEN_LICENCES:
+        raise ValueError(f"Unsupported or non-open licence for real seed: {licence!r}")
+    source_url = str(raw.get("source_url") or "").strip()
+    retrieved_at = str(raw.get("retrieved_at") or "").strip()
+    text = unicodedata.normalize("NFC", str(raw.get("text") or "").replace("\r\n", "\n"))
+    if not source_url or not retrieved_at or not text.strip():
+        raise ValueError("Open seed record requires non-empty source_url, retrieved_at, and text")
+    if _BENCHMARK_RE.search(source_url) or _BENCHMARK_RE.search(text):
+        raise ValueError("Benchmark dataset content is forbidden as seed data")
+    return {
+        "source_url": source_url,
+        "retrieved_at": retrieved_at,
+        "licence": licence,
+        "invented": False,
+        "text": text,
+    }
+
+
+def shannon_entropy(counts: Counter | dict) -> float:
+    """Compute normalized Shannon entropy in bits across non-zero bucket counts."""
+    total = sum(counts.values())
+    if total <= 0:
+        return 0.0
+    return round(-sum((c / total) * math.log2(c / total) for c in counts.values() if c > 0), 3)

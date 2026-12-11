@@ -746,6 +746,8 @@ def validate_r12_zip_bytes(
         max_exhibit_chars = 0
         multi_file_repo_cases = 0
         max_repo_files = 0
+        open_license_cases = 0
+        unique_system_prompts: set[str] = set()
         total_tool_turns = 0
         reasoned_tool_turns = 0
         tool_reasoning_cases = 0
@@ -801,6 +803,8 @@ def validate_r12_zip_bytes(
                         prose_segments.append(content)
                         if m["role"] == "assistant" and content.strip():
                             last_assistant_text = content
+                    elif m["role"] == "system" and content.strip():
+                        unique_system_prompts.add(content.strip()[:80])
                     if m["role"] == "tool" and re.search(r"(error|failed|exception|timeout|retry|not found|not_found|blocked|unavailable)", content, re.I):
                         has_tool_failure = True
                 if "reasoning_content" in m and m["reasoning_content"] is not None:
@@ -954,6 +958,15 @@ def validate_r12_zip_bytes(
                 max_repo_files = case_prog_count
             if case_prog_count >= 15:
                 multi_file_repo_cases += 1
+            if any(
+                isinstance(ex, dict)
+                and ex.get("invented") is False
+                and isinstance(ex.get("licence"), str)
+                and ex["licence"].strip()
+                and ex["licence"].strip().lower() != "craftly-team"
+                for ex in exhibits
+            ):
+                open_license_cases += 1
 
             # Verify non-error tool outputs match declared exhibits
             for tc_id, t_content in tool_results_list:
@@ -1168,6 +1181,8 @@ def validate_r12_zip_bytes(
                 "max_exhibit_chars": max_exhibit_chars,
                 "multi_file_repo_cases": multi_file_repo_cases,
                 "max_repo_files": max_repo_files,
+                "open_license_cases": open_license_cases,
+                "unique_system_prompts": len(unique_system_prompts),
                 "total_tool_turns": total_tool_turns,
                 "reasoned_tool_turns": reasoned_tool_turns,
                 "tool_reasoning_cases": tool_reasoning_cases,
