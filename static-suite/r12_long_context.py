@@ -54,7 +54,6 @@ def build_multipage_dossier(
     sectors = ["North-Corridor", "River-Basin", "Dockyard-Terminal", "Central-Substation", "Bay-West", "Highland-Grid", "Estuary-Gate"]
     units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
     inspectors = ["Team-Alpha", "Audit-Cell-2", "QA-Unit-7", "Field-Ops-4", "Standards-Desk-9"]
-    bn_verbs = ["পর্যালোচনা করা হয়েছে", "যাচাইকৃত হয়েছে", "সংশোধনের জন্য নথিভুক্ত হয়েছে", "পরিমাপ সংরক্ষিত হয়েছে"]
 
     for pg in range(2, total_pages + 1):
         ch_name = next((c[0] for c in chapters if c[1] <= pg <= c[2]), "Field Records & Verification Appendix")
@@ -67,11 +66,34 @@ def build_multipage_dossier(
                 lim = round(25.0 + ((pg * 13 + para_i * 29 + rng.randint(1, 9)) % 650) / 10.0, 2)
                 obs = round(lim * (0.86 + (para_i * 0.05)), 2)
                 code = f"CL-{pg:03d}.{para_i}"
-                lines.append(
-                    f"Clause {code}: Under operational review at {sec}, baseline tolerance was calibrated at {lim} {u}; "
-                    f"subsequent verification round #{pg % 11 + 1} recorded {obs} {u} under normal load by {inspectors[(pg + para_i) % len(inspectors)]}. "
-                    f"অনুচ্ছেদ {code} অনুযায়ী সংশ্লিষ্ট তদারকি দলের মাধ্যমে মানটি {bn_verbs[(pg + para_i) % len(bn_verbs)]}।"
-                )
+                insp = inspectors[(pg + para_i) % len(inspectors)]
+                variant = (pg + para_i) % 5
+                if variant == 0:
+                    lines.append(
+                        f"Clause {code} (Operational Directive): For {sec}, baseline capacity ceiling is set at {lim} {u}; "
+                        f"bench verification cycle #{pg % 11 + 1} observed {obs} {u} under {insp}. "
+                        f"{sec} সাইটের জন্য নির্ধারিত সর্বোচ্চ সীমা {lim} {u} এবং পর্যবেক্ষণকৃত মান {obs} {u} হিসেবে নথিভুক্ত হয়েছে।"
+                    )
+                elif variant == 1:
+                    lines.append(
+                        f"Policy Memo {code} ({sec}): Prior provisional limit of {round(lim + 3.5, 2)} {u} was superseded in audit pass #{pg % 9 + 1}, "
+                        f"establishing {obs} {u} nominal load under {insp}. এই সিদ্ধান্ত পরের ত্রৈমাসিক অডিট পর্যন্ত কার্যকর থাকবে।"
+                    )
+                elif variant == 2:
+                    lines.append(
+                        f"Excursion Watch {code}: Transient variance at {sec} peaked near {obs} {u} against threshold {lim} {u}; "
+                        f"{insp} flagged sensor drift check prior to clearance. কারিগরি পরিদর্শনে তাৎক্ষণিক ত্রুটি ধরা পড়েনি।"
+                    )
+                elif variant == 3:
+                    lines.append(
+                        f"Commissioning Note {code}: Dual-channel cross-check in {sec} confirmed steady-state {obs} {u} (allowable span <= {lim} {u}), "
+                        f"signed off by {insp}. অনুচ্ছেদ {code} অনুসারে ফিল্ড রেজিস্টারে সংশোধিত অনুমোদন যুক্ত হয়েছে।"
+                    )
+                else:
+                    lines.append(
+                        f"Regulatory Addendum {code}: Compliance unit {insp} benchmarked {sec} at {obs} {u} versus statutory cap {lim} {u}; "
+                        f"বিধিমালা হালনাগাদে অতিরিক্ত সহনশীলতা আরোপ করা হয়নি।"
+                    )
         elif mode == "table":
             lines.append("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |")
             lines.append("| --- | --- | ---: | ---: | --- | --- |")

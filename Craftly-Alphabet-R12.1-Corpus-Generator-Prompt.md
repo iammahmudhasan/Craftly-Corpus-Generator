@@ -116,7 +116,7 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
 | **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, blood-bank cold-chain QC, GMP cleanroom logs, anonymized outbreak surveillance CSVs (`.example` only) |
-| **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 full-scale bundles reaching `>= 90,000` UTF-8 chars (`100–280` distinct `[Page N]` sections + `3–5` multi-exhibit distractors/errata)** (using `build_multipage_dossier()` if in repo, or a unique-record multi-page generator with **zero repeated lines**) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
+| **Long Documents (`100–280` pages / `32K–128K+` tokens)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~`45%` of batches), author **1–2 multi-exhibit bundles (`>= 3` exhibits together: primary `>= 90,000`-char / `100–280`-page dossier `e1` + legacy memo `e2` + late erratum/email `e3`)** paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via `slice_doc_pages()`. Still compresses cleanly `≤ 5 MB` (or use CLI `--upload` up to 200 MB). |
 | **Multi-File Code Repos (`18–45` files)** | When `choose_r12_focus()["repo_scale_mode"] == "multi_module_20plus_files"` (~`50%` of batches), populate `18–45` realistic modules, configs, and test suites inside `RepoSandbox` so `repo.search` & `file.read` operate across real noisy workspaces rather than 3-file toys. |
 | **Open-License Real Seed Grounding** | Include **`1–3` real open-license seed cases per batch** (`invented: false`, permitted `licence` such as `"gov-open-data"`, `"cc-by-4.0"`, `"cc-by-sa-4.0"`, `"mit"`, `"apache-2.0"`, valid `source_url` & `retrieved_at`) anchored on public standards, open specs, or government circulars so training data mixes real-world entropy with fictional `.example` exhibits. |
 | **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, VAT/tax tribunal digests |
@@ -845,9 +845,16 @@ def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[i
         for pg in range(2, total_pages + 1):
             lines = [f"[Page {pg}] {title} — Section {pg // 5 + 1}.{pg % 5 + 1} (Page {pg} of {total_pages})"]
             if pg % 3 == 0:
+                tmpls = [
+                    "Clause {code} (Operational Directive): At {sec}, ceiling is {lim} {u}; round #{rnd} observed {obs} {u}. {sec} সাইটের অনুমোদিত সীমা {lim} {u}।",
+                    "Policy Memo {code} ({sec}): Provisional limit revised; audit pass #{rnd} recorded {obs} {u}. এই সিদ্ধান্ত পরবর্তী ত্রৈমাসিক পর্যন্ত বলবৎ থাকবে।",
+                    "Excursion Watch {code}: Transient peak at {sec} reached {obs} {u} vs {lim} {u}; drift audit logged. কারিগরি পরিদর্শনে বড় ত্রুটি মেলেনি।",
+                    "Commissioning Note {code}: Dual-channel check in {sec} confirmed {obs} {u} (cap {lim} {u}). অনুচ্ছেদ {code}-এ চূড়ান্ত অনুমোদন যুক্ত হলো।",
+                    "Regulatory Addendum {code}: Compliance desk validated {sec} at {obs} {u} against {lim} {u}. বিধিমালা হালনাগাদে সহনশীলতা অপরিবর্তিত।",
+                ]
                 for k in range(1, 5):
                     lim = round(25.0 + ((pg * 13 + k * 29 + rng.randint(1, 9)) % 650) / 10.0, 2)
-                    lines.append(f"Clause CL-{pg:03d}.{k}: Regulatory tolerance at {sectors[(pg+k)%7]} was calibrated at {lim} {units[(pg*2+k)%7]} and verified in round #{pg%11+1}. অনুচ্ছেদ CL-{pg:03d}.{k} অনুযায়ী মানটি যাচাইকৃত ও সংরক্ষিত হয়েছে।")
+                    lines.append(tmpls[(pg + k) % 5].format(code=f"CL-{pg:03d}.{k}", sec=sectors[(pg + k) % 7], lim=lim, obs=round(lim * (0.86 + k * 0.05), 2), u=units[(pg * 2 + k) % 7], rnd=pg % 11 + 1))
             elif pg % 3 == 1:
                 lines.extend(["| Ref Code | Zone | Baseline | Measured | Unit | Compliance |", "| --- | --- | ---: | ---: | --- | --- |"])
                 lines.extend(f"| TBL-{pg:03d}-{r:02d} | {sectors[(pg+r)%7]} | {round(18+((pg*19+r*11)%410)/10,2)} | {round(19+((pg*17+r*13)%390)/10,2)} | {units[(pg*3+r)%7]} | {'PASS' if (pg+r)%3 else 'WATCH'} |" for r in range(1, 9))
@@ -903,6 +910,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     if f.get("batch_mode") == "long_doc_50plus_pages":
         assert any(sum(len(v) for v in case_ex_texts[c["case_id"]].values()) >= 90_000 for c in cases), "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
+        assert any(len(c.get("exhibits") or []) >= 3 for c in cases), "long_doc_50plus_pages batch must include >= 1 multi-exhibit case (>= 3 exhibits combining the long dossier with companion memo/addendum)"
     if f.get("repo_scale_mode") == "multi_module_20plus_files":
         assert any(sum(1 for k in asset_files if k.startswith(f"programs/{c['case_id']}/")) >= 18 for c in cases), "multi_module_20plus_files batch must include >= 1 repo case with >= 18 files under programs/<cid>/ (use build_distractor_repo(18))"
     if f.get("open_license_seed_target", 0) > 0:

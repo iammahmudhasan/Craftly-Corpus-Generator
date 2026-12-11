@@ -19,7 +19,9 @@ class R12LongContextTests(unittest.TestCase):
         self.assertGreaterEqual(len(dossier), 90_000)
         self.assertGreaterEqual(estimate_tokens(dossier), 25_000)
         self.assertIn("| Ref Code |", dossier)
-        self.assertIn("Clause CL-", dossier)
+        self.assertIn("Operational Directive", dossier)
+        self.assertIn("Policy Memo", dossier)
+        self.assertIn("Excursion Watch", dossier)
 
         cases, exhibits, programs = _make_base_10_cases()
         # Case 2: 140-page long doc + 2 companion exhibits (3 total exhibits) with doc.read slice
