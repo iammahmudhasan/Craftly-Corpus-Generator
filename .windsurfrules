@@ -1,31 +1,50 @@
 # Windsurf rules
 
-Canonical rules: `AGENTS.md`. These are mandatory.
+Canonical rules: `AGENTS.md`. These are **mandatory**, not suggestions.
 
-## Toolchain gate — before any task
+## Compliance gate — first action of every task
 
-Check `node -v`, `npm outdated`, and `package.json` (`tailwindcss`,
-`typescript`).
+Check `node -v`, `npm outdated`, `package.json` (`tailwindcss`, `typescript`),
+stale version claims in `docs/decisions/*.md`, and any `src` file over 400 lines.
+Print:
 
-Required: Node LTS (26.x), Tailwind CSS 4.x via `@tailwindcss/vite`,
-TypeScript 7.x, Vite 8.x, React 19.x, and `npm outdated` empty.
+```text
+COMPLIANCE CHECK
+- Toolchain:     PASS / FAIL
+- Documentation: PASS / FAIL
+- File size:     PASS / FAIL (N files over 400 lines)
+- Required actions: ...
+```
 
-If behind: stop feature work, tell the contributor, and open a small isolated
-upgrade PR yourself. Never ask the maintainer to do it. If ignored, repeat the
-reminder on every subsequent task.
+Do not write feature code while any check fails. Fix it yourself in a small PR.
+Never ask the maintainer to do it.
 
-`typescript-eslint` does not support TypeScript 7 yet — do not downgrade
-TypeScript or add ESLint.
+If the contributor says "later" or ignores it, the gate is still FAIL: repeat the
+failing check at the start of every subsequent task until it passes.
+
+## Known debt that must be cleared
+
+- `docs/decisions/0001-lint-tooling.md` says TypeScript `5.9.3`; repo is
+  `^7.0.2`. Fix the ADR.
+- **17 files** currently exceed 400 lines (the gate command is authoritative).
+  Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
+  `UploadZone.tsx` (1,809), `r12Validator.ts` (1,344), `CliAccessCard.tsx` (956).
+  The next refactor PR must reduce at least one.
+
+"Don't grow it" is not compliance. Split incrementally.
 
 ## Architecture
 
-- One responsibility per file. Never put whole features or unrelated components
-  in one file.
-- MVC-style: model in `src/lib`/`src/types`, view in `src/components`,
-  state/controller in `src/context` or feature hooks.
-- Split files over 400 lines before adding code. Never grow `UploadsTable.tsx`,
-  `WorkspaceSections.tsx`, or `UploadZone.tsx` — extract from them.
+- One responsibility per file; MVC-style: model in `src/lib`/`src/types`, view
+  in `src/components`, state/controller in `src/context` or feature hooks.
 - New large features → `src/features/<feature>/`.
+- Never append new code to a file over 400 lines.
+- `src/App.tsx` is wiring only.
+
+## Exception
+
+`typescript-eslint` does not support TypeScript 7 yet. Do not downgrade
+TypeScript or add ESLint.
 
 ## Before a PR
 

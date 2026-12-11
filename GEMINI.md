@@ -1,38 +1,55 @@
 # GEMINI.md — instructions for Gemini CLI
 
-Canonical rules live in `AGENTS.md`. These are mandatory.
+Canonical rules live in `AGENTS.md`. These are **not optional**.
 
-## 1. Verify (and modernize) the toolchain before any work
+## 0. Compliance gate — first action of every task
 
-Before any feature, fix, or refactor, run `node -v`, `npm outdated`, and check
-`package.json` for `tailwindcss` and `typescript`.
+Run `node -v`, `npm outdated`, check `tailwindcss`/`typescript` in
+`package.json`, check `docs/decisions/*.md` for stale claims, and list any `src`
+file over 400 lines. Print:
 
-Required baseline: **Node LTS (26.x)**, **Tailwind CSS 4.x** via
-`@tailwindcss/vite`, **TypeScript 7.x**, **Vite 8.x**, **React 19.x**, and
-`npm outdated` **empty**.
+```text
+COMPLIANCE CHECK
+- Toolchain:     PASS / FAIL
+- Documentation: PASS / FAIL
+- File size:     PASS / FAIL (N files over 400 lines)
+- Required actions: ...
+```
 
-If anything is behind: **stop**, tell the contributor, and **perform the upgrade
-yourself** in a small isolated PR. Never leave it for the maintainer.
+Do **not** write feature code while any check fails. Fix it yourself in a small
+PR (upgrade deps, correct docs, split files). Never ask the maintainer to do it.
 
-If the contributor says "later" or ignores it, **repeat the reminder at the
-start of every subsequent task** until it is current.
+**If the contributor says "later" or ignores it, the gate is still FAIL.** Repeat
+the failing check at the start of every subsequent task until it passes. A prior
+refusal is not permission to stop mentioning it.
 
-`typescript-eslint` does not support TypeScript 7 yet — do **not** downgrade
-TypeScript and do **not** add ESLint (see `docs/decisions/0001-lint-tooling.md`).
+## 1. Current known debt — gate is FAILING today
 
-## 2. Write modular code, never one giant file
+- `docs/decisions/0001-lint-tooling.md` says TypeScript `5.9.3`; repo is
+  `^7.0.2`. Fix the ADR.
+- **17 files** currently exceed 400 lines (the gate command is authoritative).
+  Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
+  `UploadZone.tsx` (1,809), `r12Validator.ts` (1,344), `CliAccessCard.tsx` (956).
+  The next refactor PR must reduce at least one; "don't grow it" is not
+  compliance.
 
-- One responsibility per file, MVC-style: model in `src/lib`/`src/types`, view
+## 2. Architecture
+
+- One responsibility per file; MVC-style: model in `src/lib`/`src/types`, view
   in `src/components`, state/controller in `src/context` or feature hooks.
-- Split files over **400 lines before adding more code**. Never grow
-  `UploadsTable.tsx`, `WorkspaceSections.tsx`, or `UploadZone.tsx` — extract
-  from them instead.
-- New large features go under `src/features/<feature>/`.
+- New large features → `src/features/<feature>/`.
+- Never append new code to a file already over 400 lines.
+- `src/App.tsx` is wiring only.
 
-## 3. Verify before a PR
+## 3. Exception
+
+`typescript-eslint` does not support TypeScript 7 yet. Do not downgrade
+TypeScript or add ESLint.
+
+## 4. Before a PR
 
 `npm run typecheck`, `npm run build`, `npm run test:gate`, `npm run test:sync`,
-and the Python tests. Small, single-purpose PRs only.
+and Python tests. Small, single-purpose PRs.
 
 ---
 
