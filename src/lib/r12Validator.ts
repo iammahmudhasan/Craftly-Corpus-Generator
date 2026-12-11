@@ -57,12 +57,15 @@ export interface R12Summary {
   case_count: number;
   tasks: Record<string, number>;
   languages: Record<string, number>;
+  difficulties?: Record<string, number>;
   multiturn_10plus: number;
   tools_chain_count: number;
   tools_with_recovery: number;
   noise_cases: number;
   noise_late_correction: number;
   program_test_cases: number;
+  long_doc_cases?: number;
+  repo_agent_cases?: number;
 }
 
 export interface R12ValidationResult {
@@ -260,11 +263,60 @@ function validateStandardToolCall(
   if (name === 'doc.read' && (typeof a.exhibit_id !== 'string' || !a.exhibit_id.trim())) {
     return `Case ${cid}: doc.read requires string "exhibit_id"`;
   }
-  if (name === 'python.run' && typeof a.code !== 'string') {
-    return `Case ${cid}: python.run requires string "code"`;
+  if (name === 'python.run') {
+    if (typeof a.code !== 'string' || !a.code.trim()) {
+      return `Case ${cid}: python.run requires non-empty string "code"`;
+    }
+    if (/cwd\s*=\s*['"]programs\//.test(a.code)) {
+      return `Case ${cid}: python.run must not hardcode cwd="programs/..." (runs inside the case directory directly)`;
+    }
+    if (/\{cid\}/.test(a.code) && !/\bcid\s*=/.test(a.code)) {
+      return `Case ${cid}: python.run contains unexpanded "{cid}" placeholder without defining cid`;
+    }
   }
   if (name === 'calc' && (typeof a.expression !== 'string' || !a.expression.trim())) {
     return `Case ${cid}: calc requires string "expression"`;
+  }
+  return null;
+}
+
+const TOOL_FAIL_REGEX = /(error|failed|fail\b|exception|traceback|assertionerror|zerodivisionerror|exit[_\s=:]+[1-9]|"exit_code"\s*:\s*[1-9])/i;
+
+function isToolResultFailure(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (typeof rec.exit_code === 'number') return rec.exit_code !== 0;
+      if ('error' in rec && rec.error) return true;
+      if (rec.valid === false) return true;
+    }
+  } catch {
+    // plain text fallback
+  }
+  return TOOL_FAIL_REGEX.test(content);
+}
+
+function validateRepoEditDebugLoop(
+  cid: string,
+  task: string,
+  callEvents: Array<{ name: string; content: string }>
+): string | null {
+  if (task !== 'code.debug') return null;
+  const firstEditIdx = callEvents.findIndex((e) => e.name === 'file.edit');
+  if (firstEditIdx === -1) return null;
+  const lastEditIdx = callEvents.map((e) => e.name).lastIndexOf('file.edit');
+  const hadPreEditFailure = callEvents
+    .slice(0, firstEditIdx)
+    .some((e) => (e.name === 'shell.run' || e.name === 'python.run') && isToolResultFailure(e.content));
+  if (!hadPreEditFailure) {
+    return `Case ${cid}: code.debug with file.edit must first run shell.run/python.run showing the failing test/error before editing`;
+  }
+  const hadPostEditPass = callEvents
+    .slice(lastEditIdx + 1)
+    .some((e) => (e.name === 'shell.run' || e.name === 'python.run') && !isToolResultFailure(e.content) && e.content.trim().length > 0);
+  if (!hadPostEditPass) {
+    return `Case ${cid}: code.debug with file.edit must re-run shell.run/python.run after the final edit and confirm passing tests`;
   }
   return null;
 }
@@ -616,12 +668,15 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
   // Track metrics & compute case dedupe hashes
   const tasks: Record<string, number> = {};
   const languages: Record<string, number> = {};
+  const difficulties: Record<string, number> = {};
   let multiturn10Plus = 0;
   let toolsChainCount = 0;
   let toolsWithRecovery = 0;
   let noiseCases = 0;
   let noiseLateCorrection = 0;
   let programTestCases = 0;
+  let longDocCases = 0;
+  let repoAgentCases = 0;
   const caseRawHashes: string[] = [];
 
   for (const c of parsedCases) {
@@ -642,6 +697,8 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     if (typeof difficulty !== 'number' || !Number.isInteger(difficulty) || difficulty < 1 || difficulty > 5) {
       return fail(`Case ${cid}: difficulty must be an integer between 1 and 5`);
     }
+    const dKey = String(difficulty);
+    difficulties[dKey] = (difficulties[dKey] ?? 0) + 1;
 
     if (c.variant_of !== null && c.variant_of !== undefined) {
       if (typeof c.variant_of !== 'string' || !SAFE_ID_REGEX.test(c.variant_of.trim()) || c.variant_of.trim() === cid) {
@@ -656,8 +713,10 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     const proseSegments: string[] = [];
     let hasToolCall = false;
     let hasToolFailureMsg = false;
+    let hasRepoAgentTool = false;
     const toolCallsById = new Map<string, { name: string; arguments: Record<string, unknown> }>();
     const toolResults: Array<{ id: string; content: string }> = [];
+    const orderedCallEvents: Array<{ name: string; content: string }> = [];
     let lastAssistantText = '';
 
     for (let mi = 0; mi < c.messages.length; mi++) {
@@ -695,6 +754,9 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
           const toolErr = validateStandardToolCall(cid, tc.name, tc.arguments, declaredTools);
           if (toolErr) return fail(toolErr);
           toolCallsById.set(tc.id, { name: tc.name, arguments: tc.arguments as Record<string, unknown> });
+          if (tc.name === 'repo.search' || tc.name === 'file.read' || tc.name === 'file.edit' || tc.name === 'shell.run') {
+            hasRepoAgentTool = true;
+          }
           hasToolCall = true;
         }
       }
@@ -704,9 +766,17 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
         }
         if (typeof m.content === 'string') {
           toolResults.push({ id: m.tool_call_id.trim(), content: m.content });
+          const matchedTc = toolCallsById.get(m.tool_call_id.trim());
+          if (matchedTc) {
+            orderedCallEvents.push({ name: matchedTc.name, content: m.content });
+          }
         }
       }
     }
+
+    if (hasRepoAgentTool) repoAgentCases += 1;
+    const repoLoopErr = validateRepoEditDebugLoop(cid, task, orderedCallEvents);
+    if (repoLoopErr) return fail(repoLoopErr);
 
     const convTurns = c.messages.filter(
       (m) => (m as Record<string, unknown>).role === 'user' || (m as Record<string, unknown>).role === 'assistant'
@@ -734,6 +804,7 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
     const exhibitTexts = new Map<string, string>();
     const exhibitUrls = new Map<string, string>();
     const exhibitHashes: string[] = [];
+    let hasLongDocExhibit = false;
 
     for (const exRaw of c.exhibits) {
       if (!exRaw || typeof exRaw !== 'object') {
@@ -806,7 +877,11 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
           return fail(`Case ${cid}: exhibit "${exId}" (${ext}) requires a companion UTF-8 .txt file`);
         }
         try {
-          exhibitTexts.set(exId, new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!));
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
+          exhibitTexts.set(exId, decoded);
+          if (decoded.length >= 15000 || (decoded.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
+            hasLongDocExhibit = true;
+          }
         } catch {
           return fail(`Case ${cid}: companion file "${chosenTxt}" is not valid UTF-8`);
         }
@@ -814,11 +889,16 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
         try {
           const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
           exhibitTexts.set(exId, txt);
+          if (txt.length >= 15000 || (txt.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
+            hasLongDocExhibit = true;
+          }
         } catch {
           exhibitTexts.set(exId, '');
         }
       }
     }
+
+    if (hasLongDocExhibit) longDocCases += 1;
 
     // Verify non-error tool outputs match declared exhibits
     for (const { id: tcId, content: tContent } of toolResults) {
@@ -1097,12 +1177,15 @@ export async function validateR12ArchiveBytes(raw: Uint8Array): Promise<R12Valid
       case_count: caseLines.length,
       tasks,
       languages,
+      difficulties,
       multiturn_10plus: multiturn10Plus,
       tools_chain_count: toolsChainCount,
       tools_with_recovery: toolsWithRecovery,
       noise_cases: noiseCases,
       noise_late_correction: noiseLateCorrection,
       program_test_cases: programTestCases,
+      long_doc_cases: longDocCases,
+      repo_agent_cases: repoAgentCases,
     },
   };
 }

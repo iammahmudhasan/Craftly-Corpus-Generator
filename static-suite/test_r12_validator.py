@@ -311,6 +311,74 @@ class R12ValidatorTests(unittest.TestCase):
             self.assertFalse(dir_res["ok"])
             self.assertEqual(dir_res["failed_count"], 1)
 
+        # 8. Reject broken python.run template leaks and blind file.edit without failing test first
+        cases_leaked_cid = json.loads(json.dumps(cases10))
+        cases_leaked_cid[0]["messages"] = [
+            {"role": "user", "content": "Run calc check"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "p1", "name": "python.run", "arguments": {"code": "print(open(f'programs/{cid}/x.py').read())"}}]},
+            {"role": "tool", "tool_call_id": "p1", "content": '{"stdout": "42", "stderr": "", "exit_code": 0}'},
+            {"role": "assistant", "content": "Answer is 42 [e1]."},
+        ]
+        res_cid = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_leaked_cid, exhibits=ex10))
+        self.assertFalse(res_cid["ok"])
+        self.assertIn("{cid}", res_cid["defects"][0])
+
+        cases_blind_edit = json.loads(json.dumps(cases10))
+        cid_dbg = "b001-0001"
+        cases_blind_edit[0] = {
+            "case_id": cid_dbg,
+            "variant_of": None,
+            "task": "code.debug",
+            "language": "en",
+            "difficulty": 4,
+            "messages": [
+                {"role": "user", "content": "Fix off-by-one"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "f1", "name": "file.read", "arguments": {"path": "mod.py"}}]},
+                {"role": "tool", "tool_call_id": "f1", "content": "return x - 1"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "e1", "name": "file.edit", "arguments": {"path": "mod.py", "target": "x - 1", "replacement": "x"}}]},
+                {"role": "tool", "tool_call_id": "e1", "content": "OK"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "s2", "name": "shell.run", "arguments": {"command": "python3 -m unittest"}}]},
+                {"role": "tool", "tool_call_id": "s2", "content": "OK (exit_code=0)"},
+                {"role": "assistant", "content": "Fixed [e1]."},
+            ],
+            "exhibits": [{"exhibit_id": "e1", "kind": "log", "path": f"exhibits/{cid_dbg}/e1.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "answer": "Fixed",
+            "check": {"type": "program_tests"},
+            "citations": [{"claim": "March stipends", "exhibit_id": "e1", "quote": "Stipend register, March 2026"}],
+            "noise": [],
+        }
+        prog_dbg = {
+            f"programs/{cid_dbg}/mod.py": b"def fn(x):\n    return x\n",
+            f"programs/{cid_dbg}/test_mod.py": b"import unittest\nfrom mod import fn\nclass T(unittest.TestCase):\n    def test_fn(self):\n        self.assertEqual(fn(5), 5)\nif __name__ == '__main__':\n    unittest.main()\n",
+        }
+        manifest_extra = {"custom_tools": {"file.read": {}, "file.edit": {}, "shell.run": {}}}
+        files_map = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        sha_m = {k: hashlib.sha256(v).hexdigest() for k, v in files_map.items()}
+        man_bytes = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m}).encode("utf-8")
+        zb = io.BytesIO()
+        with zipfile.ZipFile(zb, "w") as zf:
+            zf.writestr("manifest.json", man_bytes)
+            for k, v in files_map.items():
+                zf.writestr(k, v)
+        res_blind = r12.validate_r12_zip_bytes(zb.getvalue())
+        self.assertFalse(res_blind["ok"])
+        self.assertIn("before editing", res_blind["defects"][0])
+
+        # Add pre-edit shell.run FAIL and verify it passes cleanly + counts repo_agent_cases
+        cases_blind_edit[0]["messages"].insert(3, {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "shell.run", "arguments": {"command": "python3 -m unittest"}}]})
+        cases_blind_edit[0]["messages"].insert(4, {"role": "tool", "tool_call_id": "s1", "content": "FAIL: AssertionError: 4 != 5 (exit_code=1)"})
+        files_map2 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        sha_m2 = {k: hashlib.sha256(v).hexdigest() for k, v in files_map2.items()}
+        man_bytes2 = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg2", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m2}).encode("utf-8")
+        zb2 = io.BytesIO()
+        with zipfile.ZipFile(zb2, "w") as zf:
+            zf.writestr("manifest.json", man_bytes2)
+            for k, v in files_map2.items():
+                zf.writestr(k, v)
+        res_good_dbg = r12.validate_r12_zip_bytes(zb2.getvalue())
+        self.assertTrue(res_good_dbg["ok"], res_good_dbg["defects"])
+        self.assertEqual(res_good_dbg["summary"]["repo_agent_cases"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

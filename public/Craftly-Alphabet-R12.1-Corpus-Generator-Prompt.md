@@ -64,62 +64,75 @@ Existing baseline archives are already heavy on general office/audit/combinatori
 
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
-Do **NOT** repeat default tropes (e.g., library hours, stipend registers, Fibonacci puzzles, weather widgets) across cases. Every **`corpus.zip`** MUST span at least **6 distinct domains** chosen across Science, Engineering, Formal Computing/Optimization, Applied Economics/Law, and Bangla real-world contexts:
+Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity trial .xlsx`, or `bridge inspection .docx` back-to-back!). Rotate broadly across the 25+ domains returned by `choose_r12_focus()` and **ALWAYS build cases in the randomized `shuffled_case_plan` order** returned by `choose_r12_focus()` (never emit `0001..0004 multiturn ... 0019..0020 output.structured` in the same fixed sequence!):
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
-| **Scientific Research & Lab Science** | Experimental lab logs, titration/spectrometry calibration conflicts, reproducibility checks, ecological/climate time series, physics unit & measurement uncertainty |
-| **Civil, Electrical & Mechanical Engineering** | Structural load tables, RC beam/truss design specs, solar microgrid sizing, power-factor/circuit fault logs, CAD/BOM revision diffs, thermodynamics calculations |
-| **Software Systems, Cloud & Security** | Kubernetes/API outage traces, SQL migration rollbacks, incident postmortems, prompt-injection traps inside saved HTML/API payloads |
-| **Optimization, Combinatorics & Math** | Nurse/vehicle routing, knapsack/bin packing, covering designs, graph puzzles (`discovery.search` with exact `checker.py` + failed attempts & score improvements) |
-| **Biomedical, Clinical & Public Health** | Anonymized clinic dosage protocols, outbreak surveillance CSVs, diagnostic cutoff revisions, adverse-event logs (strictly `.example` / synthetic — never real PHI) |
-| **Agriculture, Hydrology & Supply Chain** | Soil-salinity & crop-yield trials (Bangla/mixed), cold-storage spoilage chains, port/customs tariff reconciliation, multi-warehouse routing |
-| **Finance, Audit & Regulatory Policy** | Tax/audit ledger cross-checks, municipal procurement rules, conflicting circulars (newer official circular overrides older guidance) |
+| **Software Systems, Compilers & Cloud** | AST/parser fixes, async deadlock / token-bucket / rate-limit races, SQL FK migration rollbacks, TLS cert rotation logs, Linux/systemd troubleshooting |
+| **Scientific Research & Quantitative Lab** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, fluid viscosity / heat-transfer logs, ecology biodiversity transects |
+| **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/battery sizing, transformer thermal derating, substation fault-relay timing, HVAC chiller COP tables, pump station cavitation specs |
+| **Optimization, Combinatorics & Discovery** | Cold-chain routing, shift/operating-room scheduling, cutting-stock/bin packing, Steiner/graph covering (`discovery.search` with exact `checker.py` + improved attempts) |
+| **Biomedical, Pharma & Public Health** | Pharmacokinetic dosing bands, hospital cold-chain excursion logs, lab SOP Westgard QC rules, anonymized epidemiological weekly bulletins (synthetic `.example` only) |
+| **Long Documents (`50–150+` pages)** | When `choose_r12_focus()["batch_mode"] == "long_doc_50plus_pages"` (~1 in 5 batches), author **1–2 multi-chapter 50–150 page exhibits** (`[Page 1]`..`[Page N]`, varied tables/records/addenda — zero repeated template lines!) paired with `.pdf`/`.xlsx`/`.docx` + `.txt`, navigated via targeted `doc.read(pages="42-46")` |
+| **Finance, Maritime Customs & Legal** | Insurance reinsurance treaty retention, HS-code bonded warehouse tariffs, municipal tender evaluation circulars, conflicting regulatory notices |
 
 **Mandatory Step Before Drafting Any Cases — Run This Session Picker in Python:**
-Run `choose_r12_focus()` once at the start of every session to lock a unique `batch_id`, unique `case_prefix`, and randomized domains + reasoning twists so no two ZIPs look alike:
+Run `choose_r12_focus()` once at the start of every session to lock a unique `batch_id`, `batch_mode`, randomized domain pool, and **pre-shuffled 20-case slot plan** (`shuffled_case_plan`):
 
 ```python
 def choose_r12_focus():
     import datetime, random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    # Guarantee every batch includes strong Engineering/Debugging + Scientific coverage
+    batch_mode = "long_doc_50plus_pages" if rng.random() < 0.20 else "standard_20_case_mix"
     core_eng = rng.sample([
-        "software_systems: multi_file_bug_traceback_and_failing_test_recovery",
-        "software_systems: distributed_incident_trace_and_sql_recovery",
-        "engineering: structural_civil_load_or_hydrology_spec",
-        "engineering: electrical_power_grid_or_mechanical_thermal_calc",
+        "software_systems: multi_file_parser_or_compiler_ast_bug",
+        "software_systems: async_queue_concurrency_or_rate_limiter_fix",
+        "software_systems: sql_fk_migration_rollback_and_deadlock_trace",
+        "engineering: substation_relay_coordination_or_transformer_thermal_spec",
+        "engineering: microgrid_battery_mppt_or_hvac_chiller_thermodynamics",
+        "engineering: fluid_pipe_headloss_or_structural_truss_buckling",
     ], 2)
     core_sci = rng.sample([
-        "scientific_research: experimental_reproducibility_and_sensor_logs",
-        "scientific_research: chemistry_assay_or_ecology_field_data",
-        "biomedical_health: protocol_revisions_and_surveillance_tables",
+        "scientific_research: hplc_spectroscopy_drift_and_qc_calibration",
+        "scientific_research: pcr_assay_cutoff_or_ecology_transect_log",
+        "biomedical_health: pharmacokinetic_dosing_or_westgard_sop_audit",
     ], 1)
     other = rng.sample([
-        "optimization_cs: routing_packing_or_graph_discovery_with_checker",
-        "agriculture_climate: bangladesh_crop_irrigation_or_salinity_trials",
-        "finance_customs: multi_revision_audit_and_tariff_reconciliation",
-        "law_governance: conflicting_circulars_and_policy_abstain_traps",
+        "optimization_cs: cold_chain_routing_or_shift_scheduling_discovery",
+        "climate_hydrology: reservoir_gate_discharge_or_groundwater_piezometer",
+        "finance_customs: reinsurance_treaty_or_bonded_warehouse_tariff",
+        "law_governance: conflicting_procurement_circulars_and_abstain_traps",
+        "logistics_rail: freight_wagon_allocation_or_port_berth_scheduling",
     ], 3)
     domains = core_eng + core_sci + other
     rng.shuffle(domains)
-    twists = rng.sample([
-        "tool_failure_timeout_and_retry",
-        "failing_python_run_traceback_to_green_unittest",
-        "late_correction_note_in_noise",
-        "missing_datum_requiring_honest_abstain",
-        "prompt_injection_inside_exhibit",
-        "multi_turn_user_scope_reversal_10plus_turns",
-        "conflicting_outdated_vs_official_source",
-        "binary_table_or_document_cross_verification",
-    ], 4)
+
+    # Shuffled 20-case blueprint: NEVER keep tasks in identical 0001..0020 order!
+    tasks = (
+        ["conversation.multiturn"] * 4
+        + ["tools.chain"] * 4
+        + ["research.web", "discovery.search", "safety.injection", "abstain"]
+        + ["code.debug", "code.write", "reasoning.math"]
+        + ["documents.read", "documents.read", "documents.create"]
+        + ["output.structured"] * 2
+    )
+    diffs = [1]*2 + [2]*5 + [3]*7 + [4]*4 + [5]*2
+    langs = ["bn"] * 10 + ["en"] * 9 + rng.sample(["bn", "en", "mixed"], 1)
+    rng.shuffle(tasks)
+    rng.shuffle(diffs)
+    rng.shuffle(langs)
+    shuffled_case_plan = [
+        {"slot": i + 1, "task": tasks[i], "difficulty": diffs[i], "language": langs[i]}
+        for i in range(20)
+    ]
     return {
         "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
         "case_prefix": f"r{tag[:5]}",
+        "batch_mode": batch_mode,
         "assigned_domains": domains,
-        "required_twists": twists,
-        "target_difficulty_counts_for_20": {1: 2, 2: 5, 3: 7, 4: 4, 5: 2},
+        "shuffled_case_plan": shuffled_case_plan,
+        "overused_tropes_banned": ["coastal_salinity_xlsx", "bridge_culvert_inspection_docx", "library_hours", "stipend_register"],
     }
 ```
 
@@ -207,7 +220,10 @@ Each line is one JSON object with these required fields:
    - `python.run` `{"code": "..."}` → returns real `stdout`, `stderr`, exit code
    - `calc` `{"expression": "..."}` → returns exact numeric value
    Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim**.  
-   **Claude / Codex-Style Repo & Shell Agentic Loop (Recommended for ~15–25% of `code.debug` / `tools.chain` cases):** To build real-time repo/CLI agency, declare `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` and author full stateful episodes: **search → targeted read → failing test/command (`exit_code != 0` / traceback) → inspect stderr → minimal patch → green re-run (`exit_code == 0`)**, while storing the failure log in `exhibits/<case_id>/` and the final working module + `test_*.py` in `programs/<case_id>/`.
+   **Claude / Codex-Style Repo & Shell Agentic Loop (Mandatory Verification Order for `file.edit`):** When declaring `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` for `code.debug`:
+   - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!).
+   - In `Difficulty 4–5` cases, prefer **2+ source files or a 2-step edit-test-fix cycle** (`shell.run FAIL → file.edit #1 → shell.run edge-case FAIL → file.edit #2 → shell.run exit_code=0`).
+   - **Never** leak build-script variables like `{cid}` or hardcode `cwd='programs/...'` inside `python.run`: always run `python.run` directly inside the unpacked case directory via `run_python_sandbox()` below and record genuine untruncated stdout/stderr/exit_code!
 
 2. **Citations Inside Answers (`[exhibit_id]`):** Put `[exhibit_id]` right after factual claims in the final assistant turn (e.g., `"The fee rose to 5,650 taka [e2]."`). Every `[exhibit_id]` cited must also have a verbatim entry in `citations[]`. For `check.type = "citations"`, set `"required": ["w1"]` and `"contains": ["..."]` as needed. For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
 
@@ -268,7 +284,23 @@ Before uploading any `.zip` to Craftly Corpus Generator:
 
 1. Generate a **fresh unique `batch_id`** inside `manifest.json` (`secrets.token_hex(4)`) and matching `case_id` prefixes — never reuse `"b20261211-bn-mix-001"` — while keeping the output filename **`corpus.zip`**.
 2. Verify **batch composition & quality gates**: confirm `language == "bn"` is `≥ 40%`, `difficulty` (`1–5`) is balanced (avoid `> 40%` in a single difficulty), zero placeholder exhibits (`< 80` bytes toy stubs or repeated template lines), and **every `citations[].quote` appears verbatim inside its cited exhibit**.
-3. Run **every** Python 3 stdlib program and `test_*.py` under `programs/<case_id>/` locally first and verify any `python.run` tool transcript in `cases.jsonl` matches actual captured `stdout`/`stderr`/exit code 100%.
+3. Run **every** Python 3 stdlib program, `test_*.py`, AND **every individual `python.run` snippet** inside the unpacked `programs/<case_id>/` directory locally using the exact helper below — never hand-write `python.run` outputs, never truncate `unittest` output with `"..."`, and never reference `cid` or `cwd="programs/..."`:
+```python
+def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex_files: dict[str, bytes]) -> str:
+    import json, pathlib, subprocess, sys, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for rel, data in prog_files.items():
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        for rel, data in ex_files.items():
+            dest = root / "exhibits" / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        p = subprocess.run([sys.executable, "-c", code], cwd=str(root), capture_output=True, text=True, timeout=10)
+        return json.dumps({"stdout": p.stdout, "stderr": p.stderr, "exit_code": p.returncode})
+```
 4. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`), ensuring consistent Bangla (`০–৯`) vs ASCII numerals inside each case. For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
 5. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
 6. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):

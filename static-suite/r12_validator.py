@@ -197,10 +197,154 @@ def _validate_standard_tool_call(cid: str, name: str, args: object, declared_too
         raise R12ValidationError(f"Case {cid}: web.fetch requires string 'url'")
     elif name == "doc.read" and (not isinstance(args.get("exhibit_id"), str) or not args["exhibit_id"].strip()):
         raise R12ValidationError(f"Case {cid}: doc.read requires string 'exhibit_id'")
-    elif name == "python.run" and not isinstance(args.get("code"), str):
-        raise R12ValidationError(f"Case {cid}: python.run requires string 'code'")
+    elif name == "python.run":
+        code = args.get("code")
+        if not isinstance(code, str) or not code.strip():
+            raise R12ValidationError(f"Case {cid}: python.run requires non-empty string 'code'")
+        if re.search(r"cwd\s*=\s*['\"]programs/", code):
+            raise R12ValidationError(
+                f"Case {cid}: python.run must not hardcode cwd='programs/...' (runs inside the case directory directly)"
+            )
+        if re.search(r"\{cid\}", code) and not re.search(r"\bcid\s*=", code):
+            raise R12ValidationError(
+                f"Case {cid}: python.run contains unexpanded '{{cid}}' placeholder without defining cid"
+            )
     elif name == "calc" and (not isinstance(args.get("expression"), str) or not args["expression"].strip()):
         raise R12ValidationError(f"Case {cid}: calc requires string 'expression'")
+
+
+_TOOL_FAIL_RE = re.compile(
+    r"(error|failed|\bfail\b|exception|traceback|assertionerror|zerodivisionerror|exit[_\s=:]+[1-9]|\"exit_code\"\s*:\s*[1-9])",
+    re.IGNORECASE,
+)
+
+
+def _is_tool_result_failure(content: str) -> bool:
+    try:
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("exit_code"), int) and not isinstance(parsed.get("exit_code"), bool):
+                return parsed["exit_code"] != 0
+            if parsed.get("error"):
+                return True
+            if parsed.get("valid") is False:
+                return True
+    except Exception:
+        pass
+    return bool(_TOOL_FAIL_RE.search(content))
+
+
+def _check_repo_edit_debug_loop(cid: str, task: str, ordered_events: list[tuple[str, str]]) -> None:
+    if task != "code.debug":
+        return
+    edit_indices = [i for i, (name, _) in enumerate(ordered_events) if name == "file.edit"]
+    if not edit_indices:
+        return
+    first_edit = edit_indices[0]
+    last_edit = edit_indices[-1]
+    if not any(
+        name in ("shell.run", "python.run") and _is_tool_result_failure(content)
+        for name, content in ordered_events[:first_edit]
+    ):
+        raise R12ValidationError(
+            f"Case {cid}: code.debug with file.edit must first run shell.run/python.run showing the failing test/error before editing"
+        )
+    if not any(
+        name in ("shell.run", "python.run") and not _is_tool_result_failure(content) and content.strip()
+        for name, content in ordered_events[last_edit + 1 :]
+    ):
+        raise R12ValidationError(
+            f"Case {cid}: code.debug with file.edit must re-run shell.run/python.run after the final edit and confirm passing tests"
+        )
+
+
+def _norm_unittest_timing(text: str) -> str:
+    return re.sub(r"(Ran \d+ tests? in )\d+(?:\.\d+)?s", r"\1Ts", text.strip())
+
+
+def _verify_python_run_calls(
+    cid: str,
+    task: str,
+    ordered_call_pairs: list[tuple[dict, str]],
+    members: dict[str, bytes],
+    *,
+    timeout_sec: int = 5,
+) -> None:
+    py_calls = [(tc, res) for tc, res in ordered_call_pairs if tc.get("name") == "python.run"]
+    if not py_calls:
+        return
+    has_file_edit = any(tc.get("name") == "file.edit" for tc, _ in ordered_call_pairs)
+    prog_prefix = f"programs/{cid}/"
+    prog_files = {k[len(prog_prefix) :]: v for k, v in members.items() if k.startswith(prog_prefix)}
+    ex_prefix = f"exhibits/{cid}/"
+    ex_files = {k[len(ex_prefix) :]: v for k, v in members.items() if k.startswith(ex_prefix)}
+
+    with tempfile.TemporaryDirectory(prefix=f"r12_pyrun_{cid}_") as tmp:
+        root = Path(tmp)
+        for rel, data in prog_files.items():
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        if ex_files:
+            ex_dir = root / "exhibits"
+            for rel, data in ex_files.items():
+                dest = ex_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        for idx, (tc, rec) in enumerate(py_calls):
+            try:
+                parsed_err = json.loads(rec)
+                if isinstance(parsed_err, dict) and "error" in parsed_err and "exit_code" not in parsed_err:
+                    continue
+            except Exception:
+                pass
+            code = str((tc.get("arguments") or {}).get("code") or "")
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            real_combined = _norm_unittest_timing((proc.stdout or "") + "\n" + (proc.stderr or ""))
+            rec_obj = None
+            try:
+                cand = json.loads(rec)
+                if isinstance(cand, dict):
+                    rec_obj = cand
+            except Exception:
+                rec_obj = None
+
+            if proc.returncode != 0 and ("NameError" in proc.stderr or "SyntaxError" in proc.stderr):
+                if not _is_tool_result_failure(rec):
+                    raise R12ValidationError(
+                        f"Case {cid}: python.run[{idx}] code crashes ({proc.stderr.splitlines()[-1][:120]}) while recorded output claims success"
+                    )
+                if "NameError" not in rec and "SyntaxError" not in rec:
+                    raise R12ValidationError(
+                        f"Case {cid}: python.run[{idx}] recorded error does not match actual execution ({proc.stderr.splitlines()[-1][:120]})"
+                    )
+
+            claims_pass = not _is_tool_result_failure(rec)
+            is_pre_edit_debug = task == "code.debug" and not claims_pass and (prog_files or has_file_edit)
+            if claims_pass and proc.returncode != 0:
+                raise R12ValidationError(
+                    f"Case {cid}: python.run[{idx}] exited {proc.returncode} ({(proc.stderr or proc.stdout).strip()[:120]}) but recorded output claims success"
+                )
+            if not is_pre_edit_debug and isinstance(rec_obj, dict) and "exit_code" in rec_obj:
+                if rec_obj["exit_code"] != proc.returncode:
+                    raise R12ValidationError(
+                        f"Case {cid}: python.run[{idx}] exit_code {rec_obj['exit_code']} != actual {proc.returncode}"
+                    )
+                rec_stdout = _norm_unittest_timing(str(rec_obj.get("stdout") or ""))
+                if rec_stdout and not rec_stdout.startswith("...") and proc.returncode == 0 and proc.stdout.strip():
+                    if rec_stdout not in real_combined and _norm_unittest_timing(proc.stdout) not in rec_stdout:
+                        raise R12ValidationError(
+                            f"Case {cid}: python.run[{idx}] stdout does not match real execution output"
+                        )
 
 
 def _strip_json_objects(text: str) -> str:
@@ -551,12 +695,15 @@ def validate_r12_zip_bytes(
 
         tasks: dict[str, int] = {}
         languages: dict[str, int] = {}
+        difficulties: dict[str, int] = {}
         multiturn_10plus = 0
         tools_chain_count = 0
         tools_with_recovery = 0
         noise_cases = 0
         noise_late_correction = 0
         program_test_cases = 0
+        long_doc_cases = 0
+        repo_agent_cases = 0
         case_hashes: list[str] = []
 
         for c in parsed_cases:
@@ -574,6 +721,7 @@ def validate_r12_zip_bytes(
             difficulty = c.get("difficulty")
             if type(difficulty) is not int or not (1 <= difficulty <= 5):
                 raise R12ValidationError(f"Case {cid}: difficulty must be int 1-5")
+            difficulties[str(difficulty)] = difficulties.get(str(difficulty), 0) + 1
 
             v_of = c.get("variant_of")
             if v_of is not None:
@@ -587,8 +735,11 @@ def validate_r12_zip_bytes(
             prose_segments: list[str] = []
             has_tool_call = False
             has_tool_failure = False
+            has_repo_agent_tool = False
             tool_calls_by_id: dict[str, dict] = {}
             tool_results_list: list[tuple[str, str]] = []
+            ordered_events: list[tuple[str, str]] = []
+            ordered_call_pairs: list[tuple[dict, str]] = []
             last_assistant_text = ""
 
             for mi, m in enumerate(messages):
@@ -616,6 +767,8 @@ def validate_r12_zip_bytes(
                             raise R12ValidationError(f"Case {cid}: invalid tool_call entry in message {mi}")
                         _validate_standard_tool_call(cid, tc["name"], tc.get("arguments"), declared_tools)
                         tool_calls_by_id[tc["id"]] = tc
+                        if tc["name"] in ("repo.search", "file.read", "file.edit", "shell.run"):
+                            has_repo_agent_tool = True
                         has_tool_call = True
                 if m["role"] == "tool":
                     tc_id = m.get("tool_call_id")
@@ -623,6 +776,16 @@ def validate_r12_zip_bytes(
                         raise R12ValidationError(f"Case {cid}: tool message {mi} missing tool_call_id")
                     if isinstance(content, str):
                         tool_results_list.append((tc_id.strip(), content))
+                        matched_tc = tool_calls_by_id.get(tc_id.strip())
+                        if matched_tc is not None:
+                            ordered_events.append((str(matched_tc.get("name") or ""), content))
+                            ordered_call_pairs.append((matched_tc, content))
+
+            if has_repo_agent_tool:
+                repo_agent_cases += 1
+            _check_repo_edit_debug_loop(cid, task, ordered_events)
+            if run_programs:
+                _verify_python_run_calls(cid, task, ordered_call_pairs, members, timeout_sec=min(5, program_timeout_sec))
 
             conv_turns = sum(1 for m in messages if m.get("role") in ("user", "assistant"))
             if task == "conversation.multiturn" and conv_turns >= 10:
@@ -642,6 +805,7 @@ def validate_r12_zip_bytes(
             exhibit_texts: dict[str, str] = {}
             exhibit_urls: dict[str, str] = {}
             exhibit_hashes: list[str] = []
+            has_long_doc = False
 
             for ex in exhibits:
                 if not isinstance(ex, dict):
@@ -688,12 +852,20 @@ def validate_r12_zip_bytes(
                     chosen_txt = next((p for p in (txt_candidate, stem_txt, append_txt) if p and p in members and p.startswith(f"exhibits/{cid}/")), None)
                     if not chosen_txt:
                         raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' ({ext}) requires a companion UTF-8 .txt file")
-                    exhibit_texts[ex_id] = members[chosen_txt].decode("utf-8", errors="strict")
+                    txt_dec = members[chosen_txt].decode("utf-8", errors="strict")
+                    exhibit_texts[ex_id] = txt_dec
+                    if len(txt_dec) >= 15000 or len(re.findall(r"(?:\[Page\s+\d+\]|^===\s*Page\s+\d+)", txt_dec, re.I | re.M)) >= 40:
+                        has_long_doc = True
                 else:
                     try:
-                        exhibit_texts[ex_id] = ex_bytes.decode("utf-8", errors="strict")
+                        txt_dec = ex_bytes.decode("utf-8", errors="strict")
+                        exhibit_texts[ex_id] = txt_dec
+                        if len(txt_dec) >= 15000 or len(re.findall(r"(?:\[Page\s+\d+\]|^===\s*Page\s+\d+)", txt_dec, re.I | re.M)) >= 40:
+                            has_long_doc = True
                     except UnicodeDecodeError:
                         exhibit_texts[ex_id] = ""
+            if has_long_doc:
+                long_doc_cases += 1
 
             # Verify non-error tool outputs match declared exhibits
             for tc_id, t_content in tool_results_list:
@@ -883,12 +1055,15 @@ def validate_r12_zip_bytes(
                 "case_count": len(parsed_cases),
                 "tasks": tasks,
                 "languages": languages,
+                "difficulties": difficulties,
                 "multiturn_10plus": multiturn_10plus,
                 "tools_chain_count": tools_chain_count,
                 "tools_with_recovery": tools_with_recovery,
                 "noise_cases": noise_cases,
                 "noise_late_correction": noise_late_correction,
                 "program_test_cases": program_test_cases,
+                "long_doc_cases": long_doc_cases,
+                "repo_agent_cases": repo_agent_cases,
             },
         }
     except R12ValidationError as exc:
@@ -940,6 +1115,8 @@ def _aggregate_mix(passing: list[dict]) -> dict:
     tools_recovery = 0
     noise_cases = 0
     noise_late = 0
+    long_doc_cases = 0
+    repo_agent_cases = 0
     for r in passing:
         s = r.get("summary") or {}
         total_cases += int(s.get("case_count", 0))
@@ -952,6 +1129,8 @@ def _aggregate_mix(passing: list[dict]) -> dict:
         tools_recovery += int(s.get("tools_with_recovery", 0))
         noise_cases += int(s.get("noise_cases", 0))
         noise_late += int(s.get("noise_late_correction", 0))
+        long_doc_cases += int(s.get("long_doc_cases", 0))
+        repo_agent_cases += int(s.get("repo_agent_cases", 0))
 
     pct = lambda n: round((n / total_cases) * 100, 1) if total_cases else 0.0
     bn_cases = languages.get("bn", 0) + languages.get("mixed", 0)
@@ -973,6 +1152,8 @@ def _aggregate_mix(passing: list[dict]) -> dict:
         "tools_with_recovery": tools_recovery,
         "noise_cases": noise_cases,
         "noise_late_correction": noise_late,
+        "long_doc_cases": long_doc_cases,
+        "repo_agent_cases": repo_agent_cases,
     }
 
 
