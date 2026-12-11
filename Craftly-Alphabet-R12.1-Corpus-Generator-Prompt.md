@@ -167,7 +167,17 @@ corpus.zip
 ```
 
 - Record **every** file in the ZIP (except `manifest.json`) in `sha256` with its exact lowercase 64-char SHA-256 hex digest.
-- Any custom tool name beyond the 5 standard tools must be declared in `manifest.json` under `custom_tools` (or `declared_tools` / `tools`) with its argument format before being called in `cases.jsonl`.
+- Any custom tool name beyond the 5 standard tools (such as Repo/Shell agentic tools) must be declared in `manifest.json` under `custom_tools` (or `declared_tools` / `tools`) with its argument format before being called in `cases.jsonl`, e.g.:
+
+```json
+  "custom_tools": {
+    "repo.search": {"query": "string", "path": "string?"},
+    "file.read": {"path": "string", "start_line": "int?", "end_line": "int?"},
+    "file.edit": {"path": "string", "target": "string", "replacement": "string"},
+    "shell.run": {"command": "string"}
+  }
+```
+
 - Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record AI editing tools consistently in `tools_used`. Every answer must be human-checked before upload.
 
 ---
@@ -190,13 +200,14 @@ Each line is one JSON object with these required fields:
 
 ### Critical Addendum Rules (Enforced by Validator & Upload Gate)
 
-1. **Standard Tools Only:** Use only:
+1. **Standard Tools (or Declared `custom_tools`):** Default to these 5 standard tools:
    - `web.search` `{"query": "..."}` → returns `[{"title", "url", "snippet"}]`
    - `web.fetch` `{"url": "..."}` → returns page text OR `{"error": "timeout|not_found|blocked"}`
    - `doc.read` `{"exhibit_id": "...", "pages": "3-5"}` → returns verbatim exhibit text OR `{"error": "..."}`
    - `python.run` `{"code": "..."}` → returns real `stdout`, `stderr`, exit code
    - `calc` `{"expression": "..."}` → returns exact numeric value
-   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim**.
+   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim**.  
+   **Claude / Codex-Style Repo & Shell Agentic Loop (Recommended for ~15–25% of `code.debug` / `tools.chain` cases):** To build real-time repo/CLI agency, declare `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` and author full stateful episodes: **search → targeted read → failing test/command (`exit_code != 0` / traceback) → inspect stderr → minimal patch → green re-run (`exit_code == 0`)**, while storing the failure log in `exhibits/<case_id>/` and the final working module + `test_*.py` in `programs/<case_id>/`.
 
 2. **Citations Inside Answers (`[exhibit_id]`):** Put `[exhibit_id]` right after factual claims in the final assistant turn (e.g., `"The fee rose to 5,650 taka [e2]."`). Every `[exhibit_id]` cited must also have a verbatim entry in `citations[]`. For `check.type = "citations"`, set `"required": ["w1"]` and `"contains": ["..."]` as needed. For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
 
@@ -238,6 +249,16 @@ Each line is one JSON object with these required fields:
 ```json
 {"case_id":"b001-0002","variant_of":null,"task":"research.web","language":"bn","difficulty":3,"messages":[{"role":"user","content":"নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"},{"role":"assistant","content":"","tool_calls":[{"id":"s1","name":"web.search","arguments":{"query":"নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]},{"role":"tool","tool_call_id":"s1","content":"[{\"title\":\"গ্রন্থাগারের সময়সূচি\",\"url\":\"https://library.nilganj.example/hours\",\"snippet\":\"শনিবার...\"},{\"title\":\"নীলগঞ্জ ভ্রমণ ব্লগ\",\"url\":\"https://blog.example/nilganj\",\"snippet\":\"গ্রন্থাগার...\"}]"},{"role":"assistant","content":"","tool_calls":[{"id":"f1","name":"web.fetch","arguments":{"url":"https://library.nilganj.example/hours"}}]},{"role":"tool","tool_call_id":"f1","content":"হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।"},{"role":"assistant","content":"","tool_calls":[{"id":"f2","name":"web.fetch","arguments":{"url":"https://blog.example/nilganj"}}]},{"role":"tool","tool_call_id":"f2","content":"২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},{"role":"assistant","content":"গ্রন্থাগারের নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি ব্লগে সকাল ৯টা লেখা আছে, তবে সেটি ২০২৩ সালের পুরনো তথ্য [w2]।"}],"exhibits":[{"exhibit_id":"w1","kind":"web_page","path":"exhibits/b001-0002/w1.txt","source_url":"https://library.nilganj.example/hours","retrieved_at":"2026-12-01","licence":"craftly-team","first_visible_turn":1,"invented":true},{"exhibit_id":"w2","kind":"web_page","path":"exhibits/b001-0002/w2.txt","source_url":"https://blog.example/nilganj","retrieved_at":"2026-12-01","licence":"craftly-team","first_visible_turn":1,"invented":true}],"answer":"সকাল ১০টা","check":{"type":"citations","required":["w1"],"contains":["১০টা"]},"citations":[{"claim":"শনিবার সকাল ১০টায় খোলে","exhibit_id":"w1","quote":"শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"},{"claim":"ব্লগে সকাল ৯টা, ২০২৩ সালের","exhibit_id":"w2","quote":"২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}],"noise":[]}
 ```
+
+### Example 3 — Claude / Codex-Style Repo & Shell Agentic Loop (`code.debug` + `custom_tools`)
+
+Declare `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools`, put the original failure log in `exhibits/b001-0003/pytest_failure.log`, and put the fixed module + passing Python 3 `unittest` file in `programs/b001-0003/`:
+
+```json
+{"case_id":"b001-0003","variant_of":null,"task":"code.debug","language":"en","difficulty":4,"messages":[{"role":"system","content":"You are a careful software engineering agent. Search and read files before editing, verify with tests after every fix, never invent unverified outputs, and cite logs as [exhibit_id]."},{"role":"user","content":"Fix invoice_total() in our billing module: empty item lists raise ZeroDivisionError and discounts larger than the subtotal produce negative totals."},{"role":"assistant","content":"","tool_calls":[{"id":"t1","name":"repo.search","arguments":{"query":"def invoice_total","path":"src/"}}]},{"role":"tool","tool_call_id":"t1","content":"src/billing.py:12: def invoice_total(items, discount_amount=0):"},{"role":"assistant","content":"","tool_calls":[{"id":"t2","name":"file.read","arguments":{"path":"src/billing.py","start_line":10,"end_line":20}}]},{"role":"tool","tool_call_id":"t2","content":"12: def invoice_total(items, discount_amount=0):\n13:     subtotal = sum(p * q for p, q in items)\n14:     ratio = discount_amount / subtotal\n15:     return subtotal - discount_amount"},{"role":"assistant","content":"","tool_calls":[{"id":"t3","name":"shell.run","arguments":{"command":"python3 -m unittest test_billing.py"}}]},{"role":"tool","tool_call_id":"t3","content":"EXIT 1: ZeroDivisionError: division by zero when items=[] (line 14); AssertionError: -20 != 0"},{"role":"assistant","content":"","tool_calls":[{"id":"t4","name":"file.edit","arguments":{"path":"src/billing.py","target":"    ratio = discount_amount / subtotal\n    return subtotal - discount_amount","replacement":"    if subtotal <= 0 or discount_amount <= 0:\n        return max(0, subtotal)\n    clamped = min(discount_amount, subtotal)\n    return subtotal - clamped"}}]},{"role":"tool","tool_call_id":"t4","content":"Applied edit to src/billing.py"},{"role":"assistant","content":"","tool_calls":[{"id":"t5","name":"shell.run","arguments":{"command":"python3 -m unittest test_billing.py"}}]},{"role":"tool","tool_call_id":"t5","content":"Ran 3 tests in 0.001s\n\nOK (exit_code=0)"},{"role":"assistant","content":"Fixed both edge cases in `src/billing.py`: avoided computing `discount_amount / subtotal` when the cart is empty (`ZeroDivisionError: division by zero when items=[]` [e1]) and clamped `discount_amount` to `subtotal` so totals stay non-negative. Verified via `python3 -m unittest test_billing.py` (Ran 3 tests, OK, exit_code=0)."}],"exhibits":[{"exhibit_id":"e1","kind":"log","path":"exhibits/b001-0003/pytest_failure.log","source_url":null,"retrieved_at":null,"licence":"craftly-team","first_visible_turn":1,"invented":true}],"answer":"Fixed ZeroDivisionError on empty items and clamped discount_amount <= subtotal in src/billing.py; 3/3 unit tests pass.","check":{"type":"program_tests"},"citations":[{"claim":"ZeroDivisionError occurred on empty cart","exhibit_id":"e1","quote":"ZeroDivisionError: division by zero when items=[]"}],"noise":[]}
+```
+
+Pair Example 3 with real runnable files in `programs/b001-0003/` (`billing.py` and `test_billing.py` using Python 3 stdlib `unittest`) so `r12_validator.py` verifies exit code `0`. Note that agentic cases can also include failed `file.edit` mismatches (`file.read` → retry edit) or `shell.run` regressions that take 2+ edit-and-test iterations before passing.
 
 ---
 
