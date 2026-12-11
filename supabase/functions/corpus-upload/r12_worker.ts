@@ -41,6 +41,8 @@ const CITATION_REQUIRED_TASKS = new Set(['research.web', 'documents.read']);
 const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
 const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
+const TECH_ALNUM_REGEX =
+  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|v)\s*\d+(?:\.\d+)*)\b/gi;
 const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -259,7 +261,8 @@ function assertConsistentDigits(proseSegments: string[], language: string, caseI
     .replace(FENCE_CODE_REGEX, ' ')
     .replace(URL_REGEX, ' ')
     .replace(ISO_DATE_REGEX, ' ')
-    .replace(EX_BRACKET_REGEX, ' ');
+    .replace(EX_BRACKET_REGEX, ' ')
+    .replace(TECH_ALNUM_REGEX, ' ');
   if (/[\u09E6-\u09EF]/.test(prose) && /[0-9]/.test(prose)) {
     throw new IntakeError(`Case ${caseId}: inconsistent numerals in prose (mixes Bangla and Western digits)`);
   }

@@ -45,6 +45,10 @@ CITATION_REQUIRED_TASKS = frozenset({"research.web", "documents.read"})
 DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
 BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
+TECH_ALNUM_RE = re.compile(
+    r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z]+|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|v)\s*\d+(?:\.\d+)*)\b",
+    re.IGNORECASE,
+)
 KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNORECASE)
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -205,6 +209,7 @@ def _check_consistent_digits(prose_segments: list[str], language: str, case_id: 
     prose = URL_RE.sub(" ", prose)
     prose = ISO_DATE_RE.sub(" ", prose)
     prose = EX_BRACKET_RE.sub(" ", prose)
+    prose = TECH_ALNUM_RE.sub(" ", prose)
     if BANGLA_DIGIT_RE.search(prose) and ASCII_DIGIT_RE.search(prose):
         raise R12ValidationError(f"Case {case_id}: inconsistent numerals in prose (mixes Bangla and Western digits)")
 

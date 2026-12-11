@@ -14,6 +14,7 @@ import {
   isValidZipFileMeta,
   MAX_UPLOAD_ZIP_BYTES,
   normalizeZipMimeType,
+  prepareBatchQueueSnapshots,
   snapshotZipFileToMemory,
   type IncomingHashCandidate,
 } from '../lib/uploadDedupe';
@@ -459,38 +460,17 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const userId = sessionCheck.session.user?.id || user.id;
       const accessToken = sessionCheck.session.access_token;
 
-      // Ensure all queued files are memory-backed and have resolved SHA-256 + inner content hashes
-      const resolvedHashes = new Map<string, string>();
-      const resolvedContentHashes = new Map<string, string>();
-      const resolvedCaseRawHashes = new Map<string, string[]>();
-      const resolvedV21BatchIds = new Map<string, string>();
-      const resolvedV21CaseIds = new Map<string, string[]>();
-      const memoryFiles = new Map<string, File>();
-
-      const prepLimit = createConcurrencyLimiter(16);
-      await Promise.all(
-        itemsToRun.map((item) =>
-          prepLimit(async () => {
-            if (item.file.size > MAX_FILE_SIZE_BYTES) return;
-            if (item.sha256 && (item.contentSha256 !== undefined || item.v21CaseRawHashes !== undefined)) {
-              resolvedHashes.set(item.id, item.sha256);
-              if (item.contentSha256) resolvedContentHashes.set(item.id, item.contentSha256);
-              if (item.v21BatchId) resolvedV21BatchIds.set(item.id, item.v21BatchId);
-              if (item.v21CaseIds?.length) resolvedV21CaseIds.set(item.id, item.v21CaseIds);
-              if (item.v21CaseRawHashes?.length) resolvedCaseRawHashes.set(item.id, item.v21CaseRawHashes);
-              memoryFiles.set(item.id, item.file);
-              return;
-            }
-            const snap = await snapshotZipFileToMemory(item.file);
-            memoryFiles.set(item.id, snap.file);
-            if (snap.sha256) resolvedHashes.set(item.id, snap.sha256);
-            if (snap.contentSha256) resolvedContentHashes.set(item.id, snap.contentSha256);
-            if (snap.v21BatchId) resolvedV21BatchIds.set(item.id, snap.v21BatchId);
-            if (snap.v21CaseIds.length) resolvedV21CaseIds.set(item.id, snap.v21CaseIds);
-            if (snap.v21CaseRawHashes.length) resolvedCaseRawHashes.set(item.id, snap.v21CaseRawHashes);
-          })
-        )
-      );
+      // Ensure all queued files are memory-backed, re-validated against r12.1-zip/1, and hashed
+      const {
+        resolvedHashes,
+        resolvedContentHashes,
+        resolvedCaseRawHashes,
+        resolvedV21BatchIds,
+        resolvedV21CaseIds,
+        resolvedDefects,
+        resolvedSummaries,
+        memoryFiles,
+      } = await prepareBatchQueueSnapshots(itemsToRun, MAX_FILE_SIZE_BYTES);
 
       if (cancelRequestedRef.current) {
         return;
@@ -506,8 +486,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         v21CaseIds: resolvedV21CaseIds.get(item.id) ?? item.v21CaseIds ?? [],
         v21CaseRawHashes: resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [],
       }));
-      const { dupMap: serverDuplicateReasons } = await checkServerDuplicatesForItems(enrichedItemsForCheck)
-        .finally(() => setIsCheckingDuplicates(false));
+      const validCandidatesForDupCheck = enrichedItemsForCheck.filter((it) => !resolvedDefects.has(it.id));
+      const { dupMap: serverDuplicateReasons } =
+        validCandidatesForDupCheck.length > 0
+          ? await checkServerDuplicatesForItems(validCandidatesForDupCheck).finally(() =>
+              setIsCheckingDuplicates(false)
+            )
+          : (setIsCheckingDuplicates(false), { dupMap: new Map<string, string>() });
 
       const existingHashes = new Set<string>();
       const existingContentHashes = new Set<string>();
@@ -516,6 +501,16 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       const uploadableItems: QueueItem[] = [];
 
       for (const item of itemsToRun) {
+        const defect = resolvedDefects.get(item.id);
+        if (defect) {
+          preflightPatches.set(item.id, {
+            status: 'failed',
+            reason: defect,
+            r12Summary: null,
+          });
+          continue;
+        }
+
         if (item.file.size > MAX_FILE_SIZE_BYTES) {
           preflightPatches.set(item.id, {
             status: 'rejected_size',
@@ -570,7 +565,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         if (fileSha256) existingHashes.add(fileSha256);
         if (fileContentSha256) existingContentHashes.add(fileContentSha256);
         for (const h of fileCaseRawHashes) existingCaseRawHashes.add(h);
-        uploadableItems.push(item);
+        uploadableItems.push({
+          ...item,
+          r12Summary: resolvedSummaries.get(item.id) ?? item.r12Summary ?? null,
+          formatVersion:
+            resolvedSummaries.get(item.id)?.format_version ?? item.formatVersion ?? null,
+        });
       }
       updateItemsBatch(preflightPatches);
 

@@ -6263,6 +6263,60 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(piiZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(piiZip, 5_242_880));
 
+    // Technical/scientific ASCII tokens (CO2, PM2.5, HTTP 404, 24V) in Bangla prose do not trigger false mixed-numeral error,
+    // while bare mixed Western & Bangla prose numerals (25 এবং ১০) still reject cleanly
+    assert.equal(
+      (
+        await r12ClientMod.validateR12ArchiveBytes(
+          buildR12Fixture({
+            w1Text: 'হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা। নোট: CO2 এবং PM2.5 মাত্রা ১০ পিপিএম (HTTP 200)।',
+          })
+        )
+      ).valid,
+      true
+    );
+    const mixedNumZip = buildR12Fixture({
+      cases: Array.from({ length: 10 }, (_, idx) => ({
+        case_id: `mix-c-${idx + 1}`,
+        variant_of: null,
+        task: 'code.write',
+        language: idx === 0 ? 'bn' : 'en',
+        difficulty: 2,
+        messages: [
+          { role: 'user', content: idx === 0 ? 'বাংলায় মোট 25টি এবং ১০টি বই আছে?' : 'Return 5.' },
+          { role: 'assistant', content: idx === 0 ? 'মোট ৩৫টি বই আছে।' : '5' },
+        ],
+        exhibits: [],
+        answer: idx === 0 ? '৩৫' : '5',
+        check: { type: 'number', value: idx === 0 ? 35 : 5 },
+        citations: [],
+      })),
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(mixedNumZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(mixedNumZip, 5_242_880));
+    assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
+
+    // Ensure Retry Failed cannot bypass validation when r12Summary is absent
+    const mockBadRetryFile = {
+      name: 'corpus.zip',
+      size: piiZip.length,
+      type: 'application/zip',
+      arrayBuffer: async () => piiZip.buffer.slice(piiZip.byteOffset, piiZip.byteOffset + piiZip.byteLength),
+    };
+    const snapRetryRes = await dedupeMod.prepareBatchQueueSnapshots(
+      [
+        {
+          id: 'retry-bad-1',
+          file: mockBadRetryFile,
+          sha256: sha256BufferHex(piiZip),
+          contentSha256: 'a'.repeat(64),
+          r12Summary: null,
+        },
+      ],
+      5_242_880
+    );
+    assert.ok(snapRetryRes.resolvedDefects.get('retry-bad-1'));
+
     // Verify official R12.1 prompt artifact & dashboard download wiring
     const rootPrompt = fs.readFileSync(path.resolve('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), 'utf8');
     const publicPrompt = fs.readFileSync(path.resolve('public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), 'utf8');

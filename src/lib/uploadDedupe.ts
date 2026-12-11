@@ -393,3 +393,82 @@ export function createConcurrencyLimiter(maxConcurrent: number) {
     }
   };
 }
+
+export interface BatchQueueSnapItem {
+  id: string;
+  file: File;
+  sha256?: string | null;
+  contentSha256?: string | null;
+  v21BatchId?: string | null;
+  v21CaseIds?: string[];
+  v21CaseRawHashes?: string[];
+  r12Summary?: R12Summary | null;
+}
+
+export async function prepareBatchQueueSnapshots(
+  itemsToRun: BatchQueueSnapItem[],
+  maxFileSizeBytes: number
+) {
+  const resolvedHashes = new Map<string, string>();
+  const resolvedContentHashes = new Map<string, string>();
+  const resolvedCaseRawHashes = new Map<string, string[]>();
+  const resolvedV21BatchIds = new Map<string, string>();
+  const resolvedV21CaseIds = new Map<string, string[]>();
+  const resolvedDefects = new Map<string, string>();
+  const resolvedSummaries = new Map<string, R12Summary>();
+  const memoryFiles = new Map<string, File>();
+
+  const prepLimit = createConcurrencyLimiter(16);
+  await Promise.all(
+    itemsToRun.map((item) =>
+      prepLimit(async () => {
+        if (item.file.size > maxFileSizeBytes) return;
+        // Never skip r12.1-zip/1 validation on Retry Failed when r12Summary is absent
+        if (
+          item.sha256 &&
+          item.r12Summary &&
+          (item.contentSha256 !== undefined || item.v21CaseRawHashes !== undefined)
+        ) {
+          resolvedHashes.set(item.id, item.sha256);
+          if (item.contentSha256) resolvedContentHashes.set(item.id, item.contentSha256);
+          if (item.v21BatchId) resolvedV21BatchIds.set(item.id, item.v21BatchId);
+          if (item.v21CaseIds?.length) resolvedV21CaseIds.set(item.id, item.v21CaseIds);
+          if (item.v21CaseRawHashes?.length) resolvedCaseRawHashes.set(item.id, item.v21CaseRawHashes);
+          resolvedSummaries.set(item.id, item.r12Summary);
+          memoryFiles.set(item.id, item.file);
+          return;
+        }
+        const snap = await snapshotZipFileToMemory(item.file);
+        memoryFiles.set(item.id, snap.file);
+        if (snap.readError) {
+          resolvedDefects.set(
+            item.id,
+            `Could not read file (${snap.readError}). Save to Downloads and re-select.`
+          );
+          return;
+        }
+        if (snap.r12Defect) {
+          resolvedDefects.set(item.id, snap.r12Defect);
+          return;
+        }
+        if (snap.r12Summary) resolvedSummaries.set(item.id, snap.r12Summary);
+        if (snap.sha256) resolvedHashes.set(item.id, snap.sha256);
+        if (snap.contentSha256) resolvedContentHashes.set(item.id, snap.contentSha256);
+        if (snap.v21BatchId) resolvedV21BatchIds.set(item.id, snap.v21BatchId);
+        if (snap.v21CaseIds.length) resolvedV21CaseIds.set(item.id, snap.v21CaseIds);
+        if (snap.v21CaseRawHashes.length) resolvedCaseRawHashes.set(item.id, snap.v21CaseRawHashes);
+      })
+    )
+  );
+
+  return {
+    resolvedHashes,
+    resolvedContentHashes,
+    resolvedCaseRawHashes,
+    resolvedV21BatchIds,
+    resolvedV21CaseIds,
+    resolvedDefects,
+    resolvedSummaries,
+    memoryFiles,
+  };
+}
