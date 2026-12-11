@@ -1,6 +1,8 @@
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -389,6 +391,40 @@ class R12ValidatorTests(unittest.TestCase):
         # Verbose passing test names containing 'error'/'fail' with OK / exit_code=0 must count as pass
         self.assertFalse(r12._is_tool_result_failure("test_raises_error (t.T) ... ok\nRan 1 test in 0.001s\n\nOK (exit_code=0)"))
         self.assertTrue(r12._is_tool_result_failure("ERROR: test_raises_error\nFAILED (errors=1)"))
+
+        # 9. code.write with python.run[0] inline draft failure (exit_code=1) -> python.run[1] passing module tests (exit_code=0) passes verbatim execution check
+        cases_cw = json.loads(json.dumps(cases10))
+        cid_cw = "b001-0001"
+        cw_draft_code = "def add_vat(p):\n    return p\nassert add_vat(100) == 115, 'missing 15% VAT'"
+        cw_pass_code = "import unittest\nres = unittest.main(module='test_vat', exit=False)\nraise SystemExit(0 if res.result.wasSuccessful() else 1)"
+        proc_fail = subprocess.run([sys.executable, "-c", cw_draft_code], capture_output=True, text=True)
+        self.assertEqual(proc_fail.returncode, 1)
+        prog_cw = {
+            f"programs/{cid_cw}/vat.py": b"def add_vat(p):\n    return round(p * 1.15, 2)\n",
+            f"programs/{cid_cw}/test_vat.py": b"import unittest\nfrom vat import add_vat\nclass T(unittest.TestCase):\n    def test_vat(self):\n        self.assertEqual(add_vat(100), 115.0)\n",
+        }
+        cases_cw[0] = {
+            "case_id": cid_cw,
+            "variant_of": None,
+            "task": "code.write",
+            "language": "en",
+            "difficulty": 4,
+            "messages": [
+                {"role": "user", "content": "Implement add_vat() adding 15% VAT per spec [e1]."},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "p1", "name": "python.run", "arguments": {"code": cw_draft_code}}]},
+                {"role": "tool", "tool_call_id": "p1", "content": json.dumps({"stdout": proc_fail.stdout, "stderr": proc_fail.stderr, "exit_code": 1})},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "p2", "name": "python.run", "arguments": {"code": cw_pass_code}}]},
+                {"role": "tool", "tool_call_id": "p2", "content": json.dumps({"stdout": "", "stderr": "Ran 1 test in 0.001s\n\nOK\n", "exit_code": 0})},
+                {"role": "assistant", "content": "Implemented `vat.py` and verified 15% VAT calculation [e1]."},
+            ],
+            "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": f"exhibits/{cid_cw}/e1.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "answer": "Implemented vat.py adding 15% VAT; tests pass.",
+            "check": {"type": "program_tests"},
+            "citations": [{"claim": "spec", "exhibit_id": "e1", "quote": "Stipend register, March 2026"}],
+            "noise": [],
+        }
+        res_cw = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_cw, exhibits=ex10, programs=prog_cw))
+        self.assertTrue(res_cw["ok"], res_cw["defects"])
 
 
 if __name__ == "__main__":
