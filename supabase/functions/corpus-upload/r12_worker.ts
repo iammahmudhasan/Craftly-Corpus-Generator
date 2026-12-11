@@ -290,6 +290,13 @@ function isToolResultFailure(content: string): boolean {
   } catch {
     // plain text fallback
   }
+  const hasExplicitNonZero =
+    /\bexit(?:_?code)?[_\s=:]+[1-9]/i.test(content) ||
+    /\bFAILED\s*\(/i.test(content) ||
+    /Traceback\s*\(most recent call last\)/i.test(content);
+  if (!hasExplicitNonZero && (/\bexit(?:_?code)?[_\s=:]+0\b/i.test(content) || /(?:^|\r?\n)OK(?:\s*\(exit(?:_?code)?[_\s=:]+0\))?\s*$/m.test(content))) {
+    return false;
+  }
   return TOOL_FAIL_REGEX.test(content);
 }
 

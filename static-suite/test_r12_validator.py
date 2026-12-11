@@ -386,6 +386,10 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertTrue(res_good_dbg["ok"], res_good_dbg["defects"])
         self.assertEqual(res_good_dbg["summary"]["repo_agent_cases"], 1)
 
+        # Verbose passing test names containing 'error'/'fail' with OK / exit_code=0 must count as pass
+        self.assertFalse(r12._is_tool_result_failure("test_raises_error (t.T) ... ok\nRan 1 test in 0.001s\n\nOK (exit_code=0)"))
+        self.assertTrue(r12._is_tool_result_failure("ERROR: test_raises_error\nFAILED (errors=1)"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -354,7 +354,7 @@ Each line is one JSON object with these required fields:
    - `checker`: `"programs/<case_id>/checker.py"`
    - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
 
-7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list required headings/values/cells in `check.required_elements` or `check.contains`.
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list **exact verbatim substrings** in `check.required_elements` / `headings` / `values` / `cells` / `contains` (never write descriptive labels like `"Compliance Summary table"`; write the exact heading/cell text e.g. `"Compliance Summary"`).
 
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
@@ -488,11 +488,19 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
             assert f"[{req_id}]" in last_asst or f"[{req_id}]" in str(case["answer"]), f"{cid}: check.required [{req_id}] missing in final assistant turn / answer"
     for needle in chk.get("contains", []) or []:
         assert needle in combined, f"{cid}: answer/assistant missing check.contains {needle!r}"
+    if task == "documents.create":
+        doc_haystack = f"{combined}\n" + "\n".join(exhibit_texts.values())
+        for req_key in ("required_elements", "contains", "headings", "values", "cells"):
+            for item in chk.get(req_key, []) or []:
+                if isinstance(item, str):
+                    assert item in doc_haystack, f"{cid}: documents.create missing required element {item!r} (must be exact verbatim substring)"
     tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
+    ordered_events = []
     for m in case["messages"]:
         if m.get("role") == "tool" and m.get("tool_call_id") in tc_map:
             tc = tc_map[m["tool_call_id"]]
             txt = str(m.get("content") or "").strip()
+            ordered_events.append((tc["name"], txt))
             try:
                 if "error" in (json.loads(txt) if txt.startswith("{") else {}):
                     continue
@@ -501,6 +509,22 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
             if tc["name"] == "doc.read":
                 ex_id = tc["arguments"]["exhibit_id"]
                 assert txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
+    if task == "code.debug":
+        edit_idx = [i for i, (n, _) in enumerate(ordered_events) if n == "file.edit"]
+        if edit_idx:
+            def _is_fail(s: str) -> bool:
+                try:
+                    d = json.loads(s)
+                    if isinstance(d, dict) and isinstance(d.get("exit_code"), int):
+                        return d["exit_code"] != 0
+                except Exception:
+                    pass
+                has_nz = bool(re.search(r"\bexit(?:_?code)?[_\s=:]+[1-9]|\bFAILED\s*\(|Traceback\s*\(most recent call last\)", s, re.I))
+                if not has_nz and re.search(r"\bexit(?:_?code)?[_\s=:]+0\b|(?:^|\r?\n)OK(?:\s*\(exit(?:_?code)?[_\s=:]+0\))?\s*$", s, re.M):
+                    return False
+                return bool(re.search(r"(error|failed|fail\b|exception|traceback|assertionerror|zerodivisionerror|exit(?:_?code)?[_\s=:]+[1-9])", s, re.I))
+            assert any(n in ("shell.run", "python.run") and _is_fail(c) for n, c in ordered_events[:edit_idx[0]]), f"{cid}: code.debug must fail shell.run/python.run BEFORE file.edit"
+            assert any(n in ("shell.run", "python.run") and not _is_fail(c) and c for n, c in ordered_events[edit_idx[-1] + 1:]), f"{cid}: code.debug must re-run shell.run/python.run AFTER final file.edit and confirm pass"
     for cit in case.get("citations", []):
         assert cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing in {cit['exhibit_id']}"
     if case.get("language") != "mixed":

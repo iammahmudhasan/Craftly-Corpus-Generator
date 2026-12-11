@@ -240,6 +240,16 @@ def _is_tool_result_failure(content: str) -> bool:
                 return True
     except Exception:
         pass
+    has_explicit_nonzero = bool(
+        re.search(r"\bexit(?:_?code)?[_\s=:]+[1-9]", content, re.IGNORECASE)
+        or re.search(r"\bFAILED\s*\(", content, re.IGNORECASE)
+        or re.search(r"Traceback\s*\(most recent call last\)", content, re.IGNORECASE)
+    )
+    if not has_explicit_nonzero and (
+        re.search(r"\bexit(?:_?code)?[_\s=:]+0\b", content, re.IGNORECASE)
+        or re.search(r"(?:^|\r?\n)OK(?:\s*\(exit(?:_?code)?[_\s=:]+0\))?\s*$", content, re.MULTILINE)
+    ):
+        return False
     return bool(_TOOL_FAIL_RE.search(content))
 
 
