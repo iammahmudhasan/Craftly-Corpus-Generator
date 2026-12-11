@@ -290,6 +290,9 @@ export async function runBoundedReconcile(
             original_storage_path: up.storage_path,
             candidate_storage_path: up.storage_path,
             file_size_bytes: rawBytes.length,
+            ...(!overrideNoCases && s && (s as { format_version?: string }).format_version === 'r12.1-zip/1'
+              ? { format_version: 'r12.1-zip/1', r12_summary: (s as { summary?: unknown }).summary }
+              : {}),
             case_count: overrideNoCases || !s ? 0 : s.case_count,
             role_row_count: overrideNoCases || !s ? 0 : s.role_row_count,
             events:

@@ -1464,6 +1464,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
 
+      let r12MixStats: Record<string, unknown> | null = null;
+      try {
+        const { data: mixData, error: mixErr } = await supabaseAdmin.rpc('get_corpus_r12_mix_stats');
+        if (!mixErr && mixData && typeof mixData === 'object') {
+          r12MixStats = mixData as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore if mix RPC is unavailable
+      }
+
       return jsonResponse({
         total_count: totalCount,
         quality_check_count: qualityCheckCount,
@@ -1485,6 +1495,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         total_size_bytes: totalSizeBytes,
         total_size_kb: Number((totalSizeBytes / 1024).toFixed(2)),
         ...(storageAudit ? { reconciliation: storageAudit } : {}),
+        ...(r12MixStats ? { r12_mix_stats: r12MixStats } : {}),
       });
     }
 
