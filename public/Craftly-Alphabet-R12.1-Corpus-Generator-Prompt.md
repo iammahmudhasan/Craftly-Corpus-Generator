@@ -326,9 +326,10 @@ Each line is one JSON object with these required fields:
    - In `Difficulty 4–5` cases, prefer **2+ source files or a 2-step edit-test-fix cycle** (`shell.run FAIL → file.edit #1 → shell.run edge-case FAIL → file.edit #2 → shell.run exit_code=0`).
    - **Never** leak build-script variables like `{cid}` or hardcode `cwd='programs/...'` inside `python.run`: always run `python.run` directly inside the unpacked case directory via `run_python_sandbox()` below and record genuine untruncated stdout/stderr/exit_code!
 
-2. **HARD RULE — Valid `check.type` & Substring Preservation (`[exhibit_id]`):**
+2. **HARD RULE — Valid `check.type`, `check.required` & Substring Preservation (`[exhibit_id]`):**
    - `check.type` **MUST ONLY** be one of the exact 5 strings: **`"exact"` | `"number"` | `"json_schema"` | `"program_tests"` | `"citations"`**. **NEVER set `"check": {"type": "contains"}`!** (Put `"contains": [...]` inside `"type": "citations"`, never as `"type"`!)
-   - Every `[exhibit_id]` cited in the final assistant turn must match a verbatim entry in `citations[]`.
+   - **Always write separate bracket citations `[e1][e2]`** — **NEVER** combine them as `[e1, e2]` or `[w1, w2]`. Every `[exhibit_id]` cited in the final assistant turn must match a verbatim entry in `citations[]`.
+   - For **`check.type == "citations"`**, **every** ID in `check.required` MUST appear in `citations[]` **AND** appear verbatim as **`[req_id]`** in the **final `assistant` turn** (or `case["answer"]`). Especially in **`conversation.multiturn`**, either repeat `[e1][e2]` in the final wrap-up turn or only put IDs cited in that final turn inside `check.required`!
    - Every substring in `check.contains` **must appear verbatim** inside `f"{answer}\n{last_assistant_text}"` — preserve exact decimal trailing zeroes (e.g. write `"১৫.২০"`, NEVER `"১৫.২"` when `check.contains` has `["১৫.২০"]`!). For `check.type = "number"`, use `"value": <num>` (or `"expected": <num>`).
 
 3. **Invented vs Real Content:**
@@ -425,6 +426,16 @@ def pre_zip_hard_gate(case: dict, exhibit_texts: dict[str, str]) -> None:
     assert chk.get("type") in {"exact", "number", "json_schema", "program_tests", "citations"}, f"{cid}: invalid check.type {chk.get('type')}"
     last_asst = next((m.get("content", "") for m in reversed(case["messages"]) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"
+    prose_last = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", last_asst)
+    for grp in re.findall(r"\[([^\[\]\n]{3,80})\]", prose_last):
+        parts = [p.strip() for p in grp.split(",") if p.strip()]
+        if len(parts) >= 2 and all(p in exhibit_texts for p in parts):
+            raise AssertionError(f"{cid}: never use combined brackets [{grp}]; write separate [ex_id][ex_id]")
+    cited_ex_ids = {cit["exhibit_id"] for cit in case.get("citations", [])}
+    if chk.get("type") == "citations":
+        for req_id in chk.get("required", []) or []:
+            assert req_id in cited_ex_ids, f"{cid}: check.required {req_id!r} missing from citations"
+            assert f"[{req_id}]" in last_asst or f"[{req_id}]" in str(case["answer"]), f"{cid}: check.required [{req_id}] missing in final assistant turn / answer"
     for needle in chk.get("contains", []) or []:
         assert needle in combined, f"{cid}: answer/assistant missing check.contains {needle!r}"
     tc_map = {tc["id"]: tc for m in case["messages"] for tc in (m.get("tool_calls") or [])}
