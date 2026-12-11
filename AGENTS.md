@@ -80,6 +80,38 @@ the ADR describing that decision must still be factually correct.
 
 ---
 
+## 0.5 GIT SYNC GATE — pull before changes, sync before push
+
+### Before making any change
+
+```bash
+git checkout main
+git pull --ff-only origin main
+git checkout -b <type>/<short-name>
+```
+
+- Never start work on a stale branch or a stale `main`.
+- If `--ff-only` fails, stop and reconcile first; do not build on a diverged
+  `main`.
+
+### Before every push / PR
+
+```bash
+git fetch origin
+git rebase origin/main
+```
+
+- Resolve conflicts locally, then re-run the full verification in section 4.
+- If your own feature branch was rebased after being pushed, update it with
+  `git push --force-with-lease origin <branch>`.
+- **Never force-push `main`.**
+- **Never push directly to `main`.** All work goes through a PR.
+- Before `git push`, run `git status` and `git diff` and confirm only intended
+  files are included.
+- If a rebase conflict is unclear, stop and ask; never guess-merge.
+
+---
+
 ## 1. Known debt that MUST be cleared (not grandfathered forever)
 
 The gate is currently **FAILING**. These are not acceptable steady states:
@@ -129,22 +161,58 @@ Re-run the gate command after every split.
 
 ---
 
-## 2. Architecture — modular, MVC-style, one responsibility per file
+## 2. Architecture — vertical modules, each with its own MVC layers
 
-- **One file = one responsibility.** Never put a whole feature, page, or a set
-  of unrelated components in one file.
-- Layers:
-  - **Model** — `src/lib/`, `src/types/`: data access, pure business logic,
-    helpers. No JSX.
-  - **View** — `src/components/`: presentational and feature UI.
-  - **Controller / state** — `src/context/` and feature hooks.
-  - **Feature module** — `src/features/<feature>/`: `model.ts`, `view.tsx`,
-    `hooks.ts`, `types.ts`, `constants.ts`.
-- Keep components thin: logic in hooks, pure rules in the model layer.
+This is a **modular MVC** codebase. Organise by **domain module**, not by
+horizontal file type. A module is a vertical slice that owns everything it
+needs.
+
+### Module anatomy
+
+Create/reuse modules under `src/features/<module>/` — this is the canonical
+module root. Do not invent a second module directory.
+
+```text
+src/features/<module>/
+  <module>.service.ts      # data access / API / Supabase; no React
+  <module>.controller.ts   # state, actions, orchestration (hooks)
+  <module>.model.ts        # domain entities + pure business rules
+  <module>.constants.ts    # module constants / config
+  <module>.types.ts        # module types
+  components/              # module-specific view components
+  <module>.view.tsx        # module entry view (optional)
+  index.ts                 # public API — the only thing other modules import
+```
+
+- Every module owns its **service, controller, model, constants, types, and
+  views**. Do not scatter a module's pieces across the repo.
+- **Service** is the only layer that talks to Supabase / HTTP / storage / files.
+- **Controller** exposes hooks and actions to the view; no direct data access.
+- **Model** holds pure logic and is unit-testable without React.
+- **No JSX** in service/model; **no data fetching** in view components.
+- Other modules may import only from `<module>/index.ts`. Never reach into
+  another module's internals.
+- No circular dependencies between modules.
+
+### Shared code is the exception
+
+- `src/lib/` — only truly cross-module utilities (formatting, retry, generic
+  helpers). No feature-specific logic.
+- `src/components/` — only shared UI primitives used by 2+ modules.
+- `src/context/` — app-wide providers only.
+- `src/types/` — global shared types only; module types stay in the module.
+
+If code is used by one module, it lives in that module.
+
+### Rules
+
+- **One file = one responsibility.** Never put a whole module or a set of
+  unrelated components in one file.
 - `src/App.tsx` is wiring only — no business logic.
-- New code for an oversized feature goes in a **new file**, never appended to
-  the monolith.
-- Python (`static-suite/`) follows the same modularity. Do not duplicate
+- New code goes to the owning module; never append to an oversized file.
+- Migrate existing horizontal code into its module as you touch it; do not leave
+  a parallel structure behind.
+- Python (`static-suite/`) mirrors the same module boundaries. Do not duplicate
   screening rules between Python and TypeScript; one source of truth.
 
 ### Hard limits (enforced by the gate)
@@ -157,27 +225,34 @@ Re-run the gate command after every split.
 
 ---
 
-## 3. How to split
+## 3. How to split — move code into its module
 
-- Extract presentational subcomponents to their own files.
-- Extract data access and pure logic to `model.ts` / `src/lib/`.
-- Extract state/effects to custom hooks.
-- Extract shared types/constants to `types.ts` / `constants.ts`.
-- Prefer composition over a monolith.
+Split by **domain**, then separate the module's internal MVC layers:
+
+1. Create or reuse `src/features/<module>/`.
+2. Move data access → `<module>.service.ts`.
+3. Move state/effects/actions → `<module>.controller.ts` (hooks).
+4. Move pure rules/entities → `<module>.model.ts`.
+5. Move constants/types → `<module>.constants.ts` / `<module>.types.ts`.
+6. Move JSX → `components/` or `<module>.view.tsx`.
+7. Expose only what other modules need via `index.ts`.
+8. Keep tests next to the module (`<module>.test.ts` or `__tests__/`).
+
 - One PR = one meaningful extraction. It must build, typecheck, and pass all
   checks before the next extraction.
+- Never leave a parallel copy behind after moving code.
 - Update the known-debt list in this file and the mirrors when a file drops
   under 400 lines.
 
-Suggested targets:
+### Suggested module targets
 
-- `UploadsTable` → `src/features/uploads/`: `UploadsTable.tsx`,
-  `UploadsRow.tsx`, `UploadsFilters.tsx`, `UploadsToolbar.tsx`,
-  `useUploads.ts`, `model.ts`, `types.ts`.
-- `WorkspaceSections` → one file per section under
-  `src/features/workspace/sections/`.
-- `UploadZone` → `src/features/uploads/UploadZone/`: `UploadZone.tsx`,
-  `UploadDropArea.tsx`, `UploadProgress.tsx`, `useUploadQueue.ts`.
+| Current file | Module |
+| --- | --- |
+| `UploadsTable.tsx` | `src/features/uploads/` — `uploads.service.ts`, `uploads.controller.ts`, `uploads.model.ts`, `uploads.constants.ts`, `uploads.types.ts`, `components/UploadsTable.tsx`, `components/UploadsRow.tsx`, `components/UploadsFilters.tsx`, `components/UploadsToolbar.tsx` |
+| `UploadZone.tsx` | `src/features/uploads/` — `components/UploadZone/` with `UploadZone.tsx`, `UploadDropArea.tsx`, `UploadProgress.tsx`, controller `useUploadQueue.ts` |
+| `WorkspaceSections.tsx` | `src/features/workspace/` — `workspace.service.ts`, `workspace.controller.ts`, `workspace.model.ts`, `workspace.constants.ts`, `workspace.types.ts`, `sections/<Section>.tsx` |
+| `AuthContext.tsx`, `AuthScreen.tsx` | `src/features/auth/` — `auth.service.ts`, `auth.controller.ts`, `auth.model.ts`, `auth.constants.ts`, `auth.types.ts`, `components/` |
+| `r12Validator.ts`, R12 logic | `src/features/r12/` — `r12.service.ts`, `r12.controller.ts`, `r12.model.ts`, `r12.constants.ts`, `r12.types.ts` |
 
 ---
 
@@ -220,11 +295,13 @@ npm run test:sync
 
 ## 7. Project map
 
-- `src/components/` — React UI
-- `src/context/` — app-level state
-- `src/lib/` — domain logic, data access, helpers
-- `src/features/` — feature modules
-- `src/types/` — shared types
+- `src/features/<module>/` — vertical modules; each owns `service`, `controller`,
+  `model`, `constants`, `types`, `components`, and `index.ts`
+- `src/features/<module>/index.ts` — the module's public API
+- `src/components/` — shared UI primitives only
+- `src/lib/` — cross-module utilities only
+- `src/context/` — app-wide providers only
+- `src/types/` — global shared types only
 - `scripts/` — Node verification/maintenance scripts
 - `static-suite/` — Python reference suite
 - `supabase/` — schema, migrations, edge functions

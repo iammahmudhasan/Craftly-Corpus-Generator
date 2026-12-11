@@ -38,13 +38,46 @@ refusal is not permission to stop mentioning it.
 As long as these exist, the file-size gate fails and the next refactor PR must
 split one of them. "Don't grow it" is not compliance.
 
-## 2. Architecture
+## 2. Architecture — vertical modules with internal MVC layers
 
-- One responsibility per file; MVC-style: model in `src/lib`/`src/types`, view
-  in `src/components`, state/controller in `src/context` or feature hooks.
-- New large features → `src/features/<feature>/`.
-- Never append new code to a file already over 400 lines.
+Each domain is a self-contained module under `src/features/<module>/`:
+
+```text
+src/features/<module>/
+  <module>.service.ts      # data/API only, no React
+  <module>.controller.ts   # hooks/state/actions
+  <module>.model.ts        # pure domain rules
+  <module>.constants.ts
+  <module>.types.ts
+  components/              # module view components
+  index.ts                 # public API
+```
+
+- Each module owns its service, controller, model, constants, types, and views.
+- Other modules import only from `<module>/index.ts`.
+- `src/lib`, `src/components`, `src/context`, `src/types` are for shared code only.
+- Never append to a file over 400 lines; move code into its module.
 - `src/App.tsx` is wiring only.
+
+## 3. Git sync (mandatory)
+
+Before changes:
+
+```bash
+git checkout main
+git pull --ff-only origin main
+git checkout -b <type>/<short-name>
+```
+
+Before push:
+
+```bash
+git fetch origin
+git rebase origin/main
+```
+
+Resolve conflicts, re-run checks, then push. Never push directly to `main`;
+never force-push `main`. Use `--force-with-lease` only on your own branch.
 
 ## 3. Exception
 

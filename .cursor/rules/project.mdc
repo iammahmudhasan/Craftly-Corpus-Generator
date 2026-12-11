@@ -38,15 +38,34 @@ failing check at the start of every subsequent task until it passes.
 
 "Don't grow it" is not compliance. Split incrementally.
 
-## Architecture
+## Architecture — vertical modules with internal MVC layers
 
-- One responsibility per file; MVC-style:
-  - model → `src/lib/`, `src/types/`
-  - view → `src/components/`
-  - controller/state → `src/context/` and feature hooks
-- New large features → `src/features/<feature>/`.
-- Never append new code to a file over 400 lines.
+Each domain is a self-contained module under `src/features/<module>/`:
+
+```text
+src/features/<module>/
+  <module>.service.ts      # data/API only, no React
+  <module>.controller.ts   # hooks/state/actions
+  <module>.model.ts        # pure domain rules
+  <module>.constants.ts
+  <module>.types.ts
+  components/              # module view components
+  index.ts                 # public API
+```
+
+- Each module owns its service, controller, model, constants, types, and views.
+- Other modules import only from `<module>/index.ts`.
+- `src/lib`, `src/components`, `src/context`, `src/types` are for shared code only.
+- Never append to a file over 400 lines; move code into its module.
 - `src/App.tsx` is wiring only.
+
+## Git sync (mandatory)
+
+Before changes: `git checkout main`, `git pull --ff-only origin main`, then
+create a branch.
+
+Before push: `git fetch origin`, `git rebase origin/main`, resolve conflicts,
+re-run checks. Never push directly to `main`; never force-push `main`.
 
 ## Exception
 
