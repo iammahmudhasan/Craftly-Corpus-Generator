@@ -312,7 +312,7 @@ corpus.zip
 - Always save and deliver the ZIP archive named literally **`corpus.zip`** (short filename, never `<batch_id>.zip` or `b20261211-...zip`), while still giving `"batch_id"` inside `manifest.json` a unique ID per archive.
 - Place `manifest.json`, `cases.jsonl`, `exhibits/`, and `programs/` **directly at the ZIP root** (do not put them inside an outer folder), with zero stray files.
 - **Case count per ZIP:** Strictly **10 to 100 cases** (`manifest.case_count` must equal exact non-empty lines in `cases.jsonl`).
-- **Max size:** **≤ 5 MB (5,242,880 bytes)** for web/dashboard & API upload (up to **200 MB** when validated offline via `static-suite/r12_validator.py`).
+- **Max size:** **≤ 5 MB (5,242,880 bytes)** for web browser upload, OR **5–200 MB** via CLI signed storage upload (`node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`) after passing `static-suite/r12_validator.py`.
 
 ---
 
@@ -627,4 +627,4 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
 python3 static-suite/r12_validator.py path/to/corpus.zip
 ```
 
-Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** (for web upload).
+Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.

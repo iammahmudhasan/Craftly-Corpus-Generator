@@ -1,0 +1,223 @@
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+
+export const MAX_CLI_SIGNED_UPLOAD_BYTES = 209_715_200; // 200 MB
+const DIRECT_HTTP_MAX_BYTES = 5_242_880; // 5 MB direct POST limit
+
+export function deriveUploadEndpointUrl(apiUrl) {
+  const cleaned = String(apiUrl || '').trim().replace(/\/+$/, '');
+  if (!cleaned) throw new Error('Missing CRAFTLY_CORPUS_URL or VITE_SUPABASE_URL');
+  if (cleaned.endsWith('/corpus-upload')) return cleaned;
+  return cleaned.replace(/\/corpus-api(?:\/.*)?$/, '/corpus-upload');
+}
+
+function sha256FileStream(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const rs = fs.createReadStream(filePath);
+    rs.on('data', (chunk) => hash.update(chunk));
+    rs.on('error', reject);
+    rs.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+const PY_EXTRACT_META = `
+import hashlib, json, sys, zipfile
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[2])
+import r12_validator as r12
+
+zip_path = Path(sys.argv[1])
+res = r12.validate_r12_zip_bytes(zip_path.read_bytes())
+if not res.get("ok"):
+    raise SystemExit("\\n".join(res.get("defects") or ["r12 validation failed"]))
+
+content_h = hashlib.sha256()
+projections = []
+raw_hashes = []
+with zipfile.ZipFile(zip_path, "r") as zf:
+    for entry in sorted(zf.namelist()):
+        info = zf.getinfo(entry)
+        content_h.update(f"{entry}\\0{info.file_size}\\0".encode("utf-8"))
+        with zf.open(entry) as f:
+            while chunk := f.read(65536):
+                content_h.update(chunk)
+    cases_text = zf.read("cases.jsonl").decode("utf-8")
+    for line in cases_text.splitlines():
+        if not line.strip():
+            continue
+        c = json.loads(line)
+        cid = c["case_id"].strip()
+        task = c["task"].strip()
+        lang = c["language"].strip()
+        diff = c["difficulty"]
+        ex_hashes = []
+        for ex in c.get("exhibits", []):
+            raw_b = zf.read(ex["path"])
+            ex_hashes.append(hashlib.sha256(raw_b).hexdigest())
+        ex_hashes.sort()
+        vis = [[m["role"], m.get("content") if m.get("content") is not None else "", m.get("tool_calls")] for m in c["messages"]]
+        raw_sha = hashlib.sha256(json.dumps([task, vis, ex_hashes, c["answer"]], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        raw_hashes.append(raw_sha)
+        root_cid = str(c.get("variant_of") or "").strip() or cid
+        projections.append({
+            "cid": cid,
+            "root_cid": root_cid,
+            "is_root": root_cid == cid,
+            "variant_relation": "primary" if root_cid == cid else "equivalent_request",
+            "track": "r12.1",
+            "language": lang,
+            "difficulty": f"d{diff}",
+            "family": task,
+            "domain": task.split(".")[0] or "general",
+            "keywords": [task],
+            "novelty_signals": {
+                "check_type": c["check"]["type"],
+                "has_tools": any(bool(m.get("tool_calls")) for m in c["messages"]),
+                "citation_count": len(c.get("citations", [])),
+            },
+            "raw_sha256": raw_sha,
+            "norm_sha256": raw_sha,
+            "view_json": {"user": [], "sources": [], "work": [], "history": [], "mechanism": []},
+            "keys": [task, lang],
+        })
+
+proj_hash = hashlib.sha256(json.dumps({"format": "r12.1-zip/1", "cases": [[p["cid"], p["raw_sha256"]] for p in projections]}, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+print(json.dumps({
+    "format_version": "r12.1-zip/1",
+    "batch_id": res["batch_id"],
+    "content_sha256": content_h.hexdigest(),
+    "projection_hash": proj_hash,
+    "case_raw_hashes": sorted(set(raw_hashes)),
+    "r12_summary": res["summary"],
+    "cases": projections,
+}, ensure_ascii=False))
+`;
+
+export function inspectLocalR12Archive(zipPath, skipValidator = false) {
+  const staticSuiteDir = path.resolve(process.cwd(), 'static-suite');
+  if (!fs.existsSync(path.join(staticSuiteDir, 'r12_validator.py'))) {
+    throw new Error(`Missing static-suite/r12_validator.py at ${staticSuiteDir}`);
+  }
+  if (!skipValidator) {
+    execFileSync('python3', [path.join(staticSuiteDir, 'r12_validator.py'), zipPath], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+  const out = execFileSync('python3', ['-c', PY_EXTRACT_META, zipPath, staticSuiteDir], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return JSON.parse(out);
+}
+
+export async function uploadCorpusArchiveViaCli({
+  apiUrl,
+  apiKey,
+  filePath,
+  datasetName = 'default-corpus',
+  modelVersion = 'v1.0',
+  skipValidator = false,
+  forceSigned = false,
+  fetchImpl = fetch,
+}) {
+  const resolvedPath = path.resolve(filePath);
+  if (!fs.existsSync(resolvedPath)) {
+    throw new Error(`File not found: ${resolvedPath}`);
+  }
+  const stat = fs.statSync(resolvedPath);
+  if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_CLI_SIGNED_UPLOAD_BYTES) {
+    throw new Error(`Archive size (${stat.size} bytes) must be between 1 and ${MAX_CLI_SIGNED_UPLOAD_BYTES} bytes (200 MB).`);
+  }
+
+  const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+  const originalFilename = path.basename(resolvedPath);
+
+  if (stat.size <= DIRECT_HTTP_MAX_BYTES && !forceSigned) {
+    if (!skipValidator) {
+      inspectLocalR12Archive(resolvedPath, false);
+    }
+    const rawBuf = fs.readFileSync(resolvedPath);
+    const res = await fetchImpl(uploadUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/zip',
+        'X-Original-Filename': originalFilename,
+        'X-Dataset-Name': datasetName,
+        'X-Model-Version': modelVersion,
+      },
+      body: rawBuf,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`);
+    }
+    return body;
+  }
+
+  // Signed Storage Upload pipeline (> 5 MB up to 200 MB)
+  const [sourceSha, meta] = await Promise.all([
+    sha256FileStream(resolvedPath),
+    Promise.resolve(inspectLocalR12Archive(resolvedPath, skipValidator)),
+  ]);
+  meta.source_sha256 = sourceSha;
+
+  const prepRes = await fetchImpl(`${uploadUrl}?action=cli_prepare_signed_upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      original_filename: originalFilename,
+      file_size_bytes: stat.size,
+      batch_id: meta.batch_id,
+      source_sha256: sourceSha,
+      content_sha256: meta.content_sha256,
+      case_raw_hashes: meta.case_raw_hashes,
+    }),
+  });
+  const prepBody = await prepRes.json().catch(() => ({}));
+  if (prepRes.status === 200 && prepBody.idempotent) {
+    return prepBody;
+  }
+  if (!prepRes.ok || !prepBody.signed_url || !prepBody.pending_path) {
+    throw new Error(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`);
+  }
+
+  const stream = Readable.toWeb(fs.createReadStream(resolvedPath));
+  const putRes = await fetchImpl(prepBody.signed_url, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Length': String(stat.size),
+    },
+    body: stream,
+    duplex: 'half',
+  });
+  if (!putRes.ok) {
+    const errTxt = await putRes.text().catch(() => '');
+    throw new Error(`Signed storage PUT failed (${putRes.status}): ${errTxt}`);
+  }
+
+  const commitRes = await fetchImpl(`${uploadUrl}?action=cli_commit_signed_upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      pending_path: prepBody.pending_path,
+      original_filename: originalFilename,
+      dataset_name: datasetName,
+      model_version: modelVersion,
+      source_sha256: sourceSha,
+      screened_metadata: meta,
+    }),
+  });
+  const commitBody = await commitRes.json().catch(() => ({}));
+  if (!commitRes.ok) {
+    throw new Error(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`);
+  }
+  return commitBody;
+}

@@ -8,6 +8,7 @@ import {
   compareArchiveGroups,
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
+import { uploadCorpusArchiveViaCli } from './lib/cli-upload.mjs';
 
 // Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
 const CRC32_TABLE = (() => {
@@ -1190,7 +1191,10 @@ Commands:
   6) Quality & Augmentation Audit:
      node scripts/craftly-corpus.mjs --compare --target "<name>" [--baseline "<name>"] [--queue quality_check] [--remote]
 
-  7) Legacy Sync / Latest Archive:
+  7) Large & CLI Upload (supports 1 byte up to 200 MB via Signed Storage URL + r12_validator.py):
+     node scripts/craftly-corpus.mjs --upload ./corpus.zip [--dataset "<name>"] [--model-version "v1.0"]
+
+  8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
      node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)`;
 }
@@ -1284,6 +1288,7 @@ async function runFromCli() {
     subcmd === 'audit-reference';
   const compareMode =
     args.includes('--compare') || args.includes('--audit') || process.env.CRAFTLY_COMPARE === '1';
+  const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
 
   const defaultStateFilename = qualityQueueMode
@@ -1305,7 +1310,18 @@ async function runFromCli() {
     process.exit(1);
   }
 
-  if (statsMode) {
+  if (uploadPath) {
+    const uploadRes = await uploadCorpusArchiveViaCli({
+      apiUrl,
+      apiKey,
+      filePath: uploadPath,
+      datasetName: dataset || 'default-corpus',
+      modelVersion: getCliArgValue(args, '--model-version') || 'v1.0',
+      skipValidator: args.includes('--skip-python-validator'),
+      forceSigned: args.includes('--signed'),
+    });
+    console.log(JSON.stringify(uploadRes, null, 2));
+  } else if (statsMode) {
     const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
     console.log(JSON.stringify(stats, null, 2));
   } else if (auditReferenceMode) {

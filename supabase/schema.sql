@@ -266,7 +266,9 @@ ALTER TABLE public.corpus_uploads
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_5mb;
 ALTER TABLE public.corpus_uploads
-  ADD CONSTRAINT chk_corpus_max_size_5mb CHECK (file_size_bytes > 0 AND file_size_bytes <= 5242880) NOT VALID;
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_200mb;
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_max_size_200mb CHECK (file_size_bytes > 0 AND file_size_bytes <= 209715200) NOT VALID;
 
 ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_uploads_storage_path_owner_zip;
@@ -770,13 +772,13 @@ VALUES (
   'corpus-archives',
   'corpus-archives',
   false,
-  5242880, -- 5 MB limit
+  209715200, -- 200 MB bucket ceiling (5 MB web queue, 200 MB CLI signed upload)
   ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip']
 )
 ON CONFLICT (id) DO UPDATE
 SET 
   public = false,
-  file_size_limit = 5242880,
+  file_size_limit = 209715200,
   allowed_mime_types = ARRAY['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'multipart/x-zip'];
 
 -- Storage Bucket RLS Policies:
@@ -7642,8 +7644,11 @@ ALTER TABLE public.corpus_uploads
   DROP CONSTRAINT IF EXISTS chk_corpus_max_size_5mb;
 
 ALTER TABLE public.corpus_uploads
-  ADD CONSTRAINT chk_corpus_max_size_5mb
-  CHECK (file_size_bytes > 0 AND file_size_bytes <= 5242880) NOT VALID;
+  DROP CONSTRAINT IF EXISTS chk_corpus_max_size_200mb;
+
+ALTER TABLE public.corpus_uploads
+  ADD CONSTRAINT chk_corpus_max_size_200mb
+  CHECK (file_size_bytes > 0 AND file_size_bytes <= 209715200) NOT VALID;
 
 ALTER TABLE public.corpus_uploads
   ADD COLUMN IF NOT EXISTS format_version TEXT;
@@ -7656,7 +7661,7 @@ CREATE INDEX IF NOT EXISTS idx_corpus_uploads_format_version_active
   WHERE is_trashed = false AND status <> 'failed' AND format_version IS NOT NULL;
 
 UPDATE storage.buckets
-SET file_size_limit = 5242880
+SET file_size_limit = 209715200
 WHERE id = 'corpus-archives';
 
 CREATE OR REPLACE FUNCTION public.submit_corpus_uploads_batch(p_items JSONB)

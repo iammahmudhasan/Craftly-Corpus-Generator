@@ -6327,6 +6327,174 @@ async function runTests() {
     assert.equal(trainingShellSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
+    // Verify 200 MB Signed CLI Upload handler & CLI upload helper
+    const signedCliBundle = path.join(tempRoot, 'signedCliUpload.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/signed_cli_upload.ts')],
+      outfile: signedCliBundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
+    const signedCliMod = await import(pathToFileURL(signedCliBundle).href);
+    const cliUploadHelper = await import(pathToFileURL(path.resolve('scripts/lib/cli-upload.mjs')).href);
+    assert.equal(
+      cliUploadHelper.deriveUploadEndpointUrl('https://demo.supabase.co/functions/v1/corpus-api'),
+      'https://demo.supabase.co/functions/v1/corpus-upload'
+    );
+    assert.equal(signedCliMod.MAX_SIGNED_CLI_UPLOAD_BYTES, 209715200);
+
+    const fakeStorage = new Map();
+    const movedOps = [];
+    const rolledBack = [];
+    const ownerUid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const makeSignedAdapter = (moveOk = true) => ({
+      isIndexReady: async () => true,
+      findIndexedBatch: async () => null,
+      findDuplicateUpload: async ({ sourceSha }) => (sourceSha === 'd'.repeat(64) ? 'Duplicate SHA-256' : null),
+      createSignedUploadUrl: async (pendingPath) => ({ signedUrl: `https://storage.example/${pendingPath}`, token: 'tok' }),
+      statPendingObject: async (pendingPath) =>
+        fakeStorage.has(pendingPath) ? { exists: true, sizeBytes: fakeStorage.get(pendingPath) } : { exists: false, sizeBytes: null },
+      downloadPendingBytes: async () => {
+        throw new Error('Should not download >25 MB archive into Edge RAM');
+      },
+      moveObject: async (fromPath, toPath) => {
+        if (!moveOk) return { ok: false, error: 'Simulated move outage' };
+        movedOps.push([fromPath, toPath]);
+        fakeStorage.set(toPath, fakeStorage.get(fromPath));
+        fakeStorage.delete(fromPath);
+        return { ok: true };
+      },
+      removeObject: async (p) => {
+        fakeStorage.delete(p);
+      },
+      sha256HexBytes: async () => 'a'.repeat(64),
+      screenR12Bytes: async () => {
+        throw new Error('Not expected for >25 MB');
+      },
+      loadDiversityContext: async () => ({ existingCases: [], existingRoles: [] }),
+      assessDiversity: () => ({ decision: 'PASS', exactMatches: [], nearMatches: [], roleConflicts: [] }),
+      commitScreenedBatch: async (payload) => ({
+        ok: true,
+        upload_id: 'upload-uuid-1',
+        corpus_seq: 6026,
+        storage_path: `${ownerUid}/corpus_006026.zip`,
+        event_id: 'evt-1',
+        receipt: payload.receipt,
+      }),
+      rollbackCommit: async (bid, uid) => {
+        rolledBack.push([bid, uid]);
+      },
+      loadCoverage: async () => ({ total: 1 }),
+      randomUuid: () => '11111111-2222-4333-8444-555555555555',
+    });
+
+    const adapter = makeSignedAdapter(true);
+    const nonAdminPrep = await signedCliMod.handleCliPrepareSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: false },
+      { original_filename: 'corpus.zip', file_size_bytes: 50_000_000, batch_id: 'b-50mb', source_sha256: 'a'.repeat(64) }
+    );
+    assert.equal(nonAdminPrep.httpStatus, 403);
+
+    const overLimitPrep = await signedCliMod.handleCliPrepareSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: true },
+      { original_filename: 'corpus.zip', file_size_bytes: 209_715_201, batch_id: 'b-over', source_sha256: 'a'.repeat(64) }
+    );
+    assert.equal(overLimitPrep.httpStatus, 413);
+
+    const dupPrep = await signedCliMod.handleCliPrepareSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: true },
+      { original_filename: 'corpus.zip', file_size_bytes: 12_000_000, batch_id: 'b-dup', source_sha256: 'd'.repeat(64) }
+    );
+    assert.equal(dupPrep.httpStatus, 409);
+
+    const okPrep = await signedCliMod.handleCliPrepareSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: true },
+      { original_filename: 'corpus.zip', file_size_bytes: 60_000_000, batch_id: 'r12-large-001', source_sha256: 'a'.repeat(64) }
+    );
+    assert.equal(okPrep.httpStatus, 200);
+    fakeStorage.set(okPrep.body.pending_path, 60_000_000);
+
+    const travCommit = await signedCliMod.handleCliCommitSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: true },
+      { pending_path: `pending/${ownerUid}/../evil.zip` },
+      true
+    );
+    assert.equal(travCommit.httpStatus, 400);
+
+    const largeCases = Array.from({ length: 10 }, (_, idx) => ({
+      cid: `rlarge-00${idx + 1}`,
+      root_cid: `rlarge-00${idx + 1}`,
+      is_root: true,
+      variant_relation: 'primary',
+      track: 'r12.1',
+      language: 'bn',
+      difficulty: 'd3',
+      family: 'documents.read',
+      domain: 'documents',
+      keywords: ['documents.read'],
+      novelty_signals: {},
+      raw_sha256: 'b'.repeat(64),
+      norm_sha256: 'b'.repeat(64),
+      view_json: {},
+      keys: ['documents.read', 'bn'],
+    }));
+    const okCommit = await signedCliMod.handleCliCommitSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: true },
+      {
+        pending_path: okPrep.body.pending_path,
+        original_filename: 'corpus.zip',
+        source_sha256: 'a'.repeat(64),
+        screened_metadata: {
+          format_version: 'r12.1-zip/1',
+          batch_id: 'r12-large-001',
+          source_sha256: 'a'.repeat(64),
+          content_sha256: 'c'.repeat(64),
+          projection_hash: 'e'.repeat(64),
+          r12_summary: { format_version: 'r12.1-zip/1', case_count: 10, long_doc_cases: 1 },
+          cases: largeCases,
+          case_raw_hashes: ['b'.repeat(64)],
+        },
+      },
+      true
+    );
+    assert.equal(okCommit.httpStatus, 201);
+    assert.equal(okCommit.body.corpus_seq, 6026);
+    assert.equal(okCommit.body.signed_cli_upload, true);
+    assert.equal(okCommit.body.server_screened, false);
+    assert.equal(movedOps.length, 1);
+
+    const failMovePath = `pending/${ownerUid}/11111111-2222-4333-8444-555555555555.zip`;
+    fakeStorage.set(failMovePath, 60_000_000);
+    const failCommit = await signedCliMod.handleCliCommitSignedUpload(
+      makeSignedAdapter(false),
+      { userId: ownerUid, isAdmin: true },
+      {
+        pending_path: failMovePath,
+        original_filename: 'corpus.zip',
+        source_sha256: 'a'.repeat(64),
+        screened_metadata: {
+          format_version: 'r12.1-zip/1',
+          batch_id: 'r12-large-002',
+          source_sha256: 'a'.repeat(64),
+          content_sha256: 'c'.repeat(64),
+          projection_hash: 'e'.repeat(64),
+          r12_summary: { format_version: 'r12.1-zip/1', case_count: 10 },
+          cases: largeCases,
+          case_raw_hashes: ['b'.repeat(64)],
+        },
+      },
+      true
+    );
+    assert.equal(failCommit.httpStatus, 503);
+    assert.equal(rolledBack.length, 1);
+
     console.log(
       JSON.stringify(
         {

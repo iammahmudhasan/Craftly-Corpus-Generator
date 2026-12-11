@@ -63,6 +63,11 @@ import {
   type SerialStorageAdapter,
   type SerialStorageTargetRow,
 } from './serial_storage.ts';
+import {
+  handleCliCommitSignedUpload,
+  handleCliPrepareSignedUpload,
+  type SignedCliUploadAdapter,
+} from './signed_cli_upload.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -2769,6 +2774,111 @@ Deno.serve(async (req: Request): Promise<Response> => {
         remaining_orphans: remaining,
         done: remaining === 0,
       });
+    }
+
+    if (req.method === 'POST' && (action === 'cli_prepare_signed_upload' || action === 'cli_commit_signed_upload')) {
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        bodyParams = JSON.parse(await req.text()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      const signedAdapter: SignedCliUploadAdapter = {
+        async isIndexReady() {
+          await auditStorageAndIndexReadOnly(supabaseAdmin);
+          const { stateRow } = await loadCoverageContext(supabaseAdmin);
+          return stateRow.index_status === 'ready';
+        },
+        async findIndexedBatch(batchId, sourceSha) {
+          const [{ data: byId }, { data: bySha }] = await Promise.all([
+            supabaseAdmin.from('corpus_index_batches').select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq').eq('batch_id', batchId).eq('indexed_active', true).maybeSingle(),
+            supabaseAdmin.from('corpus_index_batches').select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq').eq('source_sha256', sourceSha).eq('indexed_active', true).maybeSingle(),
+          ]);
+          return (byId ?? bySha ?? null) as ReturnType<SignedCliUploadAdapter['findIndexedBatch']> extends Promise<infer R> ? R : never;
+        },
+        async findDuplicateUpload({ batchId, sourceSha, contentSha, caseRawHashes }) {
+          const { data: shaHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('sha256', sourceSha).limit(1).maybeSingle();
+          if (shaHit) return `Duplicate file content (SHA-256) matching #${shaHit.corpus_seq}`;
+          if (contentSha) {
+            const { data: contHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('content_sha256', contentSha).limit(1).maybeSingle();
+            if (contHit) return `Duplicate inner archive data matching #${contHit.corpus_seq}`;
+          }
+          if (batchId) {
+            const { data: bHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('v21_batch_id', batchId).limit(1).maybeSingle();
+            if (bHit) return `Duplicate batch ID matching #${bHit.corpus_seq}`;
+          }
+          if (caseRawHashes && caseRawHashes.length > 0) {
+            const { data: caseHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').overlaps('v21_case_raw_hashes', caseRawHashes.slice(0, 100)).limit(1).maybeSingle();
+            if (caseHit) return `Duplicate inner case payload matching #${caseHit.corpus_seq}`;
+          }
+          return null;
+        },
+        async createSignedUploadUrl(pendingPath) {
+          const { data, error } = await supabaseAdmin.storage.from('corpus-archives').createSignedUploadUrl(pendingPath);
+          if (error || !data?.signedUrl) throw new Error(error?.message || 'Failed creating signed upload URL');
+          return { signedUrl: data.signedUrl, token: data.token };
+        },
+        async statPendingObject(pendingPath) {
+          const idx = pendingPath.lastIndexOf('/');
+          const folder = pendingPath.slice(0, idx);
+          const name = pendingPath.slice(idx + 1);
+          const { data, error } = await supabaseAdmin.storage.from('corpus-archives').list(folder, { search: name, limit: 10 });
+          if (error || !Array.isArray(data)) return { exists: false, sizeBytes: null };
+          const hit = data.find((entry: { name?: string }) => entry.name === name) as { metadata?: { size?: number } } | undefined;
+          const sz = typeof hit?.metadata?.size === 'number' ? hit.metadata.size : Number(hit?.metadata?.size);
+          return hit && Number.isFinite(sz) ? { exists: true, sizeBytes: sz } : { exists: false, sizeBytes: null };
+        },
+        async downloadPendingBytes(pendingPath) {
+          const { data, error } = await supabaseAdmin.storage.from('corpus-archives').download(pendingPath);
+          if (error || !data) throw new Error(error?.message || 'Failed downloading pending archive');
+          return new Uint8Array(await data.arrayBuffer());
+        },
+        async moveObject(fromPath, toPath) {
+          const { error } = await supabaseAdmin.storage.from('corpus-archives').move(fromPath, toPath);
+          return error ? { ok: false, error: error.message } : { ok: true };
+        },
+        async removeObject(targetPath) {
+          await supabaseAdmin.storage.from('corpus-archives').remove([targetPath]).catch(() => null);
+        },
+        sha256HexBytes: (data) => sha256Hex(data),
+        screenR12Bytes: (rawBytes, limitBytes) => screenR12Archive(rawBytes, limitBytes),
+        async loadDiversityContext() {
+          const [existingCases, existingRoles, existingBatchMeta] = await Promise.all([
+            fetchAllRows<ExistingCaseIndexRecord>((from, to) =>
+              supabaseAdmin.from('corpus_index_cases').select('cid, batch_id, root_cid, is_root, raw_sha256, norm_sha256, view_json').range(from, to)
+            ),
+            fetchAllRows<{ input_sha256: string; target_sha256: string; batch_id: string }>((from, to) =>
+              supabaseAdmin.from('corpus_role_targets').select('input_sha256, target_sha256, batch_id').range(from, to)
+            ),
+            fetchAllRows<{ batch_id: string; uploaded_by: string | null }>((from, to) =>
+              supabaseAdmin.from('corpus_index_batches').select('batch_id, uploaded_by').range(from, to)
+            ),
+          ]);
+          const owners = new Map(existingBatchMeta.map((b) => [b.batch_id, b.uploaded_by]));
+          for (const c of existingCases) c.uploaded_by = owners.get(c.batch_id) ?? null;
+          return { existingCases, existingRoles };
+        },
+        assessDiversity: (screened, existingCases, existingRoles, callerId, allowMatch) =>
+          assessDiversityAgainstIndex(screened, existingCases, existingRoles, callerId, allowMatch),
+        async commitScreenedBatch(payload) {
+          const { data, error } = await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload });
+          if (error || !data) return { ok: false, http_status: 500, code: 'commit_failed', message: error?.message };
+          return data;
+        },
+        async rollbackCommit(batchId, uploadId) {
+          await supabaseAdmin.rpc('rollback_interrupted_corpus_commit', { p_batch_id: batchId, p_upload_id: uploadId });
+        },
+        async loadCoverage() {
+          const { coverage } = await loadCoverageContext(supabaseAdmin);
+          return coverage as Record<string, unknown>;
+        },
+        randomUuid: () => crypto.randomUUID(),
+      };
+      const allowMatchIds = caller.isAdmin && req.headers.get('X-Allow-Match-Ids') !== 'false';
+      const result = action === 'cli_prepare_signed_upload'
+        ? await handleCliPrepareSignedUpload(signedAdapter, caller, bodyParams)
+        : await handleCliCommitSignedUpload(signedAdapter, caller, bodyParams, allowMatchIds);
+      return jsonResponse(result.body, result.httpStatus);
     }
 
     // -------------------------------------------------------------------------
