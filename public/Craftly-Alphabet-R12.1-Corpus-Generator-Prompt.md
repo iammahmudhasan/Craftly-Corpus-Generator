@@ -301,7 +301,7 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
         p = subprocess.run([sys.executable, "-c", code], cwd=str(root), capture_output=True, text=True, timeout=10)
         return json.dumps({"stdout": p.stdout, "stderr": p.stderr, "exit_code": p.returncode})
 ```
-4. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`), ensuring consistent Bangla (`০–৯`) vs ASCII numerals inside each case. For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
+4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
 5. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
 6. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 

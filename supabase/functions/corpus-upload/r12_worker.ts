@@ -1,6 +1,7 @@
 import {
   IntakeError,
   MAX_CRAFTLY_UPLOAD_BYTES,
+  buildCanonicalZip,
   computeZipContentSha256,
   readZipMembers,
   sha256Hex,
@@ -486,10 +487,19 @@ export async function screenR12Archive(
     throw new IntakeError('Missing required root file: cases.jsonl');
   }
 
-  const manifestText = decodeStrictText(members.get('manifest.json')!, 'manifest.json');
+  const rawManifestBytes = members.get('manifest.json')!;
+  let manifestText: string;
+  try {
+    manifestText = new TextDecoder('utf-8', { fatal: true }).decode(rawManifestBytes);
+  } catch {
+    throw new IntakeError('manifest.json: invalid UTF-8 encoding');
+  }
+  if (manifestText.startsWith('\uFEFF')) {
+    throw new IntakeError('manifest.json: UTF-8 BOM is not allowed');
+  }
   let manifest: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(manifestText);
+    const parsed = JSON.parse(manifestText.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('not object');
     }
@@ -567,6 +577,39 @@ export async function screenR12Archive(
   for (const listedPath of Object.keys(rawHashMap)) {
     if (listedPath !== 'manifest.json' && !members.has(listedPath)) {
       throw new IntakeError(`manifest.json: lists sha256 for missing file ${listedPath}`);
+    }
+  }
+
+  // Deterministically normalize harmless CRLF (\r\n) -> LF (\n) in text/CSV entries (after verifying original SHA-256)
+  let repairedRawBytes: Uint8Array = rawBytes;
+  let repairedAnyCrlf = manifestText.includes('\r');
+  const crlfEncoder = new TextEncoder();
+  const crlfDecoder = new TextDecoder('utf-8', { fatal: true });
+  for (const [entryPath, data] of Array.from(members.entries())) {
+    if (entryPath === 'manifest.json') continue;
+    if (isLikelyTextPath(entryPath) && data.includes(13)) {
+      let decoded: string;
+      try {
+        decoded = crlfDecoder.decode(data);
+      } catch {
+        throw new IntakeError(`${entryPath}: invalid UTF-8 encoding`);
+      }
+      if (decoded.startsWith('\uFEFF')) {
+        throw new IntakeError(`${entryPath}: UTF-8 BOM is not allowed`);
+      }
+      const lfText = decoded.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const lfBytes = crlfEncoder.encode(lfText);
+      members.set(entryPath, lfBytes);
+      rawHashMap[entryPath] = await sha256Hex(lfBytes);
+      repairedAnyCrlf = true;
+    }
+  }
+  if (repairedAnyCrlf) {
+    const cleanManifestBytes = crlfEncoder.encode(JSON.stringify(manifest, null, 2) + '\n');
+    members.set('manifest.json', cleanManifestBytes);
+    repairedRawBytes = await buildCanonicalZip(members);
+    if (repairedRawBytes.length > maxUploadBytes) {
+      throw new IntakeError(`ZIP size ${repairedRawBytes.length} bytes exceeds ${maxUploadBytes}-byte limit`);
     }
   }
 
@@ -1079,8 +1122,8 @@ export async function screenR12Archive(
   }
 
   const [sourceSha, contentSha] = await Promise.all([
-    sha256Hex(rawBytes),
-    computeZipContentSha256(rawBytes, maxUploadBytes).catch(() => null),
+    sha256Hex(repairedRawBytes),
+    computeZipContentSha256(repairedRawBytes, maxUploadBytes).catch(() => null),
   ]);
   const projectionHash = await sha256Hex(
     JSON.stringify({ format: R12_FORMAT_VERSION, cases: projections.map((p) => [p.cid, p.raw_sha256]) })
@@ -1091,7 +1134,7 @@ export async function screenR12Archive(
     batch_id: batchId,
     source_sha256: sourceSha,
     candidate_sha256: sourceSha,
-    repaired_bytes: rawBytes,
+    repaired_bytes: repairedRawBytes,
     projection_hash: projectionHash,
     case_count: projections.length,
     role_row_count: 0,

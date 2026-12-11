@@ -1,5 +1,9 @@
 import { inspectZipContentBytes } from './zipContentInspect';
-import { validateR12ArchiveBytes, type R12Summary } from './r12Validator';
+import {
+  repairR12CrlfArchiveBytes,
+  validateR12ArchiveBytes,
+  type R12Summary,
+} from './r12Validator';
 
 export const MAX_UPLOAD_ZIP_BYTES = 5242880; // 5 MB
 
@@ -80,8 +84,8 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
 }> {
   try {
     const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    const [sha256, fingerprint, r12Result] = await Promise.all([
+    let bytes = new Uint8Array(buffer);
+    let [sha256, fingerprint, r12Result] = await Promise.all([
       computeBytesSha256Hex(bytes).catch(() => null),
       inspectZipContentBytes(bytes).catch(() => ({
         contentSha256: null,
@@ -98,6 +102,23 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
         summary: null,
       })),
     ]);
+    if (
+      !r12Result.valid &&
+      /CRLF line endings found/i.test(r12Result.defects[0] || '')
+    ) {
+      const repaired = await repairR12CrlfArchiveBytes(bytes).catch(() => null);
+      if (repaired && repaired.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
+        const rechecked = await validateR12ArchiveBytes(repaired).catch(() => null);
+        if (rechecked?.valid) {
+          bytes = repaired;
+          r12Result = rechecked;
+          [sha256, fingerprint] = await Promise.all([
+            computeBytesSha256Hex(bytes).catch(() => null),
+            inspectZipContentBytes(bytes).catch(() => fingerprint),
+          ]);
+        }
+      }
+    }
     const normalizedType = normalizeZipMimeType(file.type);
     const memoryFile =
       typeof File === 'function'
