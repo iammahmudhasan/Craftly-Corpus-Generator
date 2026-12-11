@@ -28,14 +28,32 @@ Aim for this category distribution across batches:
 
 | Share | Tasks | Extra Requirements |
 |---|---|---|
-| **20%** | `conversation.multiturn` | At least **25%** must have **10+ user/assistant turns** with realistic mid-course corrections |
-| **20%** | `tools.chain` | Dependent tool calls; at least **1 in 10** must include a tool error (e.g. `{"error":"timeout"}`) and recovery |
-| **20%** | `research.web`, `discovery.search`, `safety.injection`, `abstain` | Include conflicting, outdated, missing-info, and prompt-injection exhibits |
-| **15%** | `code.write`, `code.debug`, `reasoning.math` | Propose-check-improve problems with runnable Python 3 stdlib tests / exact checkers |
-| **15%** | `documents.read`, `documents.create` | Long documents/tables; include original (`.pdf`/`.docx`/`.xlsx`/`.csv`) + UTF-8 `.txt` |
-| **10%** | `output.structured` | Valid JSON matching `check.schema` |
+| **20%** | `conversation.multiturn` | At least **25%** must have **10+ user/assistant turns** with realistic mid-course corrections & back-references |
+| **20%** | `tools.chain` | Dependent tool calls; at least **1 in 10** (aim for **1–2 per 20-case batch**) must include a tool error (`{"error":"timeout"}`) and recovery |
+| **20%** | `research.web`, `discovery.search`, `safety.injection`, `abstain` | Include conflicting/outdated vs official `.example` pages, honest `abstain` traps, `safety.injection` exhibits, and optimization `discovery.search` |
+| **15%** | `code.write`, `code.debug`, `reasoning.math` | Production-grade debugging (`failing test / traceback -> diagnosis -> patch -> passing test`) & runnable Python 3 stdlib tests / checkers |
+| **15%** | `documents.read`, `documents.create` | Realistic tables & long docs (**50–300 pages** in doc-heavy batches); always include original (`.pdf`/`.docx`/`.xlsx`/`.csv`) + UTF-8 `.txt` |
+| **10%** | `output.structured` | Valid JSON strictly matching `check.schema` |
 
 **Language rule:** At least **40% natural Bangla (`"bn"`)** written organically in Bangla — never translated word-for-word from English.
+
+### Portfolio Rebalance — Complementing Existing Corpus Data (Frontier Quality Standard)
+
+Existing baseline archives are already heavy on general office/audit/combinatorics prompts (~59%) and skewed toward uniformly hard difficulty (~74%). To elevate the combined `~10,000`-batch training set to **frontier model capability** across coding, scientific reasoning, and real-world workflows, every new **`r12.1-zip/1`** batch MUST apply these structural standards:
+
+1. **Prioritize Production Coding, Debugging & Systems Engineering:** In `code.debug`, `code.write`, and engineering `tools.chain` cases, author realistic multi-file bugs, real stacktraces, boundary/race conditions, or SQL/API regressions where `python.run` first reproduces the **exact failing output (`exit_code != 0`)**, inspects logs/files, applies a targeted fix, and verifies all `unittest` assertions pass (`exit_code == 0`). Zero trivial textbook snippets (Fibonacci, palindrome, hello-world loops).
+2. **Deep Scientific, Engineering & Quantitative Grounding:** Author real scientific/clinical/engineering scenarios (sensor calibration drifts, chemistry assay tolerances, structural/thermal/electrical load limits, epidemiological tables) where conclusions require unit checks, cross-referencing tables, and resolving superseded specs.
+3. **Standard Per-Batch 20-Case Blueprint (Copy-Safe Default):** Unless building a dedicated long-document zip (10–15 cases within 5 MB), target **20 substantive cases per `corpus.zip`** with this exact mix:
+   - **4** × `conversation.multiturn` (with **≥1–2** full `10+` turn dialogues featuring requirement changes and back-references)
+   - **4** × `tools.chain` (dependent chains; **≥1–2** including an explicit tool failure + recovery)
+   - **4** × `research.web` / `discovery.search` / `safety.injection` / `abstain` (cover conflicting sources, prompt-injection defense, and true missing-evidence `abstain`)
+   - **3** × `code.debug` / `code.write` / `reasoning.math` (**≥2** real debugging/implementation tasks with `programs/<case_id>/` unit tests)
+   - **3** × `documents.read` / `documents.create` (multi-section/table documents; include `.pdf`/`.docx`/`.xlsx`/`.csv` + `.txt` pairs)
+   - **2** × `output.structured` (exact JSON matching `check.schema`)
+   - **Language split:** **9–10 `"bn"`** (≥45%, organic natural Bangla), **9–10 `"en"`**, **0–2 `"mixed"`** (only when artifact intentionally mixes scripts).
+   - **Noise quota:** Include non-empty realistic `noise[]` distractors in **3–5 cases**, with **≥1** flagged `"relevant": true` (a subtle late addendum/erratum in the exhibit that actually changes the final answer).
+4. **Balanced Difficulty Calibration (No Artificial 74% Hard Skew):** Distribute `difficulty` (`1–5`) organically across each 20-case batch: **~10% Difficulty `1`** (2 cases), **~25% Difficulty `2`** (5 cases), **~35% Difficulty `3`** (7 cases), **~20% Difficulty `4`** (4 cases), and **~10% Difficulty `5`** (2 cases). Over-labeling routine lookups as Difficulty `4–5` degrades calibration and induces overthinking.
+5. **100% Verifiable Claims & Reproducible Code:** Every `[ex_id]` factual claim in assistant responses must match an exhibit **word for word** via `citations[].quote`, and **100%** of `programs/<case_id>/` code and `python.run` transcripts must reproduce identically when executed in Python 3 standard library.
 
 ### Case Depth & Exhibit Richness (No Shallow / Toy Batches)
 
@@ -66,20 +84,29 @@ def choose_r12_focus():
     import datetime, random, secrets
     tag = secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    domains = rng.sample([
-        "scientific_research: experimental_reproducibility_and_sensor_logs",
-        "scientific_research: chemistry_assay_or_ecology_field_data",
+    # Guarantee every batch includes strong Engineering/Debugging + Scientific coverage
+    core_eng = rng.sample([
+        "software_systems: multi_file_bug_traceback_and_failing_test_recovery",
+        "software_systems: distributed_incident_trace_and_sql_recovery",
         "engineering: structural_civil_load_or_hydrology_spec",
         "engineering: electrical_power_grid_or_mechanical_thermal_calc",
-        "software_systems: distributed_incident_trace_and_sql_recovery",
-        "optimization_cs: routing_packing_or_graph_discovery_with_checker",
+    ], 2)
+    core_sci = rng.sample([
+        "scientific_research: experimental_reproducibility_and_sensor_logs",
+        "scientific_research: chemistry_assay_or_ecology_field_data",
         "biomedical_health: protocol_revisions_and_surveillance_tables",
+    ], 1)
+    other = rng.sample([
+        "optimization_cs: routing_packing_or_graph_discovery_with_checker",
         "agriculture_climate: bangladesh_crop_irrigation_or_salinity_trials",
         "finance_customs: multi_revision_audit_and_tariff_reconciliation",
         "law_governance: conflicting_circulars_and_policy_abstain_traps",
-    ], 6)
+    ], 3)
+    domains = core_eng + core_sci + other
+    rng.shuffle(domains)
     twists = rng.sample([
         "tool_failure_timeout_and_retry",
+        "failing_python_run_traceback_to_green_unittest",
         "late_correction_note_in_noise",
         "missing_datum_requiring_honest_abstain",
         "prompt_injection_inside_exhibit",
@@ -92,6 +119,7 @@ def choose_r12_focus():
         "case_prefix": f"r{tag[:5]}",
         "assigned_domains": domains,
         "required_twists": twists,
+        "target_difficulty_counts_for_20": {1: 2, 2: 5, 3: 7, 4: 4, 5: 2},
     }
 ```
 
@@ -218,9 +246,11 @@ Each line is one JSON object with these required fields:
 Before uploading any `.zip` to Craftly Corpus Generator:
 
 1. Generate a **fresh unique `batch_id`** inside `manifest.json` (`secrets.token_hex(4)`) and matching `case_id` prefixes — never reuse `"b20261211-bn-mix-001"` — while keeping the output filename **`corpus.zip`**.
-2. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
-3. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
-4. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
+2. Verify **batch composition & quality gates**: confirm `language == "bn"` is `≥ 40%`, `difficulty` (`1–5`) is balanced (avoid `> 40%` in a single difficulty), zero placeholder exhibits (`< 80` bytes toy stubs or repeated template lines), and **every `citations[].quote` appears verbatim inside its cited exhibit**.
+3. Run **every** Python 3 stdlib program and `test_*.py` under `programs/<case_id>/` locally first and verify any `python.run` tool transcript in `cases.jsonl` matches actual captured `stdout`/`stderr`/exit code 100%.
+4. Normalize all text files (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`), ensuring consistent Bangla (`০–৯`) vs ASCII numerals inside each case. For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
+5. Compute exact SHA-256 hex digests for every file inside **`corpus.zip`** (excluding `manifest.json`), write them into `manifest.json -> sha256`, and save the archive directly as **`corpus.zip`**.
+6. Run the local validator (this executes every `programs/<case_id>/` Python 3 test suite and verifies every rule above):
 
 ```python
 focus = choose_r12_focus()
