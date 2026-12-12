@@ -118,7 +118,7 @@ The gate is currently **FAILING** on oversized files. These are not acceptable s
 
 ### 1.1 Oversized files (file-size gate = FAIL)
 
-The gate command is authoritative. Current failures (**14 files**):
+The gate command is authoritative. Current failures (**10 files**):
 
 | File | Lines |
 | --- | ---: |
@@ -132,8 +132,6 @@ The gate command is authoritative. Current failures (**14 files**):
 | `src/lib/uploadDedupe.ts` | 495 |
 | `src/lib/workspaceWork.ts` | 472 |
 | `src/App.tsx` | 435 |
-| `src/components/ProfileModal.tsx` | 433 |
-| `src/lib/profileHelpers.ts` | 406 |
 
 "Don't make it bigger" is **not** compliance. As long as any file above is over
 400 lines, the gate is FAIL and the next refactor PR must **reduce** at least
