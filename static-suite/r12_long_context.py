@@ -61,60 +61,62 @@ def build_multipage_dossier(
         mode = style if style in {"prose", "table", "log"} else ("prose" if pg % 3 == 0 else ("table" if pg % 3 == 1 else "log"))
         if mode == "prose":
             for para_i in range(1, 5):
-                sec = sectors[(pg + para_i) % len(sectors)]
-                u = units[(pg * 2 + para_i) % len(units)]
-                lim = round(25.0 + ((pg * 13 + para_i * 29 + rng.randint(1, 9)) % 650) / 10.0, 2)
-                obs = round(lim * (0.86 + (para_i * 0.05)), 2)
+                sec = sectors[(pg + para_i * 2) % len(sectors)]
+                u = units[(pg * 3 + para_i) % len(units)]
+                lim = round(rng.uniform(22.4, 91.8), 2)
+                obs = round(lim * rng.uniform(0.74, 1.14), 2)
                 code = f"CL-{pg:03d}.{para_i}"
-                insp = inspectors[(pg + para_i) % len(inspectors)]
-                variant = (pg + para_i) % 5
+                insp = inspectors[(pg + para_i * 2) % len(inspectors)]
+                variant = (pg * 3 + para_i) % 5
                 if variant == 0:
                     lines.append(
                         f"Clause {code} (Operational Directive): For {sec}, baseline capacity ceiling is set at {lim} {u}; "
-                        f"bench verification cycle #{pg % 11 + 1} observed {obs} {u} under {insp}. "
-                        f"{sec} সাইটের জন্য নির্ধারিত সর্বোচ্চ সীমা {lim} {u} এবং পর্যবেক্ষণকৃত মান {obs} {u} হিসেবে নথিভুক্ত হয়েছে।"
+                        f"bench verification cycle #{(pg + para_i) % 13 + 1} observed {obs} {u} under {insp}. "
+                        f"{sec} সাইটের জন্য নির্ধারিত সর্বোচ্চ সীমা {lim} {u} এবং পর্যবেক্ষণকৃত মান {obs} {u} নথিভুক্ত হয়েছে।"
                     )
                 elif variant == 1:
                     lines.append(
-                        f"Policy Memo {code} ({sec}): Prior provisional limit of {round(lim + 3.5, 2)} {u} was superseded in audit pass #{pg % 9 + 1}, "
-                        f"establishing {obs} {u} nominal load under {insp}. এই সিদ্ধান্ত পরের ত্রৈমাসিক অডিট পর্যন্ত কার্যকর থাকবে।"
+                        f"Policy Memo {code} ({sec}): Prior provisional limit of {round(lim + rng.uniform(1.8, 6.4), 2)} {u} was superseded in audit pass #{pg % 9 + 1}, "
+                        f"establishing {obs} {u} nominal load under {insp}. সংশোধিত এই মান পরবর্তী অডিট পর্যন্ত কার্যকর থাকবে।"
                     )
                 elif variant == 2:
                     lines.append(
                         f"Excursion Watch {code}: Transient variance at {sec} peaked near {obs} {u} against threshold {lim} {u}; "
-                        f"{insp} flagged sensor drift check prior to clearance. কারিগরি পরিদর্শনে তাৎক্ষণিক ত্রুটি ধরা পড়েনি।"
+                        f"{insp} completed drift calibration prior to sign-off."
                     )
                 elif variant == 3:
                     lines.append(
-                        f"Commissioning Note {code}: Dual-channel cross-check in {sec} confirmed steady-state {obs} {u} (allowable span <= {lim} {u}), "
-                        f"signed off by {insp}. অনুচ্ছেদ {code} অনুসারে ফিল্ড রেজিস্টারে সংশোধিত অনুমোদন যুক্ত হয়েছে।"
+                        f"ফিল্ড হ্যান্ডঅফ নোট {code} ({sec}): ডুয়াল-চ্যানেল যাচাইয়ে বর্তমান মান {obs} {u} (অনুমোদিত সীমা {lim} {u}) পাওয়া গেছে এবং {insp} কর্তৃক অনুমোদিত হয়েছে।"
                     )
                 else:
                     lines.append(
-                        f"Regulatory Addendum {code}: Compliance unit {insp} benchmarked {sec} at {obs} {u} versus statutory cap {lim} {u}; "
-                        f"বিধিমালা হালনাগাদে অতিরিক্ত সহনশীলতা আরোপ করা হয়নি।"
+                        f"Regulatory Addendum {code}: Compliance unit {insp} benchmarked {sec} at {obs} {u} versus statutory cap {lim} {u} with updated tolerance band."
                     )
         elif mode == "table":
             lines.append("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |")
             lines.append("| --- | --- | ---: | ---: | --- | --- |")
             for row in range(1, 9):
-                sec = sectors[(pg + row) % len(sectors)]
-                u = units[(pg * 3 + row) % len(units)]
-                base_v = round(18.0 + ((pg * 19 + row * 11) % 410) / 10.0, 2)
-                meas_v = round(base_v + (((pg + row) % 9) - 3) * 0.4, 2)
+                sec = sectors[(pg * 2 + row * 3) % len(sectors)]
+                u = units[(pg * 3 + row * 2) % len(units)]
+                base_v = round(rng.uniform(16.4, 78.9), 2)
+                meas_v = round(base_v + rng.uniform(-6.8, 7.2), 2)
                 comp = "PASS" if meas_v <= base_v else "WATCH"
-                lines.append(f"| TBL-{pg:03d}-{row:02d} | {sec} | {base_v} | {meas_v} | {u} | {comp} (Batch #{(pg * 7 + row) % 97 + 1}) |")
+                lines.append(f"| TBL-{pg:03d}-{row:02d} | {sec} | {base_v} | {meas_v} | {u} | {comp} (Batch #{rng.randint(11, 98)}) |")
         else:
+            log_templates = [
+                "Inspection Note {lot}: Sector {sec} measured {val} {unit} during shift {sh} under {insp} ({status}).",
+                "Telemetry Digest {lot}: Sensor bus at {sec} logged {val} {unit} (cycle #{sh}, reviewer {insp}, flag={status}).",
+                "Shift Handoff {lot} [{sec}]: Verified bench reading {val} {unit} by {insp} — status {status}.",
+                "অডিট লগ {lot}: {sec} সেক্টরে শিফট {sh}-এ প্রাপ্ত মান {val} {unit} ({insp}); অবস্থা {status}।",
+            ]
             for row in range(1, 9):
-                sec = sectors[(pg + row) % len(sectors)]
+                sec = sectors[(pg + row * 2) % len(sectors)]
                 unit = units[(pg * 3 + row) % len(units)]
-                val = round(14.2 + ((pg * 17 + row * 31 + rng.randint(1, 9)) % 840) / 10.0, 2)
-                lot = f"REC-{pg:03d}-{row:02d}-{((pg * 7 + row * 13) % 89) + 10}"
+                val = round(rng.uniform(12.3, 96.7), 2)
+                lot = f"REC-{pg:03d}-{row:02d}-{rng.randint(10, 99)}"
                 status = "NOMINAL" if (pg + row) % 7 != 0 else "REVIEW_FLAGGED"
-                lines.append(
-                    f"Inspection Note {lot}: Sector {sec} measured {val} {unit} during shift {(pg + row) % 4 + 1} "
-                    f"under {inspectors[(pg + row) % len(inspectors)]} with final disposition {status}."
-                )
+                insp = inspectors[(pg + row) % len(inspectors)]
+                lines.append(log_templates[(pg + row) % len(log_templates)].format(lot=lot, sec=sec, val=val, unit=unit, sh=(pg + row) % 4 + 1, insp=insp, status=status))
         if pg in facts_by_page:
             for fact_line in facts_by_page[pg]:
                 lines.append(fact_line)

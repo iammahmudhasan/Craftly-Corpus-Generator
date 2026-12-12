@@ -46,11 +46,15 @@ _BASE_WEIGHTS = {
 OPEN_LICENSE_SOURCES = [
     {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
     {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
+    {"topic": "Bangladesh Open Government Data Portal", "url": "https://data.gov.bd/", "licence": "gov-open-data"},
     {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
+    {"topic": "NIH ClinicalTables Medical Terminology CC0", "url": "https://clinicaltables.nlm.nih.gov/", "licence": "cc0-1.0"},
     {"topic": "O*NET Behavioral Skills Open Dataset", "url": "https://www.onetcenter.org/database.html", "licence": "cc-by-4.0"},
+    {"topic": "Node.js Built-in Test Runner Docs", "url": "https://nodejs.org/api/test.html", "licence": "mit"},
+    {"topic": "Python 3.12 stdlib statistics docs", "url": "https://docs.python.org/3/library/statistics.html", "licence": "psf-2.0"},
     {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
     {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
-    {"topic": "Python 3.12 stdlib sqlite3 / ssl docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+    {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
     {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
     {"topic": "W3C WCAG 2.2 Contrast & Aria Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
 ]
@@ -105,6 +109,7 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
     case_count = rng.randint(12, 34)
     batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
     repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
+    repo_stack_mode = "node_js_and_git" if rng.random() < 0.25 else "python_multi_module"
     long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
 
     mult = _ARCHETYPE_MULTIPLIERS[archetype]
@@ -146,6 +151,7 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
         "batch_mode": batch_mode,
         "long_doc_page_target": long_doc_page_target,
         "repo_scale_mode": repo_scale_mode,
+        "repo_stack_mode": repo_stack_mode,
         "open_license_seed_target": rng.randint(2, max(2, case_count // 5)),
         "open_license_focus": rng.choice(OPEN_LICENSE_SOURCES),
         "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
