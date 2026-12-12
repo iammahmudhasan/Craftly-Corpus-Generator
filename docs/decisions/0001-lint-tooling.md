@@ -6,7 +6,7 @@
 ## Context
 
 We evaluated adding ESLint + Prettier to CI. The project currently uses
-TypeScript `5.9.3` (range `~5.9.3`).
+TypeScript `7.0.2` (range `^7.0.2`).
 
 The latest published versions at evaluation time were:
 
@@ -36,8 +36,7 @@ The CI baseline is the five checks currently on `main`:
 
 ## Consequences
 
-- No lint gate yet; rely on `tsc` strictness and code review.
-- TypeScript is pinned to `~5.9.3` so an accidental major upgrade cannot silently
-  break future lint adoption.
+- No lint gate yet; rely on `tsc` strictness (`tsc --noEmit` and `tsc -b`) and
+  code review while on TypeScript `^7.0.2`.
 - Revisit when a `typescript-eslint` release declares TypeScript 7 support.
   Alternatives if that is delayed: Biome or oxlint (independent parsers).

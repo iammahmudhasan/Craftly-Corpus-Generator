@@ -114,16 +114,9 @@ git rebase origin/main
 
 ## 1. Known debt that MUST be cleared (not grandfathered forever)
 
-The gate is currently **FAILING**. These are not acceptable steady states:
+The gate is currently **FAILING** on oversized files. These are not acceptable steady states:
 
-### 1.1 Stale documentation (documentation gate = FAIL)
-
-`docs/decisions/0001-lint-tooling.md` still says the project uses TypeScript
-`5.9.3` / `~5.9.3`. The repo is on `^7.0.2`. **Fix this ADR** so it states the
-current version and that lint remains deferred because `typescript-eslint` does
-not support TS 7.
-
-### 1.2 Oversized files (file-size gate = FAIL)
+### 1.1 Oversized files (file-size gate = FAIL)
 
 The gate command is authoritative. Current failures (**17 files**):
 

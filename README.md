@@ -45,7 +45,7 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 ## 🚀 Quick Start
 
 ### 1. Prerequisites
-- Node.js 18+ (tested with Node 20 LTS)
+- Node.js 26 LTS (CI runs Node 26; see `.nvmrc`)
 - A Supabase project (Free or Pro tier)
 
 ### 2. Environment Variables
