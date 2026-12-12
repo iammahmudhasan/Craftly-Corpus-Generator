@@ -1,20 +1,14 @@
-import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
-import {
-  checkLeakedPasswordHibp,
-  LEAKED_PASSWORD_ERROR_MESSAGE,
-  resolveAuthScreenMode,
-  validateNewPasswordPair,
-} from '../lib/authHelpers';
-import { Lock, Mail, User, ArrowLeft, ArrowRight, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
+import React from 'react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
+import { useAuthScreenController } from '../features/auth';
 
 function formatAuthError(err: unknown, fallback: string): string {
   const raw =
     err instanceof Error
       ? err.message
       : err && typeof err === 'object' && 'message' in err
-      ? String((err as { message?: unknown }).message || '')
-      : '';
+        ? String((err as { message?: unknown }).message || '')
+        : '';
   const lower = raw.toLowerCase();
 
   if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || lower.includes('429')) {
@@ -40,143 +34,31 @@ function formatAuthError(err: unknown, fallback: string): string {
 
 export const AuthScreen: React.FC = () => {
   const {
-    signIn,
-    signUp,
-    requestPasswordReset,
-    completePasswordReset,
-    cancelPasswordReset,
-    isPasswordRecovery,
     isConfigured,
-  } = useAuth();
-
-  const [requestedMode, setRequestedMode] = useState<'signin' | 'signup' | 'forgot_password'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const mode = resolveAuthScreenMode({ isPasswordRecovery, requestedMode });
-  const isSignUp = mode === 'signup';
-  const isForgotPassword = mode === 'forgot_password';
-  const isUpdatePassword = mode === 'update_password';
-
-  const switchMode = (nextMode: 'signin' | 'signup' | 'forgot_password') => {
-    setRequestedMode(nextMode);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setPassword('');
-    setConfirmPassword('');
-    setShowPassword(false);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
-    if (isUpdatePassword) {
-      const validationErr = validateNewPasswordPair(password, confirmPassword);
-      if (validationErr) {
-        setErrorMessage(validationErr);
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const breachCheck = await checkLeakedPasswordHibp(password);
-        if (breachCheck.leaked) {
-          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
-          return;
-        }
-        const { error } = await completePasswordReset(password);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Failed to update password. Please request a new reset link.'));
-        } else {
-          setRequestedMode('signin');
-          setPassword('');
-          setConfirmPassword('');
-          setShowPassword(false);
-          setSuccessMessage('Password updated successfully! Please sign in with your new password.');
-        }
-      } catch (err) {
-        setErrorMessage(formatAuthError(err, 'Failed to update password.'));
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (isForgotPassword) {
-      if (!email.trim()) {
-        setErrorMessage('Please enter your email address.');
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const { error } = await requestPasswordReset(email.trim());
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Could not send password reset email.'));
-        } else {
-          setSuccessMessage(
-            `Password reset link sent to ${email.trim()}. Check your inbox and open the link to set a new password.`
-          );
-        }
-      } catch (err) {
-        setErrorMessage(formatAuthError(err, 'Failed to send password reset email.'));
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (!email || !password) {
-      setErrorMessage('Please enter both your email and password.');
-      return;
-    }
-
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      if (isSignUp) {
-        const breachCheck = await checkLeakedPasswordHibp(password);
-        if (breachCheck.leaked) {
-          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
-          return;
-        }
-        const { error, user } = await signUp(email.trim(), password, fullName.trim());
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Failed to create account.'));
-        } else {
-          setSuccessMessage(
-            user?.confirmed_at
-              ? 'Account created successfully! You are now signed in.'
-              : 'Account created! If email confirmation is required, please check your inbox, or sign in.'
-          );
-          setRequestedMode('signin');
-        }
-      } else {
-        const { error } = await signIn(email.trim(), password);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Invalid email or password.'));
-        }
-      }
-    } catch (err) {
-      setErrorMessage(formatAuthError(err, 'Authentication failed.'));
-    } finally {
-      setLoading(false);
-    }
-  };
+    mode,
+    isSignUp,
+    isForgotPassword,
+    isUpdatePassword,
+    email,
+    setEmail,
+    password,
+    setPassword,
+    confirmPassword,
+    setConfirmPassword,
+    fullName,
+    setFullName,
+    showPassword,
+    setShowPassword,
+    loading,
+    errorMessage,
+    setErrorMessage,
+    successMessage,
+    setSuccessMessage,
+    setRequestedMode,
+    switchMode,
+    handleSubmit,
+    cancelPasswordReset,
+  } = useAuthScreenController(formatAuthError);
 
   return (
     <div className="w-full flex justify-center bg-white">
