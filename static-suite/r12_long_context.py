@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import re
 import unicodedata
@@ -134,6 +135,10 @@ _DOMAIN_REPO_MODULES: list[tuple[str, str, str]] = [
     ("core", "cache_evict", "Enforce positive TTL capacity limits"),
     ("core", "wal_replay", "Bound WAL replay batch sequence cursor"),
     ("core", "rate_quota", "Clamp sliding-window quota ceiling"),
+    ("core", "invoice_vat", "Round fractional VAT assessment line items"),
+    ("core", "queue_lease", "Track message lease renewal window bounds"),
+    ("core", "schema_diff", "Check strict version compatibility bounds"),
+    ("core", "triage_score", "Compute bounded emergency acuity index"),
     ("adapters", "hs_lookup", "Sanitize normalized HS tariff weight metric"),
     ("adapters", "breaker_sync", "Clamp breaker telemetry debounce window"),
     ("adapters", "pkce_store", "Validate PKCE code verifier window bounds"),
@@ -142,6 +147,10 @@ _DOMAIN_REPO_MODULES: list[tuple[str, str, str]] = [
     ("adapters", "vlan_route", "Bound forwarding table hop metric"),
     ("adapters", "fx_close", "Normalize closing FX settlement delta"),
     ("adapters", "edi_parser", "Clamp fixed-width manifest weight field"),
+    ("adapters", "amqp_drain", "Limit consumer prefetch buffer depth"),
+    ("adapters", "fhir_mapper", "Normalize clinical unit conversion factor"),
+    ("adapters", "scada_poll", "Guard Modbus register polling timeout"),
+    ("adapters", "tls_san_chk", "Validate SAN wildcard host label limits"),
     ("metrics", "audit_sink", "Record bounded audit anomaly counters"),
     ("metrics", "bess_soc", "Clamp battery state-of-charge percentage"),
     ("metrics", "assay_qc", "Bound Westgard control z-score drift"),
@@ -150,6 +159,18 @@ _DOMAIN_REPO_MODULES: list[tuple[str, str, str]] = [
     ("metrics", "cold_chain", "Enforce vaccine storage excursion floor"),
     ("metrics", "berth_alloc", "Clamp quay crane allocation utilization"),
     ("metrics", "retry_policy", "Bound exponential backoff jitter window"),
+    ("pipelines", "sepsis_watch", "Compute normalized lactate clearance ratio"),
+    ("pipelines", "silo_moisture", "Normalize stored grain humidity reading"),
+    ("pipelines", "crane_skew", "Check gantry dual-hoist load balance"),
+    ("pipelines", "etp_effluent", "Bound discharge BOD/COD concentration"),
+    ("validators", "token_skew", "Check issued-at vs not-before skew budget"),
+    ("validators", "csv_escape", "Sanitize multi-line RFC 4180 field width"),
+    ("validators", "json_patch", "Verify JSON pointer path segment count"),
+    ("validators", "mime_bound", "Check multipart header byte limit"),
+    ("schedulers", "shift_guard", "Verify consecutive night-to-day rest hours"),
+    ("schedulers", "cron_tick", "Bound DST fold interval duration"),
+    ("schedulers", "slot_pack", "Compute bounded berth crane occupancy"),
+    ("schedulers", "dag_budget", "Track DAG stage retry exhaustion limit"),
 ]
 
 
@@ -160,37 +181,59 @@ def scaffold_distractor_repo_files(num_modules: int = 18, *, seed: int = 202612)
     rng.shuffle(pool)
     files: dict[str, str] = {
         "src/__init__.py": "",
-        "src/core/__init__.py": "",
-        "src/adapters/__init__.py": "",
-        "src/metrics/__init__.py": "",
         "tests/__init__.py": "",
-        "README.md": "# Service Workspace\n\nModular domain services, adapters, and telemetry verifiers.\n",
-        "config/settings.json": '{"retries": 3, "timeout_ms": 2500, "strict_mode": true}\n',
+        "README.md": f"# Service Workspace ({rng.randint(100, 999)})\n\nDomain modules, validators, and unit tests.\n",
+        "config/settings.json": json.dumps({"retries": rng.randint(2, 5), "timeout_ms": rng.choice([1500, 2500, 3000]), "strict_mode": True}, indent=2) + "\n",
     }
+    used_pkgs: set[str] = set()
     for idx in range(num_modules):
         if idx < len(pool):
             pkg, mod_name, doc = pool[idx]
         else:
-            pkg = ["core", "adapters", "metrics"][idx % 3]
-            mod_name, doc = f"worker_policy_{idx}", "Normalize bounded domain telemetry value"
-        threshold = 100 + idx * 7
-        fn_name = f"clamp_{mod_name}"
-        files[f"src/{pkg}/{mod_name}.py"] = (
-            f'"""{doc}."""\n\n'
-            f"DEFAULT_LIMIT = {threshold}\n\n\n"
-            f"def {fn_name}(value: float) -> float:\n"
-            f"    if value < 0:\n"
-            f"        return 0.0\n"
-            f"    return round(min(value, float(DEFAULT_LIMIT)), 4)\n"
-        )
+            pkg = ["core", "adapters", "metrics", "pipelines"][idx % 4]
+            mod_name, doc = f"worker_policy_{idx}_{rng.randint(10, 99)}", "Normalize bounded domain telemetry value"
+        used_pkgs.add(pkg)
+        files.setdefault(f"src/{pkg}/__init__.py", "")
+        threshold = rng.randint(40, 420)
+        floor_v = rng.choice([0.0, 0.5, 1.0])
+        kind = (idx + seed) % 3
+        if kind == 0:
+            fn_name = f"clamp_{mod_name}"
+            code = (
+                f'"""{doc}."""\n\n'
+                f"UPPER_BOUND = {threshold}\n\n\n"
+                f"def {fn_name}(value: float) -> float:\n"
+                f"    if value <= {floor_v}:\n"
+                f"        return {floor_v}\n"
+                f"    return round(min(value, float(UPPER_BOUND)), 4)\n"
+            )
+            assertions = f"        self.assertEqual({fn_name}(-5), {floor_v})\n        self.assertEqual({fn_name}(12.34567), 12.3457)\n"
+        elif kind == 1:
+            fn_name = f"within_{mod_name}_band"
+            code = (
+                f'"""{doc}."""\n\n'
+                f"MAX_TOLERANCE = {threshold}\n\n\n"
+                f"def {fn_name}(observed: float, baseline: float = 0.0) -> bool:\n"
+                f"    return abs(observed - baseline) <= float(MAX_TOLERANCE)\n"
+            )
+            assertions = f"        self.assertTrue({fn_name}(10.0, 5.0))\n        self.assertFalse({fn_name}({threshold + 50}, 0.0))\n"
+        else:
+            fn_name = f"remaining_{mod_name}_budget"
+            code = (
+                f'"""{doc}."""\n\n'
+                f"CAPACITY = {threshold}\n\n\n"
+                f"def {fn_name}(used: float) -> float:\n"
+                f"    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
+            )
+            assertions = f"        self.assertEqual({fn_name}({threshold + 10}), 0.0)\n        self.assertEqual({fn_name}(5.0), {float(threshold - 5)})\n"
+        files[f"src/{pkg}/{mod_name}.py"] = code
         if (idx + 1) % 3 == 0:
             files[f"tests/test_{mod_name}.py"] = (
                 "import unittest\n"
                 f"from src.{pkg}.{mod_name} import {fn_name}\n\n\n"
                 f"class Test_{mod_name}(unittest.TestCase):\n"
-                f"    def test_bounds(self):\n"
-                f"        self.assertEqual({fn_name}(-5), 0.0)\n"
-                f"        self.assertEqual({fn_name}(12.34567), 12.3457)\n\n\n"
+                f"    def test_contract(self):\n"
+                f"{assertions}\n\n"
                 "if __name__ == '__main__':\n"
                 "    unittest.main()\n"
             )

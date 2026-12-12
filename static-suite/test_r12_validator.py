@@ -472,6 +472,58 @@ class R12ValidatorTests(unittest.TestCase):
         res_cw = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_cw, exhibits=ex10, programs=prog_cw))
         self.assertTrue(res_cw["ok"], res_cw["defects"])
 
+        # 10. discovery.search with attempt1.py (infeasible exit 1) -> attempt2.py -> attempt3.py (exit 0) without check.entrypoint passes cleanly, and broken attempt3 fails
+        cases_disc = json.loads(json.dumps(cases10))
+        cid_d = "b001-0001"
+        prog_disc = {
+            f"programs/{cid_d}/checker.py": b"def score(x):\n    return x\n",
+            f"programs/{cid_d}/attempt1.py": b"import sys\nprint('infeasible baseline')\nsys.exit(1)\n",
+            f"programs/{cid_d}/attempt2.py": b"from checker import score\nprint(score(12))\n",
+            f"programs/{cid_d}/attempt3.py": b"from checker import score\nprint(score(9))\n",
+        }
+        cases_disc[0] = {
+            "case_id": cid_d,
+            "variant_of": None,
+            "task": "discovery.search",
+            "language": "en",
+            "difficulty": 5,
+            "problem": {"statement": "Minimize cost", "score_direction": "min", "best_known": 9, "source_of_best_known": "exact search"},
+            "checker": f"programs/{cid_d}/checker.py",
+            "attempts": [
+                {"program": f"programs/{cid_d}/attempt1.py", "score": None, "verdict": "infeasible"},
+                {"program": f"programs/{cid_d}/attempt2.py", "score": 12, "verdict": "feasible"},
+                {"program": f"programs/{cid_d}/attempt3.py", "score": 9, "verdict": "optimal"},
+            ],
+            "messages": [
+                {"role": "user", "content": "Minimize cost via progressive attempts [e1]."},
+                {"role": "assistant", "content": "Run attempt3 achieving optimal score 9."},
+            ],
+            "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": f"exhibits/{cid_d}/e1.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "answer": "9",
+            "check": {"type": "program_tests"},
+            "citations": [],
+            "noise": [],
+        }
+        res_disc_ok = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_disc, exhibits=ex10, programs=prog_disc))
+        self.assertTrue(res_disc_ok["ok"], res_disc_ok["defects"])
+
+        prog_disc_bad = {**prog_disc, f"programs/{cid_d}/attempt3.py": b"import sys\nsys.exit(1)\n"}
+        res_disc_bad = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_disc, exhibits=ex10, programs=prog_disc_bad))
+        self.assertFalse(res_disc_bad["ok"])
+        self.assertIn("attempt3.py", res_disc_bad["defects"][0])
+
+        # 11. Unrecovered python.run crash on non-abstain case is rejected deterministically
+        cases_unrec = json.loads(json.dumps(cases10))
+        cases_unrec[0]["messages"] = [
+            {"role": "user", "content": "Verify fk check [e1]."},
+            {"role": "assistant", "content": "Run python check.", "tool_calls": [{"id": "p1", "name": "python.run", "arguments": {"code": "raise TypeError('autocommit unsupported')"}}]},
+            {"role": "tool", "tool_call_id": "p1", "content": json.dumps({"stdout": "", "stderr": "TypeError: autocommit unsupported", "exit_code": 1})},
+            {"role": "assistant", "content": "Confirmed FK check passed [e1]."},
+        ]
+        res_unrec = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_unrec, exhibits=ex10, programs={}))
+        self.assertFalse(res_unrec["ok"])
+        self.assertIn("unrecovered python.run failure", res_unrec["defects"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

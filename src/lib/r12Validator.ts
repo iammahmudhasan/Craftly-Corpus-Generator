@@ -335,6 +335,13 @@ function validateRepoEditDebugLoop(
   task: string,
   callEvents: Array<{ name: string; content: string }>
 ): string | null {
+  const execEvents = callEvents.filter((e) => e.name === 'shell.run' || e.name === 'python.run');
+  if (task !== 'abstain' && execEvents.length > 0) {
+    const lastExec = execEvents[execEvents.length - 1];
+    if (lastExec.name === 'python.run' && isToolResultFailure(lastExec.content)) {
+      return `Case ${cid}: unrecovered python.run failure — re-run passing code before final answer`;
+    }
+  }
   if (task !== 'code.debug') return null;
   let editIndices = callEvents.map((e, i) => (e.name === 'file.edit' ? i : -1)).filter((i) => i !== -1);
   if (editIndices.length === 0) {

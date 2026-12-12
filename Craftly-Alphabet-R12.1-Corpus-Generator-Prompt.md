@@ -501,7 +501,7 @@ Follow this exact contract for whichever `task` slot `choose_r12_focus()` assign
 | `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 2` dependent `tool_calls` (with error+retry in `>= 1/3` cases) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never omit `tool_calls`; never leave pre-tool `content` blank. |
 | `code.debug` | `>= 1` failure log exhibit + runnable `programs/<cid>/` + `test_*.py` or `*.test.{js,mjs}` (`>= 18` files when `multi_module_20plus_files`) | `shell.run` (fail `exit!=0`) **BEFORE** `file.edit`/`file.write`, then `shell.run` (pass `exit=0`) **AFTER** final edit/write; paths & contents must match `programs/<cid>/` | `check: {"type": "program_tests"}` (add `"test_command": "node --test ..."` for JS/Node) (difficulty `>= 4`); all tests must pass | Never edit BEFORE failing test; never stop without re-running passing test; never put shell commands in `python.run`. |
 | `code.write` | Optional spec exhibit + runnable `programs/<cid>/` + `test_*.py` or `*.test.{js,mjs}` | `python.run` / `shell.run` (+ `file.write` / `file.edit` when building inside `RepoSandbox`) verifying implementation + unit tests | `check: {"type": "program_tests"}` (+ `"test_command"` for non-Python) (difficulty `>= 3`) | Never fake `python.run` output; never mismatch `file.write` content with `programs/<cid>/`. |
-| `discovery.search` | Optional spec exhibit + `programs/<cid>/checker.py` + `attempt*.py` | `python.run` checking attempts with real output + progressive improvements | `program_tests` + `problem` (`min`/`max`, `best_known`, `source_of_best_known`) + `checker` + non-empty `attempts[]` (`difficulty: 5`) | Never omit `problem`, `checker`, or `attempts[]` files; never write `cwd="programs/..."`. |
+| `discovery.search` | Optional spec exhibit + `programs/<cid>/checker.py` + `attempt*.py` | `python.run` checking attempts with real output + progressive improvements (portable Python `3.11+` stdlib only — never `sqlite3.connect(..., autocommit=...)` which crashes on `3.11`) | `{"type": "program_tests", "entrypoint": "attempt3.py"}` + `problem` (`min`/`max`, `best_known`, `source_of_best_known`) + `checker` + non-empty `attempts[]` (`difficulty: 5`) | Never omit `problem`, `checker`, or `attempts[]` files; never write `cwd="programs/..."`; never leave `attempt1.py` as default entrypoint. |
 | `reasoning.math` | Optional ledger/table exhibit | `python.run` (`Fraction`/`Decimal`) / `calc` matching final answer | `check: {"type": "number", "value": ...}` (or `exact`), `difficulty >= 3` | Never disagree between `answer` numeric value and `check.value`. |
 | `output.structured` | Optional schema/source exhibit | Optional `doc.read` / `web.fetch` | `check: {"type": "json_schema", "schema": {...}}`; `answer` AND final assistant reply valid JSON passing `schema` | Never wrap JSON answer in Bangla prose if `check.schema` checks raw JSON; don't trip digit check with stray text outside JSON. |
 | `conversation.multiturn` | `>= 1` exhibit (`first_visible_turn` staged cleanly) | `doc.read` / `calc` across turns + recovery on twists | `ua_turns >= 6` (aim `>= 10` on 25%+); `citations` (`required` `[ex_id]` MUST appear in **final** assistant turn!) | Never cite `[e2]` in `check.required` while leaving `[e2]` only in Turn 2 (repeat `[e1][e2]` in the final wrap-up turn!). |
@@ -835,6 +835,9 @@ def pre_zip_hard_gate(
                 if not has_nz and re.search(r"\bexit(?:_?code)?[_\s=:]+0\b|(?:^|\r?\n)OK(?:\s*\(exit(?:_?code)?[_\s=:]+0\))?\s*$", s, re.M):
                     return False
                 return bool(re.search(r"(error|failed|fail\b|exception|traceback|assertionerror|zerodivisionerror|exit(?:_?code)?[_\s=:]+[1-9])", s, re.I))
+            exec_events = [(n, c) for n, c in ordered_events if n in ("shell.run", "python.run")]
+            if task != "abstain" and exec_events:
+                assert not (exec_events[-1][0] == "python.run" and _is_fail(exec_events[-1][1])), f"{cid}: unrecovered python.run failure — fix and re-run passing code before final answer"
             assert any(n in ("shell.run", "python.run") and _is_fail(c) for n, c in ordered_events[:edit_idx[0]]), f"{cid}: code.debug must fail shell.run/python.run BEFORE file.edit"
             assert any(n in ("shell.run", "python.run") and not _is_fail(c) and c for n, c in ordered_events[edit_idx[-1] + 1:]), f"{cid}: code.debug must re-run shell.run/python.run AFTER final file.edit and confirm pass"
         if prog_texts is not None:
@@ -931,13 +934,34 @@ def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612) -> dict[
         from r12_long_context import scaffold_distractor_repo_files
         return scaffold_distractor_repo_files(num_modules, seed=seed)
     except ImportError:
-        import random
-        mods = [("core", "tariff_rules"), ("core", "relay_trip"), ("core", "dose_guard"), ("core", "ledger_post"), ("core", "dispatch_opt"), ("core", "cache_evict"), ("core", "wal_replay"), ("core", "rate_quota"), ("adapters", "hs_lookup"), ("adapters", "breaker_sync"), ("adapters", "pkce_store"), ("adapters", "webhook_sig"), ("adapters", "otdr_filter"), ("adapters", "vlan_route"), ("adapters", "fx_close"), ("adapters", "edi_parser"), ("metrics", "audit_sink"), ("metrics", "bess_soc"), ("metrics", "assay_qc"), ("metrics", "flow_solver")]
-        random.Random(seed).shuffle(mods)
-        files = {"src/__init__.py": "", "src/core/__init__.py": "", "src/adapters/__init__.py": "", "src/metrics/__init__.py": "", "tests/__init__.py": "", "README.md": "# Service Workspace\n"}
+        import json, random
+        rng = random.Random(seed)
+        mods = [
+            ("core", "tariff_rules"), ("core", "relay_trip"), ("core", "dose_guard"), ("core", "ledger_post"),
+            ("core", "dispatch_opt"), ("core", "cache_evict"), ("core", "wal_replay"), ("core", "rate_quota"),
+            ("core", "invoice_vat"), ("core", "queue_lease"), ("core", "schema_diff"), ("core", "triage_score"),
+            ("adapters", "hs_lookup"), ("adapters", "breaker_sync"), ("adapters", "pkce_store"), ("adapters", "webhook_sig"),
+            ("adapters", "otdr_filter"), ("adapters", "vlan_route"), ("adapters", "fx_close"), ("adapters", "edi_parser"),
+            ("adapters", "amqp_drain"), ("adapters", "fhir_mapper"), ("adapters", "scada_poll"), ("adapters", "tls_san_chk"),
+            ("metrics", "audit_sink"), ("metrics", "bess_soc"), ("metrics", "assay_qc"), ("metrics", "flow_solver"),
+            ("metrics", "piezo_drift"), ("metrics", "cold_chain"), ("metrics", "berth_alloc"), ("metrics", "retry_policy"),
+            ("pipelines", "sepsis_watch"), ("pipelines", "silo_moisture"), ("pipelines", "crane_skew"), ("pipelines", "etp_effluent"),
+            ("validators", "token_skew"), ("validators", "csv_escape"), ("validators", "json_patch"), ("validators", "mime_bound"),
+            ("schedulers", "shift_guard"), ("schedulers", "cron_tick"), ("schedulers", "slot_pack"), ("schedulers", "dag_budget"),
+        ]
+        rng.shuffle(mods)
+        files = {"src/__init__.py": "", "tests/__init__.py": "", "README.md": f"# Service Workspace ({rng.randint(100, 999)})\n", "config/settings.json": json.dumps({"retries": rng.randint(2, 5), "strict_mode": True}) + "\n"}
         for i in range(num_modules):
-            pkg, m = mods[i] if i < len(mods) else (["core", "adapters", "metrics"][i % 3], f"worker_policy_{i}")
-            files[f"src/{pkg}/{m}.py"] = f"DEFAULT_LIMIT = {100 + i * 7}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n"
+            pkg, m = mods[i] if i < len(mods) else (["core", "adapters", "metrics", "pipelines"][i % 4], f"worker_policy_{i}_{rng.randint(10, 99)}")
+            files.setdefault(f"src/{pkg}/__init__.py", "")
+            lim = rng.randint(40, 420)
+            k = (i + seed) % 3
+            if k == 0:
+                files[f"src/{pkg}/{m}.py"] = f"UPPER_BOUND = {lim}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(UPPER_BOUND)), 4)\n"
+            elif k == 1:
+                files[f"src/{pkg}/{m}.py"] = f"MAX_TOL = {lim}\ndef within_{m}_band(obs: float, base: float = 0.0) -> bool:\n    return abs(obs - base) <= float(MAX_TOL)\n"
+            else:
+                files[f"src/{pkg}/{m}.py"] = f"CAPACITY = {lim}\ndef remaining_{m}_budget(used: float) -> float:\n    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
         return files
 
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:

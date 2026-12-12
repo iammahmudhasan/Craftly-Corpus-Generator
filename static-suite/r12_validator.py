@@ -265,6 +265,13 @@ def _is_tool_result_failure(content: str) -> bool:
 
 
 def _check_repo_edit_debug_loop(cid: str, task: str, ordered_events: list[tuple[str, str]]) -> None:
+    exec_events = [(name, content) for name, content in ordered_events if name in ("shell.run", "python.run")]
+    if task != "abstain" and exec_events:
+        last_name, last_content = exec_events[-1]
+        if last_name == "python.run" and _is_tool_result_failure(last_content):
+            raise R12ValidationError(
+                f"Case {cid}: unrecovered python.run failure — re-run passing code before final answer"
+            )
     if task != "code.debug":
         return
     edit_indices = [i for i, (name, _) in enumerate(ordered_events) if name == "file.edit"]
@@ -543,12 +550,37 @@ def _read_zip_members(raw: bytes, max_bytes: int = MAX_R12_ZIP_BYTES) -> tuple[d
     return members, wrapper_prefix
 
 
+def _select_default_py_entrypoint(py_files: list[str], task: str, attempts: object) -> str:
+    if task == "discovery.search":
+        if isinstance(attempts, list):
+            for att in reversed(attempts):
+                if not isinstance(att, dict):
+                    continue
+                verdict = str(att.get("verdict") or "")
+                prog = str(att.get("program") or "")
+                name = Path(prog).name
+                if att.get("score") is not None and not re.search(r"infeasible|invalid|fail", verdict, re.I):
+                    match = next((p for p in py_files if p == prog or Path(p).name == name), None)
+                    if match:
+                        return match
+        attempt_files = sorted(
+            (p for p in py_files if re.fullmatch(r"attempt(\d+)\.py", Path(p).name)),
+            key=lambda p: int(re.fullmatch(r"attempt(\d+)\.py", Path(p).name).group(1)),  # type: ignore[union-attr]
+        )
+        if attempt_files:
+            return attempt_files[-1]
+    return py_files[0]
+
+
 def _run_case_programs(
     case_id: str,
     members: dict[str, bytes],
     answer: object,
     check_obj: dict,
     timeout_sec: int = 10,
+    *,
+    task: str = "",
+    attempts: object = None,
 ) -> None:
     prog_prefix = f"programs/{case_id}/"
     prog_files = {k[len(prog_prefix):]: v for k, v in members.items() if k.startswith(prog_prefix)}
@@ -620,7 +652,11 @@ def _run_case_programs(
                     stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                     raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
         elif py_files:
-            entrypoint = check_obj.get("entrypoint") if isinstance(check_obj.get("entrypoint"), str) else py_files[0]
+            entrypoint = (
+                check_obj.get("entrypoint")
+                if isinstance(check_obj.get("entrypoint"), str)
+                else _select_default_py_entrypoint(py_files, task, attempts)
+            )
             if entrypoint not in prog_files:
                 raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
             proc = subprocess.run(
@@ -1103,7 +1139,15 @@ def validate_r12_zip_bytes(
 
             if chk_type == "program_tests":
                 if run_programs:
-                    _run_case_programs(cid, members, c["answer"], chk, timeout_sec=program_timeout_sec)
+                    _run_case_programs(
+                        cid,
+                        members,
+                        c["answer"],
+                        chk,
+                        timeout_sec=program_timeout_sec,
+                        task=task,
+                        attempts=c.get("attempts"),
+                    )
                 elif not any(k.startswith(f"programs/{cid}/") for k in members):
                     raise R12ValidationError(f"Case {cid}: check.type='program_tests' missing files under programs/{cid}/")
                 program_test_cases += 1
