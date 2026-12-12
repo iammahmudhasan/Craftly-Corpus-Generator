@@ -1,35 +1,23 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
-import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
-import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
+import { supabase, supabaseUrl, formatBytes } from '../lib/supabase';
 import {
   clearSelection,
   computePaginatedSerialMap,
   computeSequentialSerialMap,
-  DELETE_BATCH_SIZE,
   EMPTY_OVERSIGHT_SUMMARY,
   getVisibleSelectionStats,
   groupContributorsByRole,
   isAdminContributor,
   MAX_BULK_SELECT_MATCHING,
-  MAX_DOWNLOAD_ALL_ARCHIVES,
   resolveArchiveDisplayInfo,
-  runChunkedDelete,
-  runChunkedQualityAction,
-  runChunkedTrainingAction,
-  runChunkedTrashAction,
   SERVER_PAGE_SIZE,
   sortUploadsForDisplay,
   toggleSelectAllVisible,
   toggleSingleSelection,
-  type ChunkedDeleteProgress,
   type ContributorSummary,
-  type DeleteBatchApiResponse,
   type OversightSummary,
-  type QualityStatusBatchApiResponse,
-  type TrainingStatusBatchApiResponse,
-  type TrashBatchApiResponse,
   type UploadSortOrder,
   type UploadViewScope,
 } from '../lib/bulkDelete';
@@ -48,6 +36,16 @@ import {
   runQueryWithRetry,
 } from '../lib/networkRetry';
 import { UserAvatar } from './UserAvatar';
+import { useUploadsBulkController } from '../features/uploads/useUploadsBulkController';
+import { useUploadsDownloadController } from '../features/uploads/useUploadsDownloadController';
+import type { BulkActionToolbarLabels } from '../features/uploads/uploadsBulk.types';
+import { UploadsBulkToolbar } from '../features/uploads/components/UploadsTable/UploadsBulkToolbar';
+import {
+  BulkProgressBanner,
+  DownloadAllProgressBanner,
+  PermanentDeleteModal,
+  StatusAlertBanners,
+} from '../features/uploads/components/UploadsTable/UploadsBulkBannersAndModal';
 import type {
   AuditReferenceArchive,
   CliApiKey,
@@ -856,8 +854,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     () => !(initialCacheRef.current?.snapshot)
   );
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadAllProgress, setDownloadAllProgress] = useState<{ done: number; total: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   
@@ -885,22 +881,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   // Bulk / selective training, trash, restore & permanent delete states
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [pendingPermanentDeleteIds, setPendingPermanentDeleteIds] = useState<string[] | null>(null);
-  const [deleteProgress, setDeleteProgress] = useState<ChunkedDeleteProgress | null>(null);
-  const [bulkActionMode, setBulkActionMode] = useState<
-    | 'trash'
-    | 'restore'
-    | 'delete'
-    | 'to_quality_check'
-    | 'mark_quality_passed'
-    | 'mark_needs_fix'
-    | 'move_qc_to_active'
-    | 'to_training'
-    | 'mark_completed'
-    | 'return_to_active'
-    | null
-  >(null);
-  const [isCancellingDelete, setIsCancellingDelete] = useState(false);
 
   // Admin-only Audit Reference ZIP, Agent Key & Training Guide states
   const [auditReference, setAuditReference] = useState<AuditReferenceArchive | null>(null);
@@ -922,8 +902,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const datasetDropdownRef = useRef<HTMLDivElement>(null);
   const auditRefInputRef = useRef<HTMLInputElement>(null);
   const measureRowRef = useRef<HTMLTableRowElement>(null);
-  const downloadAllAbortRef = useRef<AbortController | null>(null);
-  const deleteAbortRef = useRef<AbortController | null>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const hydratedCacheKeyRef = useRef<string | null>(
@@ -950,8 +928,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
   useEffect(() => {
     return () => {
-      downloadAllAbortRef.current?.abort();
-      deleteAbortRef.current?.abort();
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
       }
@@ -1563,321 +1539,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     };
   }, [fetchUploads, fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
 
-  const triggerBlobDownload = (blob: Blob, filename: string) => {
-    const safeFilename = (filename || 'corpus.zip')
-      .replace(/[/\\]/g, '_')
-      .replace(/[^a-zA-Z0-9._-]/g, '_');
-    const blobUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = safeFilename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(blobUrl);
-  };
-
-  // Download ZIP using Supabase createSignedUrl(storage_path, 60)
-  const handleDownloadRow = useCallback(
-    async (
-      uploadId: string,
-      storagePath: string,
-      originalFilename: string,
-      corpusSeq: number | null = null
-    ) => {
-      setDownloadingId(uploadId);
-      setErrorMessage(null);
-
-      try {
-        if (
-          !storagePath ||
-          /(^|\/)\.\.(\/|$)/.test(storagePath) ||
-          (!isAdmin && user && !storagePath.toLowerCase().startsWith(`${user.id.toLowerCase()}/`))
-        ) {
-          throw new Error('Blocked unsafe or unauthorized archive path.');
-        }
-
-        const { data, error } = await supabase.storage
-          .from(BUCKET_NAME)
-          .createSignedUrl(storagePath, 60);
-
-        if (error || !data?.signedUrl) {
-          throw new Error(error?.message || 'Failed to generate signed download URL');
-        }
-
-        const response = await fetch(data.signedUrl);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status} while downloading archive`);
-        }
-        const blob = await response.blob();
-        const downloadName =
-          canManageTraining &&
-          typeof corpusSeq === 'number' &&
-          Number.isInteger(corpusSeq) &&
-          corpusSeq > 0
-            ? `corpus_${String(corpusSeq).padStart(6, '0')}.zip`
-            : originalFilename;
-        triggerBlobDownload(blob, downloadName);
-      } catch (err) {
-        console.error('Download error:', err);
-        setErrorMessage(
-          err instanceof Error
-            ? `Download failed: ${err.message}`
-            : 'Failed to download corpus archive.'
-        );
-      } finally {
-        setDownloadingId(null);
-      }
-    },
-    [isAdmin, canManageTraining, user]
-  );
-
-  const handleCancelDownloadAll = () => {
-    downloadAllAbortRef.current?.abort();
-  };
-
-  const handleDownloadAll = async () => {
-    if (filteredTotal === 0 || downloadAllProgress) return;
-    if (filteredTotal > MAX_DOWNLOAD_ALL_ARCHIVES) {
-      setErrorMessage(
-        `Download All is capped at ${MAX_DOWNLOAD_ALL_ARCHIVES.toLocaleString()} archives in the browser. Filter by contributor, dataset, or use the CLI to pull large datasets.`
-      );
-      return;
-    }
-
-    const controller = new AbortController();
-    downloadAllAbortRef.current = controller;
-    setErrorMessage(null);
-    setDownloadAllProgress({ done: 0, total: filteredTotal });
-
-    try {
-      let allMatchingRows: CorpusUpload[];
-      if (currentPage === 0 && uploads.length >= filteredTotal && uploads.length > 0) {
-        allMatchingRows = uploads;
-      } else {
-        const pageOffsets: number[] = [];
-        const fetchPageSize = 500;
-        for (let off = 0; off < filteredTotal; off += fetchPageSize) {
-          pageOffsets.push(off);
-        }
-        const fetchedChunks = await Promise.all(
-          pageOffsets.map(async (off) => {
-            const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
-              p_scope: effectiveViewScope,
-              p_mine_only: !isAdmin || adminFilterMineOnly,
-              p_include_all_non_trashed_in_active: !canManageTraining,
-              p_contributor_id:
-                canManageTraining && contributorFilter !== 'all' ? contributorFilter : null,
-              p_status_filter: statusFilter,
-              p_dataset_name: datasetFilter,
-              p_search: deferredSearchQuery.trim(),
-              p_matching_contributor_ids: matchingContributorIds,
-              p_sort_order: 'asc',
-              p_limit: fetchPageSize,
-              p_offset: off,
-            });
-            if (error) throw error;
-            return (data || []) as CorpusUpload[];
-          })
-        );
-        allMatchingRows = ([] as CorpusUpload[]).concat(...fetchedChunks);
-      }
-      if (controller.signal.aborted) return;
-
-      // Order chronologically (#1..#N) inside the combined archive
-      const targets = sortUploadsForDisplay(allMatchingRows, {
-        sortOrder: 'asc',
-        trashView: effectiveViewScope,
-      });
-      const downloadSerialById = computeSequentialSerialMap(targets, 'asc');
-      setDownloadAllProgress({ done: 0, total: targets.length });
-
-      // 1. Batch-sign URLs in chunks of 100 with a 5-minute TTL
-      const signedUrlByPath = new Map<string, string>();
-      const signFailures: string[] = [];
-      const SIGN_CHUNK = 100;
-
-      for (let i = 0; i < targets.length; i += SIGN_CHUNK) {
-        if (controller.signal.aborted) return;
-        const chunkPaths = Array.from(new Set(targets.slice(i, i + SIGN_CHUNK).map((t) => t.storage_path)));
-        const { data: signedList, error: signErr } = await supabase.storage
-          .from(BUCKET_NAME)
-          .createSignedUrls(chunkPaths, 300);
-
-        if (signErr) {
-          throw new Error(signErr.message || 'Failed to generate signed download URLs');
-        }
-        for (const item of signedList || []) {
-          if (item.path && item.signedUrl) {
-            signedUrlByPath.set(item.path, item.signedUrl);
-          } else if (item.path) {
-            signFailures.push(item.path);
-          }
-        }
-      }
-
-      // 2. Download all archives concurrently (bounded pool of 8)
-      const CONCURRENCY = 8;
-      const downloadedBytes = new Array<Uint8Array | null>(targets.length).fill(null);
-      const failures: string[] = [...signFailures];
-      let cursor = 0;
-      let done = 0;
-
-      const worker = async () => {
-        while (cursor < targets.length && !controller.signal.aborted) {
-          const idx = cursor++;
-          const upload = targets[idx];
-          const url = signedUrlByPath.get(upload.storage_path);
-          if (!url) {
-            done += 1;
-            setDownloadAllProgress({ done, total: targets.length });
-            continue;
-          }
-          try {
-            const res = await fetch(url, { signal: controller.signal });
-            if (!res.ok) {
-              throw new Error(`HTTP ${res.status}`);
-            }
-            downloadedBytes[idx] = new Uint8Array(await res.arrayBuffer());
-          } catch (err) {
-            if (controller.signal.aborted) return;
-            failures.push(upload.original_filename || upload.batch_id);
-            console.warn(`Failed downloading ${upload.original_filename}:`, err);
-          } finally {
-            if (!controller.signal.aborted) {
-              done += 1;
-              setDownloadAllProgress({ done, total: targets.length });
-            }
-          }
-        }
-      };
-
-      await Promise.all(
-        Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker())
-      );
-      if (controller.signal.aborted) return;
-
-      // 3. Assemble combined ZIP with unique corpus_XXXXXX.zip filenames
-      const usedNames = new Set<string>();
-      const entries: ZipBundleEntry[] = [];
-      for (let idx = 0; idx < targets.length; idx++) {
-        const bytes = downloadedBytes[idx];
-        if (!bytes) continue;
-        const upload = targets[idx];
-        const serial = canManageTraining
-          ? typeof upload.corpus_seq === 'number' && upload.corpus_seq > 0
-            ? upload.corpus_seq
-            : downloadSerialById.get(upload.id)
-          : typeof upload.contributor_seq === 'number' && upload.contributor_seq > 0
-            ? upload.contributor_seq
-            : downloadSerialById.get(upload.id);
-        let entryName =
-          typeof serial === 'number' && serial > 0
-            ? `corpus_${String(serial).padStart(6, '0')}.zip`
-            : `corpus_${upload.batch_id}.zip`;
-        if (usedNames.has(entryName)) {
-          entryName = `corpus_${String(serial ?? 0).padStart(6, '0')}_${upload.batch_id.slice(0, 8)}.zip`;
-        }
-        usedNames.add(entryName);
-        entries.push({ name: entryName, bytes });
-      }
-
-      if (entries.length === 0) {
-        throw new Error('Could not download any corpus archives.');
-      }
-
-      const zipBlob = buildStoreZipBlob(entries);
-      const isFiltered = Boolean(searchQuery || statusFilter !== 'all' || datasetFilter !== 'all');
-      const bundleFilename = isFiltered
-        ? `craftly-corpus-filtered-${entries.length}.zip`
-        : `craftly-corpus-all-${entries.length}.zip`;
-      triggerBlobDownload(zipBlob, bundleFilename);
-
-      if (failures.length > 0) {
-        setErrorMessage(
-          `Downloaded ${entries.length}/${targets.length} archives; ${failures.length} failed (${failures.slice(0, 3).join(', ')}).`
-        );
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      console.error('Download all error:', err);
-      setErrorMessage(
-        err instanceof Error
-          ? `Bulk download failed: ${err.message}`
-          : 'Failed to download all corpus archives.'
-      );
-    } finally {
-      if (downloadAllAbortRef.current === controller) {
-        downloadAllAbortRef.current = null;
-      }
-      setDownloadAllProgress(null);
-    }
-  };
-
-  const handleUpdateStatus = useCallback(
-    async (uploadId: string, newValue: 'queued' | 'in_training' | 'completed' | 'failed') => {
-      if (!canManageTraining) return;
-      try {
-        setErrorMessage(null);
-        if (newValue === 'failed') {
-          const { error } = await supabase
-            .from('corpus_uploads')
-            .update({
-              status: 'failed',
-              training_status: 'none',
-              training_queued_at: null,
-              training_queued_by: null,
-            })
-            .eq('id', uploadId);
-
-          if (error) throw error;
-        } else {
-          if (!supabaseUrl) {
-            throw new Error('Supabase URL is not configured.');
-          }
-          const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-          const accessToken = sessionData?.session?.access_token;
-          if (sessionErr || !accessToken) {
-            throw new Error('Your session has expired. Please sign in again.');
-          }
-          const nextTrainingStatus: TrainingStatus =
-            newValue === 'in_training'
-              ? 'in_training'
-              : newValue === 'completed'
-                ? 'completed'
-                : 'none';
-          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              uploadIds: [uploadId],
-              trainingStatus: nextTrainingStatus,
-            }),
-          });
-          const payload = (await res.json().catch(() => ({}))) as {
-            error?: string;
-            errors?: { id: string; reason: string }[];
-          };
-          if (!res.ok) {
-            throw new Error(
-              payload.error ||
-                payload.errors?.[0]?.reason ||
-                `Request failed with HTTP ${res.status}`
-            );
-          }
-        }
-        await fetchUploads();
-      } catch (err) {
-        console.error('Status update error:', err);
-        setErrorMessage(err instanceof Error ? err.message : 'Could not update status');
-      }
-    },
-    [canManageTraining, fetchUploads]
-  );
-
   const uniqueDatasets = useMemo(() => {
     const merged = new Set(oversightSummary.datasets);
     for (const u of uploads) {
@@ -2103,29 +1764,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   }, [visibleSelectedCount, allVisibleSelected]);
 
   // Only aggregate contributor breakdown when the permanent delete confirmation dialog is open
-  const selectedContributorBreakdown = useMemo(() => {
-    if (!pendingPermanentDeleteIds || pendingPermanentDeleteIds.length === 0) return [];
-    const targetSet = new Set(pendingPermanentDeleteIds);
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const u of uploads) {
-      if (!targetSet.has(u.id)) continue;
-      const label =
-        uploadDisplayById.get(u.id)?.uploaderName || `User ${u.uploaded_by.slice(0, 8)}`;
-      const prev = counts.get(u.uploaded_by) ?? { label, count: 0 };
-      prev.count += 1;
-      counts.set(u.uploaded_by, prev);
-    }
-    if (counts.size === 0 && pendingPermanentDeleteIds.length > 0) {
-      return [
-        {
-          label: 'Selected archives across pages',
-          count: pendingPermanentDeleteIds.length,
-        },
-      ];
-    }
-    return Array.from(counts.values()).sort((a, b) => b.count - a.count);
-  }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
-
   const handleSwitchViewScope = useCallback(
     (nextScope: UploadViewScope) => {
       if (!isAdmin) return;
@@ -2262,590 +1900,127 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   }, [isAdmin, adminFilterMineOnly, renderedUploads.length, measuredRowHeight]);
 
-  const handleCancelBulkDelete = () => {
-    if (!deleteProgress || isCancellingDelete) return;
-    setIsCancellingDelete(true);
-    deleteAbortRef.current?.abort();
-  };
-
-  const runTrashOrRestoreIds = useCallback(
-    async (targetIds: string[], isTrashed: boolean) => {
-      if (!isAdmin || targetIds.length === 0 || deleteProgress) return;
-
-      const controller = new AbortController();
-      deleteAbortRef.current = controller;
-      setBulkActionMode(isTrashed ? 'trash' : 'restore');
-      setIsCancellingDelete(false);
-      setErrorMessage(null);
-      setDeleteSuccessMessage(null);
-      setDeleteProgress({
-        processed: 0,
-        total: targetIds.length,
-        deletedCount: 0,
-        failedCount: 0,
-        storageDeletedCount: 0,
-        dbDeletedCount: 0,
-      });
-
-      try {
-        if (!supabaseUrl) {
-          throw new Error('Supabase URL is not configured.');
-        }
-        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (sessionErr || !accessToken) {
-          throw new Error('Your session has expired. Please sign in again.');
-        }
-
-        const actionName = isTrashed ? 'trash' : 'restore';
-        const nowIso = new Date().toISOString();
-        let remainingStorageAlignment = 0;
-        const summary = await runChunkedTrashAction(
-          targetIds,
-          async (chunk) => {
-            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=${actionName}`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ uploadIds: chunk }),
-            });
-            const payload = (await res.json().catch(() => ({}))) as Partial<TrashBatchApiResponse> & {
-              error?: string;
-              storageAlignment?: { remaining_non_canonical?: number; done?: boolean };
-            };
-            if (!res.ok) {
-              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
-            }
-            if (payload.storageAlignment) {
-              remainingStorageAlignment = Number(
-                payload.storageAlignment.remaining_non_canonical || 0
-              );
-            }
-            return {
-              ok: Boolean(payload.ok),
-              isTrashed,
-              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
-              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
-              updatedCount: Number(payload.updatedCount || 0),
-              indexBatchesUpdatedCount: Number(payload.indexBatchesUpdatedCount || 0),
-              errors: Array.isArray(payload.errors) ? payload.errors : [],
-            };
-          },
-          {
-            isTrashed,
-            chunkSize: DELETE_BATCH_SIZE,
-            signal: controller.signal,
-            onChunkComplete: (chunkUpdatedIds, progress) => {
-              setDeleteProgress(progress);
-              if (chunkUpdatedIds.length > 0) {
-                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
-                setUploads((prev) =>
-                  prev.map((u) =>
-                    updatedSet.has(u.id.toLowerCase())
-                      ? {
-                          ...u,
-                          is_trashed: isTrashed,
-                          trashed_at: isTrashed ? nowIso : null,
-                          trashed_by: isTrashed ? user?.id ?? null : null,
-                        }
-                      : u
-                  )
-                );
-                setSelectedIds((prev) => {
-                  if (prev.size === 0) return prev;
-                  let next: Set<string> | null = null;
-                  for (const id of prev) {
-                    if (updatedSet.has(id.toLowerCase())) {
-                      if (!next) next = new Set(prev);
-                      next.delete(id);
-                    }
-                  }
-                  return next ?? prev;
-                });
-              }
-            },
-          }
-        );
-
-        const count = summary.updatedIds.length;
-        if (summary.cancelled) {
-          setDeleteSuccessMessage(
-            count > 0
-              ? `Cancelled after ${isTrashed ? 'moving' : 'restoring'} ${count} archive${count === 1 ? '' : 's'} ${isTrashed ? 'to Trash' : 'back to Active Corpus'}.`
-              : `${isTrashed ? 'Move to Trash' : 'Restore'} cancelled.`
-          );
-        } else if (count > 0) {
-          setDeleteSuccessMessage(
-            isTrashed
-              ? `Moved ${count} archive${count === 1 ? '' : 's'} to Trash. Storage .zip files remain preserved for review or restore.`
-              : `Restored ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
-          );
-        }
-        if (summary.failedIds.length > 0) {
-          const previewErrors = summary.errors
-            .slice(0, 3)
-            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
-            .join('; ');
-          setErrorMessage(
-            `Failed to ${isTrashed ? 'move to Trash' : 'restore'} ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
-          );
-        }
-
-        await fetchUploads();
-        if (remainingStorageAlignment > 0 && !controller.signal.aborted) {
-          void drainRemainingSerialStorageAlignment(accessToken).then(() => fetchUploads());
-        }
-      } catch (err) {
-        console.error('Trash/Restore error:', err);
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : `Failed to ${isTrashed ? 'move to Trash' : 'restore'} archives.`
-        );
-      } finally {
-        if (deleteAbortRef.current === controller) {
-          deleteAbortRef.current = null;
-        }
-        setDeleteProgress(null);
-        setBulkActionMode(null);
-        setIsCancellingDelete(false);
-      }
-    },
-    [isAdmin, deleteProgress, fetchUploads, user]
-  );
-
-  const runTrainingStatusIds = useCallback(
-    async (targetIds: string[], trainingStatus: TrainingStatus) => {
-      if (!canManageTraining || targetIds.length === 0 || deleteProgress) return;
-
-      const controller = new AbortController();
-      deleteAbortRef.current = controller;
-      const mode =
-        trainingStatus === 'in_training'
-          ? 'to_training'
-          : trainingStatus === 'completed'
-            ? 'mark_completed'
-            : 'return_to_active';
-      setBulkActionMode(mode);
-      setIsCancellingDelete(false);
-      setErrorMessage(null);
-      setDeleteSuccessMessage(null);
-      setDeleteProgress({
-        processed: 0,
-        total: targetIds.length,
-        deletedCount: 0,
-        failedCount: 0,
-        storageDeletedCount: 0,
-        dbDeletedCount: 0,
-      });
-
-      try {
-        if (!supabaseUrl) {
-          throw new Error('Supabase URL is not configured.');
-        }
-        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (sessionErr || !accessToken) {
-          throw new Error('Your session has expired. Please sign in again.');
-        }
-
-        const nowIso = new Date().toISOString();
-        const mappedStatus: UploadStatus =
-          trainingStatus === 'in_training'
-            ? 'processing'
-            : trainingStatus === 'completed'
-              ? 'completed'
-              : 'queued';
-
-        const summary = await runChunkedTrainingAction(
-          targetIds,
-          async (chunk) => {
-            const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ uploadIds: chunk, trainingStatus }),
-            });
-            const payload = (await res.json().catch(() => ({}))) as Partial<TrainingStatusBatchApiResponse> & {
-              error?: string;
-            };
-            if (!res.ok) {
-              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
-            }
-            return {
-              ok: Boolean(payload.ok),
-              trainingStatus,
-              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
-              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
-              updatedCount: Number(payload.updatedCount || 0),
-              errors: Array.isArray(payload.errors) ? payload.errors : [],
-            };
-          },
-          {
-            trainingStatus,
-            chunkSize: DELETE_BATCH_SIZE,
-            signal: controller.signal,
-            onChunkComplete: (chunkUpdatedIds, progress) => {
-              setDeleteProgress(progress);
-              if (chunkUpdatedIds.length > 0) {
-                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
-                setUploads((prev) =>
-                  prev.map((u) =>
-                    updatedSet.has(u.id.toLowerCase())
-                      ? {
-                          ...u,
-                          training_status: trainingStatus,
-                          in_quality_queue:
+  const mapTrainingOptimisticRow = useCallback(
+    (u: CorpusUpload, trainingStatus: TrainingStatus, nowIso: string, mappedStatus: UploadStatus): CorpusUpload => ({
+      ...u,
+      training_status: trainingStatus,
+      in_quality_queue:
                             trainingStatus === 'in_training' ? false : u.in_quality_queue,
-                          quality_status:
-                            trainingStatus === 'in_training' &&
-                            u.in_quality_queue &&
-                            u.quality_status === 'in_quality_check'
-                              ? 'quality_passed'
-                              : u.quality_status,
-                          quality_checked_at:
-                            trainingStatus === 'in_training' &&
-                            u.in_quality_queue &&
-                            u.quality_status === 'in_quality_check'
-                              ? u.quality_checked_at || nowIso
-                              : u.quality_checked_at,
-                          training_queued_at:
-                            trainingStatus === 'in_training'
-                              ? u.training_queued_at || nowIso
-                              : trainingStatus === 'none'
-                                ? null
-                                : u.training_queued_at,
-                          status: mappedStatus,
-                          completed_at:
-                            trainingStatus === 'completed'
-                              ? u.completed_at || nowIso
-                              : trainingStatus === 'none'
-                                ? null
-                                : u.completed_at,
-                        }
-                      : u
-                  )
-                );
-                setSelectedIds((prev) => {
-                  if (prev.size === 0) return prev;
-                  let next: Set<string> | null = null;
-                  for (const id of prev) {
-                    if (updatedSet.has(id.toLowerCase())) {
-                      if (!next) next = new Set(prev);
-                      next.delete(id);
-                    }
-                  }
-                  return next ?? prev;
-                });
-              }
-            },
-          }
-        );
-
-        const count = summary.updatedIds.length;
-        const actionVerb =
-          trainingStatus === 'in_training'
-            ? 'sent to Training'
-            : trainingStatus === 'completed'
-              ? 'marked Completed'
-              : 'returned to Active';
-
-        if (summary.cancelled) {
-          setDeleteSuccessMessage(
-            count > 0
-              ? `Cancelled after ${count} archive${count === 1 ? '' : 's'} ${actionVerb}.`
-              : 'Training queue update cancelled.'
-          );
-        } else if (count > 0) {
-          setDeleteSuccessMessage(
-            trainingStatus === 'in_training'
-              ? `Sent ${count} archive${count === 1 ? '' : 's'} to the Training queue.`
-              : trainingStatus === 'completed'
-                ? `Marked ${count} archive${count === 1 ? '' : 's'} as Completed.`
-                : `Returned ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
-          );
-        }
-
-        if (summary.failedIds.length > 0) {
-          const previewErrors = summary.errors
-            .slice(0, 3)
-            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
-            .join('; ');
-          setErrorMessage(
-            `Skipped or failed ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
-          );
-        }
-
-        await fetchUploads();
-      } catch (err) {
-        console.error('Training queue update error:', err);
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Failed to update Training queue status.'
-        );
-      } finally {
-        if (deleteAbortRef.current === controller) {
-          deleteAbortRef.current = null;
-        }
-        setDeleteProgress(null);
-        setBulkActionMode(null);
-        setIsCancellingDelete(false);
-      }
-    },
-    [canManageTraining, deleteProgress, fetchUploads]
+      quality_status:
+        trainingStatus === 'in_training' && u.in_quality_queue && u.quality_status === 'in_quality_check'
+          ? 'quality_passed'
+          : u.quality_status,
+      quality_checked_at:
+        trainingStatus === 'in_training' && u.in_quality_queue && u.quality_status === 'in_quality_check'
+          ? u.quality_checked_at || nowIso
+          : u.quality_checked_at,
+      training_queued_at:
+        trainingStatus === 'in_training'
+          ? u.training_queued_at || nowIso
+          : trainingStatus === 'none'
+            ? null
+            : u.training_queued_at,
+      status: mappedStatus,
+      completed_at:
+        trainingStatus === 'completed'
+          ? u.completed_at || nowIso
+          : trainingStatus === 'none'
+            ? null
+            : u.completed_at,
+    }),
+    []
   );
 
-  const runQualityStatusIds = useCallback(
-    async (
-      targetIds: string[],
-      options: {
-        inQualityQueue: boolean | null;
-        qualityStatus: QualityStatus | null;
-        action?:
-          | 'send_to_quality_check'
-          | 'mark_quality_passed'
-          | 'mark_needs_fix'
-          | 'move_to_active'
-          | 'quality_status';
-      }
-    ) => {
-      if (!canManageTraining || targetIds.length === 0 || deleteProgress) return;
+  const bulkCtrl = useUploadsBulkController({
+    isAdmin,
+    canManageTraining,
+    userId: user?.id,
+    selectedIds,
+    setUploads,
+    setSelectedIds,
+    fetchUploads,
+    onError: setErrorMessage,
+    onSuccess: setDeleteSuccessMessage,
+    drainSerialAlignment: drainRemainingSerialStorageAlignment,
+    mapTrainingOptimisticRow,
+  });
+  const {
+    pendingPermanentDeleteIds,
+    setPendingPermanentDeleteIds,
+    deleteProgress,
+    bulkActionMode,
+    isCancellingDelete,
+    handleCancelBulkDelete,
+    runTrashOrRestoreIds,
+    runTrainingStatusIds,
+    runQualityStatusIds,
+    handleConfirmBulkDelete,
+    handleSendSingleToQualityCheck,
+    handleMarkSingleQualityPassed,
+    handleMoveSingleQcToActive,
+    handleSendSingleToTraining,
+    handleMarkSingleCompleted,
+    handleReturnSingleToActive,
+  } = bulkCtrl;
 
-      const controller = new AbortController();
-      deleteAbortRef.current = controller;
-      const mode =
-        options.inQualityQueue === true
-          ? 'to_quality_check'
-          : options.inQualityQueue === false
-            ? 'move_qc_to_active'
-            : options.qualityStatus === 'quality_passed'
-              ? 'mark_quality_passed'
-              : 'mark_needs_fix';
-      setBulkActionMode(mode);
-      setIsCancellingDelete(false);
-      setErrorMessage(null);
-      setDeleteSuccessMessage(null);
-      setDeleteProgress({
-        processed: 0,
-        total: targetIds.length,
-        deletedCount: 0,
-        failedCount: 0,
-        storageDeletedCount: 0,
-        dbDeletedCount: 0,
-      });
-
-      try {
-        if (!supabaseUrl) {
-          throw new Error('Supabase URL is not configured.');
-        }
-        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (sessionErr || !accessToken) {
-          throw new Error('Your session has expired. Please sign in again.');
-        }
-
-        const nowIso = new Date().toISOString();
-        const endpointAction = options.action || 'quality_status';
-        const summary = await runChunkedQualityAction(
-          targetIds,
-          async (chunk) => {
-            const res = await fetch(
-              `${supabaseUrl}/functions/v1/corpus-upload?action=${endpointAction}`,
-              {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  uploadIds: chunk,
-                  ...(options.inQualityQueue !== null
-                    ? { inQualityQueue: options.inQualityQueue }
-                    : {}),
-                  ...(options.qualityStatus ? { qualityStatus: options.qualityStatus } : {}),
-                }),
-              }
-            );
-            const payload = (await res.json().catch(() => ({}))) as Partial<
-              QualityStatusBatchApiResponse
-            > & {
-              error?: string;
-            };
-            if (!res.ok) {
-              throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
-            }
-            return {
-              ok: Boolean(payload.ok),
-              inQualityQueue: options.inQualityQueue,
-              qualityStatus: options.qualityStatus,
-              updatedIds: Array.isArray(payload.updatedIds) ? payload.updatedIds : [],
-              failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
-              updatedCount: Number(payload.updatedCount || 0),
-              errors: Array.isArray(payload.errors) ? payload.errors : [],
-            };
-          },
-          {
-            inQualityQueue: options.inQualityQueue,
-            qualityStatus: options.qualityStatus,
-            chunkSize: DELETE_BATCH_SIZE,
-            signal: controller.signal,
-            onChunkComplete: (chunkUpdatedIds, progress) => {
-              setDeleteProgress(progress);
-              if (chunkUpdatedIds.length > 0) {
-                const updatedSet = new Set(chunkUpdatedIds.map((id) => id.toLowerCase()));
-                setUploads((prev) =>
-                  prev.map((u) => {
-                    if (!updatedSet.has(u.id.toLowerCase())) return u;
-                    const nextInQueue =
-                      options.inQualityQueue !== null
-                        ? options.inQualityQueue
-                        : Boolean(u.in_quality_queue);
-                    const nextQStatus: QualityStatus =
-                      options.qualityStatus ??
-                      (nextInQueue
-                        ? 'in_quality_check'
-                        : u.quality_status === 'in_quality_check'
-                          ? 'unchecked'
-                          : u.quality_status ?? 'unchecked');
-                    return {
-                      ...u,
-                      in_quality_queue: nextInQueue,
-                      quality_status: nextQStatus,
-                      quality_queued_at: nextInQueue ? u.quality_queued_at || nowIso : u.quality_queued_at,
-                      quality_checked_at:
-                        nextQStatus === 'quality_passed' || nextQStatus === 'needs_fix'
-                          ? nowIso
-                          : u.quality_checked_at,
-                      training_status:
-                        nextInQueue && u.training_status === 'in_training' ? 'none' : u.training_status,
-                      status:
-                        nextInQueue && u.training_status === 'in_training' && u.status === 'processing'
-                          ? 'queued'
-                          : u.status,
-                    };
-                  })
-                );
-                if (options.inQualityQueue !== null) {
-                  setSelectedIds((prev) => {
-                    if (prev.size === 0) return prev;
-                    let next: Set<string> | null = null;
-                    for (const id of prev) {
-                      if (updatedSet.has(id.toLowerCase())) {
-                        if (!next) next = new Set(prev);
-                        next.delete(id);
-                      }
-                    }
-                    return next ?? prev;
-                  });
-                }
-              }
-            },
-          }
-        );
-
-        const count = summary.updatedIds.length;
-        if (summary.cancelled) {
-          setDeleteSuccessMessage(
-            count > 0
-              ? `Cancelled Quality Check update after ${count} archive${count === 1 ? '' : 's'}.`
-              : 'Quality Check update cancelled.'
-          );
-        } else if (count > 0) {
-          setDeleteSuccessMessage(
-            options.inQualityQueue === true
-              ? `Sent ${count} archive${count === 1 ? '' : 's'} to Quality Check.`
-              : options.inQualityQueue === false
-                ? `Moved ${count} archive${count === 1 ? '' : 's'} back to Active Corpus.`
-                : options.qualityStatus === 'quality_passed'
-                  ? `Marked ${count} archive${count === 1 ? '' : 's'} as Quality Passed.`
-                  : `Updated Quality Check status for ${count} archive${count === 1 ? '' : 's'}.`
-          );
-        }
-
-        if (summary.failedIds.length > 0) {
-          const previewErrors = summary.errors
-            .slice(0, 3)
-            .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
-            .join('; ');
-          setErrorMessage(
-            `Skipped or failed ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
-          );
-        }
-
-        await fetchUploads();
-      } catch (err) {
-        console.error('Quality Check update error:', err);
-        setErrorMessage(
-          err instanceof Error ? err.message : 'Failed to update Quality Check status.'
-        );
-      } finally {
-        if (deleteAbortRef.current === controller) {
-          deleteAbortRef.current = null;
-        }
-        setDeleteProgress(null);
-        setBulkActionMode(null);
-        setIsCancellingDelete(false);
-      }
-    },
-    [canManageTraining, deleteProgress, fetchUploads]
+  const formatDownloadFilename = useCallback(
+    (corpusSeq: number | null, originalFilename: string) =>
+      canManageTraining &&
+      typeof corpusSeq === 'number' &&
+      Number.isInteger(corpusSeq) &&
+      corpusSeq > 0
+        ? `corpus_${String(corpusSeq).padStart(6, '0')}.zip`
+        : originalFilename,
+    [canManageTraining]
   );
 
-  const handleSendSingleToQualityCheck = useCallback(
-    (id: string) => {
-      void runQualityStatusIds([id], {
-        inQualityQueue: true,
-        qualityStatus: 'in_quality_check',
-        action: 'send_to_quality_check',
-      });
-    },
-    [runQualityStatusIds]
-  );
+  const downloadCtrl = useUploadsDownloadController({
+    isAdmin,
+    userId: user?.id,
+    canManageTraining,
+    filteredTotal,
+    currentPage,
+    uploads,
+    effectiveViewScope,
+    adminFilterMineOnly,
+    contributorFilter,
+    statusFilter,
+    datasetFilter,
+    deferredSearchQuery,
+    searchQuery,
+    matchingContributorIds,
+    sortArchives: sortUploadsForDisplay,
+    computeArchiveSerialMap: computeSequentialSerialMap,
+    formatDownloadFilename,
+    fetchUploads,
+    onError: setErrorMessage,
+  });
+  const {
+    downloadingId,
+    downloadAllProgress,
+    handleDownloadRow,
+    handleCancelDownloadAll,
+    handleDownloadAll,
+    handleUpdateStatus,
+  } = downloadCtrl;
 
-  const handleMarkSingleQualityPassed = useCallback(
-    (id: string) => {
-      void runQualityStatusIds([id], {
-        inQualityQueue: null,
-        qualityStatus: 'quality_passed',
-        action: 'mark_quality_passed',
-      });
-    },
-    [runQualityStatusIds]
-  );
-
-  const handleMoveSingleQcToActive = useCallback(
-    (id: string) => {
-      void runQualityStatusIds([id], {
-        inQualityQueue: false,
-        qualityStatus: null,
-        action: 'move_to_active',
-      });
-    },
-    [runQualityStatusIds]
-  );
-
-  const handleSendSingleToTraining = useCallback(
-    (id: string) => {
-      void runTrainingStatusIds([id], 'in_training');
-    },
-    [runTrainingStatusIds]
-  );
-
-  const handleMarkSingleCompleted = useCallback(
-    (id: string) => {
-      void runTrainingStatusIds([id], 'completed');
-    },
-    [runTrainingStatusIds]
-  );
-
-  const handleReturnSingleToActive = useCallback(
-    (id: string) => {
-      void runTrainingStatusIds([id], 'none');
-    },
-    [runTrainingStatusIds]
-  );
+  const selectedContributorBreakdown = useMemo(() => {
+    if (!pendingPermanentDeleteIds || pendingPermanentDeleteIds.length === 0) return [];
+    const targetSet = new Set(pendingPermanentDeleteIds);
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const u of uploads) {
+      if (!targetSet.has(u.id)) continue;
+      const label =
+        uploadDisplayById.get(u.id)?.uploaderName || `User ${u.uploaded_by.slice(0, 8)}`;
+      const prev = counts.get(u.uploaded_by) ?? { label, count: 0 };
+      prev.count += 1;
+      counts.set(u.uploaded_by, prev);
+    }
+    if (counts.size === 0 && pendingPermanentDeleteIds.length > 0) {
+      return [{ label: 'Selected archives across pages', count: pendingPermanentDeleteIds.length }];
+    }
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count);
+  }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
 
   const fetchAuditReference = useCallback(async () => {
     if (!canManageTraining || !supabaseUrl) return;
@@ -3172,154 +2347,26 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     }
   };
 
-  const handleMoveSingleToTrash = useCallback(
-    (id: string) => {
-      void runTrashOrRestoreIds([id], true);
-    },
-    [runTrashOrRestoreIds]
+  const {
+    handleMoveSingleToTrash,
+    handleRestoreSingle,
+    handleDeleteForeverSingle,
+  } = bulkCtrl;
+
+  const bulkToolbarLabels: BulkActionToolbarLabels = useMemo(
+    () => ({
+      moveToTrashLabel: 'Move to Trash',
+      formatRestoreLabel: (count: number) => `Restore (${count})`,
+      deletePermanentlyLabel: 'Delete Permanently',
+      sendToTrainingLabel: 'Send to Training',
+      markCompletedLabel: 'Mark Completed',
+      returnToActiveLabel: 'Return to Active',
+      sendToQualityCheckLabel: 'Send to Quality Check',
+      markQualityPassedLabel: 'Mark Quality Passed',
+      moveToActiveLabel: 'Move to Active',
+    }),
+    []
   );
-
-  const handleRestoreSingle = useCallback(
-    (id: string) => {
-      void runTrashOrRestoreIds([id], false);
-    },
-    [runTrashOrRestoreIds]
-  );
-
-  const handleDeleteForeverSingle = useCallback(
-    (id: string) => {
-      if (!isAdmin) return;
-      setPendingPermanentDeleteIds([id]);
-    },
-    [isAdmin]
-  );
-
-  const handleConfirmBulkDelete = async () => {
-    if (!isAdmin) return;
-    const targetIds = pendingPermanentDeleteIds ?? Array.from(selectedIds);
-    if (targetIds.length === 0 || deleteProgress) return;
-
-    const controller = new AbortController();
-    deleteAbortRef.current = controller;
-    setPendingPermanentDeleteIds(null);
-    setBulkActionMode('delete');
-    setIsCancellingDelete(false);
-    setErrorMessage(null);
-    setDeleteSuccessMessage(null);
-    setDeleteProgress({
-      processed: 0,
-      total: targetIds.length,
-      deletedCount: 0,
-      failedCount: 0,
-      storageDeletedCount: 0,
-      dbDeletedCount: 0,
-    });
-
-    try {
-      if (!supabaseUrl) {
-        throw new Error('Supabase URL is not configured.');
-      }
-      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (sessionErr || !accessToken) {
-        throw new Error('Your session has expired. Please sign in again.');
-      }
-
-      let remainingStorageAlignment = 0;
-      const summary = await runChunkedDelete(
-        targetIds,
-        async (chunk) => {
-          const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=delete`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ uploadIds: chunk }),
-          });
-          const payload = (await res.json().catch(() => ({}))) as Partial<DeleteBatchApiResponse> & {
-            error?: string;
-            storageAlignment?: { remaining_non_canonical?: number; done?: boolean };
-          };
-          if (!res.ok) {
-            throw new Error(payload.error || `Delete request failed with HTTP ${res.status}`);
-          }
-          if (payload.storageAlignment) {
-            remainingStorageAlignment = Number(
-              payload.storageAlignment.remaining_non_canonical || 0
-            );
-          }
-          return {
-            ok: Boolean(payload.ok),
-            deletedIds: Array.isArray(payload.deletedIds) ? payload.deletedIds : [],
-            failedIds: Array.isArray(payload.failedIds) ? payload.failedIds : [],
-            storageDeletedCount: Number(payload.storageDeletedCount || 0),
-            dbDeletedCount: Number(payload.dbDeletedCount || 0),
-            indexBatchesDeletedCount: Number(payload.indexBatchesDeletedCount || 0),
-            errors: Array.isArray(payload.errors) ? payload.errors : [],
-          };
-        },
-        {
-          chunkSize: DELETE_BATCH_SIZE,
-          signal: controller.signal,
-          onChunkComplete: (chunkDeletedIds, progress) => {
-            setDeleteProgress(progress);
-            if (chunkDeletedIds.length > 0) {
-              const removedSet = new Set(chunkDeletedIds.map((id) => id.toLowerCase()));
-              setUploads((prev) => prev.filter((u) => !removedSet.has(u.id.toLowerCase())));
-              setSelectedIds((prev) => {
-                if (prev.size === 0) return prev;
-                let next: Set<string> | null = null;
-                for (const id of prev) {
-                  if (removedSet.has(id.toLowerCase())) {
-                    if (!next) next = new Set(prev);
-                    next.delete(id);
-                  }
-                }
-                return next ?? prev;
-              });
-            }
-          },
-        }
-      );
-
-      if (summary.cancelled) {
-        setDeleteSuccessMessage(
-          summary.deletedIds.length > 0
-            ? `Cancelled permanent deletion after removing ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
-            : 'Permanent deletion cancelled.'
-        );
-      } else if (summary.deletedIds.length > 0) {
-        setDeleteSuccessMessage(
-          `Permanently deleted ${summary.deletedIds.length} archive${summary.deletedIds.length === 1 ? '' : 's'} (${summary.storageDeletedCount} storage object${summary.storageDeletedCount === 1 ? '' : 's'}, ${summary.dbDeletedCount} database row${summary.dbDeletedCount === 1 ? '' : 's'}).`
-        );
-      }
-      if (summary.failedIds.length > 0) {
-        const previewErrors = summary.errors
-          .slice(0, 3)
-          .map((e) => `${e.id.slice(0, 8)}: ${e.reason}`)
-          .join('; ');
-        setErrorMessage(
-          `Failed to delete ${summary.failedIds.length} item${summary.failedIds.length === 1 ? '' : 's'}${previewErrors ? ` (${previewErrors})` : ''}.`
-        );
-      }
-
-      await fetchUploads();
-      if (remainingStorageAlignment > 0 && !controller.signal.aborted) {
-        void drainRemainingSerialStorageAlignment(accessToken).then(() => fetchUploads());
-      }
-    } catch (err) {
-      console.error('Bulk delete error:', err);
-      setErrorMessage(err instanceof Error ? err.message : 'Bulk delete failed.');
-    } finally {
-      if (deleteAbortRef.current === controller) {
-        deleteAbortRef.current = null;
-      }
-      setDeleteProgress(null);
-      setBulkActionMode(null);
-      setIsCancellingDelete(false);
-    }
-  };
 
   return (
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 shadow-sm">
@@ -3851,23 +2898,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
       {/* Bulk download progress bar */}
       {downloadAllProgress && (
-        <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-700">
-            <span>Downloading &amp; bundling {downloadAllProgress.total} corpus ZIPs into a single archive...</span>
-            <span className="font-bold text-black">
-              {downloadAllProgress.done}/{downloadAllProgress.total} (
-              {Math.round((downloadAllProgress.done / Math.max(downloadAllProgress.total, 1)) * 100)}%)
-            </span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
-            <div
-              className="h-full bg-black transition-all duration-150"
-              style={{
-                width: `${Math.round((downloadAllProgress.done / Math.max(downloadAllProgress.total, 1)) * 100)}%`,
-              }}
-            />
-          </div>
-        </div>
+        <DownloadAllProgressBanner
+          done={downloadAllProgress.done}
+          total={downloadAllProgress.total}
+        />
       )}
 
       {/* Admin-Only Audit Reference ZIP + Agent Key & One-Click Copy Prompt Workbench */}
@@ -4109,316 +3143,43 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
       {/* Bulk Selection & Delete Action Bar (Admin only; kept mounted when uploads exist for zero vertical shift) */}
       {isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && (
-        <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] border border-zinc-200/90 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => void handleToggleSelectAllVisible()}
-              disabled={filteredTotal === 0 || Boolean(deleteProgress) || isSelectingAllMatching}
-              className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-zinc-800 hover:text-black font-medium transition-colors disabled:opacity-50"
-            >
-              {isSelectingAllMatching ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin text-black" />
-                  <span>Selecting...</span>
-                </>
-              ) : (
-                <>
-                  <span>{allMatchingSelected ? 'Deselect All' : 'Select All'}</span>
-                  <span className="font-mono text-[11px] text-zinc-500">
-                    ({filteredTotal.toLocaleString()})
-                  </span>
-                </>
-              )}
-            </button>
-
-            {matchingSelectionHint && (
-              <span className="text-[11px] font-mono text-zinc-600">
-                {matchingSelectionHint}
-              </span>
-            )}
-
-            {selectedIds.size > 0 ? (
-              <>
-                <span className="px-2.5 py-1 rounded-md bg-black text-white font-mono text-[11px] font-semibold">
-                  {selectedIds.size} selected
-                </span>
-                <button
-                  type="button"
-                  onClick={handleClearSelection}
-                  disabled={Boolean(deleteProgress)}
-                  className="px-2 py-1 rounded-md text-xs text-zinc-600 hover:text-black hover:bg-zinc-200/60 transition-colors disabled:opacity-50"
-                >
-                  Clear Selection
-                </button>
-              </>
-            ) : (
-              <span className="text-[11px] text-zinc-500">
-                {effectiveViewScope === 'trash'
-                  ? 'Select archives to Restore back to active corpus or Delete Permanently.'
-                  : canManageTraining && effectiveViewScope === 'quality_check'
-                    ? 'Select Quality Check archives to Send directly to Training, Mark Quality Passed, or optionally Move to Active.'
-                    : canManageTraining && effectiveViewScope === 'training'
-                      ? 'Select archives in Training to Mark Completed or Return to Active.'
-                      : canManageTraining
-                        ? 'Select individual archives or click Select All to send to Quality Check, send to Training, or move to Trash.'
-                        : 'Select individual archives or click Select All to move archives to Trash.'}
-              </span>
-            )}
-          </div>
-
-          {selectedIds.size > 0 && (
-            effectiveViewScope === 'trash' ? (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), false)}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span>Restore ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingPermanentDeleteIds(Array.from(selectedIds))}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Delete Permanently ({selectedIds.size})</span>
-                </button>
-              </div>
-            ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Layers className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Send to Training ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void runQualityStatusIds(Array.from(selectedIds), {
-                      inQualityQueue: null,
-                      qualityStatus: 'quality_passed',
-                      action: 'mark_quality_passed',
-                    })
-                  }
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span>Mark Quality Passed ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void runQualityStatusIds(Array.from(selectedIds), {
-                      inQualityQueue: false,
-                      qualityStatus: null,
-                      action: 'move_to_active',
-                    })
-                  }
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-zinc-700 hover:text-black text-xs font-medium shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
-                  <span>Move to Active ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Move to Trash ({selectedIds.size})</span>
-                </button>
-              </div>
-            ) : canManageTraining && effectiveViewScope === 'training' ? (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'completed')}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Mark Completed ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'none')}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-black shrink-0" />
-                  <span>Return to Active ({selectedIds.size})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Move to Trash ({selectedIds.size})</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {canManageTraining && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runQualityStatusIds(Array.from(selectedIds), {
-                          inQualityQueue: true,
-                          qualityStatus: 'in_quality_check',
-                          action: 'send_to_quality_check',
-                        })
-                      }
-                      disabled={Boolean(deleteProgress)}
-                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-black text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-black shrink-0" />
-                      <span>Send to Quality Check ({selectedIds.size})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void runTrainingStatusIds(Array.from(selectedIds), 'in_training')}
-                      disabled={Boolean(deleteProgress)}
-                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                    >
-                      <Layers className="w-3.5 h-3.5 text-white shrink-0" />
-                      <span>Send to Training ({selectedIds.size})</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
-                  disabled={Boolean(deleteProgress)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Move to Trash ({selectedIds.size})</span>
-                </button>
-              </div>
-            )
-          )}
-        </div>
+        <UploadsBulkToolbar
+          labels={bulkToolbarLabels}
+          filteredTotal={filteredTotal}
+          selectedCount={selectedIds.size}
+          allMatchingSelected={allMatchingSelected}
+          isSelectingAllMatching={isSelectingAllMatching}
+          matchingSelectionHint={matchingSelectionHint}
+          deleteProgress={deleteProgress}
+          effectiveViewScope={effectiveViewScope}
+          canManageTraining={canManageTraining}
+          onToggleSelectAllVisible={() => void handleToggleSelectAllVisible()}
+          onClearSelection={handleClearSelection}
+          onBulkRestore={() => void runTrashOrRestoreIds(Array.from(selectedIds), false)}
+          onOpenPermanentDeleteModal={() => setPendingPermanentDeleteIds(Array.from(selectedIds))}
+          onBulkTrash={() => void runTrashOrRestoreIds(Array.from(selectedIds), true)}
+          onBulkTrainingStatus={(next) => void runTrainingStatusIds(Array.from(selectedIds), next)}
+          onBulkQualityStatus={(opts) => void runQualityStatusIds(Array.from(selectedIds), opts)}
+        />
       )}
 
-      {/* Bulk action progress bar (Move to Trash / Restore / Permanent Delete) */}
       {deleteProgress && (
-        <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-700">
-            <span className="flex items-center space-x-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
-              <span>
-                {isCancellingDelete
-                  ? `Cancelling after current batch (${deleteProgress.processed} / ${deleteProgress.total})...`
-                  : bulkActionMode === 'to_quality_check'
-                    ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Quality Check...`
-                    : bulkActionMode === 'mark_quality_passed'
-                      ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Quality Passed...`
-                      : bulkActionMode === 'mark_needs_fix'
-                        ? `Updating Quality status for ${deleteProgress.processed} / ${deleteProgress.total}...`
-                        : bulkActionMode === 'move_qc_to_active'
-                          ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} back to Active Corpus...`
-                          : bulkActionMode === 'to_training'
-                            ? `Sending ${deleteProgress.processed} / ${deleteProgress.total} to Training Queue...`
-                            : bulkActionMode === 'mark_completed'
-                              ? `Marking ${deleteProgress.processed} / ${deleteProgress.total} as Completed...`
-                              : bulkActionMode === 'return_to_active'
-                                ? `Returning ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
-                                : bulkActionMode === 'trash'
-                                  ? `Moving ${deleteProgress.processed} / ${deleteProgress.total} to Trash...`
-                                  : bulkActionMode === 'restore'
-                                    ? `Restoring ${deleteProgress.processed} / ${deleteProgress.total} to Active Corpus...`
-                                    : `Deleting ${deleteProgress.processed} / ${deleteProgress.total} from Storage & Database...`}
-              </span>
-            </span>
-            <div className="flex items-center gap-3">
-              <span className="font-bold text-black">
-                {bulkActionMode === 'delete'
-                  ? `Storage: ${deleteProgress.storageDeletedCount} • DB: ${deleteProgress.dbDeletedCount}`
-                  : `Updated: ${deleteProgress.dbDeletedCount}`}
-                {deleteProgress.failedCount > 0 ? ` • Failed: ${deleteProgress.failedCount}` : ''}
-              </span>
-              <button
-                type="button"
-                onClick={handleCancelBulkDelete}
-                disabled={isCancellingDelete}
-                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white hover:bg-zinc-100 text-xs font-sans font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-50"
-              >
-                <X className="w-3 h-3" />
-                <span>{isCancellingDelete ? 'Cancelling...' : 'Cancel'}</span>
-              </button>
-            </div>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
-            <div
-              className="h-full bg-black transition-all duration-150"
-              style={{
-                width: `${Math.round((deleteProgress.processed / Math.max(deleteProgress.total, 1)) * 100)}%`,
-              }}
-            />
-          </div>
-        </div>
+        <BulkProgressBanner
+          deleteProgress={deleteProgress}
+          bulkActionMode={bulkActionMode}
+          isCancellingDelete={isCancellingDelete}
+          onCancelBulkDelete={handleCancelBulkDelete}
+        />
       )}
 
-      {/* Delete success banner */}
-      {deleteSuccessMessage && (
-        <div className="mb-4 p-3 rounded-lg bg-zinc-50 border border-zinc-300 text-black text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
-            <span>{deleteSuccessMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDeleteSuccessMessage(null)}
-            className="text-zinc-500 hover:text-black"
-            aria-label="Dismiss delete summary"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Error alert */}
-      {errorMessage && (
-        <div className="mb-4 p-3 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-black text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center space-x-2 min-w-0">
-            <AlertCircle className="w-4 h-4 shrink-0 text-black" />
-            <span className="truncate sm:whitespace-normal">{errorMessage}</span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleManualRefresh}
-              disabled={isRefreshing}
-              className="px-2.5 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-semibold text-black transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Retry
-            </button>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="text-zinc-500 hover:text-black cursor-pointer"
-              aria-label="Dismiss error"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      <StatusAlertBanners
+        deleteSuccessMessage={deleteSuccessMessage}
+        errorMessage={errorMessage}
+        isRefreshing={isRefreshing}
+        onDismissSuccess={() => setDeleteSuccessMessage(null)}
+        onManualRefresh={handleManualRefresh}
+        onDismissError={() => setErrorMessage(null)}
+      />
 
       {/* Scrollable Table Container with Sticky Header (steady height prevents page jump across tabs) */}
       <div
@@ -4917,77 +3678,12 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
 
       {/* Destructive Permanent Delete Confirmation Modal (Admin only) */}
       {isAdmin && pendingPermanentDeleteIds && pendingPermanentDeleteIds.length > 0 && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-bulk-delete-title"
-        >
-          <div className="w-full max-w-md rounded-xl bg-white border border-zinc-300 shadow-xl p-6 space-y-4">
-            <div className="flex items-start space-x-3">
-              <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <h3
-                  id="confirm-bulk-delete-title"
-                  className="text-base font-bold text-black"
-                >
-                  Permanently Delete {pendingPermanentDeleteIds.length} Archive
-                  {pendingPermanentDeleteIds.length === 1 ? '' : 's'}?
-                </h3>
-                <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
-                  This will permanently remove the selected{' '}
-                  <code className="font-mono text-black bg-zinc-100 px-1 rounded">.zip</code>{' '}
-                  files from <strong className="text-black">Supabase Storage</strong> (
-                  <code className="font-mono text-black">{BUCKET_NAME}</code>) AND delete their rows from the{' '}
-                  <strong className="text-black">Database</strong> (including linked index batches and cases). This cannot be undone.
-                </p>
-              </div>
-            </div>
-
-            {selectedContributorBreakdown.length > 0 && (
-              <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                  Selected Scope
-                </div>
-                <div className="space-y-1 max-h-28 overflow-y-auto">
-                  {selectedContributorBreakdown.map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between text-zinc-800"
-                    >
-                      <span className="truncate pr-2">{item.label}</span>
-                      <span className="font-mono font-semibold text-black shrink-0">
-                        {item.count} {item.count === 1 ? 'file' : 'files'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-200">
-              <button
-                type="button"
-                onClick={() => setPendingPermanentDeleteIds(null)}
-                className="px-3.5 py-2 rounded-lg border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmBulkDelete}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-white" />
-                <span>
-                  Delete {pendingPermanentDeleteIds.length} Permanently
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <PermanentDeleteModal
+          pendingPermanentDeleteIds={pendingPermanentDeleteIds}
+          selectedContributorBreakdown={selectedContributorBreakdown}
+          onCancel={() => setPendingPermanentDeleteIds(null)}
+          onConfirm={() => void handleConfirmBulkDelete()}
+        />
       )}
     </div>
   );
