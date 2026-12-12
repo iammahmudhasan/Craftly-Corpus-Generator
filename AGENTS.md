@@ -118,13 +118,12 @@ The gate is currently **FAILING** on oversized files. These are not acceptable s
 
 ### 1.1 Oversized files (file-size gate = FAIL)
 
-The gate command is authoritative. Current failures (**14 files**):
+The gate command is authoritative. Current failures (**11 files**):
 
 | File | Lines |
 | --- | ---: |
 | `src/components/UploadsTable.tsx` | 4,994 |
 | `src/components/WorkspaceSections.tsx` | 3,544 |
-| `src/components/UploadZone.tsx` | 1,809 |
 | `src/lib/workspaceDepartments.ts` | 917 |
 | `src/lib/bulkDelete.ts` | 840 |
 | `src/components/AccountProfileSection.tsx` | 631 |
