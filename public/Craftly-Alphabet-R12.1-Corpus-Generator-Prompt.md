@@ -440,7 +440,7 @@ corpus.zip
   }
 ```
 
-- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record AI editing tools consistently in `tools_used`. Every answer must be human-checked before upload.
+- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record the **actual** drafting/critic model family in `tools_used` (never hardcode `"gemini-2.5-pro"` when drafted by Claude or GPT/Codex — target `~35% Claude / ~35% GPT-Codex / ~30% Gemini` across batches). Any rejected archive failing quality gates can still be paired cleanly via `r12_dpo_export.py --rejected-dir`. Every answer must be human-checked before upload.
 
 ---
 
@@ -1066,6 +1066,7 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 
 ### 8. Exact Final Output AI Must Deliver to the User
 
-Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
+Once `write_verified_corpus_zip()` (and `r12_validator.py` / `pre_zip_hard_gate()`) passes with zero errors:
 - Deliver **one** downloadable archive named literally **`corpus.zip`** (never paste 20+ raw JSON lines into chat unless asked).
+- Ensure Frontier 4-Approach Scaling alignment on eligible batches: (1) real multi-file / git-mutation trajectories (`shell.run fail -> file.edit -> shell.run pass`) on `code.debug`/`code.write`, (2) `>= 90,000`-char non-templated open-data / heterogeneous long docs (`duplicate_line_ratio <= 0.15`, zero templated padding), (3) accurate `tools_used[]` generator/critic model family logging (`claude` / `gpt` / `gemini`), and (4) prioritize weak Golden Holdout capabilities when `--frontier-pilot` task multipliers are active.
 - Print a concise **4-line delivery summary**: `batch_id` + `archetype`, `case_count` + `bn/en/mixed` counts, `frontier_32k` / `multi_exhibit_3plus` / `open_license` / `code.debug` counts, and confirmation that `pre_zip_hard_gate()` + all `unittest` checks passed.
