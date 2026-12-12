@@ -1,0 +1,61 @@
+export interface R12Summary {
+  format_version: 'r12.1-zip/1';
+  case_count: number;
+  tasks: Record<string, number>;
+  languages: Record<string, number>;
+  difficulties?: Record<string, number>;
+  multiturn_10plus: number;
+  tools_chain_count: number;
+  tools_with_recovery: number;
+  noise_cases: number;
+  noise_late_correction: number;
+  program_test_cases: number;
+  long_doc_cases?: number;
+  repo_agent_cases?: number;
+  total_tool_turns?: number;
+  reasoned_tool_turns?: number;
+  tool_reasoning_cases?: number;
+  repo_grounded_cases?: number;
+  frontier_32k_cases?: number;
+  multi_exhibit_cases?: number;
+  max_exhibit_chars?: number;
+  multi_file_repo_cases?: number;
+  max_repo_files?: number;
+  open_license_cases?: number;
+  unique_system_prompts?: number;
+  rubric_cases?: number;
+}
+
+export interface R12ValidationResult {
+  valid: boolean;
+  defects: string[];
+  batchId: string | null;
+  caseIds: string[];
+  caseRawHashes: string[];
+  summary: R12Summary | null;
+}
+
+export interface R12MutableCounters {
+  tasks: Record<string, number>;
+  languages: Record<string, number>;
+  difficulties: Record<string, number>;
+  multiturn10Plus: number;
+  toolsChainCount: number;
+  toolsWithRecovery: number;
+  noiseCases: number;
+  noiseLateCorrection: number;
+  programTestCases: number;
+  longDocCases: number;
+  repoAgentCases: number;
+  repoGroundedCases: number;
+  frontier32kCases: number;
+  multiExhibitCases: number;
+  maxExhibitChars: number;
+  multiFileRepoCases: number;
+  maxRepoFiles: number;
+  openLicenseCases: number;
+  uniqueSystemPrompts: Set<string>;
+  totalToolTurns: number;
+  reasonedToolTurns: number;
+  toolReasoningCases: number;
+}
