@@ -129,7 +129,6 @@ The gate command is authoritative. Current failures (**14 files**):
 | `src/context/AuthContext.tsx` | 863 |
 | `src/lib/bulkDelete.ts` | 840 |
 | `src/components/AccountProfileSection.tsx` | 631 |
-| `src/components/CorpusLeaderboardCard.tsx` | 586 |
 | `src/components/AvatarCropEditor.tsx` | 517 |
 | `src/lib/uploadDedupe.ts` | 495 |
 | `src/lib/workspaceWork.ts` | 472 |
