@@ -7,6 +7,31 @@ export interface RubricValidationResult {
   hasRubric: boolean;
 }
 
+const ABSTAIN_EVIDENCE_RE =
+  /(cannot|can't|unable|missing|not\s+found|not\s+mentioned|not\s+specified|not\s+stated|not\s+available|not\s+in\s+(?:the|exhibit)|does\s+not\s+specify|doesn't\s+specify|don't\s+know|do\s+not\s+know|insufficient|unavailable|absent|নেই|জানি\s*না|সম্ভব\s*নয়|অন্তর্ভুক্ত\s*নয়|উল্লেখ\s+নেই|উল্লেখ\s+করা\s+হয়নি|পাওয়া\s+যায়নি|জানা\s+যায়নি|বলা\s+সম্ভব\s+নয়|বলা\s+যাচ্ছে\s+না|দেওয়া\s*নেই|অনুপস্থিত)/i;
+
+export function validateUploadDiversityAndAbstain(
+  cid: string,
+  task: string,
+  answerAndAssistantText: string,
+  exhibitTexts: Iterable<string>
+): string | null {
+  if (task === 'abstain' && !ABSTAIN_EVIDENCE_RE.test(answerAndAssistantText)) {
+    return `Case ${cid}: abstain response must explicitly state what information is missing from the exhibits`;
+  }
+  for (const txt of exhibitTexts) {
+    if (txt.length < 30_000) continue;
+    const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 20);
+    if (lines.length >= 40) {
+      const dupRatio = 1 - new Set(lines).size / lines.length;
+      if (dupRatio > 0.40) {
+        return `Case ${cid}: long exhibit (${txt.length} chars) has excessive repeated template lines (${Math.round(dupRatio * 100)}% duplicates)`;
+      }
+    }
+  }
+  return null;
+}
+
 export function validateCaseRubricItems(
   cid: string,
   caseObj: Record<string, unknown>,

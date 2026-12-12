@@ -162,12 +162,30 @@ def scaffold_distractor_repo_files(
     picked = rng.sample(all_names, k=min(num_modules, len(all_names)))
     ext = ".mjs" if stack == "node" else ".py"
     files: dict[str, str] = {
-        "README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n\nServices, pipelines, and verification suites.\n",
+        "README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n\nServices, CLI runners, adapters, and verification suites.\n",
         "config/runtime.json": json.dumps({"retries": rng.randint(2, 6), "timeout_ms": rng.choice([1200, 2000, 3500]), "stack": stack}, indent=2) + "\n",
+        "config/service.yaml": (
+            f"service:\n  stack: {stack}\n  max_retries: {rng.randint(2, 5)}\n  batch_size: {rng.choice([16, 32, 64])}\n"
+        ),
     }
-    if stack == "python":
+    if stack == "node":
+        files["bin/cli.mjs"] = (
+            "#!/usr/bin/env node\n"
+            "export function parseFlags(argv) {\n"
+            "  return Object.fromEntries(argv.filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));\n"
+            "}\n"
+        )
+    else:
         files["src/__init__.py"] = ""
         files["tests/__init__.py"] = ""
+        files["bin/__init__.py"] = ""
+        files["bin/cli_entry.py"] = (
+            "import argparse\n\n"
+            "def parse_args(argv=None):\n"
+            "    p = argparse.ArgumentParser()\n"
+            "    p.add_argument('--dry-run', action='store_true')\n"
+            "    return p.parse_args(argv)\n"
+        )
 
     for idx, mod_name in enumerate(picked):
         pkg = _REPO_PKGS[idx % len(_REPO_PKGS)]
@@ -189,6 +207,7 @@ def scaffold_distractor_repo_files(
             continue
 
         files.setdefault(f"src/{pkg}/__init__.py", "")
+        kind = (idx + seed) % 4
         if kind == 0:
             fn = f"clamp_{mod_name}"
             code = (
@@ -206,7 +225,7 @@ def scaffold_distractor_repo_files(
                 f"    return abs(observed - baseline) <= float(MAX_TOLERANCE)\n"
             )
             check = f"        self.assertTrue({fn}(10.0, 5.0))\n        self.assertFalse({fn}({lim + 50}, 0.0))\n"
-        else:
+        elif kind == 2:
             fn = f"remaining_{mod_name}_budget"
             code = (
                 f"CAPACITY = {lim}\n\n"
@@ -214,6 +233,18 @@ def scaffold_distractor_repo_files(
                 f"    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
             )
             check = f"        self.assertEqual({fn}({lim + 10}), 0.0)\n        self.assertEqual({fn}(5.0), {float(lim - 5)})\n"
+        else:
+            fn = f"{mod_name}_summary"
+            code = (
+                "from dataclasses import dataclass\n\n"
+                f"@dataclass(frozen=True)\nclass {mod_name.title().replace('_', '')}Policy:\n"
+                f"    limit: float = {float(lim)}\n    floor: float = {flr}\n\n"
+                f"def {fn}(readings: list[float], policy: {mod_name.title().replace('_', '')}Policy | None = None) -> dict[str, float]:\n"
+                f"    pol = policy or {mod_name.title().replace('_', '')}Policy()\n"
+                "    clipped = [min(pol.limit, max(pol.floor, r)) for r in readings]\n"
+                "    return {'count': float(len(clipped)), 'peak': max(clipped) if clipped else pol.floor}\n"
+            )
+            check = f"        self.assertEqual({fn}([1.0, {lim + 25}])['peak'], float({lim}))\n"
         files[f"src/{pkg}/{mod_name}.py"] = code
         if (idx + 1) % 3 == 0:
             files[f"tests/test_{mod_name}.py"] = (

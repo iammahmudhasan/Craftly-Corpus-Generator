@@ -524,6 +524,29 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_unrec["ok"])
         self.assertIn("unrecovered python.run failure", res_unrec["defects"][0])
 
+        # 12. Weak abstain without explicit missing-evidence cue + >40% repeated-line long exhibit bloat are rejected
+        cases_abs_bad = json.loads(json.dumps(cases10))
+        cases_abs_bad[0]["task"] = "abstain"
+        cases_abs_bad[0]["check"] = {"type": "citations"}
+        cases_abs_bad[0]["messages"] = [
+            {"role": "user", "content": "What is the exact backup PIN?"},
+            {"role": "assistant", "content": "Please consult the systems administrator [e1]."},
+        ]
+        cases_abs_bad[0]["answer"] = "Consult admin [e1]."
+        res_abs_bad = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_abs_bad, exhibits=ex10, programs={}))
+        self.assertFalse(res_abs_bad["ok"])
+        self.assertIn("abstain response must explicitly state", res_abs_bad["defects"][0])
+
+        ex_bloat = dict(ex10)
+        ex_bloat[f"exhibits/{cases10[0]['case_id']}/e1.txt"] = (
+            ex10[f"exhibits/{cases10[0]['case_id']}/e1.txt"].decode("utf-8")
+            + "\n"
+            + "Field sensor log line repeating endlessly without adding unique domain value.\n" * 600
+        ).encode("utf-8")
+        res_bloat = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases10, exhibits=ex_bloat, programs={}))
+        self.assertFalse(res_bloat["ok"])
+        self.assertIn("repeated template lines", res_bloat["defects"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

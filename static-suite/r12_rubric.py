@@ -25,6 +25,35 @@ _BN_PUNCT_RE = re.compile(r"[।\?!]")
 _EX_TAG_RE = re.compile(r"\[[A-Za-z0-9._-]+\]")
 
 
+_ABSTAIN_EVIDENCE_RE = re.compile(
+    r"(cannot|can't|unable|missing|not\s+found|not\s+mentioned|not\s+specified|not\s+stated|not\s+available|not\s+in\s+(?:the|exhibit)|does\s+not\s+specify|doesn't\s+specify|don't\s+know|do\s+not\s+know|insufficient|unavailable|absent|নেই|জানি\s*না|সম্ভব\s*নয়|অন্তর্ভুক্ত\s*নয়|উল্লেখ\s+নেই|উল্লেখ\s+করা\s+হয়নি|পাওয়া\s+যায়নি|জানা\s+যায়নি|বলা\s+সম্ভব\s+নয়|বলা\s+যাচ্ছে\s+না|দেওয়া\s*নেই|অনুপস্থিত)",
+    re.I,
+)
+
+
+def validate_upload_diversity_and_abstain(
+    cid: str,
+    task: str,
+    answer_and_assistant: str,
+    exhibit_texts: list[str] | tuple[str, ...],
+) -> str | None:
+    """Enforce explicit missing-evidence wording on abstain and block repetitive long-doc template bloat."""
+    if task == "abstain" and not _ABSTAIN_EVIDENCE_RE.search(answer_and_assistant):
+        return f"Case {cid}: abstain response must explicitly state what information is missing from the exhibits"
+    for txt in exhibit_texts:
+        if len(txt) < 30_000:
+            continue
+        lines = [ln.strip() for ln in txt.splitlines() if len(ln.strip()) >= 20]
+        if len(lines) >= 40:
+            dup_ratio = 1.0 - (len(set(lines)) / len(lines))
+            if dup_ratio > 0.40:
+                return (
+                    f"Case {cid}: long exhibit ({len(txt)} chars) has excessive repeated template lines "
+                    f"({round(dup_ratio * 100)}% duplicates)"
+                )
+    return None
+
+
 def validate_case_rubric_items(
     cid: str,
     case_obj: dict,

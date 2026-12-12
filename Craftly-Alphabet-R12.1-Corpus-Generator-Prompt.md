@@ -806,6 +806,14 @@ def pre_zip_hard_gate(
             for banned in r_item.get("must_not_contain") or []:
                 if isinstance(banned, str) and banned:
                     assert banned not in combined, f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words"
+    if task == "abstain":
+        assert re.search(r"(cannot|can't|unable|missing|not\s+found|not\s+mentioned|not\s+specified|not\s+stated|not\s+available|not\s+in\s+(?:the|exhibit)|does\s+not\s+specify|doesn't\s+specify|don't\s+know|do\s+not\s+know|insufficient|unavailable|absent|নেই|জানি\s*না|সম্ভব\s*নয়|অন্তর্ভুক্ত\s*নয়|উল্লেখ\s+নেই|উল্লেখ\s+করা\s+হয়নি|পাওয়া\s+যায়নি|জানা\s+যায়নি|বলা\s+সম্ভব\s+নয়|বলা\s+যাচ্ছে\s+না|দেওয়া\s*নেই|অনুপস্থিত)", combined, re.I), f"{cid}: abstain must explicitly state what information is missing from exhibits"
+    for _ex_id, _ex_txt in exhibit_texts.items():
+        if len(_ex_txt) >= 30_000:
+            _lines = [ln.strip() for ln in _ex_txt.splitlines() if len(ln.strip()) >= 20]
+            if len(_lines) >= 40:
+                _dup_r = 1.0 - (len(set(_lines)) / len(_lines))
+                assert _dup_r <= 0.40, f"{cid}: exhibit {_ex_id} has {_dup_r:.0%} repeated lines (>40% boilerplate forbidden)"
     if case.get("language") in ("bn", "mixed") and task != "output.structured" and chk.get("type") != "json_schema" and re.search(r"[\u0980-\u09FF]", last_asst) and len(last_asst.strip()) > 40:
         assert re.search(r"[।\?!]", last_asst), f"{cid}: bn/mixed final assistant turn missing Bangla sentence punctuation (।, ?, or !)"
     if task == "conversation.multiturn":
@@ -959,9 +967,11 @@ def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612, stack: s
         nouns = ("router", "guard", "ledger", "evictor", "scheduler", "validator", "normalizer", "sampler", "reconciler", "parser", "aggregator", "dispatcher", "policy", "verifier", "filter", "budget", "index", "monitor", "scanner", "scaler")
         pkgs = ("services", "handlers", "adapters", "policies", "workers", "pipelines", "validators")
         picked = rng.sample([f"{p}_{n}" for p in prefixes for n in nouns], k=min(num_modules, len(prefixes) * len(nouns)))
-        files = {"README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n", "config/runtime.json": json.dumps({"retries": rng.randint(2, 5), "stack": stack}) + "\n"}
-        if stack == "python":
-            files.update({"src/__init__.py": "", "tests/__init__.py": ""})
+        files = {"README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n", "config/runtime.json": json.dumps({"retries": rng.randint(2, 5), "stack": stack}) + "\n", "config/service.yaml": f"service:\n  stack: {stack}\n  max_retries: {rng.randint(2, 5)}\n"}
+        if stack == "node":
+            files["bin/cli.mjs"] = "#!/usr/bin/env node\nexport function parseFlags(argv) { return Object.fromEntries(argv.filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('='))); }\n"
+        else:
+            files.update({"src/__init__.py": "", "tests/__init__.py": "", "bin/__init__.py": "", "bin/cli_entry.py": "import argparse\ndef parse_args(argv=None):\n    p = argparse.ArgumentParser(); p.add_argument('--dry-run', action='store_true'); return p.parse_args(argv)\n"})
         for i, m in enumerate(picked):
             pkg = pkgs[i % len(pkgs)]
             lim = rng.randint(40, 420)
@@ -969,8 +979,16 @@ def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612, stack: s
                 files[f"src/{pkg}/{m}.mjs"] = f"export const LIMIT_{i} = {lim};\nexport function eval_{m}(v) {{ return Math.max(0, Math.min(Number(v), LIMIT_{i})); }}\n"
                 continue
             files.setdefault(f"src/{pkg}/__init__.py", "")
-            k = (i + seed) % 3
-            files[f"src/{pkg}/{m}.py"] = (f"UPPER_BOUND = {lim}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(UPPER_BOUND)), 4)\n" if k == 0 else (f"MAX_TOL = {lim}\ndef within_{m}_band(obs: float, base: float = 0.0) -> bool:\n    return abs(obs - base) <= float(MAX_TOL)\n" if k == 1 else f"CAPACITY = {lim}\ndef remaining_{m}_budget(used: float) -> float:\n    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"))
+            k = (i + seed) % 4
+            if k == 0:
+                files[f"src/{pkg}/{m}.py"] = f"UPPER_BOUND = {lim}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(UPPER_BOUND)), 4)\n"
+            elif k == 1:
+                files[f"src/{pkg}/{m}.py"] = f"MAX_TOL = {lim}\ndef within_{m}_band(obs: float, base: float = 0.0) -> bool:\n    return abs(obs - base) <= float(MAX_TOL)\n"
+            elif k == 2:
+                files[f"src/{pkg}/{m}.py"] = f"CAPACITY = {lim}\ndef remaining_{m}_budget(used: float) -> float:\n    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
+            else:
+                cls_n = f"{m.title().replace('_', '')}Policy"
+                files[f"src/{pkg}/{m}.py"] = f"from dataclasses import dataclass\n@dataclass(frozen=True)\nclass {cls_n}:\n    limit: float = {float(lim)}\ndef {m}_summary(vals: list[float]) -> dict[str, float]:\n    clipped = [min({float(lim)}, max(0.0, v)) for v in vals]\n    return {{'count': float(len(clipped)), 'peak': max(clipped) if clipped else 0.0}}\n"
         return files
 
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:

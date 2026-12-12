@@ -1187,6 +1187,15 @@ def validate_r12_zip_bytes(
                             if isinstance(req_item, str) and req_item not in haystack:
                                 raise R12ValidationError(f"Case {cid}: documents.create missing required element '{req_item}'")
 
+            div_abs_err = r12_rubric.validate_upload_diversity_and_abstain(
+                cid,
+                task,
+                f"{c['answer']}\n{last_assistant_text}",
+                list(exhibit_texts.values()),
+            )
+            if div_abs_err:
+                raise R12ValidationError(div_abs_err)
+
             rub_err, has_rubric = r12_rubric.validate_case_rubric_items(
                 cid,
                 c,

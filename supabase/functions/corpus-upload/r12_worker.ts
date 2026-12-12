@@ -13,7 +13,7 @@ import {
   validateCaseToolReasoning,
 } from './r12_reasoning.ts';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12_repo_grounding.ts';
-import { validateCaseRubricItems } from './r12_rubric.ts';
+import { validateCaseRubricItems, validateUploadDiversityAndAbstain } from './r12_rubric.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -1133,6 +1133,14 @@ export async function screenR12Archive(
         }
       }
     }
+
+    const divAbsErr = validateUploadDiversityAndAbstain(
+      cid,
+      task,
+      `${String(c.answer)}\n${lastAssistantText}`,
+      exhibitTexts.values()
+    );
+    if (divAbsErr) throw new IntakeError(divAbsErr);
 
     const rubricCheck = validateCaseRubricItems(
       cid,

@@ -6,7 +6,7 @@ import {
   validateCaseToolReasoning,
 } from './r12Reasoning';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12RepoGrounding';
-import { validateCaseRubricItems } from './r12Rubric';
+import { validateCaseRubricItems, validateUploadDiversityAndAbstain } from './r12Rubric';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -1188,6 +1188,14 @@ export async function validateR12ArchiveBytes(
         }
       }
     }
+
+    const divAbsErr = validateUploadDiversityAndAbstain(
+      cid,
+      task,
+      `${String(c.answer)}\n${lastAssistantText}`,
+      exhibitTexts.values()
+    );
+    if (divAbsErr) return fail(divAbsErr);
 
     const rubricCheck = validateCaseRubricItems(
       cid,
