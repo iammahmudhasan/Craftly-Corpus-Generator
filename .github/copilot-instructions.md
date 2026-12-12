@@ -25,7 +25,7 @@ failing check at the start of every subsequent task until it passes.
 
 ## Known debt that must be cleared
 
-- **14 files** currently exceed 400 lines (the gate command is authoritative).
+- **11 files** currently exceed 400 lines (the gate command is authoritative).
   Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
   `UploadZone.tsx` (1,809), `workspaceDepartments.ts` (917), `AuthContext.tsx` (863).
   The next refactor PR must reduce at least one.
