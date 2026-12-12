@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
-import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseUrl, BUCKET_NAME, formatBytes } from '../lib/supabase';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../lib/zipBundle';
@@ -11,8 +10,6 @@ import {
   EMPTY_OVERSIGHT_SUMMARY,
   getVisibleSelectionStats,
   groupContributorsByRole,
-  isAdminContributor,
-  MAX_BULK_SELECT_MATCHING,
   MAX_DOWNLOAD_ALL_ARCHIVES,
   resolveArchiveDisplayInfo,
   runChunkedDelete,
@@ -41,12 +38,30 @@ import {
 } from '../lib/uploadsCache';
 import { buildAuditAgentPrompt, buildTrainingGuideSnippets } from '../lib/agentGuides';
 import { emitContributorsLeaderboardSync } from '../lib/workspaceLeaderboard';
-import { warmAvatarCacheList } from '../lib/avatarCache';
 import {
   fetchWithNetworkRetry,
   formatNetworkAwareError,
   runQueryWithRetry,
 } from '../lib/networkRetry';
+import {
+  fetchEdgeContributorsDirectory,
+  fetchMissingUploadProfilesMap,
+  fetchOversightSummaryRpc,
+} from '../features/uploads/uploadsData.service';
+import {
+  buildStatusFilterOptions,
+  buildUploadDisplayMap,
+  computeSerialByIdMap,
+  computeVirtualWindowBounds,
+} from '../features/uploads/uploadsDisplay.model';
+import { useUploadsUiInteractions } from '../features/uploads/useUploadsUiInteractions';
+import { UploadsHeaderBar } from '../features/uploads/components/UploadsTable/UploadsHeaderBar';
+import { UploadsFilterBar } from '../features/uploads/components/UploadsTable/UploadsFilterBar';
+import {
+  RowStatusPopoverPortal,
+  UploadsTableEmptyOrLoadingRow,
+  UploadsTablePaginationFooter,
+} from '../features/uploads/components/UploadsTable/UploadsTableExtras';
 import { UserAvatar } from './UserAvatar';
 import type {
   AuditReferenceArchive,
@@ -59,8 +74,6 @@ import type {
 } from '../types/database';
 import { 
   Download, 
-  Search, 
-  RefreshCw, 
   Clock, 
   CheckCircle2, 
   AlertCircle, 
@@ -68,11 +81,9 @@ import {
   FileArchive, 
   Copy, 
   Check,
-  ArrowUpDown,
   X,
   Trash2,
   RotateCcw,
-  Users,
   ChevronDown,
   ShieldCheck,
   Layers,
@@ -958,119 +969,6 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isContributorMenuOpen && !isStatusMenuOpen && !isDatasetMenuOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        isContributorMenuOpen &&
-        contributorDropdownRef.current &&
-        !contributorDropdownRef.current.contains(target)
-      ) {
-        setIsContributorMenuOpen(false);
-      }
-      if (
-        isStatusMenuOpen &&
-        statusDropdownRef.current &&
-        !statusDropdownRef.current.contains(target)
-      ) {
-        setIsStatusMenuOpen(false);
-      }
-      if (
-        isDatasetMenuOpen &&
-        datasetDropdownRef.current &&
-        !datasetDropdownRef.current.contains(target)
-      ) {
-        setIsDatasetMenuOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsContributorMenuOpen(false);
-        setIsStatusMenuOpen(false);
-        setIsDatasetMenuOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isContributorMenuOpen, isStatusMenuOpen, isDatasetMenuOpen]);
-
-  useEffect(() => {
-    const el = tableContainerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-
-    const updateHeight = () => {
-      const h = el.clientHeight;
-      if (h > 0) setViewportHeight(h);
-    };
-    updateHeight();
-
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    setOpenRowStatusMenu(null);
-    const el = e.currentTarget;
-    if (scrollRafRef.current !== null) return;
-    scrollRafRef.current = window.requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      setScrollTop(el.scrollTop);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!openRowStatusMenu) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest('[data-row-status-menu="true"]') ||
-        target?.closest('[data-row-status-trigger="true"]')
-      ) {
-        return;
-      }
-      setOpenRowStatusMenu(null);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpenRowStatusMenu(null);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openRowStatusMenu]);
-
-  const handleOpenRowStatusMenu = useCallback(
-    (uploadId: string, currentValue: RowStatusChoice, anchorEl: HTMLButtonElement) => {
-      setOpenRowStatusMenu((prev) => {
-        if (prev?.uploadId === uploadId) return null;
-        const rect = anchorEl.getBoundingClientRect();
-        const menuWidth = 196;
-        const menuHeightEst = 216;
-        const openUpwards = window.innerHeight - rect.bottom < menuHeightEst && rect.top > menuHeightEst;
-        const top = openUpwards ? rect.top - 6 : rect.bottom + 6;
-        const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
-        return { uploadId, currentValue, top, left, openUpwards };
-      });
-    },
-    []
-  );
-
   // Immediately hydrate per-user/per-scope SWR cache on user/role/view-mode changes
   useEffect(() => {
     if (isResolvingProfile || !currentUserId) return;
@@ -1117,51 +1015,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return ids.length > 0 ? ids : null;
   }, [deferredSearchQuery, canManageTraining, contributors]);
 
-  const fetchEdgeContributorsList = useCallback(async (): Promise<ContributorSummary[] | null> => {
-    if (!supabaseUrl) return null;
-    let accessToken = accessTokenRef.current;
-    if (!accessToken) {
-      const { data: sessionData } = await supabase.auth.getSession();
-      accessToken = sessionData?.session?.access_token ?? null;
-    }
-    if (!accessToken) return null;
-
-    const url = `${supabaseUrl}/functions/v1/corpus-upload?action=contributors`;
-    let res = await fetchWithNetworkRetry(
-      url,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      },
-      { retries: 2, retryDelaysMs: [300, 900], timeoutMs: 10000 }
-    );
-
-    if (res.status === 401) {
-      const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({
-        data: { session: null },
-      }));
-      const freshToken = refreshed?.session?.access_token ?? null;
-      if (freshToken && freshToken !== accessToken) {
-        res = await fetchWithNetworkRetry(
-          url,
-          {
-            headers: {
-              Authorization: `Bearer ${freshToken}`,
-            },
-          },
-          { retries: 1, retryDelaysMs: [350], timeoutMs: 10000 }
-        );
-      }
-    }
-
-    if (!res.ok) return null;
-
-    const payload = (await res.json()) as { contributors?: ContributorSummary[] };
-    const list = Array.isArray(payload.contributors) ? payload.contributors : [];
-    warmAvatarCacheList(list.map((c) => c.avatar_url));
-    return list;
-  }, []);
+  const fetchEdgeContributorsList = useCallback(
+    () => fetchEdgeContributorsDirectory(accessTokenRef.current),
+    []
+  );
 
   // Immediately mirror local profile updates (name / avatar) into contributor picker and rows
   useEffect(() => {
@@ -1340,53 +1197,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
           );
         };
 
-        const fetchOversightSummary = async (): Promise<OversightSummary> => {
-          const data = await runQueryWithRetry(
-            async () => {
-              const { data: rpcData, error } = await supabase.rpc('get_corpus_oversight_summary', {
-                p_scope: effectiveViewScope,
-                p_mine_only: mineOnly,
-                p_include_all_non_trashed_in_active: !canManageTraining,
-                p_contributor_id: activeContributorId,
-                p_status_filter: statusFilter,
-                p_dataset_name: datasetFilter,
-                p_search: trimmedSearch,
-                p_matching_contributor_ids: matchingContributorIds,
-              });
-              if (error) {
-                throw error;
-              }
-              return rpcData;
-            },
-            { retries: 2, retryDelaysMs: [600, 1400] }
-          );
-          if (!data || typeof data !== 'object') {
-            return EMPTY_OVERSIGHT_SUMMARY;
-          }
-          const raw = data as Partial<OversightSummary>;
-          return {
-            tab_counts: {
-              active: Number(raw.tab_counts?.active || 0),
-              quality_check: Number(raw.tab_counts?.quality_check || 0),
-              training: Number(raw.tab_counts?.training || 0),
-              trashed: Number(raw.tab_counts?.trashed || 0),
-            },
-            status_counts: {
-              all: Number(raw.status_counts?.all || 0),
-              queued: Number(raw.status_counts?.queued || 0),
-              in_quality_check: Number(raw.status_counts?.in_quality_check || 0),
-              needs_fix: Number(raw.status_counts?.needs_fix || 0),
-              quality_passed: Number(raw.status_counts?.quality_passed || 0),
-              in_training: Number(raw.status_counts?.in_training || 0),
-              completed: Number(raw.status_counts?.completed || 0),
-              failed: Number(raw.status_counts?.failed || 0),
-            },
-            filtered_total: Number(raw.filtered_total || 0),
-            datasets: Array.isArray(raw.datasets)
-              ? raw.datasets.filter((d): d is string => typeof d === 'string')
-              : [],
-          };
-        };
+        const fetchOversightSummary = (): Promise<OversightSummary> =>
+          fetchOversightSummaryRpc({
+            effectiveViewScope,
+            mineOnly,
+            canManageTraining,
+            activeContributorId,
+            statusFilter,
+            datasetFilter,
+            trimmedSearch,
+            matchingContributorIds,
+            invokeSummaryRpc: (args) => supabase.rpc('get_corpus_oversight_summary', args),
+          });
 
         const [uploadRows, summaryData, contributorResult] = await Promise.all([
           fetchCurrentUploadPage(),
@@ -1430,10 +1252,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             new Set(uploadRows.map((r) => r.uploaded_by).filter((uid) => !profileMap.has(uid)))
           );
           if (missingIds.length > 0) {
-            const { data: missingProfiles } = await supabase
-              .from('profiles')
-              .select('id, email, full_name, avatar_url, role')
-              .in('id', missingIds);
+            const missingProfiles = await fetchMissingUploadProfilesMap(missingIds);
             if (requestSeq !== fetchSeqRef.current) return;
             for (const p of (missingProfiles || []) as UserProfile[]) {
               profileMap.set(p.id, p);
@@ -1919,78 +1738,22 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   );
 
   // Precompute display labels once per uploads fetch so selection toggles never re-run Date/Intl formatters
-  const uploadDisplayById = useMemo(() => {
-    const paginatedFallback = computePaginatedSerialMap(
-      uploads,
-      oversightSummary.filtered_total,
-      currentPage * SERVER_PAGE_SIZE,
-      sortOrder
-    );
-    const map = new Map<
-      string,
-      {
-        displaySerial: number;
-        primaryFilename: string;
-        uploaderName: string;
-        uploaderAvatarUrl: string | null;
-        formattedSize: string;
-        dateLabel: string;
-        timeLabel: string;
-        trashedDateLabel: string | null;
-        trashedTimeLabel: string | null;
-        queuedDateLabel: string | null;
-        queuedTimeLabel: string | null;
-        qualityQueuedDateLabel: string | null;
-        qualityQueuedTimeLabel: string | null;
-      }
-    >();
-    for (const item of uploads) {
-      const archiveDisplay = resolveArchiveDisplayInfo(item, {
-        isAdminOversight: canManageTraining,
-        fallbackSerial: paginatedFallback.get(item.id) ?? 1,
-      });
-      const isLiveCurrentUser = Boolean(currentUserId && item.uploaded_by === currentUserId);
-      const uploaderName =
-        (isLiveCurrentUser && profile?.full_name) ||
-        item.uploader_profile?.full_name ||
-        item.uploader_profile?.email ||
-        `User ${item.uploaded_by.slice(0, 8)}`;
-      const uploaderAvatarUrl = isLiveCurrentUser
-        ? profile?.avatar_url ?? item.uploader_profile?.avatar_url ?? null
-        : item.uploader_profile?.avatar_url ?? null;
-      const { dateLabel, timeLabel } = formatUploadTimestamp(item.created_at);
-      const trashedFmt = item.trashed_at ? formatUploadTimestamp(item.trashed_at) : null;
-      const queuedFmt = item.training_queued_at ? formatUploadTimestamp(item.training_queued_at) : null;
-      const qualityQueuedFmt = item.quality_queued_at
-        ? formatUploadTimestamp(item.quality_queued_at)
-        : null;
-      map.set(item.id, {
-        displaySerial: archiveDisplay.displaySerial,
-        primaryFilename: archiveDisplay.primaryFilename,
-        uploaderName,
-        uploaderAvatarUrl,
-        formattedSize: formatBytes(item.file_size_bytes),
-        dateLabel,
-        timeLabel,
-        trashedDateLabel: trashedFmt?.dateLabel ?? null,
-        trashedTimeLabel: trashedFmt?.timeLabel ?? null,
-        queuedDateLabel: queuedFmt?.dateLabel ?? null,
-        queuedTimeLabel: queuedFmt?.timeLabel ?? null,
-        qualityQueuedDateLabel: qualityQueuedFmt?.dateLabel ?? null,
-        qualityQueuedTimeLabel: qualityQueuedFmt?.timeLabel ?? null,
-      });
-    }
-    return map;
-  }, [
-    uploads,
-    oversightSummary.filtered_total,
-    currentPage,
-    sortOrder,
-    canManageTraining,
-    currentUserId,
-    profile?.full_name,
-    profile?.avatar_url,
-  ]);
+  const uploadDisplayById = useMemo(
+    () =>
+      buildUploadDisplayMap({
+        uploads,
+        filteredTotal: oversightSummary.filtered_total,
+        currentPage,
+        sortOrder,
+        canManageTraining,
+        currentUserId,
+        profile,
+        formatTimestamp: formatUploadTimestamp,
+        computePaginatedMap: computePaginatedSerialMap,
+        resolveArchiveInfo: resolveArchiveDisplayInfo,
+      }),
+    [uploads, oversightSummary.filtered_total, currentPage, sortOrder, canManageTraining, currentUserId, profile]
+  );
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {
@@ -2011,24 +1774,10 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   const filteredTotal = oversightSummary.filtered_total;
   const totalPages = Math.max(1, Math.ceil(filteredTotal / SERVER_PAGE_SIZE));
 
-  const statusFilterOptions = useMemo(() => {
-    const sc = oversightSummary.status_counts;
-    const defs = [
-      { value: 'all', label: 'All Statuses', count: sc.all },
-      { value: 'queued', label: 'Queued', count: sc.queued },
-      ...(canManageTraining
-        ? [
-            { value: 'in_quality_check', label: 'Quality Check', count: sc.in_quality_check },
-            { value: 'needs_fix', label: 'Needs Fix', count: sc.needs_fix },
-            { value: 'quality_passed', label: 'QC Passed', count: sc.quality_passed },
-          ]
-        : []),
-      { value: 'in_training', label: 'In Training', count: sc.in_training },
-      { value: 'completed', label: 'Completed', count: sc.completed },
-      { value: 'failed', label: 'Failed', count: sc.failed },
-    ];
-    return defs;
-  }, [canManageTraining, oversightSummary.status_counts]);
+  const statusFilterOptions = useMemo(
+    () => buildStatusFilterOptions(canManageTraining, oversightSummary.status_counts),
+    [canManageTraining, oversightSummary.status_counts]
+  );
 
   const selectedStatusOption = useMemo(
     () => statusFilterOptions.find((opt) => opt.value === statusFilter) ?? statusFilterOptions[0],
@@ -2045,62 +1794,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
   // Server already filtered & sorted the active page slice (<= SERVER_PAGE_SIZE rows)
   const filteredUploads = uploads;
 
-  const serialById = useMemo(() => {
-    const paginated = computePaginatedSerialMap(
-      filteredUploads,
-      filteredTotal,
-      currentPage * SERVER_PAGE_SIZE,
-      sortOrder
-    );
-    const map = new Map<string, number>();
-    for (const u of filteredUploads) {
-      const fallback = paginated.get(u.id) ?? 1;
-      if (canManageTraining) {
-        map.set(
-          u.id,
-          typeof u.corpus_seq === 'number' && Number.isInteger(u.corpus_seq) && u.corpus_seq > 0
-            ? u.corpus_seq
-            : fallback
-        );
-      } else {
-        map.set(
-          u.id,
-          typeof u.contributor_seq === 'number' &&
-            Number.isInteger(u.contributor_seq) &&
-            u.contributor_seq > 0
-            ? u.contributor_seq
-            : fallback
-        );
-      }
-    }
-    return map;
-  }, [filteredUploads, filteredTotal, currentPage, sortOrder, canManageTraining]);
-
-  useEffect(() => {
-    if (tableContainerRef.current) {
-      tableContainerRef.current.scrollTop = 0;
-    }
-    setScrollTop(0);
-  }, [deferredSearchQuery, contributorFilter, statusFilter, datasetFilter, adminFilterMineOnly, sortOrder, currentPage]);
-
-  const visibleIds = useMemo(() => filteredUploads.map((u) => u.id), [filteredUploads]);
-  const { visibleSelectedCount, allVisibleSelected } = useMemo(
-    () => getVisibleSelectionStats(selectedIds, visibleIds),
-    [selectedIds, visibleIds]
+  const serialById = useMemo(
+    () =>
+      computeSerialByIdMap(
+        filteredUploads,
+        filteredTotal,
+        currentPage,
+        sortOrder,
+        canManageTraining,
+        computePaginatedSerialMap
+      ),
+    [filteredUploads, filteredTotal, currentPage, sortOrder, canManageTraining]
   );
-  const maxSelectableCount = Math.min(filteredTotal, MAX_BULK_SELECT_MATCHING);
-  const allMatchingSelected =
-    filteredTotal > 0 &&
-    (filteredTotal <= visibleIds.length
-      ? allVisibleSelected
-      : allVisibleSelected && selectedIds.size >= maxSelectableCount);
-
-  useEffect(() => {
-    if (selectAllCheckboxRef.current) {
-      selectAllCheckboxRef.current.indeterminate =
-        visibleSelectedCount > 0 && !allVisibleSelected;
-    }
-  }, [visibleSelectedCount, allVisibleSelected]);
 
   // Only aggregate contributor breakdown when the permanent delete confirmation dialog is open
   const selectedContributorBreakdown = useMemo(() => {
@@ -2126,124 +1831,73 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, [pendingPermanentDeleteIds, uploads, uploadDisplayById]);
 
-  const handleSwitchViewScope = useCallback(
-    (nextScope: UploadViewScope) => {
-      if (!isAdmin) return;
-      if ((nextScope === 'training' || nextScope === 'quality_check') && !canManageTraining) return;
-      setOpenRowStatusMenu(null);
-      if (tableContainerRef.current) {
-        tableContainerRef.current.scrollTop = 0;
-      }
-      setScrollTop(0);
-      setCurrentPage(0);
-      setMatchingSelectionHint(null);
-      setViewScope(nextScope);
-      setSelectedIds(new Set());
-    },
-    [isAdmin, canManageTraining]
-  );
-
-  const handleToggleSelectCurrentPage = useCallback(() => {
-    setMatchingSelectionHint(null);
-    setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
-  }, [visibleIds]);
-
-  const handleToggleSelectAllVisible = useCallback(async () => {
-    if (filteredTotal <= 0 || isSelectingAllMatching) return;
-    if (filteredTotal <= visibleIds.length) {
-      setMatchingSelectionHint(null);
-      setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
-      return;
-    }
-
-    if (allMatchingSelected) {
-      setMatchingSelectionHint(null);
-      setSelectedIds(new Set());
-      return;
-    }
-
-    if (filteredTotal > MAX_BULK_SELECT_MATCHING) {
-      setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds));
-      setMatchingSelectionHint(
-        `Toggled this page (${visibleIds.length}). Select All across pages is capped at ${MAX_BULK_SELECT_MATCHING.toLocaleString()} — narrow filters first.`
-      );
-      return;
-    }
-
-    setIsSelectingAllMatching(true);
-    setMatchingSelectionHint(null);
-    setErrorMessage(null);
-    try {
-      const { data, error } = await supabase.rpc('list_corpus_upload_ids', {
-        p_scope: effectiveViewScope,
-        p_mine_only: !isAdmin || adminFilterMineOnly,
-        p_include_all_non_trashed_in_active: !canManageTraining,
-        p_contributor_id:
-          canManageTraining && contributorFilter !== 'all' ? contributorFilter : null,
-        p_status_filter: statusFilter,
-        p_dataset_name: datasetFilter,
-        p_search: deferredSearchQuery.trim(),
-        p_matching_contributor_ids: matchingContributorIds,
-        p_sort_order: sortOrder,
-        p_limit: MAX_BULK_SELECT_MATCHING,
-      });
-      if (error) throw error;
-      const allIds = ((data || []) as { id: string }[]).map((row) => row.id);
-      setSelectedIds(new Set(allIds));
-    } catch (err) {
-      console.error('Select all matching error:', err);
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Failed to select matching archives.'
-      );
-    } finally {
-      setIsSelectingAllMatching(false);
-    }
-  }, [
-    filteredTotal,
-    isSelectingAllMatching,
-    visibleIds,
+  const {
+    allVisibleSelected,
     allMatchingSelected,
-    effectiveViewScope,
+    handleTableScroll,
+    handleOpenRowStatusMenu,
+    handleSwitchViewScope,
+    handleToggleSelectCurrentPage,
+    handleToggleSelectAllVisible,
+    handleToggleRowSelection,
+    handleClearSelection,
+  } = useUploadsUiInteractions({
+    tableContainerRef,
+    contributorDropdownRef,
+    statusDropdownRef,
+    datasetDropdownRef,
+    selectAllCheckboxRef,
+    scrollRafRef,
+    openRowStatusMenu,
+    setOpenRowStatusMenu,
+    isContributorMenuOpen,
+    setIsContributorMenuOpen,
+    isStatusMenuOpen,
+    setIsStatusMenuOpen,
+    isDatasetMenuOpen,
+    setIsDatasetMenuOpen,
+    setScrollTop,
+    setViewportHeight,
+    filteredUploads,
+    filteredTotal,
+    selectedIds,
+    setSelectedIds,
+    isSelectingAllMatching,
+    setIsSelectingAllMatching,
+    setMatchingSelectionHint,
+    setErrorMessage,
     isAdmin,
-    adminFilterMineOnly,
     canManageTraining,
+    adminFilterMineOnly,
+    effectiveViewScope,
     contributorFilter,
     statusFilter,
     datasetFilter,
     deferredSearchQuery,
     matchingContributorIds,
     sortOrder,
-  ]);
+    currentPage,
+    setCurrentPage,
+    setViewScope,
+    getSelectionStats: getVisibleSelectionStats,
+    clearSelectionSet: clearSelection,
+    toggleAllVisible: toggleSelectAllVisible,
+    toggleRowSelection: toggleSingleSelection,
+    invokeMatchingIdsRpc: (args) => supabase.rpc('list_corpus_upload_ids', args),
+  });
 
-  const handleToggleRowSelection = useCallback((id: string) => {
-    setSelectedIds((prev) => toggleSingleSelection(prev, id));
-  }, []);
-
-  const handleClearSelection = useCallback(() => {
-    setSelectedIds((prev) => clearSelection(prev));
-  }, []);
-
-  // Viewport windowing keeps DOM size constant (~20-25 rows) for 1,500-5,000+ archives
   const shouldVirtualize = filteredUploads.length > VIRTUALIZE_THRESHOLD;
   const rowHeight = measuredRowHeight > 30 ? measuredRowHeight : isAdmin ? 75 : 58;
   const visibleCapacity = Math.max(1, Math.ceil(viewportHeight / rowHeight));
-
-  let windowStartIndex = 0;
-  let windowEndIndex = filteredUploads.length;
-  let topSpacerHeight = 0;
-  let bottomSpacerHeight = 0;
-
-  if (shouldVirtualize) {
-    const rawStart = Math.max(0, Math.floor(scrollTop / rowHeight) - ROW_OVERSCAN);
-    const maxStart = Math.max(0, filteredUploads.length - visibleCapacity - ROW_OVERSCAN);
-    windowStartIndex = Math.min(rawStart, maxStart);
-    windowEndIndex = Math.min(
-      filteredUploads.length,
-      Math.max(windowStartIndex + visibleCapacity + ROW_OVERSCAN * 2, visibleCapacity + ROW_OVERSCAN)
-    );
-    topSpacerHeight = windowStartIndex * rowHeight;
-    bottomSpacerHeight = Math.max(0, (filteredUploads.length - windowEndIndex) * rowHeight);
-  }
+  const { windowStartIndex, windowEndIndex, topSpacerHeight, bottomSpacerHeight } =
+    computeVirtualWindowBounds({
+      shouldVirtualize,
+      totalRows: filteredUploads.length,
+      scrollTop,
+      rowHeight,
+      visibleCapacity,
+      overscan: ROW_OVERSCAN,
+    });
 
   const renderedUploads = useMemo(
     () =>
@@ -3325,59 +2979,18 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
     <div className="w-full bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 shadow-sm">
       {/* Top Header & Dedicated Filter Toolbar */}
       <div className="mb-5 pb-4 border-b border-zinc-200 space-y-4">
-        {/* Row 1: Title + Primary Page Actions */}
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
-                {effectiveViewScope === 'trash'
-                  ? 'Trash — Trashed Corpus Archives'
-                  : canManageTraining && effectiveViewScope === 'quality_check'
-                    ? 'Quality Check — Audit & Fix Queue'
-                    : canManageTraining && effectiveViewScope === 'training'
-                      ? 'Training Queue — Ready for Model Training'
-                      : canManageTraining
-                        ? 'Corpus Archives — Admin Oversight'
-                        : 'My Upload History'}
-              </h2>
-              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold tabular-nums bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
-                {filteredTotal.toLocaleString()} {filteredTotal === 1 ? 'archive' : 'archives'}
-              </span>
-            </div>
-            {(() => {
-              const headerSubtitle =
-                effectiveViewScope === 'trash'
-                  ? 'Archives in Trash are excluded from active training & CLI sync. Download any .zip to inspect, Restore, or Delete Permanently.'
-                  : canManageTraining && effectiveViewScope === 'quality_check'
-                    ? 'Archives staged for quality inspection, comparison, and fixes via UI or Quality Check API. Send audited archives directly to Training or Move to Active.'
-                    : canManageTraining && effectiveViewScope === 'training'
-                      ? 'Curated corpus archives explicitly queued for model training. CLI & Training API sync pulls exclusively from this queue.'
-                      : canManageTraining
-                        ? null
-                        : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.';
-
-              return headerSubtitle ? (
-                <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">{headerSubtitle}</p>
-              ) : null;
-            })()}
-          </div>
-
-          {/* Primary Actions: Refresh, Admin Scope Tabs, Download All */}
-          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleManualRefresh}
-              disabled={loading || isRefreshing}
-              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
-              title={isRefreshing ? 'Syncing latest archives...' : 'Refresh uploads'}
-              aria-label="Refresh uploads"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${loading || isRefreshing ? 'animate-spin text-black' : ''}`}
-              />
-            </button>
-
-            {isAdmin && (
+        <UploadsHeaderBar
+          effectiveViewScope={effectiveViewScope}
+          canManageTraining={canManageTraining}
+          filteredTotal={filteredTotal}
+          loading={loading}
+          isRefreshing={isRefreshing}
+          downloadAllProgress={downloadAllProgress}
+          onManualRefresh={handleManualRefresh}
+          onCancelDownloadAll={handleCancelDownloadAll}
+          onDownloadAll={() => void handleDownloadAll()}
+          scopeTabsSlot={
+            isAdmin ? (
               <div
                 role="tablist"
                 aria-label="Corpus archive views"
@@ -3389,9 +3002,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   aria-selected={effectiveViewScope === 'active'}
                   onClick={() => handleSwitchViewScope('active')}
                   className={`inline-flex items-center h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                    effectiveViewScope === 'active'
-                      ? 'bg-black text-white shadow-xs'
-                      : 'text-zinc-600 hover:text-black'
+                    effectiveViewScope === 'active' ? 'bg-black text-white shadow-xs' : 'text-zinc-600 hover:text-black'
                   }`}
                 >
                   Active ({activeCount})
@@ -3404,9 +3015,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       aria-selected={effectiveViewScope === 'quality_check'}
                       onClick={() => handleSwitchViewScope('quality_check')}
                       className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                        effectiveViewScope === 'quality_check'
-                          ? 'bg-black text-white shadow-xs'
-                          : 'text-zinc-600 hover:text-black'
+                        effectiveViewScope === 'quality_check' ? 'bg-black text-white shadow-xs' : 'text-zinc-600 hover:text-black'
                       }`}
                     >
                       <ShieldCheck className="w-3 h-3" />
@@ -3418,9 +3027,7 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                       aria-selected={effectiveViewScope === 'training'}
                       onClick={() => handleSwitchViewScope('training')}
                       className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                        effectiveViewScope === 'training'
-                          ? 'bg-black text-white shadow-xs'
-                          : 'text-zinc-600 hover:text-black'
+                        effectiveViewScope === 'training' ? 'bg-black text-white shadow-xs' : 'text-zinc-600 hover:text-black'
                       }`}
                     >
                       <Layers className="w-3 h-3" />
@@ -3434,419 +3041,93 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
                   aria-selected={effectiveViewScope === 'trash'}
                   onClick={() => handleSwitchViewScope('trash')}
                   className={`inline-flex items-center space-x-1.5 h-full px-3 rounded-md text-[11px] font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                    effectiveViewScope === 'trash'
-                      ? 'bg-black text-white shadow-xs'
-                      : 'text-zinc-600 hover:text-black'
+                    effectiveViewScope === 'trash' ? 'bg-black text-white shadow-xs' : 'text-zinc-600 hover:text-black'
                   }`}
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Trash ({trashedCount})</span>
                 </button>
               </div>
-            )}
-
-            {downloadAllProgress ? (
-              <>
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap shrink-0"
-                >
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                  <span>Download All</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCancelDownloadAll}
-                  className="inline-flex items-center space-x-1 h-8 px-2.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0"
-                  title="Cancel bulk download"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={handleDownloadAll}
-                disabled={loading || filteredTotal === 0}
-                className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-                title="Bundle and download all listed corpus ZIPs in one .zip archive"
-              >
-                <Download className="w-3.5 h-3.5 text-white shrink-0" />
-                <span>Download All</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Row 2: Dedicated Search & Filter Bar */}
-        <div className="pt-3.5 border-t border-zinc-100 flex flex-wrap items-center gap-2.5">
-          {/* Search Box (Contributor name, email, user ID, filename, batch ID) */}
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(0);
-                setMatchingSelectionHint(null);
-              }}
-              placeholder="Search contributor, email, ID, file..."
-              aria-label="Search contributor, email, ID, or filename"
-              className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
+            ) : null
+          }
+        />
+        <UploadsFilterBar
+          searchQuery={searchQuery}
+          onSearchChange={(next) => {
+            setSearchQuery(next);
+            setCurrentPage(0);
+            setMatchingSelectionHint(null);
+          }}
+          isAdmin={isAdmin}
+          adminFilterMineOnly={adminFilterMineOnly}
+          contributors={contributors}
+          contributorFilter={contributorFilter}
+          selectedContributor={selectedContributor}
+          contributorSections={contributorSections}
+          isContributorMenuOpen={isContributorMenuOpen}
+          contributorDropdownRef={contributorDropdownRef}
+          onToggleContributorMenu={() => {
+            const willOpen = !isContributorMenuOpen;
+            setIsContributorMenuOpen(willOpen);
+            if (willOpen) void refreshContributorsDirectory(false);
+          }}
+          onSelectContributor={(id) => {
+            setContributorFilter(id);
+            setCurrentPage(0);
+            setMatchingSelectionHint(null);
+            setIsContributorMenuOpen(false);
+          }}
+          sortOrder={sortOrder}
+          onToggleSortOrder={() => {
+            setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+            setCurrentPage(0);
+            setMatchingSelectionHint(null);
+          }}
+          statusFilter={statusFilter}
+          statusFilterOptions={statusFilterOptions}
+          selectedStatusOption={selectedStatusOption}
+          isStatusMenuOpen={isStatusMenuOpen}
+          statusDropdownRef={statusDropdownRef}
+          onToggleStatusMenu={() => setIsStatusMenuOpen((open) => !open)}
+          onSelectStatusFilter={(val) => {
+            setStatusFilter(val);
+            setCurrentPage(0);
+            setMatchingSelectionHint(null);
+            setIsStatusMenuOpen(false);
+          }}
+          uniqueDatasets={uniqueDatasets}
+          datasetFilter={datasetFilter}
+          isDatasetMenuOpen={isDatasetMenuOpen}
+          datasetDropdownRef={datasetDropdownRef}
+          onToggleDatasetMenu={() => setIsDatasetMenuOpen((open) => !open)}
+          onSelectDatasetFilter={(ds) => {
+            setDatasetFilter(ds);
+            setCurrentPage(0);
+            setMatchingSelectionHint(null);
+            setIsDatasetMenuOpen(false);
+          }}
+          renderStatusOptionIcon={renderStatusOptionIcon}
+          renderSelectedContributorAvatar={(selectedContributor) => (
+            <UserAvatar
+              name={
+                selectedContributor.full_name ||
+                selectedContributor.email ||
+                `User ${selectedContributor.id.slice(0, 8)}`
+              }
+              avatarUrl={selectedContributor.avatar_url}
+              size="2xs"
+              className="ring-1 ring-black/5"
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setCurrentPage(0);
-                  setMatchingSelectionHint(null);
-                }}
-                className="absolute right-2 top-2 text-zinc-400 hover:text-black transition-colors"
-                title="Clear search"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Admin Contributor Picker (Grouped into Contributors & Admins) */}
-          {isAdmin && !adminFilterMineOnly && contributors.length > 0 && (
-              <div ref={contributorDropdownRef} className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const willOpen = !isContributorMenuOpen;
-                    setIsContributorMenuOpen(willOpen);
-                    if (willOpen) {
-                      void refreshContributorsDirectory(false);
-                    }
-                  }}
-                  aria-haspopup="listbox"
-                  aria-expanded={isContributorMenuOpen}
-                  aria-label="Filter by contributor"
-                  className="inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 focus:border-black focus:outline-none text-zinc-800 rounded-lg pl-2.5 pr-2.5 py-1.5 text-xs transition-colors min-w-[200px] max-w-[280px]"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    {selectedContributor ? (
-                      <UserAvatar
-                        name={
-                          selectedContributor.full_name ||
-                          selectedContributor.email ||
-                          `User ${selectedContributor.id.slice(0, 8)}`
-                        }
-                        avatarUrl={selectedContributor.avatar_url}
-                        size="2xs"
-                        className="ring-1 ring-black/5"
-                      />
-                    ) : (
-                      <Users className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    )}
-                    <span className="truncate font-medium text-zinc-900">
-                      {selectedContributor
-                        ? selectedContributor.full_name ||
-                          selectedContributor.email ||
-                          `User ${selectedContributor.id.slice(0, 8)}`
-                        : `All Contributors (${contributors.length})`}
-                    </span>
-                    {selectedContributor && isAdminContributor(selectedContributor) && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0">
-                        Admin
-                      </span>
-                    )}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${
-                      isContributorMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {isContributorMenuOpen && (
-                  <div
-                    role="listbox"
-                    aria-label="Contributor and admin filter options"
-                    className="absolute left-0 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
-                  >
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={contributorFilter === 'all'}
-                      onClick={() => {
-                        setContributorFilter('all');
-                        setCurrentPage(0);
-                        setMatchingSelectionHint(null);
-                        setIsContributorMenuOpen(false);
-                      }}
-                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
-                        contributorFilter === 'all' ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-800'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        {contributorFilter === 'all' ? (
-                          <Check className="w-3.5 h-3.5 text-black shrink-0" />
-                        ) : (
-                          <span className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span>All Contributors</span>
-                      </span>
-                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/80 text-zinc-800 shrink-0">
-                        {contributors.length}
-                      </span>
-                    </button>
-
-                    {contributorSections.map((section) => (
-                      <div key={section.key} className="mt-1">
-                        <div className="px-3 py-1.5 bg-zinc-50 border-y border-zinc-200 flex items-center justify-between text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
-                          <span className="inline-flex items-center gap-1.5">
-                            {section.isAdminSection && (
-                              <ShieldCheck className="w-3 h-3 text-zinc-700" />
-                            )}
-                            <span>{section.label}</span>
-                          </span>
-                          <span>{section.items.length}</span>
-                        </div>
-                        <div className="divide-y divide-zinc-100">
-                          {section.items.map((c) => {
-                            const display =
-                              c.full_name || c.email || `User ${c.id.slice(0, 8)}`;
-                            const showEmailSubline = Boolean(
-                              c.email && c.full_name && c.email !== display
-                            );
-                            const isSelected = contributorFilter === c.id;
-                            const rowIsAdmin = isAdminContributor(c);
-
-                            return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  setContributorFilter(c.id);
-                                  setCurrentPage(0);
-                                  setMatchingSelectionHint(null);
-                                  setIsContributorMenuOpen(false);
-                                }}
-                                className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
-                                  isSelected ? 'bg-zinc-100/90 text-black' : 'text-zinc-800'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {isSelected ? (
-                                    <Check className="w-3.5 h-3.5 text-black shrink-0" />
-                                  ) : (
-                                    <span className="w-3.5 h-3.5 shrink-0" />
-                                  )}
-                                  <UserAvatar
-                                    name={display}
-                                    avatarUrl={c.avatar_url}
-                                    size="sm"
-                                    className="ring-1 ring-black/5"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span
-                                        className={`truncate ${
-                                          isSelected ? 'font-semibold text-black' : 'font-medium text-zinc-900'
-                                        }`}
-                                      >
-                                        {display}
-                                      </span>
-                                      {rowIsAdmin && (
-                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-zinc-900 text-white shrink-0">
-                                          Admin
-                                        </span>
-                                      )}
-                                    </div>
-                                    {showEmailSubline && (
-                                      <div className="text-[10px] font-mono text-zinc-500 truncate">
-                                        {c.email}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                                <span
-                                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
-                                    c.upload_count > 0
-                                      ? 'bg-zinc-100 text-zinc-800 border border-zinc-200 font-semibold'
-                                      : 'text-zinc-400'
-                                  }`}
-                                >
-                                  {c.upload_count}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
           )}
-
-          {/* Sort Order Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-              setCurrentPage(0);
-              setMatchingSelectionHint(null);
-            }}
-            className="inline-flex items-center space-x-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
-            title={
-              sortOrder === 'desc'
-                ? 'Sorted newest first (#N..#1). Click to switch to oldest first.'
-                : 'Sorted oldest first (#1..#N). Click to switch to newest first.'
-            }
-          >
-            <ArrowUpDown className="w-3.5 h-3.5 text-zinc-600" />
-            <span>{sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</span>
-          </button>
-
-          {/* Status Filter */}
-          <div ref={statusDropdownRef} className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsStatusMenuOpen((open) => !open)}
-              aria-haspopup="listbox"
-              aria-expanded={isStatusMenuOpen}
-              aria-label="Filter by status"
-              className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[136px] ${
-                isStatusMenuOpen || statusFilter !== 'all'
-                  ? 'border-black text-black'
-                  : 'border-zinc-300 text-zinc-800'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5 min-w-0">
-                {renderStatusOptionIcon(selectedStatusOption.value)}
-                <span className="truncate font-medium">
-                  {selectedStatusOption.label}
-                </span>
-              </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${
-                  isStatusMenuOpen ? 'rotate-180 text-black' : ''
-                }`}
-              />
-            </button>
-
-            {isStatusMenuOpen && (
-              <div
-                role="listbox"
-                aria-label="Status filter options"
-                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
-              >
-                {statusFilterOptions.map((opt) => {
-                  const isSelected = statusFilter === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        setStatusFilter(opt.value);
-                        setCurrentPage(0);
-                        setMatchingSelectionHint(null);
-                        setIsStatusMenuOpen(false);
-                      }}
-                      className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 transition-colors ${
-                        isSelected ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-800'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 min-w-0">
-                        {isSelected ? (
-                          <Check className="w-3.5 h-3.5 text-black shrink-0" />
-                        ) : (
-                          renderStatusOptionIcon(opt.value)
-                        )}
-                        <span className="truncate">{opt.label}</span>
-                      </span>
-                      <span
-                        className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
-                          opt.count > 0
-                            ? 'bg-zinc-100 text-zinc-800 border border-zinc-200 font-semibold'
-                            : 'text-zinc-400'
-                        }`}
-                      >
-                        {opt.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Dataset Filter */}
-          {uniqueDatasets.length > 1 && (
-            <div ref={datasetDropdownRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsDatasetMenuOpen((open) => !open)}
-                aria-haspopup="listbox"
-                aria-expanded={isDatasetMenuOpen}
-                aria-label="Filter by dataset"
-                className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[130px] max-w-[200px] ${
-                  isDatasetMenuOpen || datasetFilter !== 'all'
-                    ? 'border-black text-black'
-                    : 'border-zinc-300 text-zinc-800'
-                }`}
-              >
-                <span className="truncate font-medium">
-                  {datasetFilter === 'all' ? 'All Datasets' : datasetFilter}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform ${
-                    isDatasetMenuOpen ? 'rotate-180 text-black' : ''
-                  }`}
-                />
-              </button>
-
-              {isDatasetMenuOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Dataset filter options"
-                  className="absolute right-0 mt-1.5 w-52 max-h-72 overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
-                >
-                  {['all', ...uniqueDatasets].map((ds) => {
-                    const isSelected = datasetFilter === ds;
-                    return (
-                      <button
-                        key={ds}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          setDatasetFilter(ds);
-                          setCurrentPage(0);
-                          setMatchingSelectionHint(null);
-                          setIsDatasetMenuOpen(false);
-                        }}
-                        className={`w-full px-3 py-1.5 text-left text-xs flex items-center gap-2 hover:bg-zinc-100 transition-colors ${
-                          isSelected ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-800'
-                        }`}
-                      >
-                        {isSelected ? (
-                          <Check className="w-3.5 h-3.5 text-black shrink-0" />
-                        ) : (
-                          <span className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span className="truncate">{ds === 'all' ? 'All Datasets' : ds}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+          renderContributorOptionAvatar={(c, display) => (
+            <UserAvatar
+              name={display}
+              avatarUrl={c.avatar_url}
+              size="sm"
+              className="ring-1 ring-black/5"
+            />
           )}
-        </div>
+        />
       </div>
 
       {/* Bulk download progress bar */}
@@ -4456,70 +3737,23 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
             </tr>
           </thead>
           <tbody className="relative z-0 text-xs">
-            {loading && uploads.length === 0 ? (
-              <tr>
-                <td colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6} className="py-12 text-center text-zinc-500">
-                  <div className="flex flex-col items-center justify-center space-y-2">
-                    <Loader2 className="w-5 h-5 text-black animate-spin" />
-                    <span className="font-mono text-xs text-zinc-600">Loading archive records...</span>
-                  </div>
-                </td>
-              </tr>
-            ) : filteredUploads.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6}
-                  className={`${isAdmin ? 'h-[390px] align-middle' : 'py-12'} text-center text-zinc-500`}
-                >
-                  <div className="flex flex-col items-center justify-center space-y-2">
-                    <FileArchive className="w-8 h-8 text-zinc-300" />
-                    <p className="font-medium text-zinc-700">
-                      {hasSecondaryFilters
-                        ? 'No matching corpus archives found'
-                        : effectiveViewScope === 'trash'
-                          ? 'Trash is empty'
-                          : canManageTraining && effectiveViewScope === 'quality_check'
-                            ? 'Quality Check queue is empty'
-                            : canManageTraining && effectiveViewScope === 'training'
-                              ? 'Training Queue is empty'
-                              : 'No corpus archives found'}
-                    </p>
-                    <p className="text-[11px] text-zinc-500">
-                      {hasSecondaryFilters ? (
-                        'Try switching tabs or resetting the active search, contributor, status, or dataset filters.'
-                      ) : effectiveViewScope === 'trash' ? (
-                        'Trashed corpus .zip archives appear here until restored or deleted permanently.'
-                      ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
-                        'Filter by a contributor in Active, select archives, and click Send to Quality Check to inspect and verify via UI or API.'
-                      ) : canManageTraining && effectiveViewScope === 'training' ? (
-                        'Select archives in Active and click Send to Training to stage batches for model training.'
-                      ) : (
-                        <>
-                          Upload your first{' '}
-                          <code className="text-black font-mono bg-zinc-100 px-1 rounded">corpus.zip</code>{' '}
-                          using the zone above.
-                        </>
-                      )}
-                    </p>
-                    {hasSecondaryFilters && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setContributorFilter('all');
-                          setStatusFilter('all');
-                          setDatasetFilter('all');
-                          setCurrentPage(0);
-                          setMatchingSelectionHint(null);
-                        }}
-                        className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-zinc-300 hover:border-black bg-white text-xs font-medium text-zinc-800 hover:text-black transition-colors"
-                      >
-                        Reset Filters
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
+            {(loading && uploads.length === 0) || filteredUploads.length === 0 ? (
+              <UploadsTableEmptyOrLoadingRow
+                loading={loading && uploads.length === 0}
+                colSpan={isAdmin && !adminFilterMineOnly ? 8 : isAdmin ? 7 : 6}
+                isAdmin={isAdmin}
+                hasSecondaryFilters={hasSecondaryFilters}
+                effectiveViewScope={effectiveViewScope}
+                canManageTraining={canManageTraining}
+                onResetFilters={() => {
+                  setSearchQuery('');
+                  setContributorFilter('all');
+                  setStatusFilter('all');
+                  setDatasetFilter('all');
+                  setCurrentPage(0);
+                  setMatchingSelectionHint(null);
+                }}
+              />
             ) : (
               <>
                 {topSpacerHeight > 0 && (
@@ -4599,146 +3833,26 @@ export const UploadsTable: React.FC<UploadsTableProps> = ({
       </div>
 
       {/* Server-Side Pagination Footer (1M+ scale) */}
-      {filteredTotal > 0 && (
-        <div className="mt-3 pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="font-mono text-[11px] text-zinc-600">
-            Showing{' '}
-            <span className="font-semibold text-black tabular-nums">
-              {(currentPage * SERVER_PAGE_SIZE + 1).toLocaleString()}–
-              {Math.min((currentPage + 1) * SERVER_PAGE_SIZE, filteredTotal).toLocaleString()}
-            </span>{' '}
-            of{' '}
-            <span className="font-semibold text-black tabular-nums">
-              {filteredTotal.toLocaleString()}
-            </span>{' '}
-            {filteredTotal === 1 ? 'archive' : 'archives'}
-          </div>
-          {totalPages > 1 && (
-            <div className="inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentPage(0);
-                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
-                  setScrollTop(0);
-                }}
-                disabled={currentPage === 0 || isRefreshing}
-                className="h-7 px-2 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
-              >
-                First
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentPage((p) => Math.max(0, p - 1));
-                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
-                  setScrollTop(0);
-                }}
-                disabled={currentPage === 0 || isRefreshing}
-                className="h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
-              >
-                Prev
-              </button>
-              <span className="px-2 font-mono text-[11px] text-zinc-700 tabular-nums">
-                Page{' '}
-                <span className="font-semibold text-black">
-                  {(currentPage + 1).toLocaleString()}
-                </span>{' '}
-                / {totalPages.toLocaleString()}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentPage((p) => Math.min(totalPages - 1, p + 1));
-                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
-                  setScrollTop(0);
-                }}
-                disabled={currentPage >= totalPages - 1 || isRefreshing}
-                className="h-7 px-2.5 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
-              >
-                Next
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentPage(totalPages - 1);
-                  if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
-                  setScrollTop(0);
-                }}
-                disabled={currentPage >= totalPages - 1 || isRefreshing}
-                className="h-7 px-2 rounded-md border border-zinc-300 hover:border-black bg-white text-[11px] font-medium text-zinc-800 hover:text-black transition-colors disabled:opacity-40"
-              >
-                Last
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <UploadsTablePaginationFooter
+        filteredTotal={filteredTotal}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        isRefreshing={isRefreshing}
+        onGoToPage={(nextPage) => {
+          setCurrentPage(nextPage);
+          if (tableContainerRef.current) tableContainerRef.current.scrollTop = 0;
+          setScrollTop(0);
+        }}
+      />
 
-      {/* Portal Popover Menu for Row Status Updates (never clipped by scroll container) */}
-      {canManageTraining &&
-        openRowStatusMenu &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            data-row-status-menu="true"
-            role="menu"
-            aria-label="Update archive status"
-            style={{
-              top: `${openRowStatusMenu.top}px`,
-              left: `${openRowStatusMenu.left}px`,
-              transform: openRowStatusMenu.openUpwards ? 'translateY(-100%)' : undefined,
-            }}
-            className="fixed z-50 w-48 rounded-xl bg-white border border-zinc-200 shadow-lg ring-1 ring-black/5 p-1.5"
-          >
-            <div className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-              Update Status
-            </div>
-            <div className="space-y-0.5 mt-0.5">
-              {ROW_STATUS_OPTIONS.map((opt) => {
-                const isCurrent = openRowStatusMenu.currentValue === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={isCurrent}
-                    onClick={() => {
-                      const targetId = openRowStatusMenu.uploadId;
-                      setOpenRowStatusMenu(null);
-                      if (!isCurrent) {
-                        void handleUpdateStatus(targetId, opt.value);
-                      }
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors ${
-                      isCurrent
-                        ? 'bg-zinc-100 text-black'
-                        : 'text-zinc-700 hover:bg-zinc-50 hover:text-black'
-                    }`}
-                  >
-                    <span className="flex items-start gap-2 min-w-0">
-                      <span className="mt-0.5">{renderStatusOptionIcon(opt.value)}</span>
-                      <span className="min-w-0">
-                        <span
-                          className={`block text-xs leading-tight ${
-                            isCurrent ? 'font-semibold text-black' : 'font-medium'
-                          }`}
-                        >
-                          {opt.label}
-                        </span>
-                        <span className="block text-[10px] text-zinc-400 leading-tight mt-0.5">
-                          {opt.hint}
-                        </span>
-                      </span>
-                    </span>
-                    {isCurrent && <Check className="w-3.5 h-3.5 text-black shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>,
-          document.body
-        )}
+      <RowStatusPopoverPortal
+        canManageTraining={canManageTraining}
+        menu={openRowStatusMenu}
+        rowStatusOptions={ROW_STATUS_OPTIONS}
+        renderStatusOptionIcon={renderStatusOptionIcon}
+        onDismiss={() => setOpenRowStatusMenu(null)}
+        onUpdateStatus={(targetId, nextVal) => void handleUpdateStatus(targetId, nextVal)}
+      />
 
       {/* Admin-Only Training Queue API / Notebook Guide Modal */}
       {isAdmin && canManageTraining && showTrainingGuideModal && (
