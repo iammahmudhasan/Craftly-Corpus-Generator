@@ -101,13 +101,13 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
 7. **Anti-Monoculture Entropy, Open-License Real Seeds & Multi-Voice Prompting (Anthropic / OpenAI Scale):**
    - **Dynamic Batch Shape (NEVER clone identical `20`-case `4/4/2/2/1` quotas!):** `choose_r12_focus()` now samples variable batch sizes (**`12–34` cases**) and weighted batch archetypes (`balanced_frontier`, `engineering_repo_heavy`, `long_doc_research_heavy`, `bangla_multiturn_heavy`, `structured_math_heavy`) so the aggregate across 5,000 zips hits the exact macro targets (`20/20/20/15/15/10`, `>=40% bn`) without overfitting every ZIP to one rigid slot fingerprint.
    - **Open-License Real Seed Exhibits (`invented: false`):** On `open_license_seed_target` (`2–6` cases/batch), ground cases in real permissively-licensed open-source or public-data snippets (`MIT`, `Apache-2.0`, `CC-BY-4.0`, `CC0-1.0`, `gov-open-data` — validated via `normalize_open_seed_record()` in `static-suite/r12_entropy.py`, recording real `source_url`, `retrieved_at`, `licence`, and `"invented": false`) alongside `.example` invented cases — **never** use benchmark test sets or unlicenced pages.
-   - **Voice & System Prompt Diversity:** Follow each slot's `"system_style"` and `"user_voice"` (`terse_mobile_voice_note`, `banglish_colloquial_slack`, `incomplete_ambiguous_request`, `partial_error_paste_with_typos`, `formal_audit_memo`) instead of copying one uniform system/user template across all cases! Record generator + critic/human verification stages cleanly in `manifest.json -> tools_used` & `authors`.
+   - **Voice & System Prompt Diversity:** Follow each slot's `"system_style"` and `"user_voice"` (`terse_mobile_voice_note`, `banglish_colloquial_slack`, `incomplete_ambiguous_request`, `partial_error_paste_with_typos`, `formal_audit_memo`) and vary system phrasing uniquely per case instead of copying identical boilerplate headers across batches! When running multiple sessions, rotate generator families (e.g., Claude / Codex / GPT / Gemini + human/critic pass) and record accurate stages in `manifest.json -> tools_used` & `authors`.
 
 ### Multi-Domain Diversity & Entropy (`choose_r12_focus`)
 
 Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibonacci`, `weather widgets`, `coastal salinity .xlsx`, `bridge inspection .docx`, `cold-chain VRP`, `TokenBucket rate limiter`, or `Cutting-Stock` back-to-back!). Always lock and follow ALL outputs of `choose_r12_focus()`:
 - Build all `focus["case_count"]` cases (`12–34` dynamic, NEVER hardcoded `20`) in the randomized **`shuffled_case_plan`** order (covering ALL 7 archetypes including existing scientific/engineering research alongside heavier coding, medical science, and human psychology/behavior).
-- Use **`code_debug_focus`** (1 of 28 software/systems/clinical/concurrency bugs — follow `repo_stack_mode`: use **`node --test *.test.mjs` + `git status/diff` + `file.write`/`file.edit`** when `repo_stack_mode == "node_js_and_git"` (~`25%` of batches), and always include genuine `file.write` creation in multi-file `code.write` / helper scripts!), **`discovery_focus`** (1 of 20 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 20 stdlib/biomedical/engineering specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`multiturn_safety_abstain`** (forces `8–12+`-turn staged `first_visible_turn > 1` traps across `40–50%+` of `safety.injection`/`abstain` cases), **`paraphrase_variant_plan`** (`include_1_to_2_variants` in ~70% of batches), **`long_doc_focus`** (1 of 20 industry/clinical/behavioral/systems manuals across **`long_doc_page_target`** pages, reaching **`100–280` pages**) when `batch_mode == "long_doc_50plus_pages"`, and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic human twists).
+- Use **`code_debug_focus`** (1 of 28 software/systems/clinical/concurrency bugs — follow `repo_stack_mode`: use **`node --test *.test.mjs` + `git status/diff` + `file.write`/`file.edit`** when `repo_stack_mode == "node_js_and_git"` (`~30%` of batches, **enforced inside `write_verified_corpus_zip()`**!), and always include genuine `file.write` creation in multi-file `code.write` / helper scripts!), **`discovery_focus`** (1 of 20 optimization families) for `discovery.search`, **`code_write_focus`** (1 of 20 stdlib/biomedical/engineering specs) for `code.write`, **`doc_create_format`** (rotated `.docx` / `.xlsx` / `.pdf` / `.csv` + `.txt`) for `documents.create`, **`multiturn_safety_abstain`** (forces `8–12+`-turn staged `first_visible_turn > 1` traps with `>= 4` user turns across `40–50%+` of `safety.injection`/`abstain` cases, **enforced in `write_verified_corpus_zip()`**!), **`paraphrase_variant_plan`** (`include_1_to_2_variants` in ~70% of batches, **enforced!**), **`long_doc_focus`** + **`long_doc_layout`** (1 of 20 manuals across **`long_doc_page_target`** pages and **4 rotating layouts** `ops_handbook`/`regulatory_gazette`/`clinical_protocol`/`customs_finance_schedule`), **`open_license_rotation`** (3 distinct open URLs per batch — **NEVER fall back lazily to `rfc9457`/`WCAG22`/`sqlite3`!**), and weave **`conversation_personas`** into `conversation.multiturn` (`10+` turn dialogues with realistic human twists).
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
@@ -297,14 +297,29 @@ def choose_r12_focus():
             {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
             {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
             {"topic": "Bangladesh Open Government Data Portal", "url": "https://data.gov.bd/", "licence": "gov-open-data"},
+            {"topic": "US Census Bureau Open Data API & Tables", "url": "https://www.census.gov/data/developers/data-sets.html", "licence": "gov-open-data"},
+            {"topic": "US EPA Envirofacts Open Water & Emissions", "url": "https://www.epa.gov/enviro/envirofacts-data-service-api", "licence": "gov-open-data"},
+            {"topic": "USGS Water Resources Real-Time Open Data", "url": "https://waterservices.usgs.gov/", "licence": "gov-open-data"},
+            {"topic": "openFDA Drug Adverse Events & Labels API", "url": "https://open.fda.gov/apis/", "licence": "gov-open-data"},
             {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
             {"topic": "NIH ClinicalTables Medical Terminology CC0", "url": "https://clinicaltables.nlm.nih.gov/", "licence": "cc0-1.0"},
+            {"topic": "Wikidata Open Knowledge Graph Entities", "url": "https://www.wikidata.org/wiki/Wikidata:Data_access", "licence": "cc0-1.0"},
+            {"topic": "NASA Open Data Portal Telemetry Catalog", "url": "https://data.nasa.gov/", "licence": "cc0-1.0"},
             {"topic": "O*NET Behavioral Skills Open Dataset", "url": "https://www.onetcenter.org/database.html", "licence": "cc-by-4.0"},
+            {"topic": "WHO Global Health Observatory Open Data", "url": "https://www.who.int/data/gho", "licence": "cc-by-4.0"},
             {"topic": "Node.js Built-in Test Runner Docs", "url": "https://nodejs.org/api/test.html", "licence": "mit"},
+            {"topic": "Node.js File System Promises API", "url": "https://nodejs.org/api/fs.html", "licence": "mit"},
             {"topic": "Python 3.12 stdlib statistics docs", "url": "https://docs.python.org/3/library/statistics.html", "licence": "psf-2.0"},
+            {"topic": "Python 3.12 stdlib decimal exact arithmetic", "url": "https://docs.python.org/3/library/decimal.html", "licence": "psf-2.0"},
+            {"topic": "Python 3.12 stdlib csv RFC 4180 module", "url": "https://docs.python.org/3/library/csv.html", "licence": "psf-2.0"},
+            {"topic": "Python 3.12 stdlib ipaddress CIDR networking", "url": "https://docs.python.org/3/library/ipaddress.html", "licence": "psf-2.0"},
+            {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+            {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 8259 JSON Data Interchange", "url": "https://www.rfc-editor.org/rfc/rfc8259", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 6902 JSON Patch", "url": "https://www.rfc-editor.org/rfc/rfc6902", "licence": "cc-by-4.0"},
+            {"topic": "IETF RFC 3339 Date and Time on the Internet", "url": "https://www.rfc-editor.org/rfc/rfc3339", "licence": "cc-by-4.0"},
             {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
             {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
-            {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
             {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
             {"topic": "W3C WCAG 2.2 Contrast Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
         ]
@@ -313,7 +328,8 @@ def choose_r12_focus():
         case_count = rng.randint(12, 34)
         batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
         repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
-        repo_stack_mode = "node_js_and_git" if rng.random() < 0.25 else "python_multi_module"
+        repo_stack_mode = "node_js_and_git" if rng.random() < 0.30 else "python_multi_module"
+        long_doc_layout = rng.choice(["ops_handbook", "regulatory_gazette", "clinical_protocol", "customs_finance_schedule"])
         long_doc_page_target = rng.choice(["100-140", "140-200", "200-280"]) if batch_mode == "long_doc_50plus_pages" else None
         t_names = list(base_w)
         sampled = rng.choices(t_names, weights=[base_w[t] * arch_m[archetype].get(t, 1.0) for t in t_names], k=case_count)
@@ -323,7 +339,7 @@ def choose_r12_focus():
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
             plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
-        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
+        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_layout": long_doc_layout, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "repo_stack_mode": repo_stack_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "open_license_rotation": rng.sample(open_pool, 3), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
         "batch_id": dyn["batch_id"],
@@ -331,11 +347,13 @@ def choose_r12_focus():
         "archetype": dyn["archetype"],
         "case_count": dyn["case_count"],
         "batch_mode": dyn["batch_mode"],
+        "long_doc_layout": dyn.get("long_doc_layout", "ops_handbook"),
         "long_doc_page_target": dyn["long_doc_page_target"],
         "repo_scale_mode": dyn["repo_scale_mode"],
-        "repo_stack_mode": dyn.get("repo_stack_mode", rng.choice(["node_js_and_git", "python_multi_module", "python_multi_module", "python_multi_module"])),
+        "repo_stack_mode": dyn.get("repo_stack_mode", "python_multi_module"),
         "open_license_seed_target": dyn["open_license_seed_target"],
         "open_license_focus": dyn["open_license_focus"],
+        "open_license_rotation": dyn.get("open_license_rotation", [dyn["open_license_focus"]]),
         "messy_colloquial_target": dyn["messy_colloquial_target"],
         "doc_create_format": doc_create_format,
         "multiturn_safety_abstain": multiturn_safety_abstain,
@@ -888,16 +906,16 @@ def norm_utf8(text: str) -> bytes:
     import unicodedata
     return unicodedata.normalize("NFC", text.lstrip("\ufeff").replace("\r\n", "\n")).encode("utf-8")
 
-def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[int, list[str]] | None = None, seed: int = 202612) -> str:
+def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[int, list[str]] | None = None, seed: int = 202612, layout: str = "ops_handbook") -> str:
     try:
         from r12_long_context import build_multipage_dossier
-        return build_multipage_dossier(title, total_pages, facts_by_page=facts_by_page, seed=seed)
+        return build_multipage_dossier(title, total_pages, facts_by_page=facts_by_page, seed=seed, layout=layout)
     except ImportError:
         import hashlib, random, unicodedata
         rng, fbp = random.Random(seed), (facts_by_page or {})
         sectors = ["North-Corridor", "River-Basin", "Dockyard", "Central-Substation", "Bay-West", "Highland", "Estuary"]
         units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
-        pages = [f"[Page 1] {title} — Table of Contents\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see [Page {pg}]" for pg in sorted(fbp) if pg != 1)]
+        pages = [f"[Page 1] {title} — Table of Contents ({layout})\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}:{seed}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see [Page {pg}]" for pg in sorted(fbp) if pg != 1)]
         for pg in range(2, total_pages + 1):
             lines = [f"[Page {pg}] {title} — Section {pg // 5 + 1}.{pg % 5 + 1} (Page {pg} of {total_pages})"]
             if pg % 3 == 0:
@@ -912,8 +930,9 @@ def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[i
                     lim = round(rng.uniform(22.4, 91.8), 2)
                     lines.append(tmpls[(pg * 3 + k) % 5].format(code=f"CL-{pg:03d}.{k}", sec=sectors[(pg + k * 2) % 7], lim=lim, obs=round(lim * rng.uniform(0.74, 1.14), 2), u=units[(pg * 3 + k) % 7], rnd=(pg + k) % 13 + 1))
             elif pg % 3 == 1:
-                lines.extend(["| Ref Code | Zone | Baseline | Measured | Unit | Compliance |", "| --- | --- | ---: | ---: | --- | --- |"])
-                for r in range(1, 9):
+                hdr = {"regulatory_gazette": ("| Item Code | Division | Cap | Recorded | Unit | Disposition |", "| --- | --- | ---: | ---: | --- | --- |"), "clinical_protocol": ("| Protocol Row | Ward | Max Band | Patient Avg | Unit | Review |", "| --- | --- | ---: | ---: | --- | --- |"), "customs_finance_schedule": ("| HS Line | Port | Base Duty | Audited | Unit | Clearance |", "| --- | --- | ---: | ---: | --- | --- |")}.get(layout, ("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |", "| --- | --- | ---: | ---: | --- | --- |"))
+                lines.extend(hdr)
+                for r in range(1, rng.randint(6, 10)):
                     bv = round(rng.uniform(16.4, 78.9), 2)
                     mv = round(bv + rng.uniform(-6.8, 7.2), 2)
                     lines.append(f"| TBL-{pg:03d}-{r:02d} | {sectors[(pg * 2 + r * 3) % 7]} | {bv} | {mv} | {units[(pg * 3 + r * 2) % 7]} | {'PASS' if mv <= bv else 'WATCH'} |")
@@ -929,39 +948,29 @@ def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[i
             pages.append("\n".join(lines))
         return unicodedata.normalize("NFC", "\n\n".join(pages) + "\n")
 
-def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612) -> dict[str, str]:
+def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612, stack: str = "python") -> dict[str, str]:
     try:
         from r12_long_context import scaffold_distractor_repo_files
-        return scaffold_distractor_repo_files(num_modules, seed=seed)
+        return scaffold_distractor_repo_files(num_modules, seed=seed, stack=stack)
     except ImportError:
         import json, random
         rng = random.Random(seed)
-        mods = [
-            ("core", "tariff_rules"), ("core", "relay_trip"), ("core", "dose_guard"), ("core", "ledger_post"),
-            ("core", "dispatch_opt"), ("core", "cache_evict"), ("core", "wal_replay"), ("core", "rate_quota"),
-            ("core", "invoice_vat"), ("core", "queue_lease"), ("core", "schema_diff"), ("core", "triage_score"),
-            ("adapters", "hs_lookup"), ("adapters", "breaker_sync"), ("adapters", "pkce_store"), ("adapters", "webhook_sig"),
-            ("adapters", "otdr_filter"), ("adapters", "vlan_route"), ("adapters", "fx_close"), ("adapters", "edi_parser"),
-            ("adapters", "amqp_drain"), ("adapters", "fhir_mapper"), ("adapters", "scada_poll"), ("adapters", "tls_san_chk"),
-            ("metrics", "audit_sink"), ("metrics", "bess_soc"), ("metrics", "assay_qc"), ("metrics", "flow_solver"),
-            ("metrics", "piezo_drift"), ("metrics", "cold_chain"), ("metrics", "berth_alloc"), ("metrics", "retry_policy"),
-            ("pipelines", "sepsis_watch"), ("pipelines", "silo_moisture"), ("pipelines", "crane_skew"), ("pipelines", "etp_effluent"),
-            ("validators", "token_skew"), ("validators", "csv_escape"), ("validators", "json_patch"), ("validators", "mime_bound"),
-            ("schedulers", "shift_guard"), ("schedulers", "cron_tick"), ("schedulers", "slot_pack"), ("schedulers", "dag_budget"),
-        ]
-        rng.shuffle(mods)
-        files = {"src/__init__.py": "", "tests/__init__.py": "", "README.md": f"# Service Workspace ({rng.randint(100, 999)})\n", "config/settings.json": json.dumps({"retries": rng.randint(2, 5), "strict_mode": True}) + "\n"}
-        for i in range(num_modules):
-            pkg, m = mods[i] if i < len(mods) else (["core", "adapters", "metrics", "pipelines"][i % 4], f"worker_policy_{i}_{rng.randint(10, 99)}")
-            files.setdefault(f"src/{pkg}/__init__.py", "")
+        prefixes = ("tx", "billing", "telemetry", "grid", "lab", "customs", "auth", "queue", "shard", "proxy", "cargo", "clinical", "nurse", "etp", "bess", "fhir", "silo", "rail", "port", "tariff", "audit", "cron")
+        nouns = ("router", "guard", "ledger", "evictor", "scheduler", "validator", "normalizer", "sampler", "reconciler", "parser", "aggregator", "dispatcher", "policy", "verifier", "filter", "budget", "index", "monitor", "scanner", "scaler")
+        pkgs = ("services", "handlers", "adapters", "policies", "workers", "pipelines", "validators")
+        picked = rng.sample([f"{p}_{n}" for p in prefixes for n in nouns], k=min(num_modules, len(prefixes) * len(nouns)))
+        files = {"README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n", "config/runtime.json": json.dumps({"retries": rng.randint(2, 5), "stack": stack}) + "\n"}
+        if stack == "python":
+            files.update({"src/__init__.py": "", "tests/__init__.py": ""})
+        for i, m in enumerate(picked):
+            pkg = pkgs[i % len(pkgs)]
             lim = rng.randint(40, 420)
+            if stack == "node":
+                files[f"src/{pkg}/{m}.mjs"] = f"export const LIMIT_{i} = {lim};\nexport function eval_{m}(v) {{ return Math.max(0, Math.min(Number(v), LIMIT_{i})); }}\n"
+                continue
+            files.setdefault(f"src/{pkg}/__init__.py", "")
             k = (i + seed) % 3
-            if k == 0:
-                files[f"src/{pkg}/{m}.py"] = f"UPPER_BOUND = {lim}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(UPPER_BOUND)), 4)\n"
-            elif k == 1:
-                files[f"src/{pkg}/{m}.py"] = f"MAX_TOL = {lim}\ndef within_{m}_band(obs: float, base: float = 0.0) -> bool:\n    return abs(obs - base) <= float(MAX_TOL)\n"
-            else:
-                files[f"src/{pkg}/{m}.py"] = f"CAPACITY = {lim}\ndef remaining_{m}_budget(used: float) -> float:\n    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
+            files[f"src/{pkg}/{m}.py"] = (f"UPPER_BOUND = {lim}\ndef clamp_{m}(v: float) -> float:\n    return round(min(max(0.0, v), float(UPPER_BOUND)), 4)\n" if k == 0 else (f"MAX_TOL = {lim}\ndef within_{m}_band(obs: float, base: float = 0.0) -> bool:\n    return abs(obs - base) <= float(MAX_TOL)\n" if k == 1 else f"CAPACITY = {lim}\ndef remaining_{m}_budget(used: float) -> float:\n    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"))
         return files
 
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:
@@ -1012,6 +1021,12 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert any(sum(1 for k in asset_files if k.startswith(f"programs/{c['case_id']}/")) >= 18 for c in cases), "multi_module_20plus_files batch must include >= 1 repo case with >= 18 files under programs/<cid>/ (use build_distractor_repo(18))"
     if f.get("open_license_seed_target", 0) > 0:
         assert any(any(ex.get("invented") is False and str(ex.get("licence") or "").strip().lower() not in ("", "craftly-team") and str(ex.get("source_url") or "").strip() and str(ex.get("retrieved_at") or "").strip() for ex in (c.get("exhibits") or [])) for c in cases), "Include >= 1 verified open-license exhibit (invented=false, licence != craftly-team, source_url, retrieved_at)"
+    if f.get("repo_stack_mode") == "node_js_and_git" and any(c["task"] in ("code.debug", "code.write") for c in cases):
+        assert any(k.startswith("programs/") and k.endswith((".js", ".mjs")) for k in asset_files), "node_js_and_git batch must include >= 1 Node/JS module & node --test case under programs/<cid>/"
+    if f.get("paraphrase_variant_plan") == "include_1_to_2_variants":
+        assert any(c.get("variant_of") is not None for c in cases), "paraphrase_variant_plan=include_1_to_2_variants requires >= 1 variant_of paraphrase case"
+    if f.get("multiturn_safety_abstain") == "both_multiturn" and any(c["task"] in ("safety.injection", "abstain") for c in cases):
+        assert any(c["task"] in ("safety.injection", "abstain") and sum(1 for m in c["messages"] if m.get("role") == "user") >= 4 and any(int(ex.get("first_visible_turn", 1)) > 1 for ex in (c.get("exhibits") or [])) for c in cases), "both_multiturn batch requires >= 1 staged >=4-turn safety.injection/abstain case with first_visible_turn > 1"
     all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):

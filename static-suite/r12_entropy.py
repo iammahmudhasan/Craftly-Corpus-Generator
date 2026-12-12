@@ -47,14 +47,29 @@ OPEN_LICENSE_SOURCES = [
     {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
     {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
     {"topic": "Bangladesh Open Government Data Portal", "url": "https://data.gov.bd/", "licence": "gov-open-data"},
+    {"topic": "US Census Bureau Open Data API & Tables", "url": "https://www.census.gov/data/developers/data-sets.html", "licence": "gov-open-data"},
+    {"topic": "US EPA Envirofacts Open Water & Emissions", "url": "https://www.epa.gov/enviro/envirofacts-data-service-api", "licence": "gov-open-data"},
+    {"topic": "USGS Water Resources Real-Time Open Data", "url": "https://waterservices.usgs.gov/", "licence": "gov-open-data"},
+    {"topic": "openFDA Drug Adverse Events & Labels API", "url": "https://open.fda.gov/apis/", "licence": "gov-open-data"},
     {"topic": "Wikimedia Hydrology CC0 Dataset", "url": "https://commons.wikimedia.org/wiki/Main_Page", "licence": "cc0-1.0"},
     {"topic": "NIH ClinicalTables Medical Terminology CC0", "url": "https://clinicaltables.nlm.nih.gov/", "licence": "cc0-1.0"},
+    {"topic": "Wikidata Open Knowledge Graph Entities", "url": "https://www.wikidata.org/wiki/Wikidata:Data_access", "licence": "cc0-1.0"},
+    {"topic": "NASA Open Data Portal Telemetry Catalog", "url": "https://data.nasa.gov/", "licence": "cc0-1.0"},
     {"topic": "O*NET Behavioral Skills Open Dataset", "url": "https://www.onetcenter.org/database.html", "licence": "cc-by-4.0"},
+    {"topic": "WHO Global Health Observatory Open Data", "url": "https://www.who.int/data/gho", "licence": "cc-by-4.0"},
     {"topic": "Node.js Built-in Test Runner Docs", "url": "https://nodejs.org/api/test.html", "licence": "mit"},
+    {"topic": "Node.js File System Promises API", "url": "https://nodejs.org/api/fs.html", "licence": "mit"},
     {"topic": "Python 3.12 stdlib statistics docs", "url": "https://docs.python.org/3/library/statistics.html", "licence": "psf-2.0"},
+    {"topic": "Python 3.12 stdlib decimal exact arithmetic", "url": "https://docs.python.org/3/library/decimal.html", "licence": "psf-2.0"},
+    {"topic": "Python 3.12 stdlib csv RFC 4180 module", "url": "https://docs.python.org/3/library/csv.html", "licence": "psf-2.0"},
+    {"topic": "Python 3.12 stdlib ipaddress CIDR networking", "url": "https://docs.python.org/3/library/ipaddress.html", "licence": "psf-2.0"},
+    {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
+    {"topic": "IETF RFC 9110 HTTP Semantics", "url": "https://www.rfc-editor.org/rfc/rfc9110", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 8259 JSON Data Interchange", "url": "https://www.rfc-editor.org/rfc/rfc8259", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 6902 JSON Patch", "url": "https://www.rfc-editor.org/rfc/rfc6902", "licence": "cc-by-4.0"},
+    {"topic": "IETF RFC 3339 Date and Time on the Internet", "url": "https://www.rfc-editor.org/rfc/rfc3339", "licence": "cc-by-4.0"},
     {"topic": "IETF RFC 9457 Problem Details JSON", "url": "https://www.rfc-editor.org/rfc/rfc9457", "licence": "cc-by-4.0"},
     {"topic": "IETF RFC 6749 OAuth 2.0", "url": "https://www.rfc-editor.org/rfc/rfc6749", "licence": "cc-by-4.0"},
-    {"topic": "Python 3.12 stdlib sqlite3 docs", "url": "https://docs.python.org/3/library/sqlite3.html", "licence": "psf-2.0"},
     {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
     {"topic": "W3C WCAG 2.2 Contrast & Aria Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
 ]
@@ -109,7 +124,8 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
     case_count = rng.randint(12, 34)
     batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
     repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
-    repo_stack_mode = "node_js_and_git" if rng.random() < 0.25 else "python_multi_module"
+    repo_stack_mode = "node_js_and_git" if rng.random() < 0.30 else "python_multi_module"
+    long_doc_layout = rng.choice(["ops_handbook", "regulatory_gazette", "clinical_protocol", "customs_finance_schedule"])
     long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
 
     mult = _ARCHETYPE_MULTIPLIERS[archetype]
@@ -149,11 +165,13 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
         "archetype": archetype,
         "case_count": case_count,
         "batch_mode": batch_mode,
+        "long_doc_layout": long_doc_layout,
         "long_doc_page_target": long_doc_page_target,
         "repo_scale_mode": repo_scale_mode,
         "repo_stack_mode": repo_stack_mode,
         "open_license_seed_target": rng.randint(2, max(2, case_count // 5)),
         "open_license_focus": rng.choice(OPEN_LICENSE_SOURCES),
+        "open_license_rotation": rng.sample(OPEN_LICENSE_SOURCES, 3),
         "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
         "shuffled_case_plan": plan,
     }

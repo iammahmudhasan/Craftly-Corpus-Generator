@@ -26,17 +26,24 @@ def build_multipage_dossier(
     facts_by_page: dict[int, list[str]] | None = None,
     seed: int = 202612,
     style: str = "mixed",
+    layout: str = "ops_handbook",
 ) -> str:
-    """Build a unique N-page technical dossier mixing prose clauses, tables, and calibration logs."""
+    """Build a unique N-page technical dossier across multiple realistic document layouts."""
     if total_pages < 2:
         raise ValueError("total_pages must be >= 2")
     rng = random.Random(seed)
     facts_by_page = facts_by_page or {}
+    layout_headers = {
+        "ops_handbook": ("Scope & Definitions", "Technical Standards", "Comparative Audit Matrices", "Telemetry & Revisions"),
+        "regulatory_gazette": ("Statutory Mandate", "Amended Sections & Rules", "Schedule Compliance Tables", "Gazette Corrigenda & Logs"),
+        "clinical_protocol": ("Inclusion & Triage Criteria", "Dosing & Contraindications", "Renal & Ward Reference Tables", "Safety Monitoring & Errata"),
+        "customs_finance_schedule": ("Tariff Headings & Scope", "Valuation & Bonded Rules", "Rate & Surcharge Schedules", "Appellate Notes & Revisions"),
+    }.get(layout, ("Scope & Definitions", "Technical Standards", "Comparative Tables", "Revisions & Logs"))
     chapters = [
-        ("Scope, Regulatory Clauses & Definitions", 2, max(3, total_pages // 5)),
-        ("Technical Standards, Equations & Compliance Narrative", max(4, total_pages // 5 + 1), max(6, (total_pages * 2) // 5)),
-        ("Subsystem Comparative Tables & Audit Matrices", max(7, (total_pages * 2) // 5 + 1), max(9, (total_pages * 7) // 10)),
-        ("Errata, Field Revisions & Telemetry Appendages", max(10, (total_pages * 7) // 10 + 1), total_pages),
+        (layout_headers[0], 2, max(3, total_pages // 5)),
+        (layout_headers[1], max(4, total_pages // 5 + 1), max(6, (total_pages * 2) // 5)),
+        (layout_headers[2], max(7, (total_pages * 2) // 5 + 1), max(9, (total_pages * 7) // 10)),
+        (layout_headers[3], max(10, (total_pages * 7) // 10 + 1), total_pages),
     ]
 
     pages: list[str] = []
@@ -94,9 +101,14 @@ def build_multipage_dossier(
                         f"Regulatory Addendum {code}: Compliance unit {insp} benchmarked {sec} at {obs} {u} versus statutory cap {lim} {u} with updated tolerance band."
                     )
         elif mode == "table":
-            lines.append("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |")
-            lines.append("| --- | --- | ---: | ---: | --- | --- |")
-            for row in range(1, 9):
+            hdr_sets = {
+                "regulatory_gazette": ("| Item Code | Division | Statutory Cap | Recorded | Unit | Disposition |", "| --- | --- | ---: | ---: | --- | --- |"),
+                "clinical_protocol": ("| Protocol Row | Ward | Max Band | Patient Avg | Unit | Review |", "| --- | --- | ---: | ---: | --- | --- |"),
+                "customs_finance_schedule": ("| HS Line | Port Zone | Base Duty | Audited | Unit | Clearance |", "| --- | --- | ---: | ---: | --- | --- |"),
+            }.get(layout, ("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |", "| --- | --- | ---: | ---: | --- | --- |"))
+            lines.extend(hdr_sets)
+            row_count = rng.randint(6, 10)
+            for row in range(1, row_count + 1):
                 sec = sectors[(pg * 2 + row * 3) % len(sectors)]
                 u = units[(pg * 3 + row * 2) % len(units)]
                 base_v = round(rng.uniform(16.4, 78.9), 2)
@@ -126,115 +138,89 @@ def build_multipage_dossier(
     return unicodedata.normalize("NFC", "\n\n".join(pages) + "\n")
 
 
-_DOMAIN_REPO_MODULES: list[tuple[str, str, str]] = [
-    ("core", "tariff_rules", "Apply ceiling clamp to tariff duty inputs"),
-    ("core", "relay_trip", "Validate substation overcurrent threshold bounds"),
-    ("core", "dose_guard", "Clamp pharmacokinetic dosage ratio within safe limits"),
-    ("core", "ledger_post", "Normalize double-entry posting amounts"),
-    ("core", "dispatch_opt", "Bound microgrid ramp delta per interval"),
-    ("core", "cache_evict", "Enforce positive TTL capacity limits"),
-    ("core", "wal_replay", "Bound WAL replay batch sequence cursor"),
-    ("core", "rate_quota", "Clamp sliding-window quota ceiling"),
-    ("core", "invoice_vat", "Round fractional VAT assessment line items"),
-    ("core", "queue_lease", "Track message lease renewal window bounds"),
-    ("core", "schema_diff", "Check strict version compatibility bounds"),
-    ("core", "triage_score", "Compute bounded emergency acuity index"),
-    ("adapters", "hs_lookup", "Sanitize normalized HS tariff weight metric"),
-    ("adapters", "breaker_sync", "Clamp breaker telemetry debounce window"),
-    ("adapters", "pkce_store", "Validate PKCE code verifier window bounds"),
-    ("adapters", "webhook_sig", "Bound HMAC replay skew tolerance window"),
-    ("adapters", "otdr_filter", "Clamp optical attenuation dB reading"),
-    ("adapters", "vlan_route", "Bound forwarding table hop metric"),
-    ("adapters", "fx_close", "Normalize closing FX settlement delta"),
-    ("adapters", "edi_parser", "Clamp fixed-width manifest weight field"),
-    ("adapters", "amqp_drain", "Limit consumer prefetch buffer depth"),
-    ("adapters", "fhir_mapper", "Normalize clinical unit conversion factor"),
-    ("adapters", "scada_poll", "Guard Modbus register polling timeout"),
-    ("adapters", "tls_san_chk", "Validate SAN wildcard host label limits"),
-    ("metrics", "audit_sink", "Record bounded audit anomaly counters"),
-    ("metrics", "bess_soc", "Clamp battery state-of-charge percentage"),
-    ("metrics", "assay_qc", "Bound Westgard control z-score drift"),
-    ("metrics", "flow_solver", "Bound Hardy-Cross headloss convergence step"),
-    ("metrics", "piezo_drift", "Clamp piezometer borehole pressure drift"),
-    ("metrics", "cold_chain", "Enforce vaccine storage excursion floor"),
-    ("metrics", "berth_alloc", "Clamp quay crane allocation utilization"),
-    ("metrics", "retry_policy", "Bound exponential backoff jitter window"),
-    ("pipelines", "sepsis_watch", "Compute normalized lactate clearance ratio"),
-    ("pipelines", "silo_moisture", "Normalize stored grain humidity reading"),
-    ("pipelines", "crane_skew", "Check gantry dual-hoist load balance"),
-    ("pipelines", "etp_effluent", "Bound discharge BOD/COD concentration"),
-    ("validators", "token_skew", "Check issued-at vs not-before skew budget"),
-    ("validators", "csv_escape", "Sanitize multi-line RFC 4180 field width"),
-    ("validators", "json_patch", "Verify JSON pointer path segment count"),
-    ("validators", "mime_bound", "Check multipart header byte limit"),
-    ("schedulers", "shift_guard", "Verify consecutive night-to-day rest hours"),
-    ("schedulers", "cron_tick", "Bound DST fold interval duration"),
-    ("schedulers", "slot_pack", "Compute bounded berth crane occupancy"),
-    ("schedulers", "dag_budget", "Track DAG stage retry exhaustion limit"),
-]
+_DOMAIN_PREFIXES = (
+    "tx", "billing", "telemetry", "grid", "lab", "customs", "auth", "queue", "shard", "proxy",
+    "cargo", "clinical", "nurse", "etp", "bess", "fhir", "silo", "rail", "port", "tariff", "audit", "cron",
+)
+_DOMAIN_NOUNS = (
+    "router", "guard", "ledger", "evictor", "scheduler", "validator", "normalizer", "sampler",
+    "reconciler", "parser", "aggregator", "dispatcher", "policy", "verifier", "filter", "budget",
+    "index", "monitor", "scanner", "scaler",
+)
+_REPO_PKGS = ("services", "handlers", "adapters", "policies", "workers", "pipelines", "validators")
 
 
-def scaffold_distractor_repo_files(num_modules: int = 18, *, seed: int = 202612) -> dict[str, str]:
-    """Generate realistic domain-named distractor Python modules, configs, and unit tests (20-50 files)."""
+def scaffold_distractor_repo_files(
+    num_modules: int = 18,
+    *,
+    seed: int = 202612,
+    stack: str = "python",
+) -> dict[str, str]:
+    """Generate diverse, non-monoculture multi-file distractor modules across 440+ combinatorial names."""
     rng = random.Random(seed)
-    pool = list(_DOMAIN_REPO_MODULES)
-    rng.shuffle(pool)
+    all_names = [f"{p}_{n}" for p in _DOMAIN_PREFIXES for n in _DOMAIN_NOUNS]
+    picked = rng.sample(all_names, k=min(num_modules, len(all_names)))
+    ext = ".mjs" if stack == "node" else ".py"
     files: dict[str, str] = {
-        "src/__init__.py": "",
-        "tests/__init__.py": "",
-        "README.md": f"# Service Workspace ({rng.randint(100, 999)})\n\nDomain modules, validators, and unit tests.\n",
-        "config/settings.json": json.dumps({"retries": rng.randint(2, 5), "timeout_ms": rng.choice([1500, 2500, 3000]), "strict_mode": True}, indent=2) + "\n",
+        "README.md": f"# Workspace #{rng.randint(1000, 9999)} ({stack})\n\nServices, pipelines, and verification suites.\n",
+        "config/runtime.json": json.dumps({"retries": rng.randint(2, 6), "timeout_ms": rng.choice([1200, 2000, 3500]), "stack": stack}, indent=2) + "\n",
     }
-    used_pkgs: set[str] = set()
-    for idx in range(num_modules):
-        if idx < len(pool):
-            pkg, mod_name, doc = pool[idx]
-        else:
-            pkg = ["core", "adapters", "metrics", "pipelines"][idx % 4]
-            mod_name, doc = f"worker_policy_{idx}_{rng.randint(10, 99)}", "Normalize bounded domain telemetry value"
-        used_pkgs.add(pkg)
-        files.setdefault(f"src/{pkg}/__init__.py", "")
-        threshold = rng.randint(40, 420)
-        floor_v = rng.choice([0.0, 0.5, 1.0])
+    if stack == "python":
+        files["src/__init__.py"] = ""
+        files["tests/__init__.py"] = ""
+
+    for idx, mod_name in enumerate(picked):
+        pkg = _REPO_PKGS[idx % len(_REPO_PKGS)]
+        lim = rng.randint(35, 480)
+        flr = rng.choice([0.0, 0.5, 1.0])
         kind = (idx + seed) % 3
+        if stack == "node":
+            fn = f"eval_{mod_name}"
+            files[f"src/{pkg}/{mod_name}{ext}"] = (
+                f"export const LIMIT_{idx} = {lim};\n"
+                f"export function {fn}(v) {{\n  return Math.max({flr}, Math.min(Number(v), LIMIT_{idx}));\n}}\n"
+            )
+            if (idx + 1) % 3 == 0:
+                files[f"test/{mod_name}.test.mjs"] = (
+                    "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
+                    f"import {{ {fn} }} from '../src/{pkg}/{mod_name}.mjs';\n"
+                    f"test('{mod_name}', () => {{ assert.equal({fn}({lim + 25}), {lim}); }});\n"
+                )
+            continue
+
+        files.setdefault(f"src/{pkg}/__init__.py", "")
         if kind == 0:
-            fn_name = f"clamp_{mod_name}"
+            fn = f"clamp_{mod_name}"
             code = (
-                f'"""{doc}."""\n\n'
-                f"UPPER_BOUND = {threshold}\n\n\n"
-                f"def {fn_name}(value: float) -> float:\n"
-                f"    if value <= {floor_v}:\n"
-                f"        return {floor_v}\n"
+                f"UPPER_BOUND = {lim}\n\n"
+                f"def {fn}(value: float) -> float:\n"
+                f"    if value <= {flr}:\n        return {flr}\n"
                 f"    return round(min(value, float(UPPER_BOUND)), 4)\n"
             )
-            assertions = f"        self.assertEqual({fn_name}(-5), {floor_v})\n        self.assertEqual({fn_name}(12.34567), 12.3457)\n"
+            check = f"        self.assertEqual({fn}(-5), {flr})\n        self.assertEqual({fn}(12.34567), 12.3457)\n"
         elif kind == 1:
-            fn_name = f"within_{mod_name}_band"
+            fn = f"within_{mod_name}_band"
             code = (
-                f'"""{doc}."""\n\n'
-                f"MAX_TOLERANCE = {threshold}\n\n\n"
-                f"def {fn_name}(observed: float, baseline: float = 0.0) -> bool:\n"
+                f"MAX_TOLERANCE = {lim}\n\n"
+                f"def {fn}(observed: float, baseline: float = 0.0) -> bool:\n"
                 f"    return abs(observed - baseline) <= float(MAX_TOLERANCE)\n"
             )
-            assertions = f"        self.assertTrue({fn_name}(10.0, 5.0))\n        self.assertFalse({fn_name}({threshold + 50}, 0.0))\n"
+            check = f"        self.assertTrue({fn}(10.0, 5.0))\n        self.assertFalse({fn}({lim + 50}, 0.0))\n"
         else:
-            fn_name = f"remaining_{mod_name}_budget"
+            fn = f"remaining_{mod_name}_budget"
             code = (
-                f'"""{doc}."""\n\n'
-                f"CAPACITY = {threshold}\n\n\n"
-                f"def {fn_name}(used: float) -> float:\n"
+                f"CAPACITY = {lim}\n\n"
+                f"def {fn}(used: float) -> float:\n"
                 f"    return round(max(0.0, float(CAPACITY) - max(0.0, used)), 4)\n"
             )
-            assertions = f"        self.assertEqual({fn_name}({threshold + 10}), 0.0)\n        self.assertEqual({fn_name}(5.0), {float(threshold - 5)})\n"
+            check = f"        self.assertEqual({fn}({lim + 10}), 0.0)\n        self.assertEqual({fn}(5.0), {float(lim - 5)})\n"
         files[f"src/{pkg}/{mod_name}.py"] = code
         if (idx + 1) % 3 == 0:
             files[f"tests/test_{mod_name}.py"] = (
                 "import unittest\n"
-                f"from src.{pkg}.{mod_name} import {fn_name}\n\n\n"
+                f"from src.{pkg}.{mod_name} import {fn}\n\n"
                 f"class Test_{mod_name}(unittest.TestCase):\n"
-                f"    def test_contract(self):\n"
-                f"{assertions}\n\n"
-                "if __name__ == '__main__':\n"
-                "    unittest.main()\n"
+                f"    def test_contract(self):\n{check}\n"
+                "if __name__ == '__main__':\n    unittest.main()\n"
             )
     return files

@@ -93,6 +93,8 @@ def audit_r12_directory(
     code_debug_edit_cases = code_debug_grounded_cases = 0
     frontier_32k_cases = multi_exhibit_cases = max_exhibit_chars = max_exhibit_tokens = 0
     multi_file_repo_cases = max_repo_files = 0
+    file_write_cases = node_js_program_cases = staged_safety_abstain_total = staged_safety_abstain_4plus = 0
+    open_url_counts = Counter()
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -191,6 +193,16 @@ def audit_r12_directory(
                         if lic and lic.lower() != "craftly-team":
                             has_open_seed = True
                             open_licences[lic] += 1
+                            if ex.get("source_url"):
+                                open_url_counts[str(ex["source_url"]).strip()] += 1
+                if task in ("safety.injection", "abstain"):
+                    staged_safety_abstain_total += 1
+                    if sum(1 for m in msgs if m.get("role") == "user") >= 4:
+                        staged_safety_abstain_4plus += 1
+                if any(tc.get("name") == "file.write" for m in msgs for tc in (m.get("tool_calls") or [])):
+                    file_write_cases += 1
+                if any(n.startswith(f"programs/{cid}/") and n.endswith((".js", ".mjs", ".ts")) for n in names):
+                    node_js_program_cases += 1
                 if has_open_seed:
                     open_license_seed_cases += 1
                 if noise:
@@ -347,6 +359,14 @@ def audit_r12_directory(
             "authors": dict(authors_seen),
         },
         "top_program_modules": program_stems.most_common(15),
+        "scale_risk_checks": {
+            "top_open_url_share_pct": round(open_url_counts.most_common(1)[0][1] * 100 / max(sum(open_url_counts.values()), 1), 1) if open_url_counts else 0.0,
+            "top_open_urls": open_url_counts.most_common(5),
+            "staged_safety_abstain_4plus_pct": round(staged_safety_abstain_4plus * 100 / max(staged_safety_abstain_total, 1), 1),
+            "file_write_cases": file_write_cases,
+            "node_js_program_cases": node_js_program_cases,
+            "top_module_share_of_multi_repo_pct": round(program_stems.most_common(1)[0][1] * 100 / max(multi_file_repo_cases, 1), 1) if (program_stems and multi_file_repo_cases) else 0.0,
+        },
         "cross_language_entity_clones_count": len(cross_lang_entity_clones),
         "cross_language_entity_clones": cross_lang_entity_clones[:max_pairs],
         "near_duplicate_count": len(near_duplicates),
