@@ -134,7 +134,6 @@ The gate command is authoritative. Current failures (**16 files**):
 | `src/components/AvatarCropEditor.tsx` | 517 |
 | `src/lib/uploadDedupe.ts` | 495 |
 | `src/lib/workspaceWork.ts` | 472 |
-| `src/components/AuthScreen.tsx` | 435 |
 | `src/App.tsx` | 435 |
 | `src/components/ProfileModal.tsx` | 433 |
 | `src/lib/profileHelpers.ts` | 406 |
