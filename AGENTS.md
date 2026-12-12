@@ -118,7 +118,7 @@ The gate is currently **FAILING** on oversized files. These are not acceptable s
 
 ### 1.1 Oversized files (file-size gate = FAIL)
 
-The gate command is authoritative. Current failures (**16 files**):
+The gate command is authoritative. Current failures (**14 files**):
 
 | File | Lines |
 | --- | ---: |
@@ -127,7 +127,6 @@ The gate command is authoritative. Current failures (**16 files**):
 | `src/components/UploadZone.tsx` | 1,809 |
 | `src/components/CliAccessCard.tsx` | 956 |
 | `src/lib/workspaceDepartments.ts` | 917 |
-| `src/context/AuthContext.tsx` | 863 |
 | `src/lib/bulkDelete.ts` | 840 |
 | `src/components/AccountProfileSection.tsx` | 631 |
 | `src/components/CorpusLeaderboardCard.tsx` | 586 |
