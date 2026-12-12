@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useAuth } from './context/AuthContext';
+import React from 'react';
+import { Loader2 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
@@ -21,230 +21,31 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
-import {
-  resolveWorkspaceRoleTitle,
-  resolveWorkspaceSectionFromHash,
-  type WorkspaceSection,
-  type WorkspaceUploadSummaryRow,
-} from './lib/workspaceNav';
-import { isCeoPosition } from './lib/workspaceDepartments';
-import { supabase, isSupabaseConfigured } from './lib/supabase';
-import { Loader2 } from 'lucide-react';
-import {
-  readWorkWorkspaceCache,
-  writeWorkWorkspaceCache,
-  type WorkAttendanceRecord,
-  type WorkLeaveRequestRecord,
-  type WorkTaskRecord,
-} from './lib/workspaceWork';
+import { useWorkspaceAppController } from './features/workspace';
 
 export const App: React.FC = () => {
-  const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
-  const isResolvingProfile = isProfileLoading && !profile;
-  const isCeoProfile = Boolean(profile?.is_ceo) || isCeoPosition(profile?.position_title);
-  const isAdmin =
-    !isResolvingProfile &&
-    (String(profile?.role || '').trim().toLowerCase() === 'admin' || isCeoProfile);
-
-  const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [showProfileModal, setShowProfileModal] = useState(false);
-  const [activeSection, setActiveSection] = useState<WorkspaceSection>(() =>
-    typeof window !== 'undefined' ? resolveWorkspaceSectionFromHash(window.location.hash) : 'home'
-  );
-  const [summaryRows, setSummaryRows] = useState<WorkspaceUploadSummaryRow[]>([]);
-  const [summaryTotalCount, setSummaryTotalCount] = useState(0);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [workTasks, setWorkTasks] = useState<WorkTaskRecord[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<WorkAttendanceRecord[]>([]);
-  const [leaveRequests, setLeaveRequests] = useState<WorkLeaveRequestRecord[]>([]);
-
-  const handleSelectSection = useCallback((section: WorkspaceSection) => {
-    setActiveSection(section);
-    if (typeof window !== 'undefined') {
-      const targetHash = `#${section}`;
-      if (window.location.hash !== targetHash) {
-        window.history.replaceState(null, '', targetHash);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const onHashChange = () => {
-      setActiveSection(resolveWorkspaceSectionFromHash(window.location.hash));
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  useEffect(() => {
-    if (!user || isPasswordRecovery || isResolvingProfile) return;
-    let cancelled = false;
-    setSummaryLoading(true);
-
-    const fetchWorkspaceSummary = async () => {
-      try {
-        let query = supabase
-          .from('corpus_uploads')
-          .select(
-            'id, batch_id, uploaded_by, original_filename, storage_path, corpus_seq, file_size_bytes, status, training_status, quality_status, is_trashed, created_at',
-            { count: 'estimated' }
-          )
-          .eq('is_trashed', false)
-          .neq('status', 'failed')
-          .order('created_at', { ascending: false })
-          .limit(150);
-
-        if (!isAdmin || adminViewMode === 'mine') {
-          query = query.eq('uploaded_by', user.id);
-        }
-
-        const { data, count, error } = await query;
-        if (!cancelled && !error) {
-          setSummaryRows((data ?? []) as WorkspaceUploadSummaryRow[]);
-          setSummaryTotalCount(typeof count === 'number' ? count : (data?.length ?? 0));
-        }
-      } catch {
-        // Non-fatal: keep prior summary snapshot on transient network hiccup
-      } finally {
-        if (!cancelled) setSummaryLoading(false);
-      }
-    };
-
-    void fetchWorkspaceSummary();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, adminViewMode, refreshKey]);
-
-  useEffect(() => {
-    if (!user || isPasswordRecovery || isResolvingProfile) {
-      setWorkTasks([]);
-      setAttendanceRecords([]);
-      setLeaveRequests([]);
-      return;
-    }
-
-    const cached = readWorkWorkspaceCache(user.id);
-    setWorkTasks(cached.tasks);
-    setAttendanceRecords(cached.attendance);
-    setLeaveRequests(cached.leaves);
-
-    if (!isSupabaseConfigured) return;
-    let cancelled = false;
-
-    const fetchWorkWorkspace = async () => {
-      try {
-        const [tasksRes, attRes, leavesRes] = await Promise.all([
-          supabase
-            .from('work_tasks')
-            .select(
-              'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at'
-            )
-            .order('created_at', { ascending: false })
-            .limit(120),
-          supabase
-            .from('work_attendance')
-            .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
-            .order('attendance_date', { ascending: false })
-            .limit(120),
-          supabase
-            .from('work_leave_requests')
-            .select(
-              'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at'
-            )
-            .order('created_at', { ascending: false })
-            .limit(80),
-        ]);
-
-        if (cancelled) return;
-
-        const nextTasks =
-          !tasksRes.error && Array.isArray(tasksRes.data)
-            ? (tasksRes.data as WorkTaskRecord[])
-            : cached.tasks;
-        const nextAtt =
-          !attRes.error && Array.isArray(attRes.data)
-            ? (attRes.data as WorkAttendanceRecord[])
-            : cached.attendance;
-        const nextLeaves =
-          !leavesRes.error && Array.isArray(leavesRes.data)
-            ? (leavesRes.data as WorkLeaveRequestRecord[])
-            : cached.leaves;
-
-        setWorkTasks(nextTasks);
-        setAttendanceRecords(nextAtt);
-        setLeaveRequests(nextLeaves);
-        writeWorkWorkspaceCache(user.id, {
-          tasks: nextTasks,
-          attendance: nextAtt,
-          leaves: nextLeaves,
-        });
-      } catch {
-        // Keep L1 cached work records on transient errors
-      }
-    };
-
-    void fetchWorkWorkspace();
-
-    const channel = supabase
-      .channel(`work_workspace_sync_${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_tasks' }, () => {
-        void fetchWorkWorkspace();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_attendance' }, () => {
-        void fetchWorkWorkspace();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_leave_requests' }, () => {
-        void fetchWorkWorkspace();
-      })
-      .subscribe();
-
-    return () => {
-      cancelled = true;
-      void supabase.removeChannel(channel);
-    };
-  }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, isCeoProfile, refreshKey]);
-
-  const handleWorkTasksChange = useCallback(
-    (next: WorkTaskRecord[]) => {
-      setWorkTasks(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: next,
-        attendance: attendanceRecords,
-        leaves: leaveRequests,
-      });
-    },
-    [user?.id, attendanceRecords, leaveRequests]
-  );
-
-  const handleWorkAttendanceChange = useCallback(
-    (next: WorkAttendanceRecord[]) => {
-      setAttendanceRecords(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: workTasks,
-        attendance: next,
-        leaves: leaveRequests,
-      });
-    },
-    [user?.id, workTasks, leaveRequests]
-  );
-
-  const handleWorkLeavesChange = useCallback(
-    (next: WorkLeaveRequestRecord[]) => {
-      setLeaveRequests(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: workTasks,
-        attendance: attendanceRecords,
-        leaves: next,
-      });
-    },
-    [user?.id, workTasks, attendanceRecords]
-  );
-
-  const handleUploadSuccess = () => {
-    setRefreshKey((prev) => prev + 1);
-  };
+  const {
+    user,
+    profile,
+    loading,
+    isResolvingProfile,
+    isPasswordRecovery,
+    isAdmin,
+    adminViewMode,
+    setAdminViewMode,
+    refreshKey,
+    setRefreshKey,
+    showProfileModal,
+    setShowProfileModal,
+    activeSection,
+    handleSelectSection,
+    handleUploadSuccess,
+    signOut,
+    displayName,
+    displayAvatarUrl,
+    roleTitle,
+    sharedSectionProps,
+  } = useWorkspaceAppController();
 
   if (loading) {
     return (
@@ -261,49 +62,6 @@ export const App: React.FC = () => {
   }
 
   const isAuthView = !user || isPasswordRecovery;
-  const displayName =
-    profile?.full_name ||
-    (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
-      ? user.user_metadata.full_name.trim()
-      : null) ||
-    user?.email?.split('@')[0] ||
-    'Member';
-
-  const displayAvatarUrl =
-    profile?.avatar_url ??
-    (typeof user?.user_metadata?.avatar_url === 'string' && user.user_metadata.avatar_url.trim()
-      ? user.user_metadata.avatar_url.trim()
-      : null);
-
-  const roleTitle = resolveWorkspaceRoleTitle({
-    isAdmin,
-    isResolvingProfile,
-    metadataTitle: user?.user_metadata?.title ?? user?.user_metadata?.job_title,
-    profilePositionTitle: profile?.position_title,
-    isCeo: isCeoProfile,
-    displayName,
-  });
-
-  const sharedSectionProps = {
-    rows: summaryRows,
-    totalCount: summaryTotalCount,
-    loading: summaryLoading,
-    isAdmin,
-    isResolvingProfile,
-    adminFilterMineOnly: adminViewMode === 'mine',
-    displayName,
-    roleTitle,
-    userId: user?.id ?? null,
-    userEmail: user?.email ?? null,
-    profile,
-    workTasks,
-    attendanceRecords,
-    leaveRequests,
-    onWorkTasksChange: handleWorkTasksChange,
-    onWorkAttendanceChange: handleWorkAttendanceChange,
-    onWorkLeavesChange: handleWorkLeavesChange,
-    onNavigateSection: handleSelectSection,
-  };
 
   return (
     <div
@@ -335,62 +93,62 @@ export const App: React.FC = () => {
 
           <main className="flex-1 min-w-0 bg-white">
             <div className="w-full max-w-[1260px] mx-auto px-5 sm:px-7 lg:px-10 py-8 sm:py-10 min-w-0 animate-in fade-in duration-200">
-            {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
+              {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
-            {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
+              {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
 
-            {activeSection === 'notifications' && (
-              <NotificationsSection {...sharedSectionProps} />
-            )}
+              {activeSection === 'notifications' && (
+                <NotificationsSection {...sharedSectionProps} />
+              )}
 
-            {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
+              {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
 
-            {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
+              {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
 
-            {activeSection === 'support' && (
-              <SupportSection onNavigateSection={handleSelectSection} />
-            )}
+              {activeSection === 'support' && (
+                <SupportSection onNavigateSection={handleSelectSection} />
+              )}
 
-            {activeSection === 'training' && (
-              <TrainingSectionShell
-                isAdmin={isAdmin}
-                isResolvingProfile={isResolvingProfile}
-                adminViewMode={adminViewMode}
-                onAdminViewModeChange={setAdminViewMode}
-              >
-                <section aria-label="Upload Corpus Archive">
-                  <UploadZone onUploadSuccess={handleUploadSuccess} />
-                </section>
-
-                <section aria-label="Corpus Upload History">
-                  <UploadsTable
-                    adminFilterMineOnly={adminViewMode === 'mine'}
-                    refreshTrigger={refreshKey}
-                  />
-                </section>
-
-                <section aria-label="Live Corpus Leaderboard">
-                  <CorpusLeaderboardCard
-                    isAdmin={isAdmin}
-                    currentUserId={user?.id ?? null}
-                    currentUserName={displayName}
-                    refreshTrigger={refreshKey}
-                  />
-                </section>
-
-                {isAdmin && (
-                  <section aria-label="Next 5000 r12.1 Mix Progress">
-                    <R12MixCard refreshTrigger={refreshKey} />
+              {activeSection === 'training' && (
+                <TrainingSectionShell
+                  isAdmin={isAdmin}
+                  isResolvingProfile={isResolvingProfile}
+                  adminViewMode={adminViewMode}
+                  onAdminViewModeChange={setAdminViewMode}
+                >
+                  <section aria-label="Upload Corpus Archive">
+                    <UploadZone onUploadSuccess={handleUploadSuccess} />
                   </section>
-                )}
 
-                {isAdmin && (
-                  <section aria-label="CLI and Agent Access">
-                    <CliAccessCard />
+                  <section aria-label="Corpus Upload History">
+                    <UploadsTable
+                      adminFilterMineOnly={adminViewMode === 'mine'}
+                      refreshTrigger={refreshKey}
+                    />
                   </section>
-                )}
-              </TrainingSectionShell>
-            )}
+
+                  <section aria-label="Live Corpus Leaderboard">
+                    <CorpusLeaderboardCard
+                      isAdmin={isAdmin}
+                      currentUserId={user?.id ?? null}
+                      currentUserName={displayName}
+                      refreshTrigger={refreshKey}
+                    />
+                  </section>
+
+                  {isAdmin && (
+                    <section aria-label="Next 5000 r12.1 Mix Progress">
+                      <R12MixCard refreshTrigger={refreshKey} />
+                    </section>
+                  )}
+
+                  {isAdmin && (
+                    <section aria-label="CLI and Agent Access">
+                      <CliAccessCard />
+                    </section>
+                  )}
+                </TrainingSectionShell>
+              )}
 
               {activeSection === 'agent' && (
                 <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
