@@ -1198,6 +1198,7 @@ Commands:
      node scripts/craftly-corpus.mjs --dpo-export ./training_zips --out-dir ./dpo_out [--rejected-dir ./rejected_zips] [--holdout-jsonl ./golden.holdout.jsonl]
      node scripts/craftly-corpus.mjs --rlvr-export ./training_zips --out-dir ./rlvr_out [--holdout-jsonl ./golden.holdout.jsonl]
      node scripts/craftly-corpus.mjs --repo-rollout (--repo-dir ./workspace | --git-repo ./repo [--git-rev HEAD]) --case-id b001-0001 --prompt "..." --agent-cmd "..." --out-dir ./rollout_out [--test-cmd "node --test"]
+     node scripts/craftly-corpus.mjs --frontier-pilot --accepted-dir ./training_zips [--rejected-dir ./rejected_zips] [--holdout-jsonl ./golden.holdout.jsonl] --out-dir ./frontier_out
      node scripts/craftly-corpus.mjs --rubric-eval ./training_zips [--min-score 0.80] [--hard-negatives-out ./hard_negatives.jsonl]
      node scripts/craftly-corpus.mjs --golden-eval --holdout ./.craftly-private-holdout/golden.holdout.jsonl [--init-starter | --build-from-zips ./eval_zips | --predictions ./preds.jsonl | --model-cmd "..."] [--baseline-report ./base.json] [--max-regression 0.02] [--out-report ./eval_report.json]
 
@@ -1300,6 +1301,7 @@ async function runFromCli() {
   const dpoExportDir = getCliArgValue(args, '--dpo-export');
   const rlvrExportDir = getCliArgValue(args, '--rlvr-export');
   const repoRolloutMode = args.includes('--repo-rollout');
+  const frontierPilotMode = args.includes('--frontier-pilot');
   const rubricEvalDir = getCliArgValue(args, '--rubric-eval');
   const goldenEvalMode = args.includes('--golden-eval') || subcmd === 'golden-eval';
   const holdoutJsonlFlag = getCliArgValue(args, '--holdout-jsonl');
@@ -1428,6 +1430,26 @@ async function runFromCli() {
     if (baselineReport) pyArgs.push('--baseline-report', path.resolve(baselineReport));
     if (maxRegression) pyArgs.push('--max-regression', maxRegression);
     if (outReport) pyArgs.push('--out-report', path.resolve(outReport));
+    execFileSync('python3', pyArgs, { stdio: 'inherit' });
+    return;
+  }
+
+  if (frontierPilotMode) {
+    const pyScript = path.resolve(process.cwd(), 'static-suite/r12_frontier_factory.py');
+    const accDir = getCliArgValue(args, '--accepted-dir');
+    if (!accDir) throw new Error('--frontier-pilot requires --accepted-dir <dir>');
+    const pyArgs = [
+      pyScript,
+      '--accepted-dir', path.resolve(accDir),
+      '--out-dir', path.resolve(outDir || './frontier_out'),
+    ];
+    const rejDir = getCliArgValue(args, '--rejected-dir');
+    const gitDir = getCliArgValue(args, '--git-repo');
+    const docsDir = getCliArgValue(args, '--docs-dir');
+    if (rejDir) pyArgs.push('--rejected-dir', path.resolve(rejDir));
+    if (holdoutJsonlFlag) pyArgs.push('--holdout-jsonl', path.resolve(holdoutJsonlFlag));
+    if (gitDir) pyArgs.push('--git-repo', path.resolve(gitDir));
+    if (docsDir) pyArgs.push('--docs-dir', path.resolve(docsDir));
     execFileSync('python3', pyArgs, { stdio: 'inherit' });
     return;
   }
