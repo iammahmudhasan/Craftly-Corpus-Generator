@@ -9,7 +9,8 @@ import {
 } from '../../lib/bulkDelete';
 import { fetchWithNetworkRetry, runQueryWithRetry } from '../../lib/networkRetry';
 import { supabase, supabaseUrl } from '../../lib/supabase';
-import type { UserProfile } from '../../types/database';
+import { buildProfileMapFromContributors } from '../../lib/uploadsCache';
+import type { CorpusUpload, UserProfile } from '../../types/database';
 
 export async function fetchEdgeContributorsDirectory(
   tokenHint: string | null
@@ -158,4 +159,189 @@ export async function fetchAllMatchingUploadIdsRpc(params: {
   });
   if (error) throw error;
   return ((data || []) as { id: string }[]).map((row) => row.id);
+}
+
+/**
+ * Fetch a paginated page of corpus uploads via RPC with automatic retry.
+ */
+export async function fetchCorpusUploadsPageRpc(params: {
+  effectiveViewScope: UploadViewScope;
+  mineOnly: boolean;
+  canManageTraining: boolean;
+  activeContributorId: string | null;
+  statusFilter: string;
+  datasetFilter: string;
+  trimmedSearch: string;
+  matchingContributorIds: string[] | null;
+  sortOrder: UploadSortOrder;
+  currentPage: number;
+  pageSize: number;
+}): Promise<CorpusUpload[]> {
+  return runQueryWithRetry(
+    async () => {
+      const { data, error } = await supabase.rpc('list_corpus_uploads_page', {
+        p_scope: params.effectiveViewScope,
+        p_mine_only: params.mineOnly,
+        p_include_all_non_trashed_in_active: !params.canManageTraining,
+        p_contributor_id: params.activeContributorId,
+        p_status_filter: params.statusFilter,
+        p_dataset_name: params.datasetFilter,
+        p_search: params.trimmedSearch,
+        p_matching_contributor_ids: params.matchingContributorIds,
+        p_sort_order: params.sortOrder,
+        p_limit: params.pageSize,
+        p_offset: params.currentPage * params.pageSize,
+      });
+      if (error) {
+        throw error;
+      }
+      return (data || []) as CorpusUpload[];
+    },
+    { retries: 2, retryDelaysMs: [600, 1400] }
+  );
+}
+
+/**
+ * Subscribe to corpus_uploads and profiles realtime changes with debounced callbacks.
+ */
+export function subscribeCorpusUploadsRealtime(params: {
+  onUploadsChanged: () => void;
+  onProfilesChanged: () => void;
+}): () => void {
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let profileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const channel = supabase
+    .channel('corpus_uploads_realtime')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'corpus_uploads' }, () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        params.onUploadsChanged();
+      }, 2500);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
+      if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
+      profileDebounceTimer = setTimeout(() => {
+        params.onProfilesChanged();
+      }, 400);
+    })
+    .subscribe();
+
+  return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
+    supabase.removeChannel(channel);
+  };
+}
+
+/**
+ * Fetch upload page rows, oversight summary, and optional contributor directory + missing profiles.
+ */
+export async function fetchUploadsOverviewBundle(params: {
+  effectiveViewScope: UploadViewScope;
+  mineOnly: boolean;
+  canManageTraining: boolean;
+  activeContributorId: string | null;
+  statusFilter: string;
+  datasetFilter: string;
+  trimmedSearch: string;
+  matchingContributorIds: string[] | null;
+  sortOrder: UploadSortOrder;
+  currentPage: number;
+  pageSize: number;
+  isAdmin: boolean;
+  adminFilterMineOnly: boolean;
+  shouldFetchContributors: boolean;
+  cachedContributors: ContributorSummary[];
+  tokenHint: string | null;
+  onContributorsLoaded: () => void;
+}) {
+  const loadContributors = async () => {
+    const fallbackMap = buildProfileMapFromContributors(params.cachedContributors);
+    if (!params.isAdmin || params.adminFilterMineOnly) {
+      return {
+        fetched: false,
+        loadedFromEdge: false,
+        list: [] as ContributorSummary[],
+        profileMap: new Map<string, UserProfile>(),
+      };
+    }
+    if (!params.shouldFetchContributors) {
+      return {
+        fetched: false,
+        loadedFromEdge: false,
+        list: params.cachedContributors,
+        profileMap: fallbackMap,
+      };
+    }
+    try {
+      const list = await fetchEdgeContributorsDirectory(params.tokenHint);
+      if (!list) {
+        return {
+          fetched: true,
+          loadedFromEdge: false,
+          list: params.cachedContributors,
+          profileMap: fallbackMap,
+        };
+      }
+      params.onContributorsLoaded();
+      return {
+        fetched: true,
+        loadedFromEdge: true,
+        list,
+        profileMap: buildProfileMapFromContributors(list),
+      };
+    } catch (dirErr) {
+      console.warn('Could not load contributor email directory, falling back to profiles table:', dirErr);
+      return {
+        fetched: true,
+        loadedFromEdge: false,
+        list: params.cachedContributors,
+        profileMap: fallbackMap,
+      };
+    }
+  };
+
+  const [uploadRows, summaryData, contributorResult] = await Promise.all([
+    fetchCorpusUploadsPageRpc({
+      effectiveViewScope: params.effectiveViewScope,
+      mineOnly: params.mineOnly,
+      canManageTraining: params.canManageTraining,
+      activeContributorId: params.activeContributorId,
+      statusFilter: params.statusFilter,
+      datasetFilter: params.datasetFilter,
+      trimmedSearch: params.trimmedSearch,
+      matchingContributorIds: params.matchingContributorIds,
+      sortOrder: params.sortOrder,
+      currentPage: params.currentPage,
+      pageSize: params.pageSize,
+    }),
+    fetchOversightSummaryRpc({
+      effectiveViewScope: params.effectiveViewScope,
+      mineOnly: params.mineOnly,
+      canManageTraining: params.canManageTraining,
+      activeContributorId: params.activeContributorId,
+      statusFilter: params.statusFilter,
+      datasetFilter: params.datasetFilter,
+      trimmedSearch: params.trimmedSearch,
+      matchingContributorIds: params.matchingContributorIds,
+      invokeSummaryRpc: (args) => supabase.rpc('get_corpus_oversight_summary', args),
+    }),
+    loadContributors(),
+  ]);
+
+  let missingProfiles: UserProfile[] = [];
+  if (params.isAdmin && !params.adminFilterMineOnly) {
+    const missingIds = Array.from(
+      new Set(
+        uploadRows
+          .map((r) => r.uploaded_by)
+          .filter((uid) => !contributorResult.profileMap.has(uid))
+      )
+    );
+    if (missingIds.length > 0) {
+      missingProfiles = await fetchMissingUploadProfilesMap(missingIds);
+    }
+  }
+
+  return { uploadRows, summaryData, contributorResult, missingProfiles };
 }

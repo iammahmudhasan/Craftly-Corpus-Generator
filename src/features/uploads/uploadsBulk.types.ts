@@ -23,6 +23,18 @@ export interface BulkActionToolbarLabels {
   moveToActiveLabel: string;
 }
 
+export const DEFAULT_BULK_TOOLBAR_LABELS: BulkActionToolbarLabels = {
+  moveToTrashLabel: 'Move to Trash',
+  formatRestoreLabel: (count: number) => `Restore (${count})`,
+  deletePermanentlyLabel: 'Delete Permanently',
+  sendToTrainingLabel: 'Send to Training',
+  markCompletedLabel: 'Mark Completed',
+  returnToActiveLabel: 'Return to Active',
+  sendToQualityCheckLabel: 'Send to Quality Check',
+  markQualityPassedLabel: 'Mark Quality Passed',
+  moveToActiveLabel: 'Move to Active',
+};
+
 export function formatBulkProgressLabel(
   mode: BulkActionMode,
   processed: number,
