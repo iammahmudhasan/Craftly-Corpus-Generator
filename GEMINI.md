@@ -25,7 +25,7 @@ refusal is not permission to stop mentioning it.
 
 ## 1. Current known debt — gate is FAILING today
 
-- **11 files** currently exceed 400 lines (the gate command is authoritative).
+- **8 files** currently exceed 400 lines (the gate command is authoritative).
   Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
   `workspaceDepartments.ts` (917), `bulkDelete.ts` (840), `AccountProfileSection.tsx` (631).
   The next refactor PR must reduce at least one; "don't grow it" is not
