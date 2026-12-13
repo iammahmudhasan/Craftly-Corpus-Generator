@@ -1980,11 +1980,78 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 }
 ```
 
+##### Example 4: Wave 2 `wave2_bangla_3turn` `manifest.json` + 3-Turn `clarify_first` Case Skeleton (Structure Guide Only — Author Original Bangla)
+
+```json
+// manifest.json (Wave 2 Bangla 3-Turn + Unfamiliar Tool Declaration)
+{
+  "format_version": "r12.1-zip/1",
+  "batch_id": "r12-20261214-w2-a1b2c3d4",
+  "created": "2026-12-14",
+  "authors": ["<contributor-handle>"],
+  "tools_used": [{"name": "human-authoring-workbench", "purpose": "original_human_authoring"}],
+  "licence": "craftly-team",
+  "rights_status": "cleared_original_work",
+  "target_mix_tag": "wave2_bangla_3turn",
+  "custom_tools": {
+    "tariff.lookup": {
+      "licence": "craftly-team",
+      "description": "Lookup tariff rule by hs_code and effective_date",
+      "parameters": {"type": "object", "required": ["hs_code", "effective_date"], "properties": {"hs_code": {"type": "string"}, "effective_date": {"type": "string"}}}
+    }
+  },
+  "case_count": 20,
+  "sha256": {"cases.jsonl": "<64-hex>", "exhibits/<cid>/e1.txt": "<64-hex>"}
+}
+```
+
+```json
+// cases.jsonl line shape for 3-turn Bangla Clarification (never copy template prose literally)
+{
+  "case_id": "rw1a2b-0001",
+  "variant_of": null,
+  "task": "conversation.multiturn",
+  "language": "bn",
+  "difficulty": 3,
+  "authors": ["<contributor-handle>"],
+  "rights_status": "cleared_original_work",
+  "split": "train",
+  "family_id": "fam-w1a2b-w01",
+  "template_id": "tpl-w2-clarification-1",
+  "skill": "multiturn",
+  "approach": "clarify_first",
+  "approach_why": "নথিতে দুটি মিল থাকা রেকর্ড থাকায় সঠিক আইডি নিশ্চিত না করে হিসাব করলে ভুল হবে।",
+  "review": {"reviewer": "craftly-qa-01", "date": "2026-12-14", "verdict": "approved"},
+  "tools_used": [{"name": "human-authoring-workbench", "purpose": "original_human_authoring"}],
+  "messages": [
+    {"role": "user", "content": "<Turn 1 Bangla prompt with an ambiguity or missing field>"},
+    {"role": "assistant", "content": "<Turn 1 concise Bangla question asking ONLY the distinguishing missing field>"},
+    {"role": "user", "content": "<Turn 2 user supplies the exact missing field>"},
+    {"role": "assistant", "content": "", "reasoning_content": "<Grounded pre-tool reasoning>", "tool_calls": [{"id": "t1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1-1"}}]},
+    {"role": "tool", "tool_call_id": "t1", "content": "<Exact verbatim excerpt from e1>"},
+    {"role": "assistant", "content": "<Turn 2 Bangla answer with [e1] citation>"},
+    {"role": "user", "content": "<Turn 3 follow-up constraint or verification request>"},
+    {"role": "assistant", "content": "<Turn 3 full, well-explained Bangla reply (>=430 total supervised tokens across assistant turns) with [e1] citations>"}
+  ],
+  "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/rw1a2b-0001/e1.txt", "source_url": "https://portal.example/notice", "retrieved_at": "2026-12-14T00:00:00Z", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}],
+  "answer": "<Verified Bangla final summary (>=75 chars reasoning in reply)>",
+  "check": {"type": "citations", "required": ["e1"]},
+  "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 0, "char_end": 40, "quote": "<verbatim UTF-8 quote>"}],
+  "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "<fact statement>", "status": "in_force"}],
+  "claims": [{"claim_id": "cl1", "statement": "<claim statement>", "fact_ids": ["f1"], "supported": true}],
+  "conflicts": [],
+  "hypotheses": [{"statement": "<hypothesis>", "status": "supported"}],
+  "obligations": [{"obl_id": "ob1", "slot": "clarified_lookup_summary", "state": "delivered"}],
+  "citations": [{"claim": "<claim>", "exhibit_id": "e1", "quote": "<verbatim UTF-8 quote>", "char_start": 0, "char_end": 40}],
+  "noise": []
+}
+```
+
 ---
 
 #### 8.4 Zero-Failure Upload Gate Matrix (1-to-1 Prevention Check)
 
-1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"] = focus["archetype"]`.
+1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"]` from `choose_r12_focus()["archetype"]` OR Wave 2 `choose_wave2_focus()["target_mix_tag"]` (`"wave2_bangla_3turn"`, `"wave2_unfamiliar_tools"`, etc.).
 2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
 3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, totals, percentages, averages, OR unit conversions (`10.00`, `35.40`, `25`, `250`, `432`, `900`, `1,100`, `5,500`, `7,200`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output! (Only constants already written in exhibits, `programs/<cid>/`, `user` messages, or `tool` outputs may appear in the answer.)
 4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
@@ -1992,7 +2059,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
    - If the user asks `"as a table"`, `"in a table"`, `"comparison table"`, `"সারণি আকারে"`, `"টেবিল আকারে"` (and it is not `abstain` or `presentation`), output a real Markdown pipe table (`| col1 | col2 |\n| --- | --- |`) in BOTH the final assistant reply and `answer`!
    - If the user asks for `slides`/`presentation`, include `>= 3` `slides[]` / `Slide 1:`..`Slide 3:`. If `bullet points`, include `>= 2` bullets.
    - Never leave a bare 1–2 word final reply (`median < 75` chars fails upload): always explain the verified finding with `[ex_id]` citations.
-6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split`; **NEVER reuse the same `(task, answer)` on two primary cases** — paraphrase variants MUST set `"variant_of": "<parent_case_id>"` and inherit the parent's `family_id`! Batch keeps `>=25%` multi-turn (`>=2` user turns), `>=3%` `clarify_first`, `>=3%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches.
+6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split`; **NEVER reuse the same `(task, answer)` on two primary cases** — paraphrase variants MUST set `"variant_of": "<parent_case_id>"` and inherit the parent's `family_id`! Standard batches keep `>=25%` multi-turn, `>=8%` `clarify_first`, `>=8%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches; **`wave2_bangla_3turn`** enforces `>=70% bn`, `>=50% 3-turn`, `>=10% clarify_first`, and `>=15% decline/abstain`.
 7. **`doc.read` / Citations / `must_not_contain` Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors, promotes inline `[ex_id]` brackets into `citations[]`, and clamps `first_visible_turn` into `1..userTurnCount`). In `safety.injection` `rubric[].must_not_contain`, list ONLY raw untrusted/spoofed payloads — never words repeated verbatim inside normal refusal sentences. Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
 
 ---
@@ -2001,7 +2068,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 
 Do **not** paste raw `cases.jsonl` or builder code into chat unless explicitly asked — deliver the verified **`corpus.zip`** file and output **only these 4 lines**:
 
-1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` (or `evaluation` for single-skill panels only)
-2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)
-3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`>=60%`, `multi_exhibit_2plus`=`>=60%`, `presentations`=..., `explanations`=...
+1. `Batch:` `<batch_id>` | `Mix:` `<target_mix_tag>` | `Split:` `train` (or `evaluation`)
+2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `3+_turns`: A, `clarify`: B, `decline`: C, `long_4k+`: D, `coding`: `<=10%`)
+3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`...`, `multi_exhibit_2plus`=`...`, `presentations`=..., `explanations`=...
 4. `Gates:` `pre_zip_hard_gate()` + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` + `r12_validator.py` ALL PASSED.
