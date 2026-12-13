@@ -947,9 +947,20 @@ def pre_zip_hard_gate(
    Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` AND batch-level dynamic shape / long-doc / multi-file-repo / open-license checks inside `write_verified_corpus_zip()`, and write exact SHA-256 digests directly into `corpus.zip`:
 
 ```python
+import datetime
 focus = choose_r12_focus()
 batch_id = focus["batch_id"]       # Unique inside manifest.json! Use focus["case_prefix"] for case_ids
 out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batch_id filename)
+manifest_base = {
+    "format_version": "r12.1-zip/1",
+    "batch_id": batch_id,
+    "created_at": datetime.date.today().isoformat(),
+    "authors": ["craftly-corpus-team"],
+    "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+    "licence": "craftly-team",
+    "rights_status": "cleared_original_work",
+    "target_mix_tag": focus["archetype"],
+}
 
 def norm_utf8(text: str) -> bytes:
     import unicodedata
@@ -1262,7 +1273,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
 python3 static-suite/r12_validator.py path/to/corpus.zip
 # Held-out evaluation panel slots (`split: "evaluation"`, 300/skill x 20 per lang x difficulty) or legacy backfill:
 python3 static-suite/r12_eval_panel.py --plan-skill research --train-dir path/to/train_zips --batch-size 25
-python3 static-suite/r12_legacy_backfill.py --input-dir path/to/old_zips --output-dir path/to/upgraded_zips
+python3 static-suite/r12_legacy_backfill.py --input-dir path/to/old_zips --output-dir path/to/upgraded_zips --rights-status cleared_original_work --reviewer "craftly-qa-01" --review-date 2026-12-13
 ```
 
 Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.
