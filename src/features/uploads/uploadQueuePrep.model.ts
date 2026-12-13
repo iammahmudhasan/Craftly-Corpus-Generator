@@ -42,16 +42,28 @@ async function snapshotSingleIncomingItem(
   let readError: string | null = null;
 
   if (isValidZipFileMeta(file.name, file.type) && file.size <= maxFileSizeBytes) {
-    const snap = await snapshotFile(file);
-    snappedFile = snap.file;
-    sha256 = snap.sha256;
-    contentSha256 = snap.contentSha256;
-    v21BatchId = snap.v21BatchId;
-    v21CaseIds = snap.v21CaseIds;
-    v21CaseRawHashes = snap.v21CaseRawHashes;
-    validationError = snap.r12Defect ?? null;
-    r12Summary = snap.r12Summary ?? null;
-    readError = snap.readError;
+    let snapTimer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const snap = await Promise.race([
+        snapshotFile(file),
+        new Promise<SnapshotZipResult>((_, reject) => {
+          snapTimer = setTimeout(() => reject(new Error('File inspection timed out after 30s')), 30000);
+        }),
+      ]);
+      snappedFile = snap.file;
+      sha256 = snap.sha256;
+      contentSha256 = snap.contentSha256;
+      v21BatchId = snap.v21BatchId;
+      v21CaseIds = snap.v21CaseIds;
+      v21CaseRawHashes = snap.v21CaseRawHashes;
+      validationError = snap.r12Defect ?? null;
+      r12Summary = snap.r12Summary ?? null;
+      readError = snap.readError;
+    } catch (err) {
+      readError = err instanceof Error ? err.message : 'Unable to read file from device storage';
+    } finally {
+      if (snapTimer) clearTimeout(snapTimer);
+    }
   }
   return {
     id,
@@ -77,6 +89,7 @@ export async function streamPrepareQueueItems(params: {
   maxFileSizeBytes: number;
   snapshotFile: (file: File) => Promise<SnapshotZipResult>;
   isCancelled: () => boolean;
+  onProgress?: (doneCount: number, totalCount: number) => void;
   onChunkReady: (patches: Map<string, Partial<QueueItem>>, doneCount: number, totalCount: number) => void;
 }): Promise<QueueItem[]> {
   const {
@@ -85,6 +98,7 @@ export async function streamPrepareQueueItems(params: {
     maxFileSizeBytes,
     snapshotFile,
     isCancelled,
+    onProgress,
     onChunkReady,
   } = params;
   const targets = provisionalItems.filter((it) => it.status === 'queued');
@@ -108,11 +122,21 @@ export async function streamPrepareQueueItems(params: {
   const snapLimit = createConcurrencyLimiter(10);
   const chunks = chunkArray(targets, 25);
   let doneCount = 0;
+  let liveDone = 0;
 
   for (const chunk of chunks) {
     if (isCancelled()) break;
     const candidates = await Promise.all(
-      chunk.map((item) => snapLimit(() => snapshotSingleIncomingItem(item, maxFileSizeBytes, snapshotFile)))
+      chunk.map((item) =>
+        snapLimit(async () => {
+          const res = await snapshotSingleIncomingItem(item, maxFileSizeBytes, snapshotFile);
+          liveDone += 1;
+          if (!isCancelled()) {
+            onProgress?.(liveDone, targets.length);
+          }
+          return res;
+        })
+      )
     );
     if (isCancelled()) break;
 

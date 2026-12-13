@@ -99,6 +99,11 @@ export function useUploadQueue(params: {
           maxFileSizeBytes: config.maxFileSizeBytes,
           snapshotFile: config.snapshotFile,
           isCancelled: () => clearEpochRef.current !== epochAtStart,
+          onProgress: (done, total) => {
+            if (clearEpochRef.current === epochAtStart) {
+              setPrepProgress({ done, total });
+            }
+          },
           onChunkReady: (patches, done, total) => {
             if (clearEpochRef.current !== epochAtStart) return;
             setPrepProgress({ done, total });

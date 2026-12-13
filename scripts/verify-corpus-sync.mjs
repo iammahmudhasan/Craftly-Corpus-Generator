@@ -7531,6 +7531,7 @@ async function runTests() {
     assert.equal(provHydrateMs < 100, true, `Provisional 1,000-file UI hydration should be instant (<100ms), took ${provHydrateMs}ms`);
 
     let chunkCallbacks = 0;
+    let progressUpdates = 0;
     const mergedPatches = new Map();
     const streamReady = await dupServiceMod.streamPrepareQueueItems({
       provisionalItems: provisional1000.slice(0, 52),
@@ -7538,6 +7539,11 @@ async function runTests() {
       maxFileSizeBytes: 5 * 1024 * 1024,
       snapshotFile: snapServiceMod.snapshotZipFileToMemory,
       isCancelled: () => false,
+      onProgress: (done, total) => {
+        progressUpdates += 1;
+        assert.equal(total, 50);
+        assert.equal(done >= 1 && done <= 50, true);
+      },
       onChunkReady: (patches, done, total) => {
         chunkCallbacks += 1;
         assert.equal(total, 50);
@@ -7545,9 +7551,48 @@ async function runTests() {
         for (const [id, patch] of patches.entries()) mergedPatches.set(id, patch);
       },
     });
+    assert.equal(progressUpdates, 50, 'Expected per-item progress updates so Preparing counter never freezes at 0');
     assert.equal(chunkCallbacks, 2);
     assert.equal(mergedPatches.size, 50);
     assert.equal(streamReady.length, 1, 'Expected 49 duplicate copies across 25-item chunks to be deduplicated immediately');
+
+    // Regression test: buildDeflatedZipBytes on 256KB incompressible bytes (must not deadlock on Web Streams backpressure)
+    const zipBundleModPath = path.join(tempRoot, 'zipBundleMod.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/lib/zipBundle.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: zipBundleModPath,
+    });
+    const zipBundleMod = await import(pathToFileURL(zipBundleModPath).href);
+    const { randomBytes } = await import('node:crypto');
+    const incompressible256k = new Uint8Array(randomBytes(256 * 1024));
+    const tDeflateStart = performance.now();
+    const deflatedZip = await Promise.race([
+      zipBundleMod.buildDeflatedZipBytes([
+        { name: 'manifest.json', bytes: new TextEncoder().encode('{"ok":true}') },
+        { name: 'exhibits/bin_256k.bin', bytes: incompressible256k },
+      ]),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('buildDeflatedZipBytes deadlocked on 256KB payload')), 3000)),
+    ]);
+    const deflateNoDeadlockMs = performance.now() - tDeflateStart;
+    assert.ok(deflatedZip.byteLength >= 256 * 1024);
+
+    // Regression test: sanitizeAttributionText linear-time ReDoS safety
+    const r12AttrBundle = path.join(tempRoot, 'r12AttrBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.attribution.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: r12AttrBundle,
+    });
+    const r12AttrMod = await import(pathToFileURL(r12AttrBundle).href);
+    const tRegexStart = performance.now();
+    r12AttrMod.sanitizeAttributionText(`written by claude${'-a'.repeat(30)}- team`);
+    const attrRegexMs = performance.now() - tRegexStart;
+    assert.equal(attrRegexMs < 50, true, `sanitizeAttributionText took too long (${attrRegexMs}ms)`);
 
     const dedupeChecked = zoneModelMod.applyServerDuplicateResults(
       streamReady.concat([{ id: 'dup-id', file: singleR12File, status: 'queued' }]),
@@ -7616,6 +7661,8 @@ async function runTests() {
           bulk_1000_selection_hydration_ms: Number(provHydrateMs.toFixed(3)),
           bulk_1pass_snapshot_ms: Number(singleSnapMs.toFixed(3)),
           bulk_1000_selection_streaming_verified: true,
+          deflate_stream_no_deadlock_ms: Number(deflateNoDeadlockMs.toFixed(3)),
+          attribution_regex_ms: Number(attrRegexMs.toFixed(3)),
           latest_serial: latestAfter.corpus_seq,
         },
         null,

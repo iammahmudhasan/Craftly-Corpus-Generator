@@ -119,10 +119,20 @@ async function tryDeflateRawBytes(data: Uint8Array): Promise<Uint8Array | null> 
     const cs = new CompressionStream('deflate-raw');
     const copy = new Uint8Array(data.byteLength);
     copy.set(data);
+    // Start draining cs.readable BEFORE writing to cs.writable so large/incompressible
+    // entries never deadlock on Web Streams internal backpressure buffers.
+    const readPromise = new Response(cs.readable).arrayBuffer();
     const writer = cs.writable.getWriter();
-    await writer.write(copy);
-    await writer.close();
-    const outBuf = await new Response(cs.readable).arrayBuffer();
+    const writePromise = (async () => {
+      try {
+        await writer.write(copy);
+        await writer.close();
+      } catch (err) {
+        await writer.abort(err).catch(() => {});
+        throw err;
+      }
+    })();
+    const [, outBuf] = await Promise.all([writePromise, readPromise]);
     const compressed = new Uint8Array(outBuf);
     return compressed.byteLength < data.byteLength ? compressed : null;
   } catch {
@@ -138,14 +148,18 @@ export async function buildDeflatedZipBytes(entries: ZipBundleEntry[]): Promise<
     throw new Error('Cannot bundle more than 65,535 entries in a standard ZIP archive.');
   }
   const encoder = new TextEncoder();
+  const prepared = await Promise.all(
+    entries.map(async (entry) => ({
+      nameBytes: encoder.encode(entry.name),
+      raw: entry.bytes,
+      deflated: await tryDeflateRawBytes(entry.bytes),
+    }))
+  );
   const localParts: Uint8Array[] = [];
   const cdParts: Uint8Array[] = [];
   let offset = 0;
 
-  for (const entry of entries) {
-    const nameBytes = encoder.encode(entry.name);
-    const raw = entry.bytes;
-    const deflated = await tryDeflateRawBytes(raw);
+  for (const { nameBytes, raw, deflated } of prepared) {
     const method = deflated ? 8 : 0;
     const payload = deflated ?? raw;
     const checksum = crc32(raw);

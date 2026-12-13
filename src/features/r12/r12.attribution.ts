@@ -11,21 +11,21 @@ const URL_SPAN_RE = /https?:\/\/[^\s"'<>()]+/gi;
 
 const AI_MODEL_TOKENS =
   '(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\\s-]+)?' +
-  '(?:gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.-]+))?' +
-  '|gmni(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.-]+))?' +
-  '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\w.-]+))*' +
-  '|opus(?:[\\s-]+[\\w.-]+)?' +
-  '|sonnet(?:[\\s-]+[\\w.-]+)?' +
-  '|haiku(?:[\\s-]+[\\w.-]+)?' +
-  '|chat\\s*gpt(?:[\\s-]*[\\w.-]+)?' +
+  '(?:gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.]+))?' +
+  '|gmni(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.]+))?' +
+  '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\w.]+)){0,4}' +
+  '|opus(?:[\\s-]+[\\w.]+)?' +
+  '|sonnet(?:[\\s-]+[\\w.]+)?' +
+  '|haiku(?:[\\s-]+[\\w.]+)?' +
+  '|chat\\s*gpt(?:[\\s-]*[\\w.]+)?' +
   '|gpt-[\\w.-]+' +
   '|openai' +
   '|anthropic' +
   '|astra(?:[\\s-]+(?:ai|model|[\\d.]+))?' +
-  '|grok(?:[\\s-]*\\d[\\w.-]*)?' +
+  '|grok(?:[\\s-]*\\d[\\w.]*)?' +
   '|llama[-\\s]*[\\d.]*' +
-  '|deepseek(?:[-\\s]*[vr]\\d+[\\w.-]*)?' +
-  '|qwen[-\\s]*[\\d.]+[\\w.-]*' +
+  '|deepseek(?:[-\\s]*[vr]\\d+[\\w.]*)?' +
+  '|qwen[-\\s]*[\\d.]+[\\w.]*' +
   '|perplexity(?:\\s+ai)?' +
   '|(?:an?\\s+)?ai(?:\\s+(?:assistant|model|language\\s+model))?)';
 
@@ -49,7 +49,7 @@ const AI_STANDALONE_MENTION_RE = new RegExp(
   `\\b(?:google\\s+(?:gemini|gmni)(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
     `|(?:gemini|gmni)(?:[\\s-]+(?:2\\.5(?:[\\s-]+(?:pro|flash))?|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
     `|anthropic(?:\\s+claude(?:[\\s-]+(?:opus|sonnet|haiku|[\\d.]+))*)?` +
-    `|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\d.]+))*` +
+    `|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\d.]+)){0,4}` +
     `|opus(?:[\\s-]+\\d[\\d.]*|\\b)` +
     `|sonnet(?:[\\s-]+\\d[\\d.]*|\\b)` +
     `|haiku(?:[\\s-]+\\d[\\d.]*|\\b)` +
@@ -66,7 +66,7 @@ const AI_STANDALONE_MENTION_RE = new RegExp(
 );
 
 const STANDALONE_AI_AUTHOR_RE =
-  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
+  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+[\w.]+)*|claude(?:[-\s]+[\w.]+)*|opus(?:[-\s]+[\w.]+)*|sonnet(?:[-\s]+[\w.]+)*|haiku(?:[-\s]+[\w.]+)*|chat\s*gpt(?:[-\s]*[\w.]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
 
 function replaceOutsideUrls(
   text: string,
