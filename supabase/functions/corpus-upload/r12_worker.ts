@@ -634,6 +634,10 @@ export async function screenR12Archive(
         'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
       );
     }
+    const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
+    if (!targetMixTag) {
+      throw new IntakeError('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
+    }
   }
   const caseCount = manifest.case_count;
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
@@ -926,6 +930,10 @@ export async function screenR12Archive(
     const exhibitUrls = new Map<string, string>();
     const exhibitHashes: string[] = [];
     let hasLongDocExhibit = false;
+    const userTurnCount = Math.max(
+      1,
+      c.messages.filter((m) => (m as Record<string, unknown>)?.role === 'user').length
+    );
 
     for (const exRaw of c.exhibits) {
       if (!exRaw || typeof exRaw !== 'object') throw new IntakeError(`Case ${cid}: invalid exhibit`);
@@ -939,8 +947,13 @@ export async function screenR12Archive(
       if (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath)) {
         throw new IntakeError(`Case ${cid}: exhibit missing at ${exPath}`);
       }
-      if (typeof ex.first_visible_turn !== 'number' || !Number.isInteger(ex.first_visible_turn) || ex.first_visible_turn < 1) {
-        throw new IntakeError(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn >= 1`);
+      if (
+        typeof ex.first_visible_turn !== 'number' ||
+        !Number.isInteger(ex.first_visible_turn) ||
+        ex.first_visible_turn < 1 ||
+        ex.first_visible_turn > userTurnCount
+      ) {
+        throw new IntakeError(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn in 1..${userTurnCount}`);
       }
       const srcUrl = typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : null;
       if (srcUrl && (typeof ex.licence !== 'string' || !ex.licence.trim())) {

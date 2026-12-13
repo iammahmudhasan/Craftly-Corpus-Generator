@@ -546,6 +546,19 @@ def validate_case_receipts_doc_read_and_numbers(
     return {"assistant_chars": assistant_chars, "tool_chars": tool_chars}
 
 
+def _final_assistant_length(case: dict) -> int:
+    msgs = case.get("messages") if isinstance(case.get("messages"), list) else []
+    for m in reversed(msgs):
+        if isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("content"), str):
+            return len(m["content"].strip())
+    return 0
+
+
+def _count_user_turns(case: dict) -> int:
+    msgs = case.get("messages") if isinstance(case.get("messages"), list) else []
+    return sum(1 for m in msgs if isinstance(m, dict) and m.get("role") == "user")
+
+
 def validate_batch_course_mix(
     cases: list[dict],
     case_meta: list[dict],
@@ -555,14 +568,51 @@ def validate_batch_course_mix(
     n = len(cases)
     splits = {m["split"] for m in case_meta}
     fam_splits: dict[str, set[str]] = {}
-    for m in case_meta:
+    fam_by_cid: dict[str, str] = {}
+    for c, m in zip(cases, case_meta):
         fam_splits.setdefault(m["family_id"], set()).add(m["split"])
+        cid = str(c.get("case_id") or "")
+        if cid and m.get("family_id"):
+            fam_by_cid[cid] = m["family_id"]
     mixed_fams = [f for f, s in fam_splits.items() if len(s) > 1]
     if mixed_fams:
         raise ValueError(f"Train/evaluation leakage: family_id '{mixed_fams[0]}' appears in both splits")
 
+    for i, (c, m) in enumerate(zip(cases, case_meta)):
+        cid = str(c.get("case_id") or f"#{i + 1}")
+        v_of = str(c.get("variant_of") or "").strip()
+        if v_of and v_of in fam_by_cid and fam_by_cid[v_of] != m["family_id"]:
+            raise ValueError(
+                f"Case {cid}: variant_of '{v_of}' belongs to family '{fam_by_cid[v_of]}' != '{m['family_id']}'"
+            )
+
+    def _check_universal_quality() -> None:
+        if n < 10:
+            return
+        seen_primary: dict[tuple[str, str], str] = {}
+        for c in cases:
+            if str(c.get("variant_of") or "").strip():
+                continue
+            ans_norm = " ".join(str(c.get("answer") or "").strip().lower().split())
+            if not ans_norm:
+                continue
+            dup_key = (str(c.get("task") or ""), ans_norm)
+            cid = str(c.get("case_id") or "")
+            if dup_key in seen_primary:
+                raise ValueError(
+                    f"Duplicate (task, answer) in batch: '{cid}' repeats '{seen_primary[dup_key]}' ({dup_key[0]}) without variant_of"
+                )
+            seen_primary[dup_key] = cid
+        lens = sorted(_final_assistant_length(c) for c in cases)
+        median_len = lens[len(lens) // 2] if lens else 0
+        if median_len < 75:
+            raise ValueError(
+                f"Final assistant replies too short (median {median_len} chars, require >=75 chars with full reasoning)"
+            )
+
     distinct_skills = {m["skill"] for m in case_meta if m.get("skill")}
     if splits == {"evaluation"} and len(distinct_skills) <= 2:
+        _check_universal_quality()
         return  # Single-skill evaluation panel skips training mix ratios
 
     if n < 10:
@@ -604,6 +654,27 @@ def validate_batch_course_mix(
         raise ValueError(
             f"Assistant turn ratio too thin ({a_chars / (a_chars + t_chars):.0%}); keep doc.read concise and expand assistant reasoning (>=28%)"
         )
+
+    _check_universal_quality()
+
+    if n >= 14:
+        distinct_fams = {m["family_id"] for m in case_meta if m.get("family_id")}
+        if len(distinct_fams) >= n:
+            raise ValueError(
+                f"Family grouping required: {len(distinct_fams)}/{n} distinct family_ids (group related scenarios & variants under shared family_id)"
+            )
+        mt_count = sum(1 for c in cases if _count_user_turns(c) >= 2)
+        min_mt = max(1, (n * 25 + 99) // 100)
+        if mt_count < min_mt:
+            raise ValueError(f"Multi-turn deficit: {mt_count}/{n} cases have >=2 user turns (require >=25%, min {min_mt})")
+        clarify_count = sum(1 for c in cases if str(c.get("approach") or "") == "clarify_first")
+        min_clarify = max(1, int(n * 0.03 + 0.5))
+        if clarify_count < min_clarify:
+            raise ValueError(f"Clarifying-question deficit: {clarify_count}/{n} cases use approach 'clarify_first' (require >=3%, min {min_clarify})")
+        abstain_count = sum(1 for c in cases if c.get("task") == "abstain" or str(c.get("approach") or "") == "abstain")
+        min_abstain = max(1, int(n * 0.03 + 0.5))
+        if abstain_count < min_abstain:
+            raise ValueError(f"Justified-decline deficit: {abstain_count}/{n} abstain cases (require >=3%, min {min_abstain})")
 
 
 def populate_offsets_and_grounding(case: dict, exhibit_texts: dict[str, str]) -> dict:

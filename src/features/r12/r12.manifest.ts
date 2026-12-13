@@ -125,6 +125,10 @@ export async function validateR12ManifestAndLayout(
         'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
       );
     }
+    const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
+    if (!targetMixTag) {
+      return errOut('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
+    }
   }
 
   const caseCount = manifest.case_count;

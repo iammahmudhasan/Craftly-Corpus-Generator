@@ -6399,7 +6399,7 @@ async function runTests() {
             { exhibit_id: 'ex-1', kind: 'document', path: exPath, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
             { exhibit_id: 'ex-2', kind: 'document', path: ex2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
           ],
-          answer: isDisc2 ? '12' : isExpl ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
+          answer: isDisc2 ? '12' : isExpl ? 'মোট ১২টি প্যাকেট [ex-1]' : i === 8 ? '১২টি প্যাকেট ও শূন্য বকেয়া' : '১২টি প্যাকেট',
           check: isExpl || isDisc2 ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
           passages: [
             {
@@ -6459,6 +6459,7 @@ async function runTests() {
         tools_used: [{ name: 'gemini', purpose: 'editing' }],
         licence: 'craftly-team',
         rights_status: overrides.rightsStatus ?? 'cleared_original_work',
+        ...(overrides.omitTargetMixTag ? {} : { target_mix_tag: 'balanced_frontier' }),
         case_count: cases.length,
         sha256: shaMap,
       };
@@ -7024,20 +7025,42 @@ async function runTests() {
       const exhibitTxt = Buffer.from(entriesMap.get('exhibits/rub-1/w1.txt')).toString('utf8');
       assert.deepEqual(manifestParsed.authors, ["Developed by Craftly's Development Team"]);
       assert.deepEqual(manifestParsed.tools_used, [
-        { name: "Developed by Craftly's Development Team", purpose: 'drafting' },
-        { name: "Developed by Craftly's Development Team", purpose: 'editing' },
+        { name: 'gemini-2.5-pro', purpose: 'drafting' },
+        { name: 'claude-sonnet', purpose: 'editing' },
       ]);
       assert.deepEqual(firstCaseParsed.tools_used, [
-        { name: "Developed by Craftly's Development Team", purpose: 'drafting' },
+        { name: 'GMNI 2.5 Pro', purpose: 'drafting' },
         { name: 'human', purpose: 'reviewed' },
       ]);
-      assert.equal(JSON.stringify(manifestParsed).toLowerCase().includes('gemini'), false);
-      assert.equal(JSON.stringify(manifestParsed).toLowerCase().includes('gmni'), false);
-      assert.equal(JSON.stringify(manifestParsed).toLowerCase().includes('claude'), false);
+      assert.equal(JSON.stringify(manifestParsed.authors).toLowerCase().includes('gemini'), false);
+      assert.equal(JSON.stringify(firstCaseParsed.messages).toLowerCase().includes('gmni'), false);
+      assert.equal(JSON.stringify(firstCaseParsed.messages).toLowerCase().includes('gemini'), false);
       assert.equal(exhibitTxt.includes('ChatGPT'), false);
       assert.equal(exhibitTxt.includes('জেমিনি'), false);
       assert.equal(exhibitTxt.includes("Craftly's Development Team"), true);
     }
+
+    // Verify Dec-14 gates (target_mix_tag, duplicate (task, answer), variant_of family consistency)
+    const noMixZip = buildR12Fixture({ omitTargetMixTag: true });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(noMixZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(noMixZip, 5_242_880, { requireCourseCorrection: true }));
+
+    const dupCasesZip = await (async () => {
+      const dBytes = buildR12Fixture();
+      const dMap = await attrZipInspectMod.extractNormalizedZipEntries(dBytes, 10 * 1024 * 1024);
+      const parsedCases = Buffer.from(dMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      parsedCases[7].answer = parsedCases[6].answer;
+      const modFiles = new Map();
+      for (const [k, v] of dMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      modFiles.set('cases.jsonl', Buffer.from(parsedCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(dMap.get('manifest.json')).toString('utf8'));
+      mObj.sha256['cases.jsonl'] = sha256BufferHex(modFiles.get('cases.jsonl'));
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    })();
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(dupCasesZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(dupCasesZip, 5_242_880, { requireCourseCorrection: true }));
 
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {

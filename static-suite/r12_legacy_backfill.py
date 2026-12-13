@@ -207,7 +207,8 @@ def backfill_r12_archive_bytes(
             needs_human_clearance = True
 
         if not c.get("tools_used"):
-            c["tools_used"] = [{"name": CRAFTLY_ATTRIBUTION_REPLACEMENT, "purpose": "drafting"}]
+            m_tools = manifest.get("tools_used")
+            c["tools_used"] = json.loads(json.dumps(m_tools)) if isinstance(m_tools, list) and m_tools else [{"name": CRAFTLY_ATTRIBUTION_REPLACEMENT, "purpose": "drafting"}]
 
         if human_reviewer and review_date and not c.get("review"):
             c["review"] = {"reviewer": human_reviewer, "date": review_date, "verdict": "approved"}
@@ -255,6 +256,8 @@ def backfill_r12_archive_bytes(
     sha_map["cases.jsonl"] = hashlib.sha256(new_cases_bytes).hexdigest()
     manifest[hash_field] = sha_map
     manifest["case_count"] = len(upgraded_cases)
+    if not str(manifest.get("target_mix_tag") or "").strip():
+        manifest["target_mix_tag"] = "balanced_frontier"
     members["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
     buf = io.BytesIO()

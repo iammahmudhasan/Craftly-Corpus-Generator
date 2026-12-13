@@ -104,15 +104,19 @@ export function sanitizeAttributionText(
   return { text: cleaned.normalize('NFC'), changed: true };
 }
 
+function normalizeToolLabel(rawName: string): string {
+  return rawName
+    .replace(/^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+/i, '')
+    .trim();
+}
+
 function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed: boolean } {
   let anyChanged = false;
   const nextTools: unknown[] = [];
   const seenTools = new Set<string>();
   for (const entry of rawTools) {
     if (typeof entry === 'string') {
-      const nextName = STANDALONE_AI_AUTHOR_RE.test(entry)
-        ? CRAFTLY_ATTRIBUTION_REPLACEMENT
-        : sanitizeAttributionText(entry, CRAFTLY_ATTRIBUTION_REPLACEMENT).text;
+      const nextName = normalizeToolLabel(entry) || entry;
       if (nextName !== entry) anyChanged = true;
       if (!seenTools.has(nextName)) {
         seenTools.add(nextName);
@@ -125,18 +129,9 @@ function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const obj = { ...(entry as Record<string, unknown>) };
       if (typeof obj.name === 'string') {
-        const nextName = STANDALONE_AI_AUTHOR_RE.test(obj.name)
-          ? CRAFTLY_ATTRIBUTION_REPLACEMENT
-          : sanitizeAttributionText(obj.name, CRAFTLY_ATTRIBUTION_REPLACEMENT).text;
+        const nextName = normalizeToolLabel(obj.name) || obj.name;
         if (nextName !== obj.name) {
           obj.name = nextName;
-          anyChanged = true;
-        }
-      }
-      if (typeof obj.purpose === 'string') {
-        const pRes = sanitizeAttributionText(obj.purpose);
-        if (pRes.changed) {
-          obj.purpose = pRes.text;
           anyChanged = true;
         }
       }

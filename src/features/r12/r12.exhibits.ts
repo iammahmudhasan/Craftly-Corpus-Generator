@@ -45,6 +45,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
   const exhibitUrls = new Map<string, string>();
   const exhibitHashes: string[] = [];
   let hasLongDocExhibit = false;
+  const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+  const userTurnCount = Math.max(1, msgs.filter((m) => m?.role === 'user').length);
 
   for (const exRaw of c.exhibits) {
     if (!exRaw || typeof exRaw !== 'object') {
@@ -69,9 +71,10 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     if (
       typeof ex.first_visible_turn !== 'number' ||
       !Number.isInteger(ex.first_visible_turn) ||
-      ex.first_visible_turn < 1
+      ex.first_visible_turn < 1 ||
+      ex.first_visible_turn > userTurnCount
     ) {
-      return fail(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn >= 1`);
+      return fail(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn in 1..${userTurnCount}`);
     }
     const srcUrl = typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : null;
     if (srcUrl && (typeof ex.licence !== 'string' || !ex.licence.trim())) {

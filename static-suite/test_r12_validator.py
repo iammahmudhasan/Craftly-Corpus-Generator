@@ -289,7 +289,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
                 {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ ও বকেয়া অবস্থা কী?"},
                 {"role": "assistant", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"},
             ]
-            ans = "৫০০ একক"
+            ans = "৫০০ একক ও বকেয়া শূন্য"
             chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
 
         case_lang = "en" if idx == 10 else "bn"
@@ -354,6 +354,7 @@ def _make_r12_zip_bytes(
     corrupt_hash_path: str | None = None,
     wrap_folder: str | None = None,
     rights_status: str = "cleared_original_work",
+    target_mix_tag: str | None = "balanced_frontier",
 ) -> bytes:
     base_cases, base_ex, base_prog = _make_base_10_cases()
     use_cases = cases if cases is not None else base_cases
@@ -381,6 +382,7 @@ def _make_r12_zip_bytes(
         "tools_used": [{"name": "gemini", "purpose": "editing"}],
         "licence": "craftly-team",
         "rights_status": rights_status,
+        **({"target_mix_tag": target_mix_tag} if target_mix_tag is not None else {}),
         "case_count": len(use_cases),
         "sha256": sha_map,
     }
@@ -1188,6 +1190,29 @@ class R12ValidatorTests(unittest.TestCase):
         tbl_fail["citations"] = [{"claim": "rate", "exhibit_id": "e1", "quote": "rate 250 units"}]
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](tbl_fail, {"e1": "Official rate 250 units approved."})
+
+        # Verify Dec-14 quality gates: missing target_mix_tag, first_visible_turn out of range, duplicate (task, answer), short median answer
+        res_no_mix = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="nomix", target_mix_tag=None))
+        self.assertFalse(res_no_mix["ok"])
+        self.assertTrue(any("target_mix_tag" in d for d in res_no_mix["defects"]))
+
+        cases_dup, ex_dup, prog_dup = _make_base_10_cases()
+        cases_dup[7]["answer"] = cases_dup[6]["answer"]
+        res_dup = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="dup1", cases=cases_dup, exhibits=ex_dup, programs=prog_dup))
+        self.assertFalse(res_dup["ok"])
+        self.assertTrue(any("Duplicate (task, answer)" in d for d in res_dup["defects"]))
+
+        cases_fvt, ex_fvt, prog_fvt = _make_base_10_cases()
+        cases_fvt[6]["exhibits"][0]["first_visible_turn"] = 3
+        res_fvt = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="fvt1", cases=cases_fvt, exhibits=ex_fvt, programs=prog_fvt))
+        self.assertFalse(res_fvt["ok"])
+        self.assertTrue(any("first_visible_turn" in d for d in res_fvt["defects"]))
+
+        cases_var, ex_var, prog_var = _make_base_10_cases()
+        cases_var[7]["variant_of"] = cases_var[6]["case_id"]
+        res_var = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="var1", cases=cases_var, exhibits=ex_var, programs=prog_var))
+        self.assertFalse(res_var["ok"])
+        self.assertTrue(any("variant_of" in d for d in res_var["defects"]))
 
 
 

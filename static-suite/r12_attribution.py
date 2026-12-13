@@ -117,17 +117,22 @@ def sanitize_attribution_text(
     return unicodedata.normalize("NFC", out), True
 
 
+def _normalize_tool_label(raw_name: str) -> str:
+    return re.sub(
+        r"^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+",
+        "",
+        raw_name,
+        flags=re.IGNORECASE,
+    ).strip()
+
+
 def _sanitize_tools_used_list(raw_tools: list[object]) -> tuple[list[object], bool]:
     changed = False
     new_tools: list[object] = []
     seen_tools: set[str] = set()
     for entry in raw_tools:
         if isinstance(entry, str):
-            next_name = (
-                CRAFTLY_ATTRIBUTION_REPLACEMENT
-                if _STANDALONE_AI_AUTHOR_RE.match(entry)
-                else sanitize_attribution_text(entry, CRAFTLY_ATTRIBUTION_REPLACEMENT)[0]
-            )
+            next_name = _normalize_tool_label(entry) or entry
             if next_name != entry:
                 changed = True
             if next_name not in seen_tools:
@@ -139,18 +144,9 @@ def _sanitize_tools_used_list(raw_tools: list[object]) -> tuple[list[object], bo
         if isinstance(entry, dict):
             obj = dict(entry)
             if isinstance(obj.get("name"), str):
-                next_name = (
-                    CRAFTLY_ATTRIBUTION_REPLACEMENT
-                    if _STANDALONE_AI_AUTHOR_RE.match(obj["name"])
-                    else sanitize_attribution_text(obj["name"], CRAFTLY_ATTRIBUTION_REPLACEMENT)[0]
-                )
+                next_name = _normalize_tool_label(obj["name"]) or obj["name"]
                 if next_name != obj["name"]:
                     obj["name"] = next_name
-                    changed = True
-            if isinstance(obj.get("purpose"), str):
-                np, ch = sanitize_attribution_text(obj["purpose"])
-                if ch:
-                    obj["purpose"] = np
                     changed = True
             sig = json.dumps(obj, sort_keys=True, ensure_ascii=False)
             if sig not in seen_tools:

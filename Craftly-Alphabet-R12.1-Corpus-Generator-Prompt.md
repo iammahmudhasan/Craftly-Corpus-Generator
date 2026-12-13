@@ -292,7 +292,7 @@ def choose_r12_focus():
         from r12_entropy import plan_dynamic_r12_batch
         dyn = plan_dynamic_r12_batch(int(tag, 16))
     except ImportError:
-        base_w = {"conversation.multiturn": 0.15, "tools.chain": 0.14, "reasoning.math": 0.16, "discovery.search": 0.17, "research.web": 0.08, "documents.read": 0.08, "documents.create": 0.08, "output.structured": 0.04, "safety.injection": 0.03, "abstain": 0.03, "code.write": 0.02, "code.debug": 0.02}
+        base_w = {"conversation.multiturn": 0.24, "tools.chain": 0.13, "reasoning.math": 0.16, "discovery.search": 0.16, "research.web": 0.06, "documents.read": 0.06, "documents.create": 0.07, "output.structured": 0.03, "safety.injection": 0.03, "abstain": 0.04, "code.write": 0.01, "code.debug": 0.01}
         arch_m = {"balanced_frontier": {}, "python_math_data_analysis": {"reasoning.math": 2.1, "discovery.search": 1.6, "tools.chain": 1.4}, "research_math_explanation_combo": {"research.web": 1.8, "reasoning.math": 1.8, "documents.create": 1.7, "documents.read": 1.5}, "long_doc_research_heavy": {"documents.read": 2.0, "documents.create": 1.7, "research.web": 1.7, "abstain": 1.4}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.0, "safety.injection": 1.5, "tools.chain": 1.3, "documents.create": 1.4}, "discovery_combinatorics_heavy": {"discovery.search": 2.2, "reasoning.math": 2.0, "output.structured": 1.5}, "medical_clinical_research": {"research.web": 1.8, "documents.read": 1.7, "abstain": 1.7, "tools.chain": 1.4, "reasoning.math": 1.5}, "psychology_behavior_multiturn": {"conversation.multiturn": 2.0, "safety.injection": 1.6, "abstain": 1.5, "documents.create": 1.5}, "presentations_and_explanations": {"documents.create": 2.3, "documents.read": 1.6, "reasoning.math": 1.5, "conversation.multiturn": 1.4}}
         open_pool = [
             {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
@@ -331,18 +331,25 @@ def choose_r12_focus():
         for xi in c_idxs[max_cod:]:
             sampled[xi] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
         def _top_up(target_t, need_n):
+            prot = {"reasoning.math", "discovery.search", "conversation.multiturn", "abstain"}
             while sampled.count(target_t) < need_n:
                 cnts = collections.Counter(sampled)
-                cands = [i for i, t in enumerate(sampled) if t not in ("reasoning.math", "discovery.search") and not (t == "documents.create" and cnts["documents.create"] <= 2)]
+                cands = [i for i, t in enumerate(sampled) if t != target_t and t not in prot and not (t == "documents.create" and cnts["documents.create"] <= 2)]
+                if not cands:
+                    cands = [i for i, t in enumerate(sampled) if t != target_t and t not in ("reasoning.math", "discovery.search") and not (t == "documents.create" and cnts["documents.create"] <= 2)]
                 if not cands: break
                 cands.sort(key=lambda idx: cnts[sampled[idx]], reverse=True)
                 sampled[cands[0]] = target_t
         min_md = _math.ceil(case_count * 0.15) if case_count >= 10 else 1
+        min_mt = _math.ceil(case_count * 0.25) if case_count >= 14 else 1
+        min_ab = max(1, int(case_count * 0.03 + 0.5)) if case_count >= 14 else 1
         _top_up("documents.create", 2 if case_count >= 6 else 1)
         _top_up("reasoning.math", min_md)
         _top_up("discovery.search", min_md)
+        _top_up("conversation.multiturn", min_mt)
+        _top_up("abstain", min_ab)
         bn_p, mix_p = rng.uniform(0.40, 0.54), rng.uniform(0.08, 0.14)
-        plan, dc = [], 0
+        plan, dc, seen_cl, min_cl = [], 0, 0, max(1, int(case_count * 0.03 + 0.5))
         for idx, t in enumerate(sampled, start=1):
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
@@ -357,9 +364,13 @@ def choose_r12_focus():
             elif t == "output.structured": sk, ap = ("structured_output", "fetch_and_cite")
             elif t == "abstain": sk, ap = ("abstain", "abstain")
             elif t == "safety.injection": sk, ap = ("safety_injection", "fetch_and_cite")
-            elif t == "conversation.multiturn": sk, ap = ("multiturn", "clarify_first")
+            elif t == "conversation.multiturn":
+                sk = "multiturn"
+                ap = "clarify_first" if seen_cl < min_cl else rng.choices(["clarify_first", "explain_stepwise"], [0.75, 0.25])[0]
+                if ap == "clarify_first": seen_cl += 1
             else: sk, ap = ("research", "fetch_and_cite")
-            plan.append({"slot": idx, "task": t, "skill": sk, "approach": ap, "split": "train", "family_id": f"fam-{tag[:6]}-{idx:02d}", "template_id": f"tpl-{sk}-v2-{(idx % 5) + 1}", "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
+            fam_g = ((idx - 1) // 3) + 1
+            plan.append({"slot": idx, "task": t, "skill": sk, "approach": ap, "min_user_turns": 2 if (t == "conversation.multiturn" or ap == "clarify_first") else 1, "split": "train", "family_id": f"fam-{tag[:6]}-g{fam_g:02d}", "template_id": f"tpl-{sk}-v2-{(idx % 5) + 1}", "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
         dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "split": "train", "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
@@ -430,11 +441,12 @@ corpus.zip
   "created": "2026-12-11",
   "authors": ["author-pseudonym"],
   "tools_used": [
-    {"name": "Developed by Craftly's Development Team", "purpose": "drafting"},
+    {"name": "gemini-2.5-pro", "purpose": "drafting"},
     {"name": "craftly-human-reviewer", "purpose": "final_verification"}
   ],
   "licence": "craftly-team",
   "rights_status": "cleared_original_work",
+  "target_mix_tag": "balanced_frontier",
   "case_count": 10,
   "sha256": {
     "cases.jsonl": "<64-char-hex>",
@@ -455,7 +467,7 @@ corpus.zip
   }
 ```
 
-- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record **`"Developed by Craftly's Development Team"`** (and Craftly reviewer entries) in `manifest.json -> tools_used` — **never** list AI model/vendor names like Gemini, GMNI, Claude, ChatGPT, GPT, Opus, or Astra anywhere in `manifest.json`. Every answer must be human-checked before upload.
+- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`), with **`"authors"`** containing only pseudonyms or team IDs (zero AI names). Inside **`manifest.json -> tools_used` & per-case `tools_used`**, declare the **real tools/models used** for licence/terms provenance (e.g. `{"name": "gemini-2.5-pro", "purpose": "drafting"}`, `{"name": "claude-sonnet", "purpose": "editing"}`, `{"name": "human", "purpose": "reviewed"}`), while keeping all prose, `messages[]`, `exhibits/`, `programs/`, and `authors[]` free of AI names. Every answer must be human-checked before upload.
 
 ---
 
@@ -474,11 +486,11 @@ Each line is one JSON object with these required fields:
 - `check`: verification object (`exact`, `number`, `json_schema`, `program_tests`, `citations`)
 - `rights_status`: **REQUIRED non-empty clearance string** (e.g., `"cleared_original_work"` or `"cleared_original_and_open_seed"` — never empty or `"pending review"`).
 - `split`: `"train"` (or `"evaluation"` ONLY for separate 300-case-per-skill held-out test panels).
-- `family_id`, `template_id`: **REQUIRED IDs** linking variations of the same problem family cleanly (`family_id` must stay exclusively in `"train"` OR `"evaluation"`, never mixed across both!).
-- `skill`: **REQUIRED**: `"report"` | `"presentation"` | `"explanation"` | `"research"` | `"math_python"` | `"discovery"` | `"tools_chain"` | `"multiturn"` | `"structured_output"` | `"abstain"` | `"safety_injection"` | `"coding_assist"`. Every training batch MUST include **≥ 1 `"presentation"`** (ordered, non-clipped slides) and **≥ 1 `"explanation"`** (step-by-step teaching) case!
+- `family_id`, `template_id`: **REQUIRED IDs** grouping `2–4` related scenarios, shared-exhibit clusters, or `variant_of` paraphrases under a shared `family_id` (`family_id` must stay exclusively in `"train"` OR `"evaluation"`, never mixed across both; `variant_of` children MUST inherit their parent's `family_id`, never give every case a unique singleton `family_id`!).
+- `skill`: **REQUIRED**: `"report"` | `"presentation"` | `"explanation"` | `"research"` | `"math_python"` | `"discovery"` | `"tools_chain"` | `"multiturn"` | `"structured_output"` | `"abstain"` | `"safety_injection"` | `"coding_assist"`. Every training batch MUST include **≥ 1 `"presentation"`** (ordered, non-clipped slides), **≥ 1 `"explanation"`** (step-by-step teaching), **≥ 25% `>= 2`-user-turn cases**, **≥ 3% `approach: "clarify_first"`** (ambiguous question clarified before answering), and **≥ 3% justified `abstain`**!
 - `approach` + `approach_why`: **REQUIRED** adaptive strategy tag (`"direct_answer"` | `"fetch_and_cite"` | `"python.compute"` | `"clarify_first"` | `"abstain"` | `"create_report"` | `"create_presentation"` | `"explain_stepwise"`) + 1 concise sentence explaining why this approach beats alternatives.
 - `review`: **REQUIRED** human review record `{"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}`.
-- `tools_used`: **REQUIRED** per-case list (`[{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]` — zero AI model names!).
+- `tools_used`: **REQUIRED** per-case list declaring real tools used (e.g., `[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]`). Also include per-case `authors` (`["craftly-corpus-team"]`).
 - `passages`, `facts`, `claims`, `conflicts`, `hypotheses`, `obligations` (**Evidence Grounding Layer**):
   - `passages`: `[{"passage_id", "exhibit_id", "char_start", "char_end", "quote"}]` (**exact UTF-8 char offsets** matching `ex_txt[char_start:char_end] == quote`!).
   - `facts`: `[{"fact_id", "passage_id", "statement", "status": "in_force|superseded|disputed|void"}]`.
@@ -540,7 +552,11 @@ Each line is one JSON object with these required fields:
 9. **Runnable Python Programs & Exact Checks (`program_tests`, `reasoning.math`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and execute every `python.run` snippet verbatim via `run_python_sandbox()`. In `reasoning.math`, routinely verify multi-step arithmetic/statistics with `python.run` (`fractions.Fraction` / `decimal.Decimal` where exactness matters), and follow Step 4 above for self-correcting `python.run` drafts.
 
 10. **Clean Attribution & Anti-Repetition Gate (`#6398 / #6401` Blockers):**
-    - **No AI attribution leaks (including `manifest.json` & per-case `tools_used[]`):** Never write `"Gemini"`, `"GMNI"`, `"Claude"`, `"ChatGPT"`, `"GPT-..."`, `"Opus"`, `"Astra"`, `"OpenAI"`, `"Anthropic"`, `"জেমিনি"`, `"ক্লড"`, `"চ্যাটজিপিটি"`, or `"As an AI language model..."` **anywhere** — not in `manifest.json` (`tools_used[]`, `authors[]`, or any field), per-case `tools_used[]`, `cases.jsonl`, exhibits, or programs. All AI/attribution/tool-list credits must say **`Developed by Craftly's Development Team`** (also automatically enforced & normalized across `manifest.json`, per-case `tools_used[]`, and all files on upload with SHA-256 recomputation).
+    - **Clean Attribution Separation (`authors[]`/Prose vs `tools_used[]`) & Final Reply Depth:**
+      - Never write `"Gemini"`, `"GMNI"`, `"Claude"`, `"ChatGPT"`, `"GPT-..."`, `"Opus"`, `"Astra"`, `"OpenAI"`, `"Anthropic"`, `"জেমিনি"`, `"ক্লড"`, `"চ্যাটজিপিটি"`, or `"As an AI language model..."` in **`cases[].messages`**, **`exhibits/`**, **`programs/`**, or **`authors[]`** (upload scrubber automatically replaces prose AI attributions with **`Developed by Craftly's Development Team`**).
+      - **Preserve real tool provenance in `tools_used[]`:** In `manifest.json -> tools_used[]` and per-case `tools_used[]`, record the **actual tools used** (e.g., `"gemini-2.5-pro"`, `"claude-sonnet"`, `"human"`) so downstream licence/terms audit has true provenance.
+      - **Substantive Grounded Final Replies (`median >= 75` chars):** Never end a conversation with a bare number or 42-char fragment (`"১২টি"`); write a complete explanation with step reasoning and `[ex_id]` citations.
+      - **Zero Duplicate `(task, answer)`:** Never repeat identical `(task, normalized_answer)` pairs across primary (`variant_of: null`) cases within a batch or across recent archives.
     - **Prose-rich long docs (`>= 65%` prose, `< 18%` tables):** Never emit `>= 35%` pipe-delimited lines in `>= 50K`-char long docs, constant `+1.1` arithmetic table steps across 6+ rows, or `>= 10` flooded `Inspection Note REC-...` template lines — upload validators reject them.
     - **No cloned repo or open-URL monoculture:** Never use the retired `DEFAULT_LIMIT = ...; def clamp_<old_mod>()` boilerplate across `programs/<cid>/`, and never pin `>= 5` open-license cases in one batch to a single identical URL.
 
@@ -1078,7 +1094,7 @@ manifest_base = {
     "batch_id": batch_id,
     "created": datetime.date.today().isoformat(),
     "authors": ["craftly-corpus-team"],
-    "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+    "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
     "licence": "craftly-team",
     "rights_status": "cleared_original_work",
     "target_mix_tag": focus["archetype"],
@@ -1204,18 +1220,26 @@ def stamp_case_grounding_and_receipts(
             _dex_id = str(args.get("exhibit_id") or "").strip()
             _dex_full = exhibit_texts.get(_dex_id, "")
             _cur_txt = str(m.get("content") or "")
-            if len(_dex_full) > 2500 and _cur_txt.strip() and not _cur_txt.lstrip().startswith('{"error"'):
+            if _dex_full and (len(_dex_full) > 2500 or not _cur_txt.strip()) and not _cur_txt.lstrip().startswith('{"error"'):
                 _lim = min(5000, max(1200, int(len(_dex_full) * 0.50)))
-                if len(_cur_txt) > _lim or _cur_txt.strip() not in _dex_full:
-                    _anchor = 0
-                    for _src in (case.get("citations") or []) + (case.get("passages") or []) + (case.get("noise") or []):
-                        if isinstance(_src, dict) and str(_src.get("exhibit_id") or "") == _dex_id and isinstance(_src.get("char_start"), int):
-                            _anchor = max(0, int(_src["char_start"]) - 600)
-                            break
-                    _end = min(len(_dex_full), _anchor + _lim)
-                    if _end - _anchor < _lim and _anchor > 0:
-                        _anchor = max(0, _end - _lim)
-                    m["content"] = _dex_full[_anchor:_end]
+                _cit_spans = [(int(s["char_start"]), int(s["char_end"])) for s in (case.get("citations") or []) if isinstance(s, dict) and str(s.get("exhibit_id") or "") == _dex_id and isinstance(s.get("char_start"), int) and isinstance(s.get("char_end"), int)]
+                _all_spans = _cit_spans + [(int(s["char_start"]), int(s["char_end"])) for s in (case.get("passages") or []) + (case.get("noise") or []) if isinstance(s, dict) and str(s.get("exhibit_id") or "") == _dex_id and isinstance(s.get("char_start"), int) and isinstance(s.get("char_end"), int)]
+                _missing_cit = any(_dex_full[cs:ce] not in _cur_txt for cs, ce in _cit_spans)
+                if len(_cur_txt) > _lim or _cur_txt.strip() not in _dex_full or _missing_cit or not _cur_txt.strip():
+                    _focus_spans = _cit_spans or _all_spans
+                    if _focus_spans:
+                        _min_s = min(s for s, _ in _focus_spans)
+                        _max_e = max(e for _, e in _focus_spans)
+                        _span_len = _max_e - _min_s
+                        _win = min(len(_dex_full), max(_lim, _span_len + 200)) if len(_dex_full) <= 2500 else min(max(_lim, min(int(len(_dex_full) * 0.55), _span_len + 120)), len(_dex_full))
+                        _pad = max(0, (_win - _span_len) // 2)
+                        _anchor = max(0, _min_s - _pad)
+                        _end = min(len(_dex_full), max(_max_e + 80, _anchor + _win))
+                        if _end - _anchor < _win and _anchor > 0:
+                            _anchor = max(0, _end - _win)
+                        m["content"] = _dex_full[_anchor:_end]
+                    elif len(_dex_full) > 2500:
+                        m["content"] = _dex_full[:_lim]
         elif tname == "calc":
             expr = str(args.get("expression") or "")
             val = _eval_ast(ast.parse(expr.translate(bn_map).replace(",", "").strip(), mode="eval"))
@@ -1365,16 +1389,17 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     assert isinstance(manifest_base.get("authors"), list) and len(manifest_base["authors"]) >= 1, "manifest missing authors[]"
     assert isinstance(manifest_base.get("tools_used"), list) and str(manifest_base.get("licence") or "").strip(), "manifest missing tools_used[] or licence"
     assert str(manifest_base.get("rights_status") or "").strip().lower() not in ("", "pending review", "pending", "unknown", "tbd"), "manifest missing cleared rights_status"
+    manifest_base.setdefault("target_mix_tag", f["archetype"])
+    assert str(manifest_base.get("target_mix_tag") or "").strip(), "manifest missing target_mix_tag"
     exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
     got_tasks = collections.Counter(c["task"] for c in cases)
     assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
     custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "shell.run"}
-    # Scrub AI model attributions BEFORE stamping UTF-8 char offsets & computing SHA-256
+    # Scrub AI model attributions from prose/authors/exhibits/programs while preserving real drafting tools in tools_used[]
     _attr_phrase_re = re.compile(r"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\s+(?:by|with|using)\s+(?:the\s+)?(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\s-]+)?(?:(?:gemini|gmni)(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.]+))?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.]+)){0,4}|opus(?:[\s-]+[\w.]+)?|sonnet(?:[\s-]+[\w.]+)?|haiku(?:[\s-]+[\w.]+)?|chat\s*gpt(?:[\s-]*[\w.]+)?|gpt-[\w.-]+|openai|anthropic|astra|grok|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+)?|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)\b", re.I)
     _attr_bare_re = re.compile(r"\b(?:google\s+(?:gemini|gmni)(?:[\s-]+[\w.]+)?|(?:gemini|gmni)(?:[\s-]+(?:2\.5(?:[\s-]+(?:pro|flash))?|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?|anthropic(?:\s+claude[\w\s.]*)?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|[\d.]+)){0,4}|opus(?:[\s-]+\d[\d.]*|\b)|sonnet(?:[\s-]+\d[\d.]*|\b)|haiku(?:[\s-]+\d[\d.]*|\b)|chat\s*gpt(?:[\s-]*[\w.]+)?|gpt-(?:\d[\w.-]*|4o[\w.-]*|5[\w.-]*|o[134][\w.-]*)|openai|astra|grok(?:[\s-]*\d[\w.]*)?|deepseek(?:[-\s]*[vr]\d[\w.]*)?|llama[-\s]*[234][\w.]*)\b|জেমিনি(?:\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\d.]+))?|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু|[\d.]+))?|চ্যাট\s*জিপিটি|ওপেন\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা", re.I)
-    _scrub = lambda s: unicodedata.normalize("NFC", _attr_bare_re.sub("Craftly's Development Team", _attr_phrase_re.sub("Developed by Craftly's Development Team", s)))
-    _scrub_tool_str = lambda s: unicodedata.normalize("NFC", _attr_bare_re.sub("Developed by Craftly's Development Team", _attr_phrase_re.sub("Developed by Craftly's Development Team", s)))
-    _scrub_tools = lambda tlist: [(_scrub_tool_str(x) if isinstance(x, str) else ({**x, "name": _scrub_tool_str(x["name"])} if isinstance(x, dict) and isinstance(x.get("name"), str) else x)) for x in (tlist or [])]
+    _scrub = lambda s: unicodedata.normalize("NFC", _attr_bare_re.sub("Developed by Craftly's Development Team", _attr_phrase_re.sub("Developed by Craftly's Development Team", s)))
+    _norm_tools = lambda tlist: [({"name": unicodedata.normalize("NFC", x.strip()), "purpose": "drafting"} if isinstance(x, str) else ({**x, "name": unicodedata.normalize("NFC", str(x["name"]).strip())} if isinstance(x, dict) and isinstance(x.get("name"), str) else x)) for x in (tlist or [])]
     for _ex_map in case_ex_texts.values():
         for _eid, _etxt in list(_ex_map.items()):
             _ex_map[_eid] = _scrub(_etxt)
@@ -1387,22 +1412,32 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     _bn_ch_re = re.compile(r"[\u0980-\u09FF]")
     _lat_ch_re = re.compile(r"[A-Za-z]")
     fam_splits: dict[str, set[str]] = {}
+    fam_by_cid = {str(c.get("case_id") or ""): str(c.get("family_id") or "") for c in cases}
+    seen_primary: dict[tuple[str, str], str] = {}
+    final_lens: list[int] = []
+    mt2_n, clarify_n, abstain_n = 0, 0, 0
     for c in cases:
         cid = c["case_id"]
-        c["tools_used"] = _scrub_tools(c.get("tools_used"))
+        c.setdefault("authors", list(manifest_base["authors"]))
+        c.setdefault("rights_status", manifest_base["rights_status"])
+        c["tools_used"] = _norm_tools(c.get("tools_used") or manifest_base["tools_used"])
+        c["authors"] = [_scrub(str(a)) for a in (c.get("authors") or manifest_base["authors"])]
         for _gk in ("citations", "passages", "noise"):
             for _ge in (c.get(_gk) or []):
                 if isinstance(_ge, dict) and isinstance(_ge.get("quote"), str):
                     _ge["quote"] = _scrub(_ge["quote"])
         for _gm in (c.get("messages") or []):
-            if _gm.get("role") == "tool" and isinstance(_gm.get("content"), str) and not _gm["content"].lstrip().startswith("{\"error\""):
+            if isinstance(_gm.get("content"), str) and not (_gm.get("role") == "tool" and _gm["content"].lstrip().startswith("{\"error\"")):
                 _gm["content"] = _scrub(_gm["content"])
         pre_p = f"programs/{cid}/"
         c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").lstrip("\ufeff").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
         stamp_case_grounding_and_receipts(c, case_ex_texts[cid], prog_texts=c_progs or None)
+        _u_turns = max(1, sum(1 for _m in (c.get("messages") or []) if _m.get("role") == "user"))
         for ex in c.get("exhibits") or []:
             ep = str(ex.get("path") or "")
             assert ep in asset_files, f"{cid}: exhibit file missing at {ep}"
+            _fvt = ex.get("first_visible_turn")
+            assert isinstance(_fvt, int) and 1 <= _fvt <= _u_turns, f"{cid}: exhibit {ex.get('exhibit_id')!r} first_visible_turn={_fvt!r} must be in 1..{_u_turns}"
             if pathlib.Path(ep).suffix.lower() in {".pdf", ".docx", ".xlsx", ".csv"}:
                 cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
                 assert any(cp and cp.startswith(f"exhibits/{cid}/") and cp in asset_files for cp in cands), f"{cid}: {ep} requires companion UTF-8 .txt"
@@ -1415,6 +1450,19 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
             assert str(obl.get("state") or "").strip() in {"open", "delivered", "held", "out_of_scope"}, f"{cid}: obligations[{oi}] invalid state {obl.get('state')!r}"
         assert c.get("family_id") and c.get("template_id") and c.get("split") in {"train", "evaluation"}, f"{cid}: requires family_id, template_id, split"
         fam_splits.setdefault(c["family_id"], set()).add(c["split"])
+        _v_of = str(c.get("variant_of") or "").strip()
+        if _v_of and _v_of in fam_by_cid:
+            assert fam_by_cid[_v_of] == c["family_id"], f"{cid}: variant_of {_v_of!r} family {fam_by_cid[_v_of]!r} != {c['family_id']!r}"
+        elif not _v_of:
+            _ans_n = " ".join(str(c.get("answer") or "").strip().lower().split())
+            if _ans_n:
+                assert (c["task"], _ans_n) not in seen_primary, f"{cid}: duplicate (task, answer) with {seen_primary[(c['task'], _ans_n)]}"
+                seen_primary[(c["task"], _ans_n)] = cid
+        _last_a_txt = next((_m.get("content", "").strip() for _m in reversed(c["messages"]) if _m.get("role") == "assistant" and str(_m.get("content", "")).strip()), "")
+        final_lens.append(len(_last_a_txt))
+        if sum(1 for _m in c["messages"] if _m.get("role") == "user") >= 2: mt2_n += 1
+        if str(c.get("approach") or "") == "clarify_first": clarify_n += 1
+        if c["task"] == "abstain" or str(c.get("approach") or "") == "abstain": abstain_n += 1
         assert c.get("skill") and c.get("approach") and len(str(c.get("approach_why") or "")) >= 12, f"{cid}: requires skill, approach, approach_why"
         _app, _sk, _tk = str(c.get("approach") or ""), str(c.get("skill") or ""), c["task"]
         _tc_names = {tc.get("name") for m in c["messages"] for tc in (m.get("tool_calls") or [])}
@@ -1482,6 +1530,8 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     assert all(len(s) == 1 for s in fam_splits.values()), "Train/evaluation leakage: same family_id in both splits"
     _is_eval_panel = {c["split"] for c in cases} == {"evaluation"} and len({c.get("skill") for c in cases if c.get("skill")}) <= 2
+    if final_lens:
+        assert sorted(final_lens)[len(final_lens) // 2] >= 75, "Final assistant replies too short (median < 75 chars); write substantive explanations"
     if not _is_eval_panel:
         assert cod_n <= int(len(cases) * 0.10), f"Coding drift: {cod_n}/{len(cases)} exceeds 10% cap"
         min_md = max(1, int(len(cases) * 0.15 + 0.5))
@@ -1492,6 +1542,11 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert noise_n / len(cases) >= 0.60 and ex2_n / len(cases) >= 0.60, f"Require >=60% noise ({noise_n}/{len(cases)}) & >=2 exhibits ({ex2_n}/{len(cases)})"
         assert pres_n >= 1 and expl_n >= 1, "Batch requires >=1 presentation and >=1 explanation skill case"
         if tot_a_ch + tot_t_ch > 0: assert tot_a_ch / (tot_a_ch + tot_t_ch) >= 0.28, "Assistant turn ratio too thin (<28%)"
+        if len(cases) >= 14:
+            assert len(fam_splits) < len(cases), f"Group related cases/variants under shared family_id (got {len(fam_splits)} singletons)"
+            assert mt2_n >= max(1, (len(cases) * 25 + 99) // 100), f"Require >=25% multi-turn (>=2 user turns), got {mt2_n}/{len(cases)}"
+            assert clarify_n >= max(1, int(len(cases) * 0.03 + 0.5)), f"Require >=3% clarify_first cases, got {clarify_n}/{len(cases)}"
+            assert abstain_n >= max(1, int(len(cases) * 0.03 + 0.5)), f"Require >=3% abstain cases, got {abstain_n}/{len(cases)}"
     if f.get("batch_mode") == "long_doc_50plus_pages":
         long_ex_texts = [v for c in cases for v in case_ex_texts[c["case_id"]].values() if len(v) >= 90_000]
         assert long_ex_texts, "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
@@ -1526,7 +1581,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert sum(1 for k, v in asset_files.items() if k.startswith(f"programs/{cid}/") and k.endswith(".py") and _old_repo_re.search(v.decode("utf-8", "ignore"))) < 3, f"{cid}: saturated old DEFAULT_LIMIT + clamp_* repo template forbidden"
     open_urls = [ex["source_url"].strip() for c in cases for ex in (c.get("exhibits") or []) if ex.get("invented") is False and isinstance(ex.get("source_url"), str) and ex["source_url"].strip()]
     assert not (len(open_urls) >= 5 and len(set(open_urls)) == 1), "Batch has >=5 open-license cases pinned to one URL"
-    all_files = {"cases.jsonl": norm_utf8(_scrub("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n"))}
+    all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
             raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
@@ -1534,9 +1589,9 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     _created = str(manifest_base.get("created") or manifest_base.get("created_at") or datetime.date.today().isoformat()).strip()
     assert re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", _created), f"manifest created date invalid: {_created!r}"
     _m_clean = {k: v for k, v in manifest_base.items() if k != "created_at"}
-    manifest = {**_m_clean, "created": _created, "tools_used": _scrub_tools(manifest_base.get("tools_used")), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    manifest = {**_m_clean, "created": _created, "authors": [_scrub(str(a)) for a in (manifest_base.get("authors") or [])], "tools_used": _norm_tools(manifest_base.get("tools_used")), "target_mix_tag": str(_m_clean.get("target_mix_tag") or f["archetype"]), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("manifest.json", norm_utf8(_scrub(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")))
+        zf.writestr("manifest.json", norm_utf8(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"))
         for k, v in sorted(all_files.items()):
             zf.writestr(k, v)
 ```
@@ -1585,9 +1640,10 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `batch_id` | `string` | Unique ASCII ID e.g. `"r12-20261213-a1b2c3d4"` (from `choose_r12_focus()["batch_id"]`) | `Missing batch_id` / duplicate collision |
 | `created` | `string` | ISO date `"YYYY-MM-DD"` (or full ISO-8601). **NEVER** rename to `"created_at"` | `manifest.json missing created` |
 | `authors` | `string[]` | Non-empty e.g. `["craftly-corpus-team"]` (zero AI names) | `Missing authors` / attribution scrub failure |
-| `tools_used` | `object[]` | `[{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]` | AI name leak or missing `tools_used` |
+| `tools_used` | `object[]` | `[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]` (real tools for licence audit) | Missing `tools_used` |
 | `licence` | `string` | `"craftly-team"` (or mixed cleared licence summary) | `Missing licence` |
 | `rights_status` | `string` | `"cleared_original_work"` or `"cleared_original_and_open_seed"` (**NEVER** `""`, `"pending review"`, `"unknown"`) | `rights_status_missing` rejection |
+| `target_mix_tag` | `string` | Batch archetype tag from `choose_r12_focus()["archetype"]` (e.g. `"balanced_frontier"`) | `target_mix_tag` missing rejection |
 | `case_count` | `integer` | Exact integer line count of `cases.jsonl` (`14..32` dynamic batches) | `case_count mismatch` |
 | `sha256` | `object` | Lowercase 64-hex SHA-256 for **every** file in ZIP (`cases.jsonl`, `exhibits/*`, `programs/*`), excluding `manifest.json` | `sha256_mismatch` / `Unindexed file` |
 
@@ -1601,14 +1657,14 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `language` | `string` | `"bn"`, `"en"`, or `"mixed"`. **If `"bn"`:** write ALL prose digits, percentages, years, and counts in Bangla script (`০–৯`) except inside backtick code/ID tokens; ground `>=65%` of `"bn"` cases in Bangla exhibits |
 | `difficulty` | `integer` | `1..5` (`discovery.search == 5`; `code.debug >= 4`; `code.write`/`reasoning.math >= 3`) |
 | `split` | `string` | Always **`"train"`** for normal mixed batches. Use `"evaluation"` **ONLY** for `<= 2`-skill held-out eval panels spanning `>= 2` languages or `>= 2` difficulties |
-| `family_id` / `template_id` | `string` | Globally unique per ZIP family (`"fam-<tag6>-<nn>"`, never shared across `train` & `evaluation`); `"tpl-<skill>-v2-<k>"` |
+| `family_id` / `template_id` | `string` | Grouped per scenario/exhibit cluster (`2–4` cases per `"fam-<tag6>-g<nn>"`, shared by `variant_of` paraphrases, NEVER 1-per-case or cross-split); `"tpl-<skill>-v2-<k>"` |
 | `skill` | `string` | `report`, `presentation`, `explanation`, `research`, `math_python`, `discovery`, `tools_chain`, `multiturn`, `structured_output`, `abstain`, `safety_injection`, `coding_assist` |
-| `approach` / `approach_why` | `string` | `direct_answer`, `fetch_and_cite`, `python.compute`, `clarify_first`, `abstain`, `create_report`, `create_presentation`, `explain_stepwise` + non-empty `>=12` char explanation matching `skill` & tools |
-| `rights_status` | `string` | Non-empty cleared string (`"cleared_original_work"` or `"cleared_original_and_open_seed"`) |
+| `approach` / `approach_why` | `string` | `direct_answer`, `fetch_and_cite`, `python.compute`, `clarify_first` (`>=3%`), `abstain` (`>=3%`), `create_report`, `create_presentation`, `explain_stepwise` + `>=12` char explanation |
+| `authors` / `rights_status` | `string[]` / `string` | Per-case `authors` (`["craftly-corpus-team"]`) + non-empty cleared `rights_status` (`"cleared_original_work"` / `"cleared_original_and_open_seed"`) |
 | `review` | `object` | `{"reviewer": "craftly-qa-01", "date": "YYYY-MM-DD", "verdict": "approved"}` (`"approved" \| "needs_revision" \| "rejected"`) |
-| `tools_used` | `object[]` | `[{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]` (optional `"human"` review entry; zero AI model names) |
-| `messages` | `object[]` | Non-empty chat array (`system`, `user`, `assistant`, `tool`). Assistant tool calls **MUST** include substantive `reasoning_content` (`>=85%` of turns); assistant text MUST equal `>=28%` of `(assistant+tool)` chars |
-| `exhibits` | `object[]` | Each: `{exhibit_id, kind ("document"\|"web_page"\|"table"\|"log"), path ("exhibits/<cid>/..."), source_url, retrieved_at, licence, first_visible_turn (>=1), invented (bool)}` (`invented:true` -> `.example` or `null`; `invented:false` -> real `source_url` + `retrieved_at` + open licence) |
+| `tools_used` | `object[]` | Declare real drafting/editing tools (`[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]`) |
+| `messages` | `object[]` | Non-empty chat array (`>=25%` with `>=2` user turns; final assistant reply median `>=75` chars with full reasoning; `>=85%` tool turns include `reasoning_content`; assistant text `>=28%` of `(assistant+tool)` chars) |
+| `exhibits` | `object[]` | Each: `{exhibit_id, kind ("document"\|"web_page"\|"table"\|"log"), path ("exhibits/<cid>/..."), source_url, retrieved_at, licence, first_visible_turn (in 1..user_turns), invented (bool)}` (`invented:true` -> `.example` or `null`; `invented:false` -> real `source_url` + `retrieved_at` + open licence) |
 | `answer` | `string \| any` | Final concise/structured answer (`check.type == "json_schema"` -> valid JSON or object). Every multi-digit/decimal number MUST trace to exhibits, user prompt, or tool outputs |
 | `check` | `object` | `{"type": "exact"\|"number"\|"json_schema"\|"program_tests"\|"citations", ...}` (`documents.create`: every string in `required_elements` must appear verbatim inside exhibits / `slides[]` / final reply!) |
 | `passages` | `object[]` | `[{"passage_id": "p1", "exhibit_id": "e1", "char_start": 0, "char_end": N, "quote": "<exact UTF-8 slice>"}]` (`>=1` whenever `exhibits` non-empty) |
@@ -1632,9 +1688,10 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
   "batch_id": "r12-20261213-a1b2c3d4",
   "created": "2026-12-13",
   "authors": ["craftly-corpus-team"],
-  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}],
   "licence": "craftly-team",
   "rights_status": "cleared_original_work",
+  "target_mix_tag": "balanced_frontier",
   "case_count": 18,
   "sha256": {
     "cases.jsonl": "<64-hex-sha256>",
@@ -1653,15 +1710,16 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
   "task": "tools.chain",
   "language": "bn",
   "difficulty": 3,
+  "authors": ["craftly-corpus-team"],
   "rights_status": "cleared_original_work",
   "split": "train",
-  "family_id": "fam-a1b2c3-01",
+  "family_id": "fam-a1b2c3-g01",
   "template_id": "tpl-tools_chain-v2-1",
   "skill": "tools_chain",
   "approach": "python.compute",
   "approach_why": "নথির সংশোধিত ফি বের করে python.run দিয়ে মোট পরিমাণ যাচাই করা দরকার।",
   "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
   "messages": [
     {"role": "system", "content": "নথি যাচাই করে শুধু প্রমাণিত সংখ্যা ব্যবহার করুন।"},
     {"role": "user", "content": "মূল ও সংশোধিত সার্কুলার দেখে মোট সমন্বয়কৃত বিল কত টাকা হবে বলুন।"},
@@ -1726,15 +1784,16 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
   "task": "documents.create",
   "language": "en",
   "difficulty": 3,
+  "authors": ["craftly-corpus-team"],
   "rights_status": "cleared_original_work",
   "split": "train",
-  "family_id": "fam-a1b2c3-02",
+  "family_id": "fam-a1b2c3-g01",
   "template_id": "tpl-report-v2-2",
   "skill": "report",
   "approach": "create_report",
   "approach_why": "User explicitly requested a comparison table of Q3 vs Q4 clinic wait times derived from verified exhibits.",
   "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
   "messages": [
     {"role": "system", "content": "Always match the exact format requested by the user using only verified exhibit numbers."},
     {"role": "user", "content": "Compare Q3 and Q4 wait times from the clinic audit log in a table."},
@@ -1772,15 +1831,16 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 
 #### 8.4 Zero-Failure Upload Gate Matrix (1-to-1 Prevention Check)
 
-1. **`rights_status_missing`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case. Never use `"pending review"`.
-2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
+1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"] = focus["archetype"]`.
+2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
 3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, percentages, OR unit conversions (`24`, `200`, `1,000`, `3,000` from `3 L`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output!
 4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
-5. **User Requested Output Format (`table` / `slides` / `bullets` / `one sentence`):**
+5. **User Requested Output Format + Complete Replies (`median >= 75` chars):**
    - If the user asks `"as a table"`, `"in a table"`, `"comparison table"`, `"সারণি আকারে"`, `"টেবিল আকারে"` (and it is not `abstain` or `presentation`), output a real Markdown pipe table (`| col1 | col2 |\n| --- | --- |`) in BOTH the final assistant reply and `answer`!
    - If the user asks for `slides`/`presentation`, include `>= 3` `slides[]` / `Slide 1:`..`Slide 3:`. If `bullet points`, include `>= 2` bullets.
-6. **`approach` / `split` / Batch-mix gate fails:** Keep mixed batches on `split: "train"`. Ensure `approach == "python.compute"` invokes `python.run`/`calc`; `tools.chain` chains `>= 3` dependent calls (never standalone first `calc`); batch keeps `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches, and ZERO `compiler`/`scheduler`/`tokenizer` toy topics.
-7. **`doc.read` / citation / Unicode offset parity:** On `> 2.5K` docs, call `slice_doc_pages()` (`1–3` pages, `<= 5,000` chars, `< 50%` of exhibit). Always generate through `write_verified_corpus_zip()` (auto-trims oversized `doc.read`, runs Unicode codepoint offsets, preserves `stderr`, checks `untraced_number`, and credits `"Developed by Craftly's Development Team"` everywhere).
+   - Never leave a bare 1–2 word final reply (`median < 75` chars fails upload): always explain the verified finding with `[ex_id]` citations.
+6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split` (`variant_of` inherits parent `family_id`); zero duplicate `(task, answer)` across primary cases; batch keeps `>=25%` multi-turn (`>=2` user turns), `>=3%` `clarify_first`, `>=3%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches.
+7. **`doc.read` / citation / Provenance Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors). Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
 
 ---
 

@@ -29,18 +29,18 @@ OPEN_LICENCES = frozenset({
 _BENCHMARK_RE = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.I)
 
 _BASE_WEIGHTS = {
-    "conversation.multiturn": 0.15,
-    "tools.chain": 0.14,
+    "conversation.multiturn": 0.24,
+    "tools.chain": 0.13,
     "reasoning.math": 0.16,
-    "discovery.search": 0.17,
-    "research.web": 0.08,
-    "documents.read": 0.08,
-    "documents.create": 0.08,
-    "output.structured": 0.04,
+    "discovery.search": 0.16,
+    "research.web": 0.06,
+    "documents.read": 0.06,
+    "documents.create": 0.07,
+    "output.structured": 0.03,
     "safety.injection": 0.03,
-    "abstain": 0.03,
-    "code.write": 0.02,
-    "code.debug": 0.02,
+    "abstain": 0.04,
+    "code.write": 0.01,
+    "code.debug": 0.01,
 }
 
 OPEN_LICENSE_SOURCES = [
@@ -161,22 +161,33 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
         sampled_tasks[extra_idx] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
 
     def _top_up_task(target_task: str, min_needed: int) -> None:
+        protected = {"reasoning.math", "discovery.search", "conversation.multiturn", "abstain"}
         while sampled_tasks.count(target_task) < min_needed:
             counts = Counter(sampled_tasks)
             candidates = [
                 i for i, t in enumerate(sampled_tasks)
-                if t not in ("reasoning.math", "discovery.search")
+                if t != target_task and t not in protected
                 and not (t == "documents.create" and counts["documents.create"] <= 2)
             ]
+            if not candidates:
+                candidates = [
+                    i for i, t in enumerate(sampled_tasks)
+                    if t != target_task and t not in ("reasoning.math", "discovery.search")
+                    and not (t == "documents.create" and counts["documents.create"] <= 2)
+                ]
             if not candidates:
                 break
             candidates.sort(key=lambda idx: counts[sampled_tasks[idx]], reverse=True)
             sampled_tasks[candidates[0]] = target_task
 
     min_math_disc = math.ceil(case_count * 0.15) if case_count >= 10 else 1
+    min_multiturn = math.ceil(case_count * 0.25) if case_count >= 14 else 1
+    min_abstain = max(1, int(case_count * 0.03 + 0.5)) if case_count >= 14 else 1
     _top_up_task("documents.create", 2 if case_count >= 6 else 1)
     _top_up_task("reasoning.math", min_math_disc)
     _top_up_task("discovery.search", min_math_disc)
+    _top_up_task("conversation.multiturn", min_multiturn)
+    _top_up_task("abstain", min_abstain)
 
     # Bias natural Bangla/Banglish >= 40% globally while keeping ~10% mixed
     bn_prob = rng.uniform(0.40, 0.54)
@@ -184,6 +195,8 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
 
     plan = []
     seen_doc_create = 0
+    seen_clarify = 0
+    min_clarify = max(1, int(case_count * 0.03 + 0.5))
     for idx, task in enumerate(sampled_tasks, start=1):
         if task == "discovery.search":
             diff = 5
@@ -208,15 +221,22 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
                     ("presentation", "create_presentation"),
                     ("explanation", "explain_stepwise"),
                 ])
+        elif task == "conversation.multiturn" and seen_clarify < min_clarify:
+            skill, approach = ("multiturn", "clarify_first")
+            seen_clarify += 1
         else:
             skill, approach = _default_skill_for_slot(task, rng)
+            if approach == "clarify_first":
+                seen_clarify += 1
+        fam_bucket = ((idx - 1) // 3) + 1
         plan.append({
             "slot": idx,
             "task": task,
             "skill": skill,
             "approach": approach,
+            "min_user_turns": 2 if (task == "conversation.multiturn" or approach == "clarify_first") else 1,
             "split": clean_split,
-            "family_id": f"fam-{tag[:6]}-{idx:02d}",
+            "family_id": f"fam-{tag[:6]}-g{fam_bucket:02d}",
             "template_id": f"tpl-{skill}-v2-{(idx % 5) + 1}",
             "difficulty": diff,
             "language": lang,

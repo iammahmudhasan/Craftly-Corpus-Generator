@@ -41,6 +41,10 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
             self.assertGreaterEqual(tasks.count("discovery.search"), math.ceil(n * 0.15))
             self.assertLessEqual(tasks.count("code.write") + tasks.count("code.debug"), max(1, n // 10))
             self.assertGreaterEqual(tasks.count("documents.create"), 2)
+            self.assertGreaterEqual(tasks.count("conversation.multiturn"), math.ceil(n * 0.25))
+            self.assertGreaterEqual(tasks.count("abstain"), 1)
+            self.assertTrue(any(slot["approach"] == "clarify_first" for slot in p["shuffled_case_plan"]))
+            self.assertLess(len({slot["family_id"] for slot in p["shuffled_case_plan"]}), n)
 
     def test_open_seed_validation_and_validator_telemetry(self) -> None:
         seed = normalize_open_seed_record({
@@ -90,6 +94,7 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
             "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "claude-sonnet", "purpose": "critic"}],
             "licence": "craftly-team",
             "rights_status": "cleared_original_and_open_seed",
+            "target_mix_tag": "balanced_frontier",
             "case_count": len(cases),
             "sha256": sha,
         }

@@ -695,6 +695,11 @@ def validate_r12_zip_bytes(
                 raise R12ValidationError(
                     "manifest.json: rights_status must be filled (not empty or 'pending review'; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)"
                 )
+            m_mix = str(manifest.get("target_mix_tag") or "").strip()
+            if not m_mix:
+                raise R12ValidationError(
+                    "manifest.json: target_mix_tag is required (use choose_r12_focus()['archetype'])"
+                )
 
         case_count = manifest.get("case_count")
         if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
@@ -936,6 +941,7 @@ def validate_r12_zip_bytes(
             exhibit_urls: dict[str, str] = {}
             exhibit_hashes: list[str] = []
             has_long_doc = False
+            user_turns = max(1, sum(1 for m in messages if m.get("role") == "user"))
 
             for ex in exhibits:
                 if not isinstance(ex, dict):
@@ -951,8 +957,9 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: invalid exhibit kind '{kind}'")
                 if not ex_path.startswith(f"exhibits/{cid}/") or ex_path not in members:
                     raise R12ValidationError(f"Case {cid}: exhibit missing at {ex_path}")
-                if type(ex.get("first_visible_turn")) is not int or ex["first_visible_turn"] < 1:
-                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs integer first_visible_turn >= 1")
+                fvt = ex.get("first_visible_turn")
+                if type(fvt) is not int or fvt < 1 or fvt > user_turns:
+                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs integer first_visible_turn in 1..{user_turns}")
                 src_url = ex.get("source_url")
                 if src_url is not None and (not isinstance(src_url, str) or not src_url.strip()):
                     src_url = None
