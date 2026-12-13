@@ -33,6 +33,15 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         self.assertGreaterEqual(len(voices), 4)
         self.assertGreaterEqual(len(sys_styles), 4)
 
+        import math
+        for p in [plan_dynamic_r12_batch(seed=2000 + i) for i in range(50)]:
+            n = p["case_count"]
+            tasks = [slot["task"] for slot in p["shuffled_case_plan"]]
+            self.assertGreaterEqual(tasks.count("reasoning.math"), math.ceil(n * 0.15))
+            self.assertGreaterEqual(tasks.count("discovery.search"), math.ceil(n * 0.15))
+            self.assertLessEqual(tasks.count("code.write") + tasks.count("code.debug"), max(1, n // 10))
+            self.assertGreaterEqual(tasks.count("documents.create"), 2)
+
     def test_open_seed_validation_and_validator_telemetry(self) -> None:
         seed = normalize_open_seed_record({
             "source_url": "https://commons.wikimedia.org/wiki/Data:Hydrology2026",

@@ -313,15 +313,22 @@ def choose_r12_focus():
         long_doc_page_target = rng.choice(["100-140", "140-200", "200-280"]) if batch_mode == "long_doc_50plus_pages" else None
         t_names = list(base_w)
         sampled = rng.choices(t_names, weights=[base_w[t] * arch_m[archetype].get(t, 1.0) for t in t_names], k=case_count)
+        import collections, math as _math
         max_cod = max(1, case_count // 10)
         c_idxs = [i for i, t in enumerate(sampled) if t in ("code.write", "code.debug")]
         for xi in c_idxs[max_cod:]:
             sampled[xi] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
-        if "reasoning.math" not in sampled: sampled[0] = "reasoning.math"
-        if "discovery.search" not in sampled: sampled[min(1, case_count - 1)] = "discovery.search"
-        if sampled.count("documents.create") < 2 and case_count >= 6:
-            sampled[min(2, case_count - 1)] = "documents.create"
-            sampled[min(3, case_count - 1)] = "documents.create"
+        def _top_up(target_t, need_n):
+            while sampled.count(target_t) < need_n:
+                cnts = collections.Counter(sampled)
+                cands = [i for i, t in enumerate(sampled) if t not in ("reasoning.math", "discovery.search") and not (t == "documents.create" and cnts["documents.create"] <= 2)]
+                if not cands: break
+                cands.sort(key=lambda idx: cnts[sampled[idx]], reverse=True)
+                sampled[cands[0]] = target_t
+        min_md = _math.ceil(case_count * 0.15) if case_count >= 10 else 1
+        _top_up("documents.create", 2 if case_count >= 6 else 1)
+        _top_up("reasoning.math", min_md)
+        _top_up("discovery.search", min_md)
         bn_p, mix_p = rng.uniform(0.40, 0.54), rng.uniform(0.08, 0.14)
         plan, dc = [], 0
         for idx, t in enumerate(sampled, start=1):

@@ -142,18 +142,29 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
     weights = [_BASE_WEIGHTS[t] * mult.get(t, 1.0) for t in task_names]
     sampled_tasks = rng.choices(task_names, weights=weights, k=case_count)
 
-    # Cap coding slots at <=10% (max 1 per ~10 cases) and ensure >=1 math, >=1 discovery, >=1 doc.create
+    # Cap coding slots at <=10% and enforce >=15% reasoning.math, >=15% discovery.search, >=2 doc.create
     max_coding = max(1, case_count // 10)
     coding_idxs = [i for i, t in enumerate(sampled_tasks) if t in ("code.write", "code.debug")]
     for extra_idx in coding_idxs[max_coding:]:
         sampled_tasks[extra_idx] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
-    if "reasoning.math" not in sampled_tasks:
-        sampled_tasks[0] = "reasoning.math"
-    if "discovery.search" not in sampled_tasks:
-        sampled_tasks[min(1, case_count - 1)] = "discovery.search"
-    if sampled_tasks.count("documents.create") < 2 and case_count >= 6:
-        sampled_tasks[min(2, case_count - 1)] = "documents.create"
-        sampled_tasks[min(3, case_count - 1)] = "documents.create"
+
+    def _top_up_task(target_task: str, min_needed: int) -> None:
+        while sampled_tasks.count(target_task) < min_needed:
+            counts = Counter(sampled_tasks)
+            candidates = [
+                i for i, t in enumerate(sampled_tasks)
+                if t not in ("reasoning.math", "discovery.search")
+                and not (t == "documents.create" and counts["documents.create"] <= 2)
+            ]
+            if not candidates:
+                break
+            candidates.sort(key=lambda idx: counts[sampled_tasks[idx]], reverse=True)
+            sampled_tasks[candidates[0]] = target_task
+
+    min_math_disc = math.ceil(case_count * 0.15) if case_count >= 10 else 1
+    _top_up_task("documents.create", 2 if case_count >= 6 else 1)
+    _top_up_task("reasoning.math", min_math_disc)
+    _top_up_task("discovery.search", min_math_disc)
 
     # Bias natural Bangla/Banglish >= 40% globally while keeping ~10% mixed
     bn_prob = rng.uniform(0.40, 0.54)
