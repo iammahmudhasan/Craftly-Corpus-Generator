@@ -268,7 +268,8 @@ export function inspectCaseSemanticSignals(
 export function validateBatchSemanticQuality(
   cases: Record<string, unknown>[],
   metas: CaseMetaSummary[],
-  signals: CaseSemanticSignals[]
+  signals: CaseSemanticSignals[],
+  targetMixTag?: string
 ): string | null {
   const n = cases.length;
   const splits = new Set(metas.map((m) => m.split));
@@ -284,15 +285,23 @@ export function validateBatchSemanticQuality(
     return null;
   }
   if (n < 10) return null;
+  const tag = String(targetMixTag || '').trim().toLowerCase();
+  const isWave2 = tag.startsWith('wave2_');
 
   const distinctApproaches = new Set(signals.map((s) => s.approach).filter(Boolean));
-  if (distinctApproaches.size < 4) {
-    return `Adaptive approach diversity too low (${distinctApproaches.size}); require >=4 distinct approaches per batch`;
-  }
+  if (isWave2) {
+    if ((tag === 'wave2_bangla_3turn' || tag === 'wave2_human_bangla_supply') && distinctApproaches.size < 2) {
+      return `Wave 2 supply approach diversity too low (${distinctApproaches.size}); combine clarify_first, abstain, and grounded answer approaches`;
+    }
+  } else {
+    if (distinctApproaches.size < 4) {
+      return `Adaptive approach diversity too low (${distinctApproaches.size}); require >=4 distinct approaches per batch`;
+    }
 
-  const correctionCount = signals.filter((s) => s.hasHonouredCorrection).length;
-  if (correctionCount < 1) {
-    return 'Batch must include >=1 multi-turn case where user corrects/refines assistant mid-conversation and final reply honours it';
+    const correctionCount = signals.filter((s) => s.hasHonouredCorrection).length;
+    if (correctionCount < 1) {
+      return 'Batch must include >=1 multi-turn case where user corrects/refines assistant mid-conversation and final reply honours it';
+    }
   }
 
   let bnWithEx = 0;

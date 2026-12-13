@@ -627,6 +627,7 @@ export async function screenR12Archive(
   if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
     throw new IntakeError('manifest.json: missing licence string');
   }
+  const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
   if (requireCourseCorrection) {
     const rightsStatus = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
@@ -634,7 +635,6 @@ export async function screenR12Archive(
         'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
       );
     }
-    const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
     if (!targetMixTag) {
       throw new IntakeError('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
     }
@@ -1406,9 +1406,11 @@ export async function screenR12Archive(
       multiExhibit2Plus: multiExhibit2PlusCases,
       assistantChars,
       toolChars,
+      targetMixTag,
+      declaredTools,
     });
     if (batchMixErr) throw new IntakeError(batchMixErr);
-    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals);
+    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals, targetMixTag);
     if (batchSemErr) throw new IntakeError(batchSemErr);
   }
 

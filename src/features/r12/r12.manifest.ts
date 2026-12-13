@@ -20,6 +20,7 @@ import { PLACEHOLDER_RIGHTS_RE } from './r12.grounding';
 export interface ManifestLayoutResult {
   error: string | null;
   batchId: string;
+  targetMixTag: string;
   declaredTools: Set<string>;
   members: Map<string, Uint8Array>;
   caseIds: string[];
@@ -35,6 +36,7 @@ export async function validateR12ManifestAndLayout(
   const errOut = (error: string): ManifestLayoutResult => ({
     error,
     batchId: '',
+    targetMixTag: '',
     declaredTools: new Set(),
     members: rawMembers,
     caseIds: [],
@@ -118,6 +120,7 @@ export async function validateR12ManifestAndLayout(
   if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
     return errOut('manifest.json: missing licence string');
   }
+  const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
   if (requireCourseCorrection) {
     const rights = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rights || PLACEHOLDER_RIGHTS_RE.test(rights)) {
@@ -125,7 +128,6 @@ export async function validateR12ManifestAndLayout(
         'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
       );
     }
-    const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
     if (!targetMixTag) {
       return errOut('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
     }
@@ -222,5 +224,5 @@ export async function validateR12ManifestAndLayout(
     }
   }
 
-  return { error: null, batchId, declaredTools, members, caseIds, parsedCases };
+  return { error: null, batchId, targetMixTag, declaredTools, members, caseIds, parsedCases };
 }

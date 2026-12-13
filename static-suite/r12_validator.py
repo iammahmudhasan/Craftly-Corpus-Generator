@@ -689,13 +689,13 @@ def validate_r12_zip_bytes(
 
         if not isinstance(manifest.get("licence"), str) or not manifest["licence"].strip():
             raise R12ValidationError("manifest.json: missing licence string")
+        m_mix = str(manifest.get("target_mix_tag") or "").strip()
         if require_course_correction:
             m_rights = str(manifest.get("rights_status") or "").strip()
             if not m_rights or r12_grounding.PLACEHOLDER_RIGHTS_RE.match(m_rights):
                 raise R12ValidationError(
                     "manifest.json: rights_status must be filled (not empty or 'pending review'; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)"
                 )
-            m_mix = str(manifest.get("target_mix_tag") or "").strip()
             if not m_mix:
                 raise R12ValidationError(
                     "manifest.json: target_mix_tag is required (use choose_r12_focus()['archetype'])"
@@ -1312,9 +1312,11 @@ def validate_r12_zip_bytes(
                         "multi_exhibit_cases": multi_exhibit_2plus_cases,
                         "assistant_chars": assistant_chars,
                         "tool_chars": tool_chars,
+                        "target_mix_tag": m_mix,
+                        "declared_tools": declared_tools,
                     },
                 )
-                r12_semantics.validate_batch_semantic_quality(parsed_cases, case_meta_list, semantic_signals)
+                r12_semantics.validate_batch_semantic_quality(parsed_cases, case_meta_list, semantic_signals, m_mix)
             except ValueError as bm_exc:
                 raise R12ValidationError(str(bm_exc)) from bm_exc
 

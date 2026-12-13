@@ -63,7 +63,7 @@ export async function validateR12ArchiveBytes(
 
   const rootCheck = await validateR12ManifestAndLayout(extracted, { requireCourseCorrection });
   if (rootCheck.error) return fail(rootCheck.error);
-  const { batchId, declaredTools, members, caseIds, parsedCases } = rootCheck;
+  const { batchId, targetMixTag, declaredTools, members, caseIds, parsedCases } = rootCheck;
 
   const counters: R12MutableCounters = {
     tasks: {},
@@ -314,9 +314,11 @@ export async function validateR12ArchiveBytes(
       multiExhibit2Plus: counters.multiExhibit2PlusCases,
       assistantChars: counters.assistantChars,
       toolChars: counters.toolChars,
+      targetMixTag,
+      declaredTools,
     });
     if (batchMixErr) pushDefect(batchMixErr);
-    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals);
+    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals, targetMixTag);
     if (batchSemErr) pushDefect(batchSemErr);
   }
 

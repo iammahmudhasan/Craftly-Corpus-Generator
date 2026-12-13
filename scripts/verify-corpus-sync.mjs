@@ -8291,6 +8291,53 @@ async function runTests() {
     assert.equal(trainingShellSrc.includes('usePromptUpdateStatus'), true);
     assert.equal(workspaceSectionsSrc.includes('usePromptUpdateStatus'), true);
 
+    // Wave 2 R12.3 Human Bangla Supply playbook + validation parity check
+    const docsW2 = fs.readFileSync(path.resolve('docs/r12.3-wave2-human-supply-guide.md'), 'utf8');
+    const pubW2 = fs.readFileSync(path.resolve('public/r12.3-wave2-human-supply-guide.md'), 'utf8');
+    assert.equal(docsW2, pubW2);
+    assert.equal(docsW2.includes('wave2_bangla_3turn'), true);
+    const mixCardSrc = fs.readFileSync(path.resolve('src/components/R12MixCard.tsx'), 'utf8');
+    assert.equal(mixCardSrc.includes('r12.3-wave2-human-supply-guide.md'), true);
+    const w2GroundingBundle = path.join(tempRoot, 'r12W2Grounding.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.grounding.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: w2GroundingBundle,
+    });
+    const w2GroundingMod = await import(pathToFileURL(w2GroundingBundle).href);
+    const w2Cases = Array.from({ length: 10 }, (_, idx) => ({
+      case_id: `w2-${idx}`,
+      task: idx >= 2 && idx <= 3 ? 'abstain' : 'conversation.multiturn',
+      language: 'bn',
+      approach: idx <= 1 ? 'clarify_first' : idx <= 3 ? 'abstain' : 'fetch_and_cite',
+      answer: `বাংলা প্রমাণভিত্তিক উত্তর ${idx} যেখানে প্রতিটি ধাপ পরিষ্কারভাবে বর্ণিত আছে।`,
+      messages: [
+        { role: 'user', content: 'প্রশ্ন ১' },
+        { role: 'assistant', content: 'উত্তর ১' },
+        { role: 'user', content: 'প্রশ্ন ২' },
+        { role: 'assistant', content: 'উত্তর ২' },
+        { role: 'user', content: 'প্রশ্ন ৩' },
+        { role: 'assistant', content: 'পূর্ণ প্রমাণভিত্তিক বাংলা উত্তর ও যুক্তিসহ বিস্তারিত ব্যাখ্যা [e1] প্রদান করা হলো।' },
+      ],
+    }));
+    const w2Metas = w2Cases.map((_, idx) => ({
+      split: 'train',
+      skill: idx >= 2 && idx <= 3 ? 'abstain' : 'multiturn',
+      familyId: `fam-w2-${Math.floor(idx / 3)}`,
+      templateId: 'tpl-w2',
+      hasGrounding: true,
+    }));
+    const w2Err = w2GroundingMod.validateBatchCourseMix(w2Cases, w2Metas, {
+      noiseCases: 2,
+      multiExhibit2Plus: 2,
+      assistantChars: 1200,
+      toolChars: 300,
+      targetMixTag: 'wave2_bangla_3turn',
+    });
+    assert.equal(w2Err, null, `Expected wave2_bangla_3turn batch to validate cleanly: ${w2Err}`);
+
     console.log(
       JSON.stringify(
         {

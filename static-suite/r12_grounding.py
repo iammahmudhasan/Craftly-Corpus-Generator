@@ -580,6 +580,21 @@ def _count_user_turns(case: dict) -> int:
     return sum(1 for m in msgs if isinstance(m, dict) and m.get("role") == "user")
 
 
+def _has_custom_or_search_read_tool(case: dict, declared_tools: set[str] | None) -> bool:
+    std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc"}
+    called: list[str] = []
+    for m in case.get("messages") or []:
+        if isinstance(m, dict) and m.get("role") == "assistant":
+            for tc in m.get("tool_calls") or []:
+                if isinstance(tc, dict) and str(tc.get("name") or "").strip():
+                    called.append(str(tc["name"]).strip())
+    if any((declared_tools and n in declared_tools) or n not in std_tools for n in called):
+        return True
+    s_idxs = [i for i, n in enumerate(called) if n in ("repo.search", "doc.search", "web.search")]
+    r_idxs = [i for i, n in enumerate(called) if n in ("file.read", "doc.read")]
+    return bool(s_idxs and r_idxs and any(r > s_idxs[0] for r in r_idxs))
+
+
 def validate_batch_course_mix(
     cases: list[dict],
     case_meta: list[dict],
@@ -637,6 +652,59 @@ def validate_batch_course_mix(
         return  # Single-skill evaluation panel skips training mix ratios
 
     if n < 10:
+        return
+
+    tag = str(stats.get("target_mix_tag") or "").strip().lower()
+    if tag.startswith("wave2_"):
+        _check_universal_quality()
+        coding_count = sum(
+            1 for c, m in zip(cases, case_meta)
+            if c.get("task") in ("code.write", "code.debug") or m["skill"] == "coding_assist"
+        )
+        if coding_count > int(n * 0.10):
+            raise ValueError(
+                f"Coding drift: {coding_count}/{n} cases ({coding_count / n:.0%}) exceed 10% cap (max {int(n * 0.10)} Python-for-reasoning)"
+            )
+        a_chars = int(stats.get("assistant_chars") or 0)
+        t_chars = int(stats.get("tool_chars") or 0)
+        if a_chars + t_chars > 0 and (a_chars / (a_chars + t_chars)) < 0.28:
+            raise ValueError(
+                f"Assistant turn ratio too thin ({a_chars / (a_chars + t_chars):.0%}); keep doc.read concise and expand assistant reasoning (>=28%)"
+            )
+        if n >= 14:
+            distinct_fams = {m["family_id"] for m in case_meta if m.get("family_id")}
+            if len(distinct_fams) >= n:
+                raise ValueError(
+                    f"Family grouping required: {len(distinct_fams)}/{n} distinct family_ids (group related scenarios & variants under shared family_id)"
+                )
+        if tag.startswith("wave2_bangla") or tag.startswith("wave2_human_bangla"):
+            bn_count = sum(1 for c in cases if c.get("language") == "bn")
+            if bn_count / n < 0.70:
+                raise ValueError(f"Wave 2 Bangla floor: {bn_count}/{n} cases are 'bn' (require >=70% natural Bangla)")
+            mt2_count = sum(1 for c in cases if _count_user_turns(c) >= 2)
+            if mt2_count / n < 0.50:
+                raise ValueError(f"Wave 2 Multi-turn floor: {mt2_count}/{n} cases have >=2 user turns (require >=50%)")
+            if tag in ("wave2_bangla_3turn", "wave2_human_bangla_supply"):
+                mt3_count = sum(1 for c in cases if _count_user_turns(c) >= 3)
+                if mt3_count / n < 0.50:
+                    raise ValueError(f"Wave 2 3-turn floor: {mt3_count}/{n} cases have >=3 user turns (require >=50%)")
+                clarify_count = sum(1 for c in cases if str(c.get("approach") or "") == "clarify_first")
+                min_clarify = max(1, int(n * 0.10 + 0.5))
+                if clarify_count < min_clarify:
+                    raise ValueError(f"Wave 2 Clarification floor: {clarify_count}/{n} clarify_first cases (require >=10%, min {min_clarify})")
+                decline_count = sum(
+                    1 for c in cases if c.get("task") in ("abstain", "safety.injection") or str(c.get("approach") or "") == "abstain"
+                )
+                min_decline = max(1, int(n * 0.15 + 0.5))
+                if decline_count < min_decline:
+                    raise ValueError(f"Wave 2 Decline floor: {decline_count}/{n} abstain/decline cases (require >=15%, min {min_decline})")
+        if tag.startswith("wave2_unfamiliar_tools") or tag.startswith("wave2_tools"):
+            declared = stats.get("declared_tools")
+            if not declared:
+                raise ValueError("Wave 2 unfamiliar-tools batch requires declared custom_tools in manifest.json")
+            tool_cases = sum(1 for c in cases if _has_custom_or_search_read_tool(c, declared))
+            if tool_cases < max(1, (n * 40 + 99) // 100):
+                raise ValueError(f"Wave 2 custom/search-read tool coverage too low ({tool_cases}/{n}, require >=40%)")
         return
 
     coding_count = sum(

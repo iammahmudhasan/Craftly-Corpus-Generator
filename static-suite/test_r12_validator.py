@@ -1246,6 +1246,61 @@ class R12ValidatorTests(unittest.TestCase):
         import r12_grounding as _r12g_exp
         self.assertAlmostEqual(_r12g_exp.safe_eval_calc("round((1 + 0.005) ** 360, 4)"), 6.0226, places=4)
 
+        # Verify Wave 2 Human Bangla Supply (wave2_bangla_3turn & wave2_unfamiliar_tools) validation
+        import r12_semantics as _r12s_w2
+        w2_cases = []
+        w2_metas = []
+        w2_sigs = []
+        for wi in range(10):
+            cid = f"w2-{wi:04d}"
+            is_clr = wi in (0, 1)
+            is_dec = wi in (2, 3)
+            w2_cases.append({
+                "case_id": cid,
+                "task": "abstain" if is_dec else "conversation.multiturn",
+                "language": "bn",
+                "approach": "clarify_first" if is_clr else ("abstain" if is_dec else "fetch_and_cite"),
+                "difficulty": 3,
+                "answer": f"বিস্তারিত বাংলা উত্তর ও ব্যাখ্যা নম্বর {wi} যা নথি থেকে যাচাইকৃত।",
+                "messages": [
+                    {"role": "user", "content": "প্রথম প্রশ্ন"},
+                    {"role": "assistant", "content": "প্রথম উত্তর" if not is_clr else "কোনটি চাচ্ছেন স্পষ্ট করুন?"},
+                    {"role": "user", "content": "দ্বিতীয় প্রশ্ন"},
+                    {"role": "assistant", "content": "দ্বিতীয় উত্তর"},
+                    {"role": "user", "content": "তৃতীয় প্রশ্ন"},
+                    {"role": "assistant", "content": "বিস্তারিত প্রমাণভিত্তিক বাংলা চূড়ান্ত উত্তর [e1] যেখানে পূর্ণ যুক্তি ও ফলাফল ব্যাখ্যা করা হয়েছে।"},
+                ],
+                "family_id": f"fam-w2-{wi // 3}",
+            })
+            w2_metas.append({"split": "train", "skill": "abstain" if is_dec else "multiturn", "family_id": f"fam-w2-{wi // 3}"})
+            w2_sigs.append({
+                "approach": "clarify_first" if is_clr else ("abstain" if is_dec else "fetch_and_cite"),
+                "has_honoured_correction": False,
+                "has_text_exhibits": False,
+                "is_bn_grounded": True,
+            })
+        _r12g_exp.validate_batch_course_mix(
+            w2_cases,
+            w2_metas,
+            {"assistant_chars": 1500, "tool_chars": 500, "target_mix_tag": "wave2_bangla_3turn"},
+        )
+        _r12s_w2.validate_batch_semantic_quality(w2_cases, w2_metas, w2_sigs, "wave2_bangla_3turn")
+        w2_bad_lang = json.loads(json.dumps(w2_cases))
+        for k in range(5):
+            w2_bad_lang[k]["language"] = "en"
+        with self.assertRaises(ValueError):
+            _r12g_exp.validate_batch_course_mix(
+                w2_bad_lang,
+                w2_metas,
+                {"assistant_chars": 1500, "tool_chars": 500, "target_mix_tag": "wave2_bangla_3turn"},
+            )
+        with self.assertRaises(ValueError):
+            _r12g_exp.validate_batch_course_mix(
+                w2_cases,
+                w2_metas,
+                {"assistant_chars": 1500, "tool_chars": 500, "target_mix_tag": "wave2_unfamiliar_tools", "declared_tools": set()},
+            )
+
 
 
 if __name__ == "__main__":

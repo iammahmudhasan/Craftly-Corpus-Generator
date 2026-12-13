@@ -189,7 +189,12 @@ def inspect_case_semantic_signals(case: dict, exhibit_texts: dict[str, str], las
     }
 
 
-def validate_batch_semantic_quality(cases: list[dict], case_meta: list[dict], signals: list[dict]) -> None:
+def validate_batch_semantic_quality(
+    cases: list[dict],
+    case_meta: list[dict],
+    signals: list[dict],
+    target_mix_tag: str = "",
+) -> None:
     """Enforce batch-level approach diversity, user correction honouring, bn exhibit grounding, and eval panel spread."""
     n = len(cases)
     splits = {m["split"] for m in case_meta}
@@ -203,14 +208,20 @@ def validate_batch_semantic_quality(cases: list[dict], case_meta: list[dict], si
         return
     if n < 10:
         return
+    tag = str(target_mix_tag or "").strip().lower()
+    is_wave2 = tag.startswith("wave2_")
 
     approaches = {s["approach"] for s in signals if s.get("approach")}
-    if len(approaches) < 4:
-        raise ValueError(f"Adaptive approach diversity too low ({len(approaches)}); require >=4 distinct approaches per batch")
+    if is_wave2:
+        if tag in ("wave2_bangla_3turn", "wave2_human_bangla_supply") and len(approaches) < 2:
+            raise ValueError(f"Wave 2 supply approach diversity too low ({len(approaches)}); combine clarify_first, abstain, and grounded answer approaches")
+    else:
+        if len(approaches) < 4:
+            raise ValueError(f"Adaptive approach diversity too low ({len(approaches)}); require >=4 distinct approaches per batch")
 
-    corr_count = sum(1 for s in signals if s.get("has_honoured_correction"))
-    if corr_count < 1:
-        raise ValueError("Batch must include >=1 multi-turn case where user corrects/refines assistant mid-conversation and final reply honours it")
+        corr_count = sum(1 for s in signals if s.get("has_honoured_correction"))
+        if corr_count < 1:
+            raise ValueError("Batch must include >=1 multi-turn case where user corrects/refines assistant mid-conversation and final reply honours it")
 
     bn_with_ex = 0
     bn_grounded = 0

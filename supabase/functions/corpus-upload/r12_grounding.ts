@@ -284,11 +284,37 @@ function normalizeDupKey(val: unknown): string {
   return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+const STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc']);
+
+function hasCustomOrSearchReadTool(c: Record<string, unknown>, declaredTools?: Set<string>): boolean {
+  const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+  const called: string[] = [];
+  for (const m of msgs) {
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls as Record<string, unknown>[]) {
+        const name = String(tc?.name || '').trim();
+        if (name) called.push(name);
+      }
+    }
+  }
+  if (called.some((n) => declaredTools?.has(n) || !STANDARD_TOOLS.has(n))) return true;
+  const searchIdx = called.findIndex((n) => n === 'repo.search' || n === 'doc.search' || n === 'web.search');
+  const readIdx = called.findIndex((n, idx) => idx > searchIdx && (n === 'file.read' || n === 'doc.read'));
+  return searchIdx >= 0 && readIdx > searchIdx;
+}
+
 /** Enforces course-correction mix ratios and train/eval anti-leakage across a batch. */
 export function validateBatchCourseMix(
   cases: Record<string, unknown>[],
   metas: CaseMetaSummary[],
-  stats: { noiseCases: number; multiExhibit2Plus: number; assistantChars: number; toolChars: number }
+  stats: {
+    noiseCases: number;
+    multiExhibit2Plus: number;
+    assistantChars: number;
+    toolChars: number;
+    targetMixTag?: string;
+    declaredTools?: Set<string>;
+  }
 ): string | null {
   const n = cases.length;
   const splits = new Set(metas.map((m) => m.split));
@@ -340,6 +366,65 @@ export function validateBatchCourseMix(
   const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
   if (splits.size === 1 && splits.has('evaluation') && distinctSkills.size <= 2) return checkUniversalQuality();
   if (n < 10) return null;
+  const tag = String(stats.targetMixTag || '').trim().toLowerCase();
+  if (tag.startsWith('wave2_')) {
+    const uniErr = checkUniversalQuality();
+    if (uniErr) return uniErr;
+    const codingCount = cases.filter(
+      (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
+    ).length;
+    if (codingCount > Math.floor(n * 0.1)) {
+      return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} Python-for-reasoning cases)`;
+    }
+    const tot = stats.assistantChars + stats.toolChars;
+    if (tot > 0 && stats.assistantChars / tot < 0.28) {
+      return `Assistant turn ratio too thin (${Math.round((stats.assistantChars / tot) * 100)}%); expand assistant reasoning (>=28%)`;
+    }
+    if (n >= 14) {
+      const distinctFams = new Set(metas.map((m) => m.familyId).filter(Boolean));
+      if (distinctFams.size >= n) {
+        return `Family grouping required: ${distinctFams.size}/${n} distinct family_ids (group related scenarios & variants under shared family_id)`;
+      }
+    }
+    if (tag.startsWith('wave2_bangla') || tag.startsWith('wave2_human_bangla')) {
+      const bnCount = cases.filter((c) => c.language === 'bn').length;
+      if (bnCount / n < 0.7) {
+        return `Wave 2 Bangla floor: ${bnCount}/${n} cases are "bn" (require >=70% natural Bangla)`;
+      }
+      const mt2Count = cases.filter((c) => countUserTurns(c) >= 2).length;
+      if (mt2Count / n < 0.5) {
+        return `Wave 2 Multi-turn floor: ${mt2Count}/${n} cases have >=2 user turns (require >=50%)`;
+      }
+      if (tag === 'wave2_bangla_3turn' || tag === 'wave2_human_bangla_supply') {
+        const mt3Count = cases.filter((c) => countUserTurns(c) >= 3).length;
+        if (mt3Count / n < 0.5) {
+          return `Wave 2 3-turn floor: ${mt3Count}/${n} cases have >=3 user turns (require >=50%)`;
+        }
+        const clarifyCount = cases.filter((c) => String(c?.approach || '') === 'clarify_first').length;
+        const minClarify = Math.max(1, Math.round(n * 0.1));
+        if (clarifyCount < minClarify) {
+          return `Wave 2 Clarification floor: ${clarifyCount}/${n} clarify_first cases (require >=10%, min ${minClarify})`;
+        }
+        const declineCount = cases.filter(
+          (c) => c?.task === 'abstain' || String(c?.approach || '') === 'abstain' || c?.task === 'safety.injection'
+        ).length;
+        const minDecline = Math.max(1, Math.round(n * 0.15));
+        if (declineCount < minDecline) {
+          return `Wave 2 Decline floor: ${declineCount}/${n} abstain/decline cases (require >=15%, min ${minDecline})`;
+        }
+      }
+    }
+    if (tag.startsWith('wave2_unfamiliar_tools') || tag.startsWith('wave2_tools')) {
+      if (!stats.declaredTools || stats.declaredTools.size === 0) {
+        return 'Wave 2 unfamiliar-tools batch requires declared custom_tools in manifest.json';
+      }
+      const toolUsedCases = cases.filter((c) => hasCustomOrSearchReadTool(c, stats.declaredTools)).length;
+      if (toolUsedCases < Math.max(1, Math.ceil(n * 0.4))) {
+        return `Wave 2 custom/search-read tool coverage too low (${toolUsedCases}/${n}, require >=40%)`;
+      }
+    }
+    return null;
+  }
 
   const codingCount = cases.filter(
     (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
