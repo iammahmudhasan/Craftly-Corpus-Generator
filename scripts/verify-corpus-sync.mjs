@@ -8296,8 +8296,6 @@ async function runTests() {
     const pubW2 = fs.readFileSync(path.resolve('public/r12.3-wave2-human-supply-guide.md'), 'utf8');
     assert.equal(docsW2, pubW2);
     assert.equal(docsW2.includes('wave2_bangla_3turn'), true);
-    const mixCardSrc = fs.readFileSync(path.resolve('src/components/R12MixCard.tsx'), 'utf8');
-    assert.equal(mixCardSrc.includes('r12.3-wave2-human-supply-guide.md'), true);
     const w2GroundingBundle = path.join(tempRoot, 'r12W2Grounding.mjs');
     await esbuild({
       entryPoints: [path.resolve('src/features/r12/r12.grounding.ts')],

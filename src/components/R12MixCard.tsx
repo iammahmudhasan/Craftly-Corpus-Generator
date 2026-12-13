@@ -220,28 +220,6 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
             );
           })}
         </div>
-
-        <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div className="space-y-1">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-              R12.3 Wave 2 Human Supply Floors (14 Dec)
-            </div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] text-zinc-600">
-              <span className="px-2 py-0.5 rounded-md bg-white border border-zinc-200">Bangla ≥35% (+950 3-turn)</span>
-              <span className="px-2 py-0.5 rounded-md bg-white border border-zinc-200">Multi-turn ≥15%</span>
-              <span className="px-2 py-0.5 rounded-md bg-white border border-zinc-200">Clarification ≥1% (~160+)</span>
-              <span className="px-2 py-0.5 rounded-md bg-white border border-zinc-200">Decline ≥2% (~350+)</span>
-              <span className="px-2 py-0.5 rounded-md bg-white border border-zinc-200">Long 4K+ ≥5% (~308)</span>
-            </div>
-          </div>
-          <a
-            href="/r12.3-wave2-human-supply-guide.md"
-            download="r12.3-wave2-human-supply-guide.md"
-            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:border-black text-xs font-semibold text-black transition-colors shrink-0"
-          >
-            Wave 2 Bangla Guide (.md)
-          </a>
-        </div>
       </div>
     </div>
   );
