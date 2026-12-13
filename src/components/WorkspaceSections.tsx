@@ -1,5 +1,6 @@
 import React from 'react';
-import { Download, Headphones, Terminal } from 'lucide-react';
+import { Headphones, Terminal } from 'lucide-react';
+import { PromptDownloadButton, usePromptUpdateStatus } from '../features/workspace';
 export { TrainingSectionShell } from '../features/workspace/sections/TrainingSectionShell';
 export { NotificationsSection } from '../features/workspace/sections/NotificationsSection';
 import { ChatSection as ChatSectionView } from '../features/workspace/sections/ChatSection';
@@ -138,6 +139,7 @@ export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
 export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection) => void }> = ({
   onNavigateSection,
 }) => {
+  const promptUpdate = usePromptUpdateStatus();
   const guides = [
     {
       title: 'Corpus Archive Packaging (.zip)',
@@ -174,14 +176,14 @@ export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection)
           </p>
         </div>
 
-        <a
-          href="/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
-          download="Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors self-start sm:self-auto whitespace-nowrap"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Download Prompt R12.1 (.md)</span>
-        </a>
+        <PromptDownloadButton
+          hasUpdate={promptUpdate.hasUpdate}
+          statusKind={promptUpdate.statusKind}
+          shortVersionTag={promptUpdate.shortVersionTag}
+          onDownloaded={promptUpdate.markPromptDownloaded}
+          label="Download Prompt R12.1 (.md)"
+          variant="solid"
+        />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

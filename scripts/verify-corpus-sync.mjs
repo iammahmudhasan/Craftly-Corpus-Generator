@@ -7923,6 +7923,46 @@ async function runTests() {
     );
     assert.ok(numMetersFail.error?.includes('10,000,000'), `Expected lowercase '10 m' NOT to scale 10M: ${numMetersFail.error}`);
 
+    // Prompt R12.1 update detection & notification state verification
+    const promptVersionBundle = path.join(tempRoot, 'promptVersionBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/workspace/promptVersion.model.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: promptVersionBundle,
+    });
+    const promptVersionMod = await import(pathToFileURL(promptVersionBundle).href);
+    const livePromptHash = await promptVersionMod.computePromptContentHash(publicPrompt);
+    const expectedPromptHash = crypto
+      .createHash('sha256')
+      .update(publicPrompt.replace(/\r\n/g, '\n'), 'utf8')
+      .digest('hex')
+      .slice(0, 12);
+    assert.equal(livePromptHash, expectedPromptHash);
+    assert.deepEqual(promptVersionMod.resolvePromptUpdateState(livePromptHash, null), {
+      activeHash: livePromptHash,
+      downloadedHash: null,
+      hasUpdate: true,
+      statusKind: 'first_download',
+    });
+    assert.deepEqual(promptVersionMod.resolvePromptUpdateState(livePromptHash, '000000000000'), {
+      activeHash: livePromptHash,
+      downloadedHash: '000000000000',
+      hasUpdate: true,
+      statusKind: 'updated',
+    });
+    assert.deepEqual(promptVersionMod.resolvePromptUpdateState(livePromptHash, livePromptHash), {
+      activeHash: livePromptHash,
+      downloadedHash: livePromptHash,
+      hasUpdate: false,
+      statusKind: 'none',
+    });
+    const promptBtnSrc = fs.readFileSync(path.resolve('src/features/workspace/components/PromptDownloadButton.tsx'), 'utf8');
+    assert.equal(promptBtnSrc.includes('animate-ping'), true);
+    assert.equal(trainingShellSrc.includes('usePromptUpdateStatus'), true);
+    assert.equal(workspaceSectionsSrc.includes('usePromptUpdateStatus'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -7982,6 +8022,7 @@ async function runTests() {
           deflate_stream_no_deadlock_ms: Number(deflateNoDeadlockMs.toFixed(3)),
           attribution_regex_ms: Number(attrRegexMs.toFixed(3)),
           upload_failure_auto_diagnostics_verified: true,
+          prompt_update_indicator_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
