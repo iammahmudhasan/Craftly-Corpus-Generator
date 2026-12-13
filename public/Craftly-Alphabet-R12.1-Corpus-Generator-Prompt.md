@@ -83,7 +83,7 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
 3. **AGI-Style Terminal / Bash & Native/NDK Diagnostics (`shell.run` via Declared `custom_tools`):**
    - Using **only** the 4 declared `custom_tools` (`repo.search`, `file.read`, `file.edit`, `shell.run` — do NOT invent extra tool names), go beyond running `python3 -m unittest` alone:
      - Include realistic **Bash / CLI reconnaissance** before editing (`ls -la`, `grep -rn ...`, `tail -n 30 logs/ndk_build.log`, `head -n 20 config.json`, `git status` / `git diff --stat`, quick `python3 -c "..."` data checks).
-     - Mix Python/CLI bugs with **systems, build, or native/NDK triage logs** (e.g., inspecting an `.example` NDK/CMake ABI/symbol failure log or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python verifier/parser/CLI pipeline + `unittest` suite in `programs/<case_id>/` so everything stays 100% Python 3 stdlib runnable!).
+     - Mix Python/CLI data-verification checks with **systems, instrumentation, or diagnostic traces** (e.g., inspecting an `.example` calibration/telemetry or SQLite/network trace in `exhibits/<case_id>/` while patching the 3–4 file Python quantitative analysis pipeline + `unittest` suite in `programs/<case_id>/` so everything stays 100% Python 3 stdlib runnable!).
      - **Real Sandbox Execution Mandatory (NEVER fabricate `file.read` / `file.edit` / `shell.run` traces!):** For `code.debug`, drive **`RepoSandbox` (`static-suite/r12_repo_sandbox.py`)** on disk starting from the real initial buggy repository (`repo_search` -> failing `shell_run` -> `file_read` -> `file_edit` -> edge-case `shell_run` -> `file_edit` -> green `shell_run`, plus `verify_hidden_tests` when available) and export `programs/<case_id>/` directly via `sb.export_program_files()`. Every non-error `file.edit` path and final `replacement` **must** match the packed `programs/<case_id>/` files verbatim, and validators reverse-replay edits to confirm the initial repo genuinely failed before editing.
      - Always maintain the strict sequence: recon (`shell.run` / `repo.search`) → failing test (`shell.run` `exit_code != 0`) → `file.read` → `file.edit #1` → edge-case check (`shell.run`) → `file.edit #2` → green verification (`shell.run` `exit_code=0`).
 4. **Propose → Check → Self-Correct via `python.run` (`code.write`, `discovery.search`, `reasoning.math`):**
@@ -112,7 +112,7 @@ Do **NOT** repeat saturated tropes (`library hours`, `stipend registers`, `Fibon
 
 | Domain Family | Examples of Rich Authentic Work |
 |---|---|
-| **Software Engineering & Heavy Coding (`~30–35%` w/ eng chains)** | AST/parser precedence, LRU+TTL stampedes, SQLite FK/WAL rollbacks, Cron DST, Circuit-breakers, Async worker queues, CIDR tries, Deadlock/race triage, Auth/SQLi fixes, Perf profiling |
+| **Python-for-Reasoning & Numerical Audits (`<= 10%` MAX cap)** | Statistical variance checks, HPLC/lab unit conversion scripts, CSV/SQLite financial reconciliation, numerical tolerance assertions, hydrology mass balance, clinical dosing guardrails (**ZERO compiler/parser/scheduler/migrator/KV-store bloat!**) |
 | **Scientific Research & Quantitative Lab (Kept Full Strength)** | Mass-spec/HPLC chromatography QC, sensor drift calibration, PCR amplification cutoffs, Westgard QC, ecology transects, multi-source literature synthesis |
 | **Electrical, Mechanical & Civil Engineering** | Microgrid MPPT/BESS commissioning, substation fault-relay TMS, HVAC chiller COP tables, pipe network Hardy-Cross hydraulics, truss buckling |
 | **Optimization, Combinatorics & Discovery** | Graph k-coloring, Job-shop scheduling, Weighted set-cover, Min-cost max-flow, Facility location, Exam timetabling, Knapsack conflicts |
@@ -139,32 +139,32 @@ def choose_r12_focus():
     paraphrase_variant_plan = "include_1_to_2_variants" if rng.random() < 0.70 else "all_primary_null"
 
     code_debug_focus = rng.choice([
-        "ast_expression_precedence_and_associativity",
-        "lru_ttl_cache_eviction_and_stampede",
-        "sqlite_fk_migration_rollback_and_wal_lock",
-        "cron_dst_and_month_end_scheduler",
+        "floating_point_kahan_summation_precision_fix",
+        "lru_ttl_cache_expiry_unit_mismatch",
+        "sqlite_fk_transaction_rollback_reconciler",
+        "timezone_dst_billing_window_boundary",
         "semver_dependency_topological_cycle_resolver",
-        "http_chunked_encoding_and_range_header_parser",
-        "regex_backtracking_catastrophic_guard",
-        "merkle_chunk_sha256_tree_rebuilder",
+        "http_content_length_chunk_boundary_verifier",
+        "regex_backtracking_timeout_input_guard",
+        "merkle_chunk_sha256_integrity_verifier",
         "prometheus_histogram_bucket_quantile_estimator",
-        "cidr_ipv4_longest_prefix_trie_router",
+        "cidr_ipv4_subnet_overlap_validator",
         "webhook_hmac_replay_window_verifier",
-        "async_worker_poison_pill_graceful_shutdown",
-        "csv_rfc4180_multiline_quote_state_machine",
+        "async_queue_retry_backoff_cap_fix",
+        "csv_rfc4180_multiline_quote_reconciler",
         "json_patch_rfc6902_atomic_rollback",
         "fixed_point_fx_ledger_rounding_reconciler",
-        "raft_term_stale_vote_and_log_truncation",
+        "weighted_least_squares_regression_outlier_fix",
         "ring_buffer_wal_checkpoint_recovery",
         "circuit_breaker_half_open_probe_jitter",
-        "bplus_tree_page_split_and_cursor_merge",
-        "ssa_dead_code_and_phi_elimination_compiler",
+        "bplus_tree_range_lookup_boundary_fix",
+        "clinical_egfr_unit_conversion_guard",
         "oauth2_pkce_state_and_clock_skew_validator",
-        "parquet_rle_dictionary_page_decoder",
-        "tls_x509_san_wildcard_chain_verifier",
-        "crdt_lww_map_tombstone_gc_sync",
-        "mutex_lock_ordering_deadlock_detector",
-        "sql_n_plus_one_batch_loader_and_index_plan",
+        "parquet_rle_dictionary_checksum_verifier",
+        "tls_x509_san_wildcard_expiry_validator",
+        "crdt_lww_map_tiebreak_clock_drift_fix",
+        "pharma_cold_chain_degree_hours_accumulator",
+        "sql_n_plus_one_aggregate_mismatch_fix",
         "jwt_key_rotation_grace_window_race",
         "streaming_csv_backpressure_memory_leak",
     ])
@@ -192,13 +192,13 @@ def choose_r12_focus():
     ])
     code_write_focus = rng.choice([
         "westgard_multi_rule_lab_qc_evaluator",
-        "myers_shortest_edit_diff_engine",
+        "myers_shortest_edit_diff_verifier",
         "kalman_1d_noisy_sensor_smoother",
         "event_sourcing_snapshot_projection_reducer",
-        "cidr_firewall_acl_rule_compiler",
-        "fixed_width_customs_edi_record_parser",
-        "markdown_ast_broken_anchor_linter",
-        "huffman_canonical_bitstream_codec",
+        "cidr_firewall_acl_overlap_auditor",
+        "fixed_width_customs_tariff_duty_verifier",
+        "markdown_table_broken_link_auditor",
+        "huffman_entropy_bitrate_calculator",
         "sliding_window_streaming_p95_tdigest",
         "psychrometric_wetbulb_air_density_calc",
         "pipe_network_hardy_cross_flow_solver",
@@ -209,8 +209,8 @@ def choose_r12_focus():
         "bloom_filter_and_count_min_sketch_estimator",
         "clinical_egfr_creatinine_dosing_adjuster",
         "behavioral_ab_experiment_cuped_variance_calc",
-        "async_dag_task_scheduler_with_retry_budget",
-        "sqlite_fulltext_bm25_tokenizer_index",
+        "montecarlo_cold_chain_excursion_risk_calc",
+        "sqlite_fulltext_bm25_relevance_scorer",
     ])
     long_doc_focus = rng.choice([
         "hospital_blood_bank_and_cold_chain_qc_sop",
@@ -253,7 +253,7 @@ def choose_r12_focus():
         "clinic_triage_nurse_checking_pediatric_red_flags",
     ], 2)
     domains = rng.sample([
-        "software_systems_compilers_and_databases",
+        "data_engineering_and_relational_audits",
         "distributed_cloud_observability_and_queues",
         "electrical_substation_and_bess_microgrid",
         "mechanical_hvac_chiller_and_thermodynamics",
@@ -269,7 +269,7 @@ def choose_r12_focus():
         "industrial_manufacturing_and_metallurgy_qc",
         "aerospace_composite_testing_and_telemetry",
         "agricultural_grain_storage_and_epidemiology",
-        "compiler_runtime_concurrency_and_lock_debugging",
+        "systems_reliability_and_telemetry_audits",
         "fullstack_api_security_auth_and_sql_optimization",
         "systems_performance_profiling_and_memory_safety",
         "applied_ml_evaluation_pipelines_and_data_engineering",
@@ -763,6 +763,11 @@ def pre_zip_hard_gate(
                 pcode = str(targs.get("code") or "")
                 assert pcode.strip() and "cwd=" not in pcode and "{cid}" not in pcode, f"{cid}: invalid python.run code (no cwd/unexpanded cid)"
                 assert not re.match(r"^(?:python3?|pytest)\s+-m\b", pcode.strip()), f"{cid}: python.run takes Python code, not shell commands"
+
+    if task in {"code.write", "code.debug"} or str(case.get("skill") or "") == "coding_assist":
+        _sw_drift_re = re.compile(r"\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b", re.I)
+        _u_blob = " ".join(str(m.get("content") or "") for m in msgs if m.get("role") == "user")
+        assert not _sw_drift_re.search(_u_blob), f"{cid}: software compiler/parser/scheduler/migrator project rejected"
 
     last_asst = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"

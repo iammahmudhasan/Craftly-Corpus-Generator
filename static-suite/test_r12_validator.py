@@ -1110,6 +1110,20 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _r12g.validate_batch_course_mix(eval_fake_cases, eval_fake_meta, {"noise_cases": 8, "multi_exhibit_2plus": 8, "assistant_chars": 5000, "tool_chars": 2000})
 
+        # Verify choose_r12_focus never yields compiler/parser/scheduler/tokenizer keywords & pre_zip_hard_gate rejects them
+        _sw_re = _re.compile(r"\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b", _re.I)
+        for _ in range(100):
+            foc = ns["choose_r12_focus"]()
+            self.assertIsNone(_sw_re.search(foc["code_debug_focus"]))
+            self.assertIsNone(_sw_re.search(foc["code_write_focus"]))
+            self.assertIsNone(_sw_re.search(" ".join(foc["assigned_domains"])))
+        sw_case = json.loads(json.dumps(syn_case))
+        sw_case["task"] = "code.write"
+        sw_case["skill"] = "coding_assist"
+        sw_case["messages"][0]["content"] = "Build an ssa dead code compiler pass for bytecode."
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](sw_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+
 
 
 if __name__ == "__main__":
