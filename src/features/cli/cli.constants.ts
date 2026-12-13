@@ -105,6 +105,14 @@ export function buildReferenceSteps(
         'Use --quality-queue to pull & fix archives in Quality Check, --mark-quality-passed / --move-to-active to return verified batches to Active, --training-queue at training time, or --all-batches when testing.',
       code: `# 1) Pull & extract Quality Check queue for a contributor\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --quality-queue --contributor "Mushfiqur" --out-dir ./qc_zips --extract\n\n# 2) Send cleaned Quality Check batches directly to Training (or optionally Move to Active)\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --send-to-training --from-state ./qc_zips/.craftly-quality-check.json\n\n# 3) Training time: pull & extract only the active Training Queue\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --training-queue --out-dir ./training_zips --extract\n\n# 4) Mark trained queue batches completed once training finishes\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --complete --from-state ./training_zips/.craftly-training-queue.json\n\n# 5) Testing / inspection: pull across all non-trashed batches\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --all-batches --out-dir ./test_zips`,
     },
+    {
+      id: 'ref-cli-bugs',
+      num: '6',
+      title: 'CLI Bug Reporting & Triage (--report-bug / --bugs / --resolve-bug)',
+      description:
+        'Report any Corpus CLI issue straight to Workspace -> Feedback -> Bug Reports (secrets redacted automatically; attach last crash trace with --attach-last-error), list open bugs, or mark fixed.',
+      code: `# 1) Submit a bug report (automatically attaches redacted last CLI error if --attach-last-error is passed)\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --report-bug --attach-last-error --title "Upload fails on R12 zip" --description "Steps to reproduce..."\n\n# 2) List CLI bug reports\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --bugs --status open\n\n# 3) Mark a bug report resolved after fixing\nCRAFTLY_CORPUS_URL="${apiBaseUrl}" CRAFTLY_CLI_KEY="$CLI_KEY" \\\nnode scripts/craftly-corpus.mjs --resolve-bug <BUG_UUID> --notes "Fixed in PR #..."`,
+    },
   ];
 }
 

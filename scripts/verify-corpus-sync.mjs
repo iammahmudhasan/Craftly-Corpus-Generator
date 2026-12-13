@@ -5188,6 +5188,31 @@ async function runTests() {
     assert.equal(fbList.length, 1);
     assert.equal(fbList[0].id, 'fb-1');
 
+    assert.equal(
+      feedbackMod.isCliBugReport({
+        kind: 'bug_report',
+        title: '[CLI] Upload timeout',
+        description: 'Details',
+      }),
+      true
+    );
+    assert.equal(
+      feedbackMod.isCliBugReport({
+        kind: 'bug_report',
+        title: 'Custom crash summary',
+        description: `User note\n\n${feedbackMod.CLI_DIAGNOSTICS_MARKER}\nCommand: craftly-corpus --sync`,
+      }),
+      true
+    );
+    assert.equal(
+      feedbackMod.isCliBugReport({
+        kind: 'feature_request',
+        title: '[CLI] Idea',
+        description: feedbackMod.CLI_DIAGNOSTICS_MARKER,
+      }),
+      false
+    );
+
     assert.equal(sectionsSrc.includes('FEEDBACK'), true);
     assert.equal(sectionsSrc.includes('Bug reports and feature requests.'), true);
     assert.equal(sectionsSrc.includes('workspace_feedback_realtime'), true);
@@ -6952,6 +6977,169 @@ async function runTests() {
     assert.equal(failCommit.httpStatus, 503);
     assert.equal(rolledBack.length, 1);
 
+    // Corpus CLI bug reporting & triage verification
+    const cliBugModule = await import('./lib/cli-bug-report.mjs');
+    const redactedSample = cliBugModule.redactSensitiveCliText(
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload123456.sig12345 key=cfk_live_secret1234567890 CRAFTLY_CLI_KEY=cfk_live_abc12345678'
+    );
+    assert.equal(redactedSample.includes('secret1234567890'), false);
+    assert.equal(redactedSample.includes('payload123456'), false);
+    assert.equal(redactedSample.includes('abc12345678'), false);
+
+    const lastErrPath = path.join(tempRoot, 'last-cli-error.json');
+    const recordedErr = cliBugModule.recordLastCliError(
+      ['--upload', './bad.zip', '--key', 'cfk_live_supersecret12345'],
+      new Error('Failed with cfk_live_supersecret12345'),
+      lastErrPath
+    );
+    assert.ok(recordedErr);
+    assert.equal(recordedErr.command.includes('supersecret12345'), false);
+    assert.equal(recordedErr.error_message.includes('supersecret12345'), false);
+    assert.equal(cliBugModule.readLastCliError(lastErrPath)?.error_message.includes('Failed with'), true);
+
+    const cliBugServerBundle = path.join(tempRoot, 'cliBugReportsServer.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/cli_bug_reports.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: cliBugServerBundle,
+    });
+    const cliBugServerMod = await import(pathToFileURL(cliBugServerBundle).href);
+
+    const mockBugRows = [];
+    let nextBugFilterStatus = null;
+    const makeMockSupabase = () => ({
+      from(table) {
+        if (table === 'profiles') {
+          return {
+            select() { return this; },
+            eq() { return this; },
+            async maybeSingle() {
+              return { data: { full_name: 'CLI Tester', department: 'operations', position_title: 'Engineer', role: 'admin', is_ceo: false } };
+            },
+          };
+        }
+        if (table === 'workspace_feedback') {
+          let pendingInsert = null;
+          let pendingUpdate = null;
+          let targetId = null;
+          return {
+            insert(row) {
+              pendingInsert = {
+                id: '11111111-1111-4111-8111-111111111111',
+                ...row,
+                admin_note: null,
+                reviewed_by: null,
+                reviewed_at: null,
+                created_at: '2026-12-13T08:00:00.000Z',
+                updated_at: '2026-12-13T08:00:00.000Z',
+              };
+              return this;
+            },
+            update(patch) {
+              pendingUpdate = patch;
+              return this;
+            },
+            select() { return this; },
+            eq(col, val) {
+              if (col === 'status') nextBugFilterStatus = val;
+              if (col === 'id') targetId = val;
+              return this;
+            },
+            or() { return this; },
+            order() { return this; },
+            limit() { return this; },
+            then(resolve, reject) {
+              const filtered = nextBugFilterStatus
+                ? mockBugRows.filter((r) => r.status === nextBugFilterStatus)
+                : [...mockBugRows];
+              nextBugFilterStatus = null;
+              return Promise.resolve({ data: filtered, error: null }).then(resolve, reject);
+            },
+            async single() {
+              mockBugRows.unshift(pendingInsert);
+              return { data: pendingInsert, error: null };
+            },
+            async maybeSingle() {
+              const idx = mockBugRows.findIndex((r) => r.id === targetId);
+              if (idx === -1) return { data: null, error: null };
+              mockBugRows[idx] = { ...mockBugRows[idx], ...pendingUpdate, updated_at: '2026-12-13T08:05:00.000Z' };
+              return { data: mockBugRows[idx], error: null };
+            },
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    });
+    const mockAdminDb = makeMockSupabase();
+    const cliFetch = async (url, init = {}) => {
+      const parsedUrl = new URL(url);
+      const action = parsedUrl.searchParams.get('action');
+      let res;
+      if (action === 'cli_bug_report') {
+        const body = JSON.parse(init.body || '{}');
+        res = await cliBugServerMod.submitCliBugReport(mockAdminDb, { userId: 'u-1', isAdmin: false }, body);
+      } else if (action === 'cli_bug_reports') {
+        res = await cliBugServerMod.listCliBugReports(mockAdminDb, {
+          status: parsedUrl.searchParams.get('status'),
+          limit: Number(parsedUrl.searchParams.get('limit') || '25'),
+        });
+      } else if (action === 'cli_bug_report_update') {
+        const body = JSON.parse(init.body || '{}');
+        res = await cliBugServerMod.updateCliBugReportStatus(mockAdminDb, { userId: 'u-admin', isAdmin: true }, body);
+      } else {
+        throw new Error(`Unexpected URL ${url}`);
+      }
+      return new Response(JSON.stringify(res.body), {
+        status: res.httpStatus,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const submittedBug = await cliBugModule.submitCliBugReport({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_supersecret12345',
+      title: 'Upload crash test',
+      description: 'Happened on cfk_live_supersecret12345 test',
+      attachLastError: true,
+      lastErrorPath: lastErrPath,
+      fetchImpl: cliFetch,
+    });
+    assert.equal(submittedBug.ok, true);
+    assert.equal(submittedBug.attached_last_error, true);
+    assert.equal(submittedBug.bug_report.title, '[CLI] Upload crash test');
+    assert.equal(submittedBug.bug_report.description.includes('--- CLI Diagnostics ---'), true);
+    assert.equal(submittedBug.bug_report.description.includes('supersecret12345'), false);
+
+    const listedBugs = await cliBugModule.listCliBugReports({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_supersecret12345',
+      status: 'open',
+      fetchImpl: cliFetch,
+    });
+    assert.equal(listedBugs.ok, true);
+    assert.equal(listedBugs.count, 1);
+
+    const nonAdminTriage = await cliBugServerMod.updateCliBugReportStatus(
+      mockAdminDb,
+      { userId: 'u-1', isAdmin: false },
+      { id: submittedBug.bug_report.id, status: 'resolved' }
+    );
+    assert.equal(nonAdminTriage.httpStatus, 403);
+
+    const resolvedBug = await cliBugModule.updateCliBugReport({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_supersecret12345',
+      id: submittedBug.bug_report.id,
+      status: 'resolved',
+      notes: 'Fixed retry logic',
+      fetchImpl: cliFetch,
+    });
+    assert.equal(resolvedBug.ok, true);
+    assert.equal(resolvedBug.bug_report.status, 'resolved');
+    assert.equal(resolvedBug.bug_report.admin_note, 'Fixed retry logic');
+
     console.log(
       JSON.stringify(
         {
@@ -7004,6 +7192,7 @@ async function runTests() {
           live_corpus_leaderboard_verified: true,
           pipelined_bulk_upload_and_animations_verified: true,
           r12_1_validator_verified: true,
+          cli_bug_reporting_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
