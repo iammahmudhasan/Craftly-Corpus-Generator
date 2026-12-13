@@ -282,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input-dir", required=True, help="Directory containing older .zip archives")
     parser.add_argument("--output-dir", default="", help="Optional directory to write upgraded .zip files")
     parser.add_argument("--report", default="", help="Optional JSON summary report path")
+    parser.add_argument("--rights-status", default="", help="Explicit cleared rights_status after human review (e.g. cleared_original_work)")
+    parser.add_argument("--reviewer", default="", help="Human reviewer ID to record on unreviewed cases")
+    parser.add_argument("--review-date", default="", help="ISO review date YYYY-MM-DD (required with --reviewer)")
     parser.add_argument("--no-verify-python", action="store_true", help="Skip live Python sandbox verification")
     args = parser.parse_args(argv)
 
@@ -292,7 +295,13 @@ def main(argv: list[str] | None = None) -> int:
 
     results = []
     for zp in sorted(in_dir.glob("*.zip")):
-        res = backfill_r12_archive_bytes(zp.read_bytes(), verify_python=not args.no_verify_python)
+        res = backfill_r12_archive_bytes(
+            zp.read_bytes(),
+            verify_python=not args.no_verify_python,
+            human_reviewer=args.reviewer.strip() or None,
+            review_date=args.review_date.strip() or None,
+            cleared_rights_status=args.rights_status.strip() or None,
+        )
         if out_dir and res.get("upgraded_bytes"):
             (out_dir / zp.name).write_bytes(res["upgraded_bytes"])
         results.append({k: v for k, v in res.items() if k != "upgraded_bytes"} | {"file": zp.name})

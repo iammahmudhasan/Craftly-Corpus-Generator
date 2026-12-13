@@ -115,7 +115,9 @@ export async function validateR12ManifestAndLayout(
   if (requireCourseCorrection) {
     const rights = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rights || PLACEHOLDER_RIGHTS_RE.test(rights)) {
-      return errOut('manifest.json: rights_status must be filled (not empty or "pending review")');
+      return errOut(
+        'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
+      );
     }
   }
 

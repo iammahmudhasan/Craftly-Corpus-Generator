@@ -123,6 +123,30 @@ class R12EvalAndBackfillTests(unittest.TestCase):
             res_g = validate_case_grounding_and_offsets("leg-1", up_case, {"e1": ex_bytes.decode("utf-8")})
             self.assertTrue(res_g["has_grounding"])
 
+        # CLI flags upgrade a directory of legacy zips into output-dir cleanly
+        import tempfile
+        from pathlib import Path
+        from r12_legacy_backfill import main as backfill_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            in_dir = Path(tmp) / "in"
+            out_dir = Path(tmp) / "out"
+            in_dir.mkdir()
+            (in_dir / "corpus-356.zip").write_bytes(buf.getvalue())
+            rc = backfill_main([
+                "--input-dir", str(in_dir),
+                "--output-dir", str(out_dir),
+                "--rights-status", "cleared_original_work",
+                "--reviewer", "craftly-qa-01",
+                "--review-date", "2026-12-13",
+            ])
+            self.assertEqual(rc, 0)
+            out_zips = list(out_dir.glob("*.zip"))
+            self.assertEqual(len(out_zips), 1)
+            with zipfile.ZipFile(out_zips[0], "r") as zf:
+                cli_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+                self.assertEqual(cli_manifest["rights_status"], "cleared_original_work")
+
 
 if __name__ == "__main__":
     unittest.main()

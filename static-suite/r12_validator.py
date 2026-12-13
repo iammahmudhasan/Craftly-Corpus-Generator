@@ -679,7 +679,9 @@ def validate_r12_zip_bytes(
         if require_course_correction:
             m_rights = str(manifest.get("rights_status") or "").strip()
             if not m_rights or r12_grounding.PLACEHOLDER_RIGHTS_RE.match(m_rights):
-                raise R12ValidationError("manifest.json: rights_status must be filled (not empty or 'pending review')")
+                raise R12ValidationError(
+                    "manifest.json: rights_status must be filled (not empty or 'pending review'; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)"
+                )
 
         case_count = manifest.get("case_count")
         if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
