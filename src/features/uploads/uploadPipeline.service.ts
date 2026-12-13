@@ -59,16 +59,17 @@ export async function executeUploadPipeline(params: {
     return { anyUploaded: false, earlyExit: true };
   }
 
-  setIsCheckingDuplicates(true);
-  const enriched = itemsToRun.map((item) => ({
-    ...item,
-    sha256: resolvedHashes.get(item.id) ?? item.sha256 ?? null,
-    contentSha256: resolvedContentHashes.get(item.id) ?? item.contentSha256 ?? null,
-    v21BatchId: resolvedV21BatchIds.get(item.id) ?? item.v21BatchId ?? null,
-    v21CaseIds: resolvedV21CaseIds.get(item.id) ?? item.v21CaseIds ?? [],
-    v21CaseRawHashes: resolvedCaseRawHashes.get(item.id) ?? item.v21CaseRawHashes ?? [],
-  }));
-  const validCandidates = enriched.filter((it) => !resolvedDefects.has(it.id));
+  const validCandidates = itemsToRun
+    .filter((it) => !resolvedDefects.has(it.id) && !it.serverDeduped)
+    .map((it) => ({
+      ...it,
+      sha256: resolvedHashes.get(it.id) ?? it.sha256 ?? null,
+      contentSha256: resolvedContentHashes.get(it.id) ?? it.contentSha256 ?? null,
+      v21CaseRawHashes: resolvedCaseRawHashes.get(it.id) ?? it.v21CaseRawHashes ?? [],
+      v21BatchId: resolvedV21BatchIds.get(it.id) ?? it.v21BatchId ?? null,
+      v21CaseIds: resolvedV21CaseIds.get(it.id) ?? it.v21CaseIds ?? [],
+    }));
+  if (validCandidates.length > 0) setIsCheckingDuplicates(true);
   const { dupMap: serverDuplicateReasons } =
     validCandidates.length > 0
       ? await checkServerDuplicatesForItems({
@@ -78,7 +79,7 @@ export async function executeUploadPipeline(params: {
           duplicateCheckRpcName: config.duplicateCheckRpcName,
           contentHashField: config.contentHashField,
         }).finally(() => setIsCheckingDuplicates(false))
-      : (setIsCheckingDuplicates(false), { dupMap: new Map<string, string>() });
+      : { dupMap: new Map<string, string>() };
 
   const {
     preflightPatches,
@@ -208,7 +209,7 @@ export async function executeUploadPipeline(params: {
           });
         }
       } else {
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 50));
       }
     }
   })().finally(() => {
@@ -238,7 +239,7 @@ export async function executeUploadPipeline(params: {
           )
         );
       } else {
-        await new Promise((r) => setTimeout(r, 180));
+        await new Promise((r) => setTimeout(r, 60));
       }
     }
     await Promise.all(finalizePromises);

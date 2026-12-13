@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { computeQueueCounts, filterQueueItems } from './uploadZone.model';
+import {
+  applyChunkPreparationPatches,
+  applyServerDuplicateResults,
+  collectReadyItemsForDuplicateCheck,
+  computeQueueCounts,
+  filterQueueItems,
+  keepIncompleteQueueItems,
+  markQueuedItemsCancelled,
+  resetRetryableQueueItems,
+} from './uploadZone.model';
 import {
   buildProvisionalQueueItems,
-  checkServerDuplicatesForItems,
+  createPipelinedServerDuplicateChecker,
   streamPrepareQueueItems,
 } from './uploadDuplicate.service';
 import { executeUploadPipeline } from './uploadPipeline.service';
@@ -41,6 +50,8 @@ export function useUploadQueue(params: {
   const queueRef = useRef<QueueItem[]>(queue);
   queueRef.current = queue;
   const clearEpochRef = useRef(0);
+  const pendingPatchesRef = useRef<Map<string, Partial<QueueItem>>>(new Map());
+  const patchFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cancelAutoReset = useCallback(() => {
     if (autoResetTimerRef.current) {
@@ -60,6 +71,7 @@ export function useUploadQueue(params: {
       const epochAtStart = clearEpochRef.current;
       const existingSnapshot = queueRef.current;
       const provisional = buildProvisionalQueueItems(incoming, config.maxFileSizeBytes);
+      const provisionalById = new Map(provisional.map((p) => [p.id, p]));
       setQueue((prev) => [...prev, ...provisional]);
 
       const validCount = provisional.filter((p) => p.status === 'queued').length;
@@ -67,8 +79,21 @@ export function useUploadQueue(params: {
 
       setIsCheckingDuplicates(true);
       setPrepProgress({ done: 0, total: validCount });
+      const dupChecker = createPipelinedServerDuplicateChecker({
+        userPresent: Boolean(user),
+        chunkSize: config.duplicateCheckChunkSize,
+        duplicateCheckRpcName: config.duplicateCheckRpcName,
+        contentHashField: config.contentHashField,
+        isCancelled: () => clearEpochRef.current !== epochAtStart,
+        onChunkChecked: (checkedIds, dupMap, checkFailed) => {
+          setQueue((prev) =>
+            applyServerDuplicateResults(prev, checkedIds, dupMap, checkFailed)
+          );
+        },
+      });
+
       try {
-        const readyQueued = await streamPrepareQueueItems({
+        await streamPrepareQueueItems({
           provisionalItems: provisional,
           existingQueueSnapshot: existingSnapshot,
           maxFileSizeBytes: config.maxFileSizeBytes,
@@ -77,39 +102,13 @@ export function useUploadQueue(params: {
           onChunkReady: (patches, done, total) => {
             if (clearEpochRef.current !== epochAtStart) return;
             setPrepProgress({ done, total });
-            setQueue((prev) =>
-              prev.map((item) => {
-                const p = patches.get(item.id);
-                return p ? { ...item, ...p } : item;
-              })
-            );
+            setQueue((prev) => applyChunkPreparationPatches(prev, patches));
+            dupChecker.enqueue(collectReadyItemsForDuplicateCheck(provisionalById, patches));
           },
         });
         if (clearEpochRef.current !== epochAtStart) return;
         setPrepProgress(null);
-
-        if (readyQueued.length > 0 && user) {
-          const { dupMap } = await checkServerDuplicatesForItems({
-            userPresent: true,
-            items: readyQueued,
-            chunkSize: config.duplicateCheckChunkSize,
-            duplicateCheckRpcName: config.duplicateCheckRpcName,
-            contentHashField: config.contentHashField,
-          });
-          if (dupMap.size > 0 && clearEpochRef.current === epochAtStart) {
-            setQueue((prev) =>
-              prev.map((item) =>
-                item.status === 'queued' && dupMap.has(item.id)
-                  ? {
-                      ...item,
-                      status: 'skipped_duplicate',
-                      reason: dupMap.get(item.id) || 'Already uploaded (duplicate corpus)',
-                    }
-                  : item
-              )
-            );
-          }
-        }
+        await dupChecker.finish();
       } finally {
         if (clearEpochRef.current === epochAtStart) {
           setPrepProgress(null);
@@ -144,18 +143,38 @@ export function useUploadQueue(params: {
     [addFilesToQueue]
   );
 
+  const flushPendingPatches = useCallback(() => {
+    if (patchFlushTimerRef.current) {
+      clearTimeout(patchFlushTimerRef.current);
+      patchFlushTimerRef.current = null;
+    }
+    const pending = pendingPatchesRef.current;
+    if (pending.size === 0) return;
+    const batch = new Map(pending);
+    pending.clear();
+    setQueue((prev) =>
+      prev.map((item) => {
+        const patch = batch.get(item.id);
+        return patch ? { ...item, ...patch } : item;
+      })
+    );
+  }, []);
+
   const updateItem = (id: string, patch: Partial<QueueItem>) => {
-    setQueue((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    const existing = pendingPatchesRef.current.get(id);
+    pendingPatchesRef.current.set(id, existing ? { ...existing, ...patch } : patch);
+    if (!patchFlushTimerRef.current) {
+      patchFlushTimerRef.current = setTimeout(flushPendingPatches, 32);
+    }
   };
 
   const updateItemsBatch = (patches: Map<string, Partial<QueueItem>>) => {
     if (patches.size === 0) return;
-    setQueue((prev) =>
-      prev.map((item) => {
-        const patch = patches.get(item.id);
-        return patch ? { ...item, ...patch } : item;
-      })
-    );
+    for (const [id, patch] of patches.entries()) {
+      const existing = pendingPatchesRef.current.get(id);
+      pendingPatchesRef.current.set(id, existing ? { ...existing, ...patch } : patch);
+    }
+    flushPendingPatches();
   };
 
   const removeQueueItem = (id: string) => {
@@ -166,21 +185,18 @@ export function useUploadQueue(params: {
     cancelAutoReset();
     setBatchCompleted(false);
     setConsecutiveFailureBurst(0);
-    setQueue((prev) =>
-      prev.filter(
-        (item) =>
-          item.status === 'queued' ||
-          item.status === 'uploading' ||
-          item.status === 'failed' ||
-          item.status === 'cancelled'
-      )
-    );
+    setQueue(keepIncompleteQueueItems);
     setShowAllItems(false);
   };
 
   const clearAllQueue = () => {
     if (isUploading) return;
     clearEpochRef.current += 1;
+    if (patchFlushTimerRef.current) {
+      clearTimeout(patchFlushTimerRef.current);
+      patchFlushTimerRef.current = null;
+    }
+    pendingPatchesRef.current.clear();
     cancelAutoReset();
     setBatchCompleted(false);
     setConsecutiveFailureBurst(0);
@@ -197,13 +213,7 @@ export function useUploadQueue(params: {
     cancelRequestedRef.current = true;
     setIsCancelling(true);
     uploadAbortControllerRef.current?.abort();
-    setQueue((prev) =>
-      prev.map((item) =>
-        item.status === 'queued'
-          ? { ...item, status: 'cancelled', reason: 'Cancelled by user' }
-          : item
-      )
-    );
+    setQueue(markQueuedItemsCancelled);
   }, [isUploading]);
 
   const runBatch = async (itemsToRun: QueueItem[]) => {
@@ -246,13 +256,7 @@ export function useUploadQueue(params: {
       }
 
       if (cancelRequestedRef.current) {
-        setQueue((prev) =>
-          prev.map((item) =>
-            item.status === 'queued'
-              ? { ...item, status: 'cancelled', reason: 'Cancelled by user' }
-              : item
-          )
-        );
+        setQueue(markQueuedItemsCancelled);
       }
 
       if (result.anyUploaded && onUploadSuccess) onUploadSuccess();
@@ -261,6 +265,7 @@ export function useUploadQueue(params: {
       console.error('Bulk upload error:', err);
       setGlobalError(err instanceof Error ? err.message : 'Bulk upload failed unexpectedly.');
     } finally {
+      flushPendingPatches();
       uploadAbortControllerRef.current = null;
       setFinalizingCount(0);
       setIsCancelling(false);
@@ -285,18 +290,8 @@ export function useUploadQueue(params: {
     );
     if (retryableItems.length === 0) return;
 
-    const resetItems = retryableItems.map((item) => ({
-      ...item,
-      status: 'queued' as const,
-      reason: undefined,
-    }));
-    setQueue((prev) =>
-      prev.map((item) =>
-        item.status === 'failed' || item.status === 'cancelled'
-          ? { ...item, status: 'queued', reason: undefined }
-          : item
-      )
-    );
+    const resetItems = resetRetryableQueueItems(retryableItems);
+    setQueue(resetRetryableQueueItems);
     void runBatch(resetItems);
   };
 

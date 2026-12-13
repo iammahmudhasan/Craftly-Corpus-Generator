@@ -105,8 +105,8 @@ export async function streamPrepareQueueItems(params: {
   );
 
   const readyQueued: QueueItem[] = [];
-  const snapLimit = createConcurrencyLimiter(6);
-  const chunks = chunkArray(targets, 8);
+  const snapLimit = createConcurrencyLimiter(10);
+  const chunks = chunkArray(targets, 25);
   let doneCount = 0;
 
   for (const chunk of chunks) {

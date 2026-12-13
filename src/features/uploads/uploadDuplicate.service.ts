@@ -127,3 +127,64 @@ export async function checkServerDuplicatesForItems(params: {
 
   return { dupMap, checkFailed };
 }
+
+/** Pipelined server-duplicate coordinator that dispatches RPC checks per chunk as ZIPs finish hashing. */
+export function createPipelinedServerDuplicateChecker(params: {
+  userPresent: boolean;
+  chunkSize: number;
+  duplicateCheckRpcName: string;
+  contentHashField: string;
+  isCancelled: () => boolean;
+  onChunkChecked: (
+    checkedIds: Set<string>,
+    dupMap: Map<string, string>,
+    checkFailed: boolean
+  ) => void;
+}) {
+  const {
+    userPresent,
+    chunkSize,
+    duplicateCheckRpcName,
+    contentHashField,
+    isCancelled,
+    onChunkChecked,
+  } = params;
+  const effectiveChunk = Math.max(1, chunkSize || 100);
+  const buffer: QueueItem[] = [];
+  const inFlight: Promise<void>[] = [];
+
+  const flush = (forceAll: boolean) => {
+    if (!userPresent || isCancelled()) {
+      buffer.length = 0;
+      return;
+    }
+    while (buffer.length >= effectiveChunk || (forceAll && buffer.length > 0)) {
+      const slice = buffer.splice(0, effectiveChunk);
+      const checkedIds = new Set(slice.map((s) => s.id));
+      inFlight.push(
+        checkServerDuplicatesForItems({
+          userPresent: true,
+          items: slice,
+          chunkSize: effectiveChunk,
+          duplicateCheckRpcName,
+          contentHashField,
+        }).then(({ dupMap, checkFailed }) => {
+          if (isCancelled()) return;
+          onChunkChecked(checkedIds, dupMap, checkFailed);
+        })
+      );
+    }
+  };
+
+  return {
+    enqueue: (items: QueueItem[]) => {
+      if (!userPresent || items.length === 0) return;
+      buffer.push(...items);
+      flush(false);
+    },
+    finish: async () => {
+      flush(true);
+      if (inFlight.length > 0) await Promise.all(inFlight);
+    },
+  };
+}

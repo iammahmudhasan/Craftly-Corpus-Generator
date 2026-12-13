@@ -29,6 +29,7 @@ export interface QueueItem {
   v21CaseRawHashes?: string[];
   formatVersion?: string | null;
   r12Summary?: R12Summary | null;
+  serverDeduped?: boolean;
   corpusSeq?: number | null;
   batchId?: string;
   storagePath?: string;

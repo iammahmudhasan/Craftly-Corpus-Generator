@@ -190,3 +190,79 @@ export function preflightQueueCandidates(params: {
     existingCaseRawHashes,
   };
 }
+
+/** Merge streamed preparation patches into current queue items without mutating callers. */
+export function applyChunkPreparationPatches(
+  prev: QueueItem[],
+  patches: Map<string, Partial<QueueItem>>
+): QueueItem[] {
+  return prev.map((item) => {
+    const p = patches.get(item.id);
+    return p ? { ...item, ...p } : item;
+  });
+}
+
+/** Collect queued items ready for server duplicate verification from streamed chunk patches. */
+export function collectReadyItemsForDuplicateCheck(
+  provisionalById: Map<string, QueueItem>,
+  patches: Map<string, Partial<QueueItem>>
+): QueueItem[] {
+  const ready: QueueItem[] = [];
+  for (const [id, patch] of patches.entries()) {
+    const base = provisionalById.get(id);
+    if (!base) continue;
+    const merged = { ...base, ...patch };
+    if (merged.status === 'queued') ready.push(merged);
+  }
+  return ready;
+}
+
+/** Apply completed server duplicate RPC results onto queued items. */
+export function applyServerDuplicateResults(
+  prev: QueueItem[],
+  checkedIds: Set<string>,
+  dupMap: Map<string, string>,
+  checkFailed: boolean
+): QueueItem[] {
+  return prev.map((item) => {
+    if (item.status !== 'queued' || !checkedIds.has(item.id)) return item;
+    if (dupMap.has(item.id)) {
+      return {
+        ...item,
+        serverDeduped: true,
+        status: 'skipped_duplicate',
+        reason: dupMap.get(item.id) || 'Already uploaded (duplicate corpus)',
+      };
+    }
+    return checkFailed ? item : { ...item, serverDeduped: true };
+  });
+}
+
+/** Mark remaining queued items cancelled when the user cancels a batch. */
+export function markQueuedItemsCancelled(prev: QueueItem[]): QueueItem[] {
+  return prev.map((item) =>
+    item.status === 'queued'
+      ? { ...item, status: 'cancelled', reason: 'Cancelled by user' }
+      : item
+  );
+}
+
+/** Reset failed and cancelled queue items back to queued for retry. */
+export function resetRetryableQueueItems(prev: QueueItem[]): QueueItem[] {
+  return prev.map((item) =>
+    item.status === 'failed' || item.status === 'cancelled'
+      ? { ...item, status: 'queued', reason: undefined }
+      : item
+  );
+}
+
+/** Retain unfinished/failed/cancelled items when clearing completed queue rows. */
+export function keepIncompleteQueueItems(prev: QueueItem[]): QueueItem[] {
+  return prev.filter(
+    (item) =>
+      item.status === 'queued' ||
+      item.status === 'uploading' ||
+      item.status === 'failed' ||
+      item.status === 'cancelled'
+  );
+}
