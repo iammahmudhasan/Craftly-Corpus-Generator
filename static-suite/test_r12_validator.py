@@ -1124,6 +1124,49 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](sw_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
 
+        # Verify n=30 half-up rounding matches JS Math.round (need 5, not Python round(4.5)=4)
+        thirty_cases = [{"task": "discovery.search" if i < 4 else ("reasoning.math" if i < 9 else "documents.read")} for i in range(30)]
+        thirty_meta = [{"family_id": f"fm-{i}", "split": "train", "skill": "discovery" if i < 4 else ("math_python" if i < 9 else ("presentation" if i == 9 else ("explanation" if i == 10 else "research")))} for i in range(30)]
+        with self.assertRaises(ValueError):
+            _r12g.validate_batch_course_mix(thirty_cases, thirty_meta, {"noise_cases": 25, "multi_exhibit_2plus": 25, "assistant_chars": 8000, "tool_chars": 4000})
+
+        # Verify prompt stamp_case_grounding_and_receipts auto-trims oversized doc.read dumps, snaps wrapped whitespace quotes, promotes inline [e1], & pre_zip_hard_gate catches untraced mental math
+        long_ex_body = ("Approved schedule metric row 100.\n" * 200) + "Final audited rate\n   is 750 BDT.\n" + ("Trailing note.\n" * 120)
+        heal_doc_case = {
+            "case_id": "heal-doc-0001",
+            "task": "documents.read",
+            "language": "en",
+            "difficulty": 3,
+            "approach": "fetch_and_cite",
+            "messages": [
+                {"role": "user", "content": "What is the audited rate?"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "d1", "name": "doc.read", "arguments": {"exhibit_id": "e1"}}]},
+                {"role": "tool", "tool_call_id": "d1", "content": long_ex_body},
+                {"role": "assistant", "content": "Audited rate is 750 BDT [e1]."},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}],
+            "answer": "750 BDT",
+            "check": {"type": "citations", "required": ["e1"]},
+            "passages": [{"passage_id": "p1", "exhibit_id": "e1", "quote": "Final audited rate is 750 BDT."}],
+            "facts": ["Final audited rate is 750 BDT."],
+            "claims": [{"claim_id": "cl1", "statement": "Rate 750 BDT.", "fact_ids": ["f1"]}],
+            "conflicts": [],
+            "hypotheses": [],
+            "obligations": ["audited_rate_bdt"],
+            "citations": [],
+            "noise": [],
+        }
+        ns["stamp_case_grounding_and_receipts"](heal_doc_case, {"e1": long_ex_body})
+        self.assertLessEqual(len(heal_doc_case["messages"][2]["content"]), 5000)
+        self.assertEqual(len(heal_doc_case["citations"]), 1)
+        self.assertEqual(heal_doc_case["obligations"][0]["slot"], "audited_rate_bdt")
+        ns["pre_zip_hard_gate"](heal_doc_case, {"e1": long_ex_body})
+
+        untraced_case = json.loads(json.dumps(heal_doc_case))
+        untraced_case["answer"] = "750 plus 24 = 774"
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](untraced_case, {"e1": long_ex_body})
+
 
 
 if __name__ == "__main__":

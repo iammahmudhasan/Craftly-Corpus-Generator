@@ -1,3 +1,11 @@
+import {
+  collectCaseExhibitTexts,
+  normalizeSpansAndPromoteCitations,
+  normalizeTextEncoding,
+} from './r12.spanNormalize';
+
+export { collectCaseExhibitTexts, normalizeTextEncoding };
+
 const FACT_STATUS_MAP: Record<string, string> = {
   in_force: 'in_force',
   active: 'in_force',
@@ -20,19 +28,26 @@ const HYP_STATUS_MAP: Record<string, string> = {
   proposed: 'proposed',
   open: 'proposed',
   pending: 'proposed',
+  active: 'proposed',
   hypothesis: 'proposed',
   tested: 'tested',
   refuted: 'refuted',
   rejected: 'refuted',
   disproved: 'refuted',
+  invalidated: 'refuted',
+  falsified: 'refuted',
   false: 'refuted',
   supported: 'supported',
   confirmed: 'supported',
   verified: 'supported',
   validated: 'supported',
+  accepted: 'supported',
+  corroborated: 'supported',
   true: 'supported',
   supported_within_scope: 'supported_within_scope',
   unresolved: 'unresolved',
+  open_question: 'unresolved',
+  inconclusive: 'unresolved',
   uncertain: 'unresolved',
 };
 
@@ -40,6 +55,7 @@ const OBL_STATE_MAP: Record<string, string> = {
   open: 'open',
   pending: 'open',
   unresolved: 'open',
+  in_progress: 'open',
   delivered: 'delivered',
   met: 'delivered',
   fulfilled: 'delivered',
@@ -47,21 +63,24 @@ const OBL_STATE_MAP: Record<string, string> = {
   completed: 'delivered',
   done: 'delivered',
   satisfied: 'delivered',
+  resolved: 'delivered',
+  answered: 'delivered',
+  provided: 'delivered',
+  verified: 'delivered',
+  passed: 'delivered',
+  achieved: 'delivered',
   held: 'held',
   deferred: 'held',
+  partial: 'held',
+  blocked: 'held',
   out_of_scope: 'out_of_scope',
   refused: 'out_of_scope',
   declined: 'out_of_scope',
   abstained: 'out_of_scope',
+  skipped: 'out_of_scope',
+  na: 'out_of_scope',
+  'n/a': 'out_of_scope',
 };
-
-/** Normalizes UTF-8 BOM and harmless CRLF/CR newlines losslessly while leaving NFC validation explicit. */
-export function normalizeTextEncoding(raw: string): { text: string; changed: boolean } {
-  let out = raw;
-  if (out.startsWith('\uFEFF')) out = out.slice(1);
-  if (out.includes('\r')) out = out.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  return { text: out, changed: out !== raw };
-}
 
 function firstNonEmptyString(...values: unknown[]): string {
   for (const val of values) {
@@ -81,28 +100,45 @@ export function normalizeCaseSchemaInPlace(
   let changed = false;
 
   if (Array.isArray(c.facts)) {
+    const nextFacts: unknown[] = [];
+    let factsChanged = false;
     c.facts.forEach((item, idx) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return;
-      const f = item as Record<string, unknown>;
+      if (typeof item === 'string' && item.trim()) {
+        nextFacts.push({ fact_id: `f${idx + 1}`, statement: item.trim(), status: 'in_force' });
+        factsChanged = true;
+        return;
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        nextFacts.push(item);
+        return;
+      }
+      const f = { ...(item as Record<string, unknown>) };
+      let itemChanged = false;
       if (!firstNonEmptyString(f.fact_id)) {
         f.fact_id = `f${idx + 1}`;
-        changed = true;
+        itemChanged = true;
       }
       if (!firstNonEmptyString(f.statement)) {
-        const alt = firstNonEmptyString(f.claim, f.text, f.summary);
+        const alt = firstNonEmptyString(f.claim, f.text, f.summary, f.fact, f.description, f.content, f.title);
         if (alt) {
           f.statement = alt;
-          changed = true;
+          itemChanged = true;
         }
       }
       if (typeof f.status === 'string' && f.status.trim()) {
         const mapped = FACT_STATUS_MAP[f.status.trim().toLowerCase()];
         if (mapped && mapped !== f.status) {
           f.status = mapped;
-          changed = true;
+          itemChanged = true;
         }
       }
+      if (itemChanged) factsChanged = true;
+      nextFacts.push(f);
     });
+    if (factsChanged) {
+      c.facts = nextFacts;
+      changed = true;
+    }
   }
 
   if (Array.isArray(c.conflicts)) {
@@ -123,7 +159,11 @@ export function normalizeCaseSchemaInPlace(
             cf.issue,
             cf.subject,
             cf.conflict,
-            cf.claim
+            cf.claim,
+            cf.title,
+            cf.reason,
+            cf.note,
+            cf.details
           );
           if (alt) {
             cf.topic = alt;
@@ -142,15 +182,20 @@ export function normalizeCaseSchemaInPlace(
     }
   }
 
-  const hasRelevantNoise =
-    c.task !== 'abstain' &&
-    Array.isArray(c.noise) &&
-    c.noise.some((n) => n && typeof n === 'object' && (n as Record<string, unknown>).relevant === true);
-  if (hasRelevantNoise && (!Array.isArray(c.conflicts) || c.conflicts.length === 0)) {
+  const relevantNoise =
+    c.task !== 'abstain' && Array.isArray(c.noise)
+      ? (c.noise.find((n) => n && typeof n === 'object' && (n as Record<string, unknown>).relevant === true) as
+          | Record<string, unknown>
+          | undefined)
+      : undefined;
+  if (relevantNoise && (!Array.isArray(c.conflicts) || c.conflicts.length === 0)) {
+    const derivedTopic =
+      firstNonEmptyString(relevantNoise.reason, relevantNoise.note, String(relevantNoise.quote || '').slice(0, 90)) ||
+      'exhibit_discrepancy';
     c.conflicts = [
       {
         conflict_id: 'cf1',
-        topic: 'superseded_or_correction_note',
+        topic: derivedTopic,
         resolution: 'derived_from_verified_exhibit',
       },
     ];
@@ -175,7 +220,9 @@ export function normalizeCaseSchemaInPlace(
             h.claim,
             h.text,
             h.summary,
-            h.description
+            h.description,
+            h.title,
+            h.proposition
           );
           if (alt) {
             h.statement = alt;
@@ -205,6 +252,15 @@ export function normalizeCaseSchemaInPlace(
     const nextObls: unknown[] = [];
     let oblsChanged = false;
     c.obligations.forEach((item, idx) => {
+      if (typeof item === 'string' && item.trim()) {
+        nextObls.push({
+          obl_id: `ob${idx + 1}`,
+          slot: item.trim(),
+          state: c.task === 'abstain' ? 'out_of_scope' : 'delivered',
+        });
+        oblsChanged = true;
+        return;
+      }
       if (item && typeof item === 'object' && !Array.isArray(item)) {
         const o = { ...(item as Record<string, unknown>) };
         let itemChanged = false;
@@ -214,20 +270,31 @@ export function normalizeCaseSchemaInPlace(
             o.requirement,
             o.obligation,
             o.topic,
-            o.target
+            o.target,
+            o.name,
+            o.title,
+            o.label,
+            o.task,
+            o.key,
+            o.item,
+            o.description,
+            o.summary
           );
           if (alt) {
             o.slot = alt;
             itemChanged = true;
           }
         }
-        const rawState = firstNonEmptyString(o.state, o.status).toLowerCase();
+        const rawState = firstNonEmptyString(o.state, o.status, o.verdict, o.outcome).toLowerCase();
         if (rawState) {
           const mapped = OBL_STATE_MAP[rawState];
           if (mapped && mapped !== o.state) {
             o.state = mapped;
             itemChanged = true;
           }
+        } else {
+          o.state = c.task === 'abstain' ? 'out_of_scope' : 'delivered';
+          itemChanged = true;
         }
         if (!firstNonEmptyString(o.obl_id)) {
           o.obl_id = `ob${idx + 1}`;
@@ -245,107 +312,7 @@ export function normalizeCaseSchemaInPlace(
     }
   }
 
-const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
-
-function sliceCodepoints(text: string, chars: string[] | null, start: number, end: number): string {
-  return chars ? chars.slice(start, end).join('') : text.slice(start, end);
-}
-
-function findCodepointSpan(
-  exText: string,
-  exChars: string[] | null,
-  rawQuote: string
-): { quote: string; start: number; end: number } | null {
-  for (const candidate of rawQuote === rawQuote.trim() ? [rawQuote] : [rawQuote, rawQuote.trim()]) {
-    if (!candidate) continue;
-    const utf16Idx = exText.indexOf(candidate);
-    if (utf16Idx < 0) continue;
-    const cpStart = exChars ? Array.from(exText.slice(0, utf16Idx)).length : utf16Idx;
-    const cpLen = exChars ? Array.from(candidate).length : candidate.length;
-    return { quote: candidate, start: cpStart, end: cpStart + cpLen };
-  }
-  return null;
-}
-
-  const exhibitSpanIndex = new Map<string, { text: string; chars: string[] | null }>();
-  for (const [exId, exText] of exhibitTexts.entries()) {
-    exhibitSpanIndex.set(exId, {
-      text: exText,
-      chars: SURROGATE_PAIR_RE.test(exText) ? Array.from(exText) : null,
-    });
-  }
-
-  for (const spanKey of ['passages', 'citations', 'noise'] as const) {
-    const arr = c[spanKey];
-    if (!Array.isArray(arr)) continue;
-    for (const rawSpan of arr) {
-      if (!rawSpan || typeof rawSpan !== 'object' || Array.isArray(rawSpan)) continue;
-      const span = rawSpan as Record<string, unknown>;
-      const exId = typeof span.exhibit_id === 'string' ? span.exhibit_id.trim() : '';
-      const quote = typeof span.quote === 'string' ? normalizeTextEncoding(span.quote).text : '';
-      const exEntry = exhibitSpanIndex.get(exId);
-      if (!quote || !exEntry) continue;
-      const cs = span.char_start;
-      const ce = span.char_end;
-      const maxLen = exEntry.chars ? exEntry.chars.length : exEntry.text.length;
-      if (
-        typeof cs === 'number' &&
-        Number.isInteger(cs) &&
-        typeof ce === 'number' &&
-        Number.isInteger(ce) &&
-        cs >= 0 &&
-        ce > cs &&
-        ce <= maxLen &&
-        sliceCodepoints(exEntry.text, exEntry.chars, cs, ce) === quote
-      ) {
-        if (span.quote !== quote) {
-          span.quote = quote;
-          changed = true;
-        }
-        continue;
-      }
-      const resolved = findCodepointSpan(exEntry.text, exEntry.chars, quote);
-      if (!resolved) continue;
-      if (span.quote !== resolved.quote || span.char_start !== resolved.start || span.char_end !== resolved.end) {
-        span.quote = resolved.quote;
-        span.char_start = resolved.start;
-        span.char_end = resolved.end;
-        changed = true;
-      }
-    }
-  }
+  if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
 
   return changed;
-}
-
-/** Extracts decoded text for each declared exhibit in a case, resolving binary companion .txt files. */
-export function collectCaseExhibitTexts(
-  c: Record<string, unknown>,
-  members: Map<string, Uint8Array>,
-  decoder: TextDecoder
-): Map<string, string> {
-  const out = new Map<string, string>();
-  if (!Array.isArray(c.exhibits)) return out;
-  for (const rawEx of c.exhibits) {
-    if (!rawEx || typeof rawEx !== 'object') continue;
-    const ex = rawEx as Record<string, unknown>;
-    const exId = typeof ex.exhibit_id === 'string' ? ex.exhibit_id.trim() : '';
-    const relPath = typeof ex.path === 'string' ? ex.path.trim() : '';
-    if (!exId || !relPath) continue;
-    const textPath = typeof ex.text_path === 'string' ? ex.text_path.trim() : '';
-    const candidatePaths = /\.(?:pdf|docx|xlsx|csv)$/i.test(relPath)
-      ? [textPath, relPath.replace(/\.[^.]+$/, '.txt'), `${relPath}.txt`, relPath].filter(Boolean)
-      : [relPath];
-    for (const candPath of candidatePaths) {
-      const rawBytes = members.get(candPath);
-      if (!rawBytes) continue;
-      try {
-        out.set(exId, normalizeTextEncoding(decoder.decode(rawBytes)).text);
-        break;
-      } catch {
-        // Binary exhibit without valid UTF-8 decoding; continue to companion text fallback
-      }
-    }
-  }
-  return out;
 }

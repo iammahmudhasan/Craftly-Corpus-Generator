@@ -8028,8 +8028,13 @@ async function runTests() {
             exhibit_id: 'e_pdf_cp',
             char_start: 99,
             char_end: 132,
-            quote: ` ${cpQuote} `,
+            quote: 'Verified unit tariff\n  is 4120 BDT.',
           });
+          obj.exhibits.find((e) => e.exhibit_id === 'e_pdf_cp');
+          obj.obligations = [
+            { title: 'unit_tariff_rate', outcome: 'resolved' },
+          ];
+          obj.facts.push('Unit tariff confirmed at 4120 BDT.');
         }
         return JSON.stringify(obj);
       });

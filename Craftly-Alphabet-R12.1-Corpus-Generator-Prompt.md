@@ -769,6 +769,28 @@ def pre_zip_hard_gate(
         _u_blob = " ".join(str(m.get("content") or "") for m in msgs if m.get("role") == "user")
         assert not _sw_drift_re.search(_u_blob), f"{cid}: software compiler/parser/scheduler/migrator project rejected"
 
+    _calls_by_id = {tc["id"]: tc for m in msgs if m.get("role") == "assistant" for tc in (m.get("tool_calls") or []) if tc.get("id")}
+    _tc_names_g = {tc.get("name") for tc in _calls_by_id.values()}
+    assert not (str(case.get("approach") or "") == "python.compute" and "python.run" not in _tc_names_g and "calc" not in _tc_names_g), f"{cid}: approach python.compute requires python.run or calc"
+    _tool_nums_corpus: list[str] = []
+    _user_nums_corpus: list[str] = [str(m.get("content") or "") for m in msgs if m.get("role") == "user"]
+    for _m in msgs:
+        if _m.get("role") != "tool": continue
+        _txt = str(_m.get("content") or "")
+        _tool_nums_corpus.append(_txt)
+        _rec = _m.get("execution_receipt")
+        if isinstance(_rec, dict):
+            if _rec.get("verified_result") is not None: _tool_nums_corpus.append(str(_rec["verified_result"]))
+            if isinstance(_rec.get("stdout"), str): _tool_nums_corpus.append(_rec["stdout"])
+        _tc = _calls_by_id.get(str(_m.get("tool_call_id") or "").strip())
+        if _tc and _tc.get("name") == "doc.read" and _txt.strip() and not _txt.lstrip().startswith('{"error"'):
+            _dex_id = str((_tc.get("arguments") or {}).get("exhibit_id") or "").strip()
+            _dex_full = exhibit_texts.get(_dex_id, "")
+            if _dex_full:
+                assert _txt.strip() in _dex_full, f"{cid}: doc.read result does not match exhibit {_dex_id!r}"
+                if len(_dex_full) > 2500:
+                    assert len(_txt) <= max(6000, int(len(_dex_full) * 0.58)), f"{cid}: doc.read returned full {len(_dex_full)}-char exhibit ({len(_txt)} chars); return excerpt only"
+
     last_asst = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"
     prose_last = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", last_asst)
@@ -881,6 +903,24 @@ def pre_zip_hard_gate(
         _bn_m = re.search(r"[\u09E6-\u09EF]+", _joined_prose)
         _asc_m = re.search(r"[0-9]+(?:\.[0-9]+)?", _joined_prose)
         assert not (_bn_m and _asc_m), f"{cid}: inconsistent numerals in prose (mixes Bangla '{_bn_m.group(0)}' and Western '{_asc_m.group(0)}') — convert all Bangla prose digits to ০-৯ or set language='mixed'"
+    if task not in {"abstain", "safety.injection"} and (exhibit_texts or _tool_nums_corpus):
+        _bn2asc = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+        _hay = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(_tool_nums_corpus) + "\n" + "\n".join(_user_nums_corpus)).translate(_bn2asc).replace(",", "")
+        _hnums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _hay)]
+        _ans_t = f"{case['answer'] if isinstance(case['answer'], str) else ''}\n{last_asst}"
+        _cln = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", _ans_t)
+        _cln = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _cln, flags=re.I)
+        _cln = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭", " ", _cln, flags=re.I).translate(_bn2asc)
+        _has_scale = bool(re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _hay + "\n" + _ans_t, re.I) or re.search(r"(?<![A-Za-z])\d+(?:\.\d+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b", _hay + "\n" + _ans_t))
+        _sfs = (1e3, 1e5, 1e6, 1e7) if _has_scale else ()
+        for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])\d+(?:,(?:\d{3}|\d{2}(?=,\d{2,3})))*(?:\.\d+)?(?![A-Za-z0-9_.-])", _cln):
+            _tok = _nm.group(0).replace(",", "")
+            _nv = float(_tok)
+            if "." not in _tok and _nv < 10: continue
+            _tol = max(0.02, abs(_nv) * 1e-3)
+            _ptol = max(1e-4, abs(_nv) * 1e-3)
+            if _tok in _hay or f"{_nv:g}" in _hay: continue
+            assert any(abs(_hv - _nv) <= _tol or abs(_hv * 100.0 - _nv) <= _tol or abs(_hv / 100.0 - _nv) <= _ptol or any(abs(_hv * _sf - _nv) <= _tol or abs(_hv / _sf - _nv) <= _ptol for _sf in _sfs) for _hv in _hnums), f"{cid}: number {_nm.group(0)!r} in answer/reply is not traceable to exhibits or tool outputs (run calc/python.run!)"
     if case.get("language") in ("bn", "mixed") and task != "output.structured" and chk.get("type") != "json_schema" and re.search(r"[\u0980-\u09FF]", last_asst) and len(last_asst.strip()) > 40:
         assert re.search(r"[।\?!]", last_asst), f"{cid}: bn/mixed final assistant turn missing Bangla sentence punctuation (।, ?, or !)"
     if task == "conversation.multiturn":
@@ -1099,8 +1139,8 @@ def stamp_case_grounding_and_receipts(
     exhibit_texts: dict[str, str],
     prog_texts: dict[str, str] | None = None,
 ) -> dict:
-    """Auto-resolve exact Unicode character offsets & verified Python/calc execution receipts."""
-    import ast, hashlib, math, operator, pathlib, subprocess, sys, tempfile
+    """Auto-resolve exact Unicode character offsets, excerpt doc.read dumps, citations, & execution receipts."""
+    import ast, hashlib, math, operator, pathlib, re, subprocess, sys, tempfile
     sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()
     for arr_k in ("passages", "citations", "noise"):
         for item in case.get(arr_k) or []:
@@ -1111,13 +1151,23 @@ def stamp_case_grounding_and_receipts(
                 cs, ce = item.get("char_start"), item.get("char_end")
                 if isinstance(cs, int) and isinstance(ce, int) and 0 <= cs < ce <= len(ex_t) and ex_t[cs:ce] == q:
                     continue
+                matched_span = False
                 for cand in ((q,) if q == q.strip() else (q, q.strip())):
                     idx = ex_t.find(cand)
                     if idx >= 0:
                         item["quote"] = cand
                         item["char_start"] = idx
                         item["char_end"] = idx + len(cand)
+                        matched_span = True
                         break
+                if not matched_span and len(q.strip()) >= 8:
+                    _ws_parts = q.strip().split()
+                    if len(_ws_parts) >= 2:
+                        _ws_hits = list(re.finditer(r"\s+".join(re.escape(p) for p in _ws_parts), ex_t))
+                        if len(_ws_hits) == 1:
+                            item["quote"] = _ws_hits[0].group(0)
+                            item["char_start"] = _ws_hits[0].start()
+                            item["char_end"] = _ws_hits[0].end()
     bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
     bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
     uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -1137,7 +1187,23 @@ def stamp_case_grounding_and_receipts(
         tc = tcs.get(str(m.get("tool_call_id") or ""))
         if not tc: continue
         tname, args = tc.get("name"), tc.get("arguments") or {}
-        if tname == "calc":
+        if tname == "doc.read":
+            _dex_id = str(args.get("exhibit_id") or "").strip()
+            _dex_full = exhibit_texts.get(_dex_id, "")
+            _cur_txt = str(m.get("content") or "")
+            if len(_dex_full) > 2500 and _cur_txt.strip() and not _cur_txt.lstrip().startswith('{"error"'):
+                _lim = min(5000, max(1200, int(len(_dex_full) * 0.50)))
+                if len(_cur_txt) > _lim or _cur_txt.strip() not in _dex_full:
+                    _anchor = 0
+                    for _src in (case.get("citations") or []) + (case.get("passages") or []) + (case.get("noise") or []):
+                        if isinstance(_src, dict) and str(_src.get("exhibit_id") or "") == _dex_id and isinstance(_src.get("char_start"), int):
+                            _anchor = max(0, int(_src["char_start"]) - 600)
+                            break
+                    _end = min(len(_dex_full), _anchor + _lim)
+                    if _end - _anchor < _lim and _anchor > 0:
+                        _anchor = max(0, _end - _lim)
+                    m["content"] = _dex_full[_anchor:_end]
+        elif tname == "calc":
             expr = str(args.get("expression") or "")
             val = _eval_ast(ast.parse(expr.translate(bn_map).replace(",", "").strip(), mode="eval"))
             out_s = str(int(val)) if val.is_integer() else f"{val:.10g}"
@@ -1172,21 +1238,26 @@ def stamp_case_grounding_and_receipts(
         case["conflicts"] = [{"conflict_id": "cf1", "topic": _cf_topic, "resolution": "derived_from_verified_exhibit"}]
     _fact_st_map = {"in_force": "in_force", "active": "in_force", "valid": "in_force", "current": "in_force", "confirmed": "in_force", "verified": "in_force", "superseded": "superseded", "deprecated": "superseded", "outdated": "superseded", "replaced": "superseded", "disputed": "disputed", "contested": "disputed", "void": "void", "invalid": "void", "repealed": "void"}
     if isinstance(case.get("facts"), list):
+        _norm_facts = []
         for _fi, _f in enumerate(case["facts"]):
-            if isinstance(_f, dict):
+            if isinstance(_f, str) and _f.strip():
+                _norm_facts.append({"fact_id": f"f{_fi + 1}", "statement": _f.strip(), "status": "in_force"})
+            elif isinstance(_f, dict):
                 if not str(_f.get("fact_id") or "").strip(): _f["fact_id"] = f"f{_fi + 1}"
-                if not str(_f.get("statement") or "").strip(): _f["statement"] = str(_f.get("claim") or _f.get("text") or "").strip()
+                if not str(_f.get("statement") or "").strip(): _f["statement"] = str(_f.get("claim") or _f.get("text") or _f.get("summary") or _f.get("fact") or _f.get("description") or _f.get("content") or _f.get("title") or "").strip()
                 _raw_fst = str(_f.get("status") or "").strip().lower()
                 if _raw_fst: _f["status"] = _fact_st_map.get(_raw_fst, "in_force")
+                _norm_facts.append(_f)
+        case["facts"] = _norm_facts
     _norm_cfs = []
     for _cfi, _cf in enumerate(case.get("conflicts") or []):
         if isinstance(_cf, str) and _cf.strip():
             _norm_cfs.append({"conflict_id": f"cf{_cfi + 1}", "topic": _cf.strip()})
         elif isinstance(_cf, dict):
-            _tp = str(_cf.get("topic") or _cf.get("summary") or _cf.get("description") or _cf.get("issue") or _cf.get("subject") or _cf.get("conflict") or _cf.get("claim") or "").strip()
+            _tp = str(_cf.get("topic") or _cf.get("summary") or _cf.get("description") or _cf.get("issue") or _cf.get("subject") or _cf.get("conflict") or _cf.get("claim") or _cf.get("title") or _cf.get("reason") or _cf.get("note") or "").strip()
             _norm_cfs.append({**_cf, "conflict_id": str(_cf.get("conflict_id") or f"cf{_cfi + 1}"), "topic": _tp})
     if case.get("conflicts") is not None: case["conflicts"] = _norm_cfs
-    _hyp_st_map = {"proposed": "proposed", "open": "proposed", "pending": "proposed", "hypothesis": "proposed", "tested": "tested", "refuted": "refuted", "rejected": "refuted", "disproved": "refuted", "false": "refuted", "supported": "supported", "confirmed": "supported", "verified": "supported", "validated": "supported", "true": "supported", "supported_within_scope": "supported_within_scope", "unresolved": "unresolved", "uncertain": "unresolved"}
+    _hyp_st_map = {"proposed": "proposed", "open": "proposed", "pending": "proposed", "active": "proposed", "hypothesis": "proposed", "tested": "tested", "refuted": "refuted", "rejected": "refuted", "disproved": "refuted", "invalidated": "refuted", "falsified": "refuted", "false": "refuted", "supported": "supported", "confirmed": "supported", "verified": "supported", "validated": "supported", "accepted": "supported", "corroborated": "supported", "true": "supported", "supported_within_scope": "supported_within_scope", "unresolved": "unresolved", "open_question": "unresolved", "inconclusive": "unresolved", "uncertain": "unresolved"}
     _norm_hyps = []
     for _hi, _h in enumerate(case.get("hypotheses") or []):
         if isinstance(_h, str) and _h.strip():
@@ -1194,19 +1265,30 @@ def stamp_case_grounding_and_receipts(
         elif isinstance(_h, dict):
             _hst_raw = str(_h.get("status") or "proposed").strip().lower()
             _hst_val = _hyp_st_map.get(_hst_raw, "proposed")
-            _stmt = str(_h.get("statement") or _h.get("hypothesis") or _h.get("claim") or _h.get("text") or _h.get("summary") or _h.get("description") or "").strip()
+            _stmt = str(_h.get("statement") or _h.get("hypothesis") or _h.get("claim") or _h.get("text") or _h.get("summary") or _h.get("description") or _h.get("title") or _h.get("proposition") or "").strip()
             _norm_hyps.append({**_h, "statement": _stmt, "status": _hst_val})
     if case.get("hypotheses") is not None: case["hypotheses"] = _norm_hyps
-    _obl_state_map = {"open": "open", "pending": "open", "unresolved": "open", "delivered": "delivered", "met": "delivered", "fulfilled": "delivered", "complete": "delivered", "completed": "delivered", "done": "delivered", "satisfied": "delivered", "held": "held", "deferred": "held", "out_of_scope": "out_of_scope", "refused": "out_of_scope", "declined": "out_of_scope", "abstained": "out_of_scope"}
+    _obl_state_map = {"open": "open", "pending": "open", "unresolved": "open", "in_progress": "open", "delivered": "delivered", "met": "delivered", "fulfilled": "delivered", "complete": "delivered", "completed": "delivered", "done": "delivered", "satisfied": "delivered", "resolved": "delivered", "answered": "delivered", "provided": "delivered", "verified": "delivered", "passed": "delivered", "achieved": "delivered", "held": "held", "deferred": "held", "partial": "held", "blocked": "held", "out_of_scope": "out_of_scope", "refused": "out_of_scope", "declined": "out_of_scope", "abstained": "out_of_scope", "skipped": "out_of_scope", "na": "out_of_scope", "n/a": "out_of_scope"}
     _norm_obls = []
     for _oi, _obl in enumerate(case.get("obligations") or []):
-        if isinstance(_obl, dict):
-            _slot = str(_obl.get("slot") or _obl.get("deliverable") or _obl.get("requirement") or _obl.get("obligation") or _obl.get("topic") or _obl.get("target") or f"task_obligation_{_oi + 1}").strip()
-            _raw_st = str(_obl.get("state") or _obl.get("status") or ("out_of_scope" if case.get("task") == "abstain" else "delivered")).strip().lower()
+        if isinstance(_obl, str) and _obl.strip():
+            _norm_obls.append({"obl_id": f"ob{_oi + 1}", "slot": _obl.strip(), "state": "out_of_scope" if case.get("task") == "abstain" else "delivered"})
+        elif isinstance(_obl, dict):
+            _slot = str(_obl.get("slot") or _obl.get("deliverable") or _obl.get("requirement") or _obl.get("obligation") or _obl.get("topic") or _obl.get("target") or _obl.get("name") or _obl.get("title") or _obl.get("label") or _obl.get("task") or _obl.get("key") or _obl.get("item") or _obl.get("description") or _obl.get("summary") or f"task_obligation_{_oi + 1}").strip()
+            _raw_st = str(_obl.get("state") or _obl.get("status") or _obl.get("verdict") or _obl.get("outcome") or ("out_of_scope" if case.get("task") == "abstain" else "delivered")).strip().lower()
             _norm_obls.append({"obl_id": str(_obl.get("obl_id") or f"ob{_oi + 1}"), "slot": _slot or f"task_obligation_{_oi + 1}", "state": _obl_state_map.get(_raw_st, "delivered" if case.get("task") != "abstain" else "out_of_scope")})
     if not _norm_obls:
         _norm_obls = [{"obl_id": "ob1", "slot": str(case.get("skill") or case.get("task") or "primary_deliverable"), "state": "out_of_scope" if case.get("task") == "abstain" else "delivered"}]
     case["obligations"] = _norm_obls
+    if isinstance(case.get("citations"), list) and isinstance(case.get("passages"), list) and exhibit_texts:
+        _last_a = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and isinstance(m.get("content"), str) and m["content"].strip()), "")
+        _c_ids = {str(x.get("exhibit_id") or "").strip() for x in case["citations"] if isinstance(x, dict)}
+        _p_by_ex = {str(p.get("exhibit_id") or "").strip(): p for p in case["passages"] if isinstance(p, dict) and str(p.get("exhibit_id") or "").strip() in exhibit_texts and isinstance(p.get("quote"), str) and p["quote"] in exhibit_texts[str(p["exhibit_id"]).strip()]}
+        for _btok in re.findall(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]", re.sub(r"```[\s\S]*?```|`[^`]*`", " ", _last_a)):
+            if _btok in exhibit_texts and _btok not in _c_ids and _btok in _p_by_ex:
+                _p = _p_by_ex[_btok]
+                case["citations"].append({"claim": "Verified exhibit reference", "exhibit_id": _btok, "quote": _p["quote"], "char_start": _p["char_start"], "char_end": _p["char_end"]})
+                _c_ids.add(_btok)
     return case
 
 
@@ -1337,7 +1419,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     _is_eval_panel = {c["split"] for c in cases} == {"evaluation"} and len({c.get("skill") for c in cases if c.get("skill")}) <= 2
     if not _is_eval_panel:
         assert cod_n <= int(len(cases) * 0.10), f"Coding drift: {cod_n}/{len(cases)} exceeds 10% cap"
-        min_md = max(1, round(len(cases) * 0.15))
+        min_md = max(1, int(len(cases) * 0.15 + 0.5))
         assert math_n >= min_md and disc_n >= min_md, f"Batch requires >=15% math ({math_n}) and >=15% discovery ({disc_n})"
         assert len(approaches_used) >= 4, f"Require >=4 distinct approach values across batch (got {len(approaches_used)})"
         assert corr_n >= 1, "Batch requires >=1 case with mid-conversation user correction honoured"

@@ -577,7 +577,7 @@ def validate_batch_course_mix(
             f"Coding drift: {coding_count}/{n} cases ({coding_count / n:.0%}) exceed 10% cap (max {int(n * 0.10)} Python-for-reasoning)"
         )
 
-    min_math_disc = max(1, round(n * 0.15))
+    min_math_disc = max(1, int(n * 0.15 + 0.5))
     math_count = sum(1 for c in cases if c.get("task") == "reasoning.math")
     disc_count = sum(1 for c in cases if c.get("task") == "discovery.search")
     pres_count = sum(1 for m in case_meta if m["skill"] == "presentation")
