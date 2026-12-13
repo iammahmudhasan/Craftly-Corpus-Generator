@@ -10,6 +10,9 @@ export {
   R12_VALID_ROLES,
   R12_VALID_TASKS,
   repairR12CrlfArchiveBytes,
+  sanitizeAttributionJsonValue,
+  sanitizeAttributionText,
+  sanitizeR12AttributionArchiveBytes,
   validateR12ArchiveBytes,
 } from '../features/r12';
 export type { R12Summary, R12ValidationResult } from '../features/r12';

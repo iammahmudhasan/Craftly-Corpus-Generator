@@ -1,5 +1,6 @@
 import {
   repairR12CrlfArchiveBytes,
+  sanitizeR12AttributionArchiveBytes,
   validateR12ArchiveBytes,
   type R12Summary,
 } from '../../lib/r12Validator';
@@ -65,6 +66,18 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
             inspectZipContentBytes(bytes).catch(() => fingerprint),
           ]);
         }
+      }
+    }
+    const sanitized = await sanitizeR12AttributionArchiveBytes(bytes).catch(() => null);
+    if (sanitized && sanitized.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
+      const rechecked = await validateR12ArchiveBytes(sanitized).catch(() => null);
+      if (rechecked?.valid) {
+        bytes = sanitized;
+        r12Result = rechecked;
+        [sha256, fingerprint] = await Promise.all([
+          computeBytesSha256Hex(bytes).catch(() => null),
+          inspectZipContentBytes(bytes).catch(() => fingerprint),
+        ]);
       }
     }
     const normalizedType = normalizeZipMimeType(file.type);

@@ -16,11 +16,13 @@ from urllib.parse import urlparse
 import zipfile
 
 try:
+    import r12_anti_repetition
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_anti_repetition
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -755,6 +757,7 @@ def validate_r12_zip_bytes(
         reasoned_tool_turns = 0
         tool_reasoning_cases = 0
         case_hashes: list[str] = []
+        open_web_urls: list[str] = []
 
         for c in parsed_cases:
             cid = str(c["case_id"]).strip()
@@ -935,12 +938,18 @@ def validate_r12_zip_bytes(
                     if not chosen_txt:
                         raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' ({ext}) requires a companion UTF-8 .txt file")
                     txt_dec = members[chosen_txt].decode("utf-8", errors="strict")
+                    rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ".txt")
+                    if rep_err:
+                        raise R12ValidationError(rep_err)
                     exhibit_texts[ex_id] = txt_dec
                     if len(txt_dec) >= 15000 or len(re.findall(r"(?:\[Page\s+\d+\]|^===\s*Page\s+\d+)", txt_dec, re.I | re.M)) >= 40:
                         has_long_doc = True
                 else:
                     try:
                         txt_dec = ex_bytes.decode("utf-8", errors="strict")
+                        rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ext)
+                        if rep_err:
+                            raise R12ValidationError(rep_err)
                         exhibit_texts[ex_id] = txt_dec
                         if len(txt_dec) >= 15000 or len(re.findall(r"(?:\[Page\s+\d+\]|^===\s*Page\s+\d+)", txt_dec, re.I | re.M)) >= 40:
                             has_long_doc = True
@@ -961,6 +970,12 @@ def validate_r12_zip_bytes(
                 max_repo_files = case_prog_count
             if case_prog_count >= 15:
                 multi_file_repo_cases += 1
+            prog_rep_err = r12_anti_repetition.check_anti_repetition_programs(cid, members)
+            if prog_rep_err:
+                raise R12ValidationError(prog_rep_err)
+            for ex in exhibits:
+                if isinstance(ex, dict) and ex.get("invented") is False and isinstance(ex.get("source_url"), str) and ex["source_url"].strip():
+                    open_web_urls.append(ex["source_url"].strip())
             if any(
                 isinstance(ex, dict)
                 and ex.get("invented") is False
@@ -1170,6 +1185,9 @@ def validate_r12_zip_bytes(
             batch_r_err = r12_reasoning.validate_batch_tool_reasoning(total_tool_turns, reasoned_tool_turns)
             if batch_r_err:
                 raise R12ValidationError(batch_r_err)
+        open_seed_err = r12_anti_repetition.check_anti_repetition_open_seeds(open_web_urls)
+        if open_seed_err:
+            raise R12ValidationError(open_seed_err)
 
         return {
             "ok": True,

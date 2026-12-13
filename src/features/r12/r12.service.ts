@@ -5,6 +5,7 @@ import {
 } from '../../lib/r12Reasoning';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from '../../lib/r12RepoGrounding';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
+import { checkAntiRepetitionOpenSeedMonoculture } from './r12.antiRepetition';
 import { validateCaseChecksCitationsAndHash } from './r12.checks';
 import {
   BENCHMARK_MARKERS_REGEX,
@@ -71,6 +72,7 @@ export async function validateR12ArchiveBytes(
   };
   let rubricCases = 0;
   const caseRawHashes: string[] = [];
+  const openWebUrls: string[] = [];
 
   for (const c of parsedCases) {
     const cid = String(c.case_id).trim();
@@ -222,7 +224,20 @@ export async function validateR12ArchiveBytes(
     if (chkRes.hasNoise) counters.noiseCases += 1;
     if (chkRes.hasLateCorrection) counters.noiseLateCorrection += 1;
     if (chkRes.caseRawHash) caseRawHashes.push(chkRes.caseRawHash);
+    for (const ex of (c.exhibits as Record<string, unknown>[]) || []) {
+      if (
+        ex &&
+        ex.invented === false &&
+        typeof ex.source_url === 'string' &&
+        ex.source_url.trim()
+      ) {
+        openWebUrls.push(ex.source_url.trim());
+      }
+    }
   }
+
+  const openSeedErr = checkAntiRepetitionOpenSeedMonoculture(openWebUrls);
+  if (openSeedErr) return fail(openSeedErr);
 
   if (requireToolReasoning) {
     const batchReasoningErr = validateBatchToolReasoning(counters.totalToolTurns, counters.reasonedToolTurns);
