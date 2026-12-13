@@ -531,7 +531,7 @@ Follow this exact contract for whichever `task` slot `choose_r12_focus()` assign
 | --- | --- | --- | --- | --- |
 | `research.web` | `>= 2` `web_page` exhibits (`.example` + `invented: true`, or verified open licence) | `web.search` → JSON list of `{title,url,snippet}`; `web.fetch` → verbatim `exhibit` text (or `{"error": ...}`) | `citations` (`required` + `contains`) or `number` + `>= 1` verbatim `citations[]` + optional `rubric` | Never invent unmatching `web.fetch` URLs or cite `[w2]` without putting `w2` in `citations[]`. |
 | `documents.read` | `>= 1` `document`/`table` (and `>= 3` exhibits pairing a `>= 90K`-char long dossier with legacy memo & erratum when `long_doc_50plus_pages`; `.pdf`/`.docx`/`.xlsx`/`.csv` MUST also have `.txt`) | `doc.read` via `slice_doc_pages()` (`>= 1` long doc `>= 90K` chars when `long_doc_50plus_pages`) | `citations` or `number` + `>= 1` verbatim `citations[]` | Never wrap `doc.read` in headers/`"..."`; never omit companion `.txt`. |
-| `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf`/`.csv` + companion `.txt`) | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST be exact verbatim substrings | Never put descriptive labels (`"Compliance Summary table"`) that don't match exact text. |
+| `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf`/`.csv` + companion `.txt`); if `skill == "presentation"`, include `>= 3` slides (`slides[]` or `Slide 1..N` in deliverable/reply) | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST match verbatim in deliverable/`slides[]`/reply | Never put ungrounded labels (`"Compliance Summary table"`) not found verbatim; never deliver `< 3` slides for `presentation`. |
 | `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 2` dependent `tool_calls` (with error+retry in `>= 1/3` cases) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never omit `tool_calls`; never leave pre-tool `content` blank. |
 | `code.debug` | `>= 1` failure log exhibit + runnable `programs/<cid>/` + `test_*.py` (`>= 18` files when `multi_module_20plus_files`) | `shell.run` (fail `exit!=0`) **BEFORE** `file.edit`, then `shell.run` (pass `exit=0`) **AFTER** final edit; `file.edit` paths & replacements must match `programs/<cid>/` | `check: {"type": "program_tests"}` (difficulty `>= 4`); all `test_*.py` must pass `unittest discover` | Never edit BEFORE failing test; never stop without re-running passing test; never put shell commands in `python.run`. |
 | `code.write` | Optional spec exhibit + runnable `programs/<cid>/` + `test_*.py` | `python.run` / `shell.run` verifying implementation + unit tests | `check: {"type": "program_tests"}` (difficulty `>= 3`) | Never fake `python.run` output; never omit `test_*.py`. |
@@ -1228,9 +1228,18 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 ### 8. Exact Final Output AI Must Deliver to the User
 
 Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
-- Deliver **one** downloadable archive named literally **`corpus.zip`** (zero AI-model names anywhere — **`"Developed by Craftly's Development Team"`** across `manifest.json` including `tools_used[]`, per-case `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked).
-- Print this exact **4-line delivery summary**:
+- Deliver **one** downloadable archive named literally **`corpus.zip`** with this exact root layout (≤ 5 MB web upload; zero nested outer folder; zero AI-model names anywhere — **`"Developed by Craftly's Development Team"`** across `manifest.json`, `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked):
+
+```text
+corpus.zip
+├── manifest.json     # format_version "r12.1-zip/1", cleared rights_status, sha256 map
+├── cases.jsonl       # 10–100 cases (grounding + UTF-8 offsets + execution_receipts + review)
+├── exhibits/         # exhibits/<case_id>/* (.pdf/.docx/.xlsx/.csv ALWAYS paired with .txt)
+└── programs/         # programs/<case_id>/* (runnable Python/unittest suites when used)
+```
+
+- Print only this **exact 4-line delivery summary**:
   1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` / `evaluation`
   2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)
   3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`>=60%`, `multi_exhibit_2plus`=`>=60%`, `presentations`=..., `explanations`=...
-  4. `Gates:` `pre_zip_hard_gate()` + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` ALL PASSED.
+  4. `Gates:` `pre_zip_hard_gate()` + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` ALL PASSED.
