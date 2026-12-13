@@ -61,7 +61,7 @@ LINE_ORDINAL_RE = re.compile(
     re.I,
 )
 TECH_ID_PREFIX_RE = re.compile(
-    r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
+    r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭",
     re.I,
 )
 UNIT_SCALE_CUES_RE = re.compile(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", re.I)

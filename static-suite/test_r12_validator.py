@@ -949,6 +949,31 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_dependent_tool_chain("r4b373-bad", "tools.chain", standalone_chain_msgs)
 
+        # 10. Regression check: 24/7 & ২৪/৭ idioms never false-fail as untraced "24", while ungrounded "24" fails
+        validate_case_receipts_doc_read_and_numbers(
+            "num-24-7-idiom-ok",
+            "documents.read",
+            [
+                {"role": "user", "content": "Confirm operations monitoring schedule."},
+                {"role": "assistant", "content": "Support runs 24/7 (২৪/৭) per policy [e1]."},
+            ],
+            {"e1": "Round-the-clock operations center stays staffed continuously."},
+            "24/7",
+            "Support runs 24/7 (২৪/৭) per policy [e1].",
+        )
+        with self.assertRaises(ValueError):
+            validate_case_receipts_doc_read_and_numbers(
+                "num-24-ungrounded-fail",
+                "documents.read",
+                [
+                    {"role": "user", "content": "Confirm operations hours."},
+                    {"role": "assistant", "content": "Total is 24 hours per policy [e1]."},
+                ],
+                {"e1": "Round-the-clock operations center stays staffed continuously."},
+                "24",
+                "Total is 24 hours per policy [e1].",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

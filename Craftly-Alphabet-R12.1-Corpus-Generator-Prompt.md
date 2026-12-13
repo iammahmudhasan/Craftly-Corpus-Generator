@@ -619,14 +619,20 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
 4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
 5. **HARD PRE-ZIP GATE (Run `pre_zip_hard_gate` & `slice_doc_pages` Before Packaging):** Always use `slice_doc_pages()` for `doc.read` on multi-page exhibits and run `pre_zip_hard_gate()` on **every** case before writing `corpus.zip` so zero mixed-digit, invalid `check.type`, missing `check.contains`, or `doc.read` mismatch errors can ever occur:
 ```python
-def slice_doc_pages(ex_text: str, start_page: int, end_page: int) -> str:
+def slice_doc_pages(ex_text: str, start_page: int, end_page: int, max_chars: int = 5500) -> str:
     s_marker = f"[Page {start_page}]"
     s_idx = ex_text.find(s_marker)
     if s_idx == -1:
         raise ValueError(f"Missing {s_marker} in exhibit")
     e_marker = f"[Page {end_page + 1}]"
     e_idx = ex_text.find(e_marker, s_idx)
-    return (ex_text[s_idx:] if e_idx == -1 else ex_text[s_idx:e_idx]).strip()
+    chunk = (ex_text[s_idx:] if e_idx == -1 else ex_text[s_idx:e_idx]).strip()
+    if len(ex_text) > 2500:
+        cap = min(max_chars, max(2500, int(len(ex_text) * 0.45)))
+        if len(chunk) > cap:
+            trimmed = chunk[:cap].rsplit("\n", 1)[0].strip()
+            chunk = trimmed if len(trimmed) >= 200 else chunk[:cap].strip()
+    return chunk
 
 def _strip_json_objects(text: str) -> str:
     import json
@@ -837,6 +843,27 @@ def pre_zip_hard_gate(
             for banned in r_item.get("must_not_contain") or []:
                 if isinstance(banned, str) and banned:
                     assert banned not in combined, f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words"
+    if case.get("language") != "mixed":
+        _tech_num_re = re.compile(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", re.I)
+        _arr_num_re = re.compile(r"\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]")
+        _prose_segs = [m.get("content", "") for m in msgs if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        if case.get("task") != "output.structured" and chk.get("type") != "json_schema" and isinstance(case.get("answer"), str):
+            _prose_segs.append(case["answer"])
+        for _sl in (case.get("slides") or []):
+            if isinstance(_sl, dict):
+                _prose_segs.append(str(_sl.get("title") or ""))
+                _prose_segs.extend(str(_b) for _b in (_sl.get("bullets") or []))
+        _stripped_segs = []
+        for _seg in _prose_segs:
+            _s = _strip_json_objects(_seg)
+            for _pat in (r"```[\s\S]*?```|`[^`]*`", r"https?://[^\s\"'<>]+", r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", r"\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b", r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b", r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", r"\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", r"\b\d+(?:\.\d+){2,}\b"):
+                _s = re.sub(_pat, " ", _s, flags=re.I)
+            _s = _tech_num_re.sub(" ", _arr_num_re.sub(" ", _s))
+            _stripped_segs.append(_s)
+        _joined_prose = " ".join(_stripped_segs)
+        _bn_m = re.search(r"[\u09E6-\u09EF]+", _joined_prose)
+        _asc_m = re.search(r"[0-9]+(?:\.[0-9]+)?", _joined_prose)
+        assert not (_bn_m and _asc_m), f"{cid}: inconsistent numerals in prose (mixes Bangla '{_bn_m.group(0)}' and Western '{_asc_m.group(0)}') — convert all Bangla prose digits to ০-৯ or set language='mixed'"
     if case.get("language") in ("bn", "mixed") and task != "output.structured" and chk.get("type") != "json_schema" and re.search(r"[\u0980-\u09FF]", last_asst) and len(last_asst.strip()) > 40:
         assert re.search(r"[।\?!]", last_asst), f"{cid}: bn/mixed final assistant turn missing Bangla sentence punctuation (।, ?, or !)"
     if task == "conversation.multiturn":
@@ -933,7 +960,7 @@ def pre_zip_hard_gate(
         _h_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _n_hay)]
         _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", combined)
         _ans_chk = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _ans_chk, flags=re.I)
-        _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
+        _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
         _s_factors = (1e3, 1e5, 1e6, 1e7) if (re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) or re.search(r"(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b", _n_hay + "\n" + combined)) else ()
         for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])", _ans_chk):
             _tok = _nm.group(0).replace(",", "")
@@ -954,7 +981,7 @@ out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batc
 manifest_base = {
     "format_version": "r12.1-zip/1",
     "batch_id": batch_id,
-    "created_at": datetime.date.today().isoformat(),
+    "created": datetime.date.today().isoformat(),
     "authors": ["craftly-corpus-team"],
     "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
     "licence": "craftly-team",
@@ -1261,7 +1288,10 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
             raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
         all_files[rel] = norm_utf8(_scrub(raw.decode("utf-8"))) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
-    manifest = {**manifest_base, "tools_used": _scrub_tools(manifest_base.get("tools_used")), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    _created = str(manifest_base.get("created") or manifest_base.get("created_at") or datetime.date.today().isoformat()).strip()
+    assert re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", _created), f"manifest created date invalid: {_created!r}"
+    _m_clean = {k: v for k, v in manifest_base.items() if k != "created_at"}
+    manifest = {**_m_clean, "created": _created, "tools_used": _scrub_tools(manifest_base.get("tools_used")), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", norm_utf8(_scrub(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")))
         for k, v in sorted(all_files.items()):
@@ -1295,6 +1325,21 @@ corpus.zip
 2. **Canonical `manifest.json` & `cases.jsonl` Line Output Contract (Every Case Must Match):**
 
 ```json
+// manifest.json (NEVER use "created_at"; ALWAYS use "created": "YYYY-MM-DD")
+{
+  "format_version": "r12.1-zip/1",
+  "batch_id": "r12-20261213-a1b2c3d4",
+  "created": "2026-12-13",
+  "authors": ["craftly-corpus-team"],
+  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "licence": "craftly-team",
+  "rights_status": "cleared_original_work",
+  "case_count": 20,
+  "sha256": {"cases.jsonl": "<64-hex>", "exhibits/<cid>/e1.txt": "<64-hex>"}
+}
+```
+
+```json
 {
   "case_id": "<case_prefix>-0001",
   "variant_of": null,
@@ -1325,15 +1370,16 @@ corpus.zip
 }
 ```
 
-3. **Top 8 All-Time Unbreakable Output Rules (Never Violate Any of These):**
-   - **Cleared Rights Everywhere:** `manifest.json` and **every** case MUST set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"` — **NEVER** empty or `"pending review"`).
+3. **Top 9 All-Time Unbreakable Output Rules (Never Violate Any of These):**
+   - **Exact `manifest.json` Keys:** Always write `"created": "YYYY-MM-DD"` (NEVER `"created_at"`) and `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`, **NEVER** empty or `"pending review"`) on both `manifest.json` and every case.
    - **Exact `obligations[]` Keys & Enums:** Every item MUST use `"slot"` + `"state"` $\in$ `{"open", "delivered", "held", "out_of_scope"}` (never `"obligation"`, `"met"`, `"fulfilled"`, or `"completed"`).
-   - **100% Number Tracing:** Every multi-digit or decimal number in `answer` / final reply (that isn't a section/clause ID like `ধারা ১.৫` or `RFC 9457`) **MUST** appear in exhibits/user prompt OR come from an actual `calc`/`python.run` tool output + `execution_receipt` (never compute mentally in prose!).
-   - **`tools.chain` Order:** Never open `tools.chain` with standalone `calc("18*15")` — first read via `doc.read`/`web.fetch`/`python.run`, then feed retrieved numbers into `calc`/`python.run` (`>= 3` dependent calls).
-   - **Concise `doc.read` Excerpts (`> 2.5K` docs):** Always slice via `slice_doc_pages()` (`<= 58%` of doc and `<= 6,000` chars) matching exhibit text verbatim (no `"..."` joins or synthetic headers).
-   - **Batch Quotas Always Satisfied:** Use `choose_r12_focus()` directly (`reasoning.math >= 15%`, `discovery.search >= 15%`, coding `<= 10%`, `documents.create >= 2`, `>= 1` `"presentation"` with `>= 3` ordered slides, `>= 1` `"explanation"` with ordered `Step`/`ধাপ`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches).
-   - **Language & Script Purity:** In `"bn"` cases write natural Bangla with Bangla digits `০–৯` only (never mix Western `0–9` in Bangla prose); keep `documents.create check.required_elements` verbatim inside exhibits/`slides[]`/reply; keep `citations[].quote` verbatim (single `[e1][e2]` brackets).
+   - **100% Number Tracing (Zero Mental Math):** Every multi-digit or decimal number in `answer` / final reply (that isn't a section/clause ID like `ধারা ১.৫` or `RFC 9457`) **MUST** appear verbatim in exhibits/user prompt OR come from an actual `calc`/`python.run` tool output + `execution_receipt` — never compute sums/products like `24` or `2,400` in prose without first running `calc` or `python.run`!
+   - **Approach Matches Tools & Deep `tools.chain`:** `approach == "python.compute"` **MUST** contain an actual `python.run` or `calc` tool call with `execution_receipt`. Never open `tools.chain` with standalone `calc("18*15")` — first read via `doc.read`/`web.fetch`/`python.run`, then feed retrieved numbers into `calc`/`python.run` (`>= 3` dependent calls).
+   - **Concise `doc.read` Excerpts (`> 2.5K` docs):** Always call `slice_doc_pages(ex, p1, p2)` requesting `1–3` pages (`<= 5,500` chars and `< 58%` of exhibit, never whole-file dumps!) matching exhibit text verbatim (no `"..."` joins or synthetic headers). Every inline `[ex_id]` in the final reply MUST also appear in `citations[]`.
+   - **Batch Quotas Always Satisfied:** Use `choose_r12_focus()` directly (`reasoning.math >= 15%`, `discovery.search >= 15%`, coding `<= 10%`, `documents.create >= 2`, `>= 1` `"presentation"` with `>= 3` ordered slides, `>= 1` `"explanation"` with ordered `Step`/`ধাপ`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches). Reject compiler/parser/scheduler/migrator toy tasks.
+   - **Language & Script Purity (No Mixed Numerals):** In `"bn"` cases write ALL prose digits, counts, percentages, and years strictly in Bangla (`০–৯`) — NEVER mix `"৮"` and Western `"15"` in Bangla prose (set `"language": "mixed"` if bilingual numerals are truly needed, or wrap technical tokens in backticks). Keep `documents.create check.required_elements` verbatim inside exhibits/`slides[]`/reply; keep `citations[].quote` verbatim (single `[e1][e2]` brackets).
    - **Zero AI Model Names Anywhere:** Always credit `"Developed by Craftly's Development Team"` across `manifest.json`, `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`.
+   - **Always Package via `write_verified_corpus_zip()`:** Never hand-build `corpus.zip`; let `pre_zip_hard_gate()` + `write_verified_corpus_zip()` validate every rule locally first so **zero files fail upload**.
 
 4. **Exact Chat Response Format After Generating `corpus.zip`:**
    - Do **not** paste `cases.jsonl` / raw Python build code into chat unless explicitly asked — deliver the verified **`corpus.zip`** file and print **only this exact 4-line delivery summary**:

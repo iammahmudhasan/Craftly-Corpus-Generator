@@ -7922,6 +7922,22 @@ async function runTests() {
       'Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].'
     );
     assert.ok(numMetersFail.error?.includes('10,000,000'), `Expected lowercase '10 m' NOT to scale 10M: ${numMetersFail.error}`);
+    const num247Ok = await r12ReceiptsMod.validateCaseReceiptsDocReadAndNumbers(
+      'num-24-7-ok',
+      'documents.read',
+      [
+        { role: 'user', content: 'Confirm monitoring hours.' },
+        { role: 'assistant', content: 'Operations Desk stays active 24/7 (২৪/৭) per policy [e1].' },
+      ],
+      new Map([['e1', 'Operations Desk stays active continuously.']]),
+      '24/7',
+      'Operations Desk stays active 24/7 (২৪/৭) per policy [e1].'
+    );
+    assert.equal(num247Ok.error, null, `Expected 24/7 idiom to pass cleanly, got: ${num247Ok.error}`);
+    assert.equal(rootPrompt.includes('"created_at": datetime.date'), false);
+    assert.equal(rootPrompt.includes('"created": datetime.date.today().isoformat()'), true);
+    assert.equal(rootPrompt.includes('inconsistent numerals in prose'), true);
+    assert.equal(rootPrompt.includes('cap = min(max_chars'), true);
 
     // Prompt R12.1 update detection & notification state verification
     const promptVersionBundle = path.join(tempRoot, 'promptVersionBundle.mjs');
