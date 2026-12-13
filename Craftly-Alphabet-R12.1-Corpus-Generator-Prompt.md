@@ -857,6 +857,8 @@ def pre_zip_hard_gate(
             if tc["name"] == "doc.read":
                 ex_id = tc["arguments"]["exhibit_id"]
                 assert ex_id in exhibit_texts and txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
+                if len(exhibit_texts[ex_id]) > 2500:
+                    assert len(txt) <= max(6000, int(len(exhibit_texts[ex_id]) * 0.58)), f"{cid}: doc.read returned full {len(exhibit_texts[ex_id])}-char exhibit ({len(txt)} chars); use slice_doc_pages() excerpt only"
             elif tc["name"] == "web.fetch":
                 u = str(tc["arguments"].get("url") or "").strip()
                 assert u in ex_url_map and txt in exhibit_texts[ex_url_map[u]], f"{cid}: web.fetch {u!r} result must match its exhibit verbatim"
