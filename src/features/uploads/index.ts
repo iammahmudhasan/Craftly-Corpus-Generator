@@ -5,3 +5,6 @@ export * from './uploadSnapshot.service';
 export * from './uploadsTable.model';
 export * from './uploadsSelection.model';
 export * from './uploadsBatch.service';
+export * from './uploadDiagnostics.types';
+export * from './uploadDiagnostics.model';
+export { UploadDiagnosticsCard } from './components/UploadDiagnosticsCard';

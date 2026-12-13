@@ -11,9 +11,11 @@ import {
 import { uploadCorpusArchiveViaCli } from './lib/cli-upload.mjs';
 import {
   listCliBugReports,
+  listCliUploadDiagnostics,
   recordLastCliError,
   submitCliBugReport,
   updateCliBugReport,
+  updateCliUploadDiagnostic,
 } from './lib/cli-bug-report.mjs';
 
 // Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
@@ -1210,10 +1212,12 @@ Commands:
      node scripts/craftly-corpus.mjs --sync [--extract]
      node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)
 
-  9) CLI Bug Reports & Issue Tracking (saved to Workspace -> Feedback -> Bug Reports):
+  9) CLI Bug Reports & Upload Failure Diagnostics:
      node scripts/craftly-corpus.mjs --report-bug --title "Short summary" [--description "..."] [--priority low|medium|high|critical] [--attach-last-error]
      node scripts/craftly-corpus.mjs --bugs [--status open|in_review|in_progress|resolved|closed|all] [--limit 25]
-     node scripts/craftly-corpus.mjs --resolve-bug <uuid> [--status resolved|in_progress|in_review|planned|closed] [--notes "Fix details"]`;
+     node scripts/craftly-corpus.mjs --resolve-bug <uuid> [--status resolved|in_progress|in_review|planned|closed] [--notes "Fix details"]
+     node scripts/craftly-corpus.mjs --upload-failures [--status open|resolved|ignored|all] [--limit 30]
+     node scripts/craftly-corpus.mjs --resolve-failure <uuid> [--status resolved|open|ignored] [--notes "Rule or prompt fix"]`;
 }
 
 function parseCsvFlag(raw) {
@@ -1328,6 +1332,13 @@ async function runFromCli() {
     getCliArgValue(args, '--resolve-bug') ||
     getCliArgValue(args, '--update-bug') ||
     (subcmd === 'resolve-bug' ? args[1] && !args[1].startsWith('-') ? args[1] : '' : '');
+  const uploadFailuresMode =
+    args.includes('--upload-failures') ||
+    args.includes('--upload-diagnostics') ||
+    subcmd === 'upload-failures';
+  const resolveFailureId =
+    getCliArgValue(args, '--resolve-failure') ||
+    (subcmd === 'resolve-failure' ? args[1] && !args[1].startsWith('-') ? args[1] : '' : '');
 
   const defaultStateFilename = qualityQueueMode
     ? '.craftly-quality-check.json'
@@ -1479,6 +1490,25 @@ async function runFromCli() {
       notes: hasNotesFlag ? qualityNotesFlag : '',
     });
     console.log(JSON.stringify(updatedBug, null, 2));
+  } else if (uploadFailuresMode) {
+    const failureList = await listCliUploadDiagnostics({
+      apiUrl,
+      apiKey,
+      status: statusFlag || 'open',
+      stage: getCliArgValue(args, '--stage') || 'all',
+      source: getCliArgValue(args, '--source') || 'all',
+      limit: Number(getCliArgValue(args, '--limit') || '30') || 30,
+    });
+    console.log(JSON.stringify(failureList, null, 2));
+  } else if (resolveFailureId) {
+    const updatedFailure = await updateCliUploadDiagnostic({
+      apiUrl,
+      apiKey,
+      id: resolveFailureId,
+      status: statusFlag || 'resolved',
+      notes: hasNotesFlag ? qualityNotesFlag : '',
+    });
+    console.log(JSON.stringify(updatedFailure, null, 2));
   } else if (statsMode) {
     const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
     console.log(JSON.stringify(stats, null, 2));

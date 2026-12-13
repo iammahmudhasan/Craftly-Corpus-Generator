@@ -16,6 +16,7 @@ import {
   streamPrepareQueueItems,
 } from './uploadDuplicate.service';
 import { executeUploadPipeline } from './uploadPipeline.service';
+import { useUploadFailureReporter } from './useUploadDiagnosticsController';
 import type { QueueFilterTab, QueueItem, UploadQueueConfig } from './uploadZone.types';
 
 /** Controller hook managing file queueing, preflight dedupe, cancel/retry actions, and auto-reset. */
@@ -301,6 +302,16 @@ export function useUploadQueue(params: {
   };
 
   const counts = useMemo(() => computeQueueCounts(queue), [queue]);
+
+  useUploadFailureReporter({
+    queue,
+    isUploading,
+    isCheckingDuplicates,
+    prepProgress,
+    clearEpoch: clearEpochRef.current,
+    userId: user?.id ?? null,
+    ensureAccessToken: config.ensureAccessToken,
+  });
 
   useEffect(() => {
     if (!batchCompleted || isUploading || queue.length === 0) return;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { reportCliUploadFailure } from './cli-bug-report.mjs';
 
 export const MAX_CLI_SIGNED_UPLOAD_BYTES = 209_715_200; // 200 MB
 const DIRECT_HTTP_MAX_BYTES = 5_242_880; // 5 MB direct POST limit
@@ -163,8 +164,13 @@ export async function uploadCorpusArchiveViaCli({
     throw new Error(`File not found: ${resolvedPath}`);
   }
   const { uploadPath, tempPath } = sanitizeLocalR12ArchiveToTemp(resolvedPath);
+  let capturedFileSize = null;
+  let capturedSha = null;
+  let capturedBatchId = null;
+  let capturedStage = 'cli_upload';
   try {
     const stat = fs.statSync(uploadPath);
+    capturedFileSize = stat.size;
     if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_CLI_SIGNED_UPLOAD_BYTES) {
       throw new Error(`Archive size (${stat.size} bytes) must be between 1 and ${MAX_CLI_SIGNED_UPLOAD_BYTES} bytes (200 MB).`);
     }
@@ -174,8 +180,10 @@ export async function uploadCorpusArchiveViaCli({
 
     if (stat.size <= DIRECT_HTTP_MAX_BYTES && !forceSigned) {
       if (!skipValidator) {
+        capturedStage = 'preflight';
         inspectLocalR12Archive(uploadPath, false);
       }
+      capturedStage = 'cli_upload';
       const rawBuf = fs.readFileSync(uploadPath);
       const res = await fetchImpl(uploadUrl, {
         method: 'POST',
@@ -196,12 +204,16 @@ export async function uploadCorpusArchiveViaCli({
     }
 
     // Signed Storage Upload pipeline (> 5 MB up to 200 MB)
+    capturedStage = 'preflight';
     const [sourceSha, meta] = await Promise.all([
       sha256FileStream(uploadPath),
       Promise.resolve(inspectLocalR12Archive(uploadPath, skipValidator)),
     ]);
     meta.source_sha256 = sourceSha;
+    capturedSha = sourceSha;
+    capturedBatchId = meta.batch_id;
 
+    capturedStage = 'cli_upload';
     const prepRes = await fetchImpl(`${uploadUrl}?action=cli_prepare_signed_upload`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -222,6 +234,7 @@ export async function uploadCorpusArchiveViaCli({
       throw new Error(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`);
     }
 
+    capturedStage = 'storage';
     const stream = Readable.toWeb(fs.createReadStream(uploadPath));
     const putRes = await fetchImpl(prepBody.signed_url, {
       method: 'PUT',
@@ -237,6 +250,7 @@ export async function uploadCorpusArchiveViaCli({
       throw new Error(`Signed storage PUT failed (${putRes.status}): ${errTxt}`);
     }
 
+    capturedStage = 'db_commit';
     const commitRes = await fetchImpl(`${uploadUrl}?action=cli_commit_signed_upload`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
@@ -254,6 +268,19 @@ export async function uploadCorpusArchiveViaCli({
       throw new Error(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`);
     }
     return commitBody;
+  } catch (err) {
+    await reportCliUploadFailure({
+      apiUrl,
+      apiKey,
+      fileName: path.basename(resolvedPath),
+      fileSizeBytes: capturedFileSize,
+      fileSha256: capturedSha,
+      batchId: capturedBatchId,
+      stage: capturedStage,
+      errorMessage: err instanceof Error ? err.message : String(err),
+      fetchImpl,
+    });
+    throw err;
   } finally {
     if (tempPath && fs.existsSync(tempPath)) {
       fs.rmSync(tempPath, { force: true });

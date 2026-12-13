@@ -202,3 +202,102 @@ export async function updateCliBugReport({
   });
   return parseJsonResponse(res, 'Failed to update CLI bug report');
 }
+
+/** Fire-and-forget automatic diagnostic capture when a CLI corpus upload fails. */
+export async function reportCliUploadFailure({
+  apiUrl,
+  apiKey,
+  fileName,
+  fileSizeBytes = null,
+  fileSha256 = null,
+  batchId = null,
+  stage = 'cli_upload',
+  errorCode = 'cli_upload_failed',
+  errorMessage,
+  fetchImpl = fetch,
+}) {
+  if (!apiUrl || !apiKey || !errorMessage) return null;
+  try {
+    const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+    const res = await fetchImpl(`${uploadUrl}?action=upload_diagnostics_report`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        source: 'cli',
+        stage,
+        error_code: errorCode,
+        file_name: fileName || 'corpus.zip',
+        file_size_bytes: fileSizeBytes,
+        file_sha256: fileSha256,
+        batch_id: batchId,
+        error_message: redactSensitiveCliText(errorMessage).slice(0, 4000),
+        failed_count: 1,
+        diagnostics: {
+          node_version: process.version,
+          platform: `${process.platform}-${process.arch}`,
+          cli_version: 'craftly-corpus-cli',
+        },
+      }),
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+/** List captured upload failure diagnostics from `/functions/v1/corpus-upload?action=upload_diagnostics`. */
+export async function listCliUploadDiagnostics({
+  apiUrl,
+  apiKey,
+  status = 'open',
+  stage = 'all',
+  source = 'all',
+  limit = 30,
+  fetchImpl = fetch,
+}) {
+  const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+  const q = new URLSearchParams({
+    action: 'upload_diagnostics',
+    status: status || 'open',
+    limit: String(limit),
+  });
+  if (stage && stage !== 'all') q.set('stage', stage);
+  if (source && source !== 'all') q.set('source', source);
+
+  const res = await fetchImpl(`${uploadUrl}?${q.toString()}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+  });
+  return parseJsonResponse(res, 'Failed to list upload failure diagnostics');
+}
+
+/** Admin update/resolve for an upload failure diagnostic row. */
+export async function updateCliUploadDiagnostic({
+  apiUrl,
+  apiKey,
+  id,
+  status = 'resolved',
+  notes = '',
+  fetchImpl = fetch,
+}) {
+  const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+  const res = await fetchImpl(`${uploadUrl}?action=upload_diagnostics_update`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      id,
+      status,
+      resolution_note: redactSensitiveCliText(notes),
+    }),
+  });
+  return parseJsonResponse(res, 'Failed to update upload diagnostic');
+}

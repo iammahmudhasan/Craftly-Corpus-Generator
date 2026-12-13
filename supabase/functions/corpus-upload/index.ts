@@ -70,6 +70,12 @@ import {
   updateCliBugReportStatus,
 } from './cli_bug_reports.ts';
 import {
+  captureServerUploadFailure,
+  listUploadDiagnostics,
+  submitUploadDiagnostic,
+  updateUploadDiagnosticStatus,
+} from './upload_diagnostics.ts';
+import {
   handleCliCommitSignedUpload,
   handleCliPrepareSignedUpload,
   type SignedCliUploadAdapter,
@@ -1452,6 +1458,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
   }
 
+  // deno-lint-ignore no-explicit-any
+  let activeAdmin: any = null;
+  let activeCaller: { userId: string; isAdmin: boolean; authMethod: string } | null = null;
+  let activeAction = '';
+
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -1462,13 +1473,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    activeAdmin = supabaseAdmin;
 
     const caller = await authenticateCaller(req, supabaseAdmin);
     if (caller instanceof Response) return caller;
+    activeCaller = caller;
 
     const url = new URL(req.url);
     const maxUploadBytes = Number(Deno.env.get('CRAFTLY_MAX_UPLOAD_BYTES') || MAX_CRAFTLY_UPLOAD_BYTES) || MAX_CRAFTLY_UPLOAD_BYTES;
     const action = url.searchParams.get('action')?.trim().toLowerCase() || '';
+    activeAction = action;
 
     if (
       req.method === 'DELETE' &&
@@ -1549,6 +1563,44 @@ Deno.serve(async (req: Request): Promise<Response> => {
         action === 'cli_bug_report'
           ? await submitCliBugReport(supabaseAdmin, caller, bodyParams)
           : await updateCliBugReportStatus(supabaseAdmin, caller, bodyParams);
+      return jsonResponse(res.body, res.httpStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // GET|POST /functions/v1/corpus-upload?action=upload_diagnostics|upload_diagnostics_report|upload_diagnostics_update
+    // Automated upload failure telemetry & admin triage queue
+    // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action === 'upload_diagnostics') {
+      const res = await listUploadDiagnostics(supabaseAdmin, caller, {
+        status: url.searchParams.get('status'),
+        stage: url.searchParams.get('stage'),
+        source: url.searchParams.get('source'),
+        limit: Number(url.searchParams.get('limit') || '30'),
+      });
+      return jsonResponse(res.body, res.httpStatus);
+    }
+
+    if (
+      req.method === 'POST' &&
+      (action === 'upload_diagnostics_report' || action === 'upload_diagnostics_update')
+    ) {
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const res =
+        action === 'upload_diagnostics_report'
+          ? await submitUploadDiagnostic(supabaseAdmin, caller, bodyParams)
+          : await updateUploadDiagnosticStatus(supabaseAdmin, caller, bodyParams);
       return jsonResponse(res.body, res.httpStatus);
     }
 
@@ -2969,6 +3021,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const result = action === 'cli_prepare_signed_upload'
         ? await handleCliPrepareSignedUpload(signedAdapter, caller, bodyParams)
         : await handleCliCommitSignedUpload(signedAdapter, caller, bodyParams, allowMatchIds);
+      if (result.httpStatus >= 400) {
+        const errCode = typeof result.body?.code === 'string' ? result.body.code : 'signed_upload_failed';
+        if (errCode !== 'duplicate') {
+          const errText =
+            (Array.isArray(result.body?.defects) && result.body.defects[0]
+              ? String(result.body.defects[0])
+              : '') ||
+            (typeof result.body?.error === 'string' ? result.body.error : '') ||
+            (typeof result.body?.message === 'string' ? result.body.message : '') ||
+            `Signed CLI upload failed (${result.httpStatus})`;
+          await captureServerUploadFailure(supabaseAdmin, caller, {
+            source: 'cli',
+            stage: 'cli_upload',
+            errorCode: errCode,
+            fileName: typeof bodyParams.original_filename === 'string' ? bodyParams.original_filename : 'corpus.zip',
+            fileSizeBytes: typeof bodyParams.file_size_bytes === 'number' ? bodyParams.file_size_bytes : null,
+            fileSha256: typeof bodyParams.source_sha256 === 'string' ? bodyParams.source_sha256 : null,
+            batchId: typeof bodyParams.batch_id === 'string' ? bodyParams.batch_id : null,
+            errorMessage: errText,
+            diagnostics: { action, http_status: result.httpStatus, defects: result.body?.defects ?? [] },
+          });
+        }
+      }
       return jsonResponse(result.body, result.httpStatus);
     }
 
@@ -3088,6 +3163,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       screened = await screenR12Archive(rawBytes, maxUploadBytes);
     } catch (err) {
       const reason = err instanceof Error ? err.message : `Invalid ${R12_FORMAT_VERSION} ZIP archive`;
+      await captureServerUploadFailure(supabaseAdmin, caller, {
+        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        stage: 'preflight',
+        errorCode: 'invalid_archive',
+        fileName: originalFilename,
+        fileSizeBytes: rawBytes.length,
+        fileSha256: sourceSha,
+        errorMessage: reason,
+        diagnostics: { dataset_name: datasetName, model_version: modelVersion },
+      });
       return jsonResponse(
         {
           code: 'invalid_archive',
@@ -3326,6 +3411,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (rpcError || !rpcResult) {
       console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
+      await captureServerUploadFailure(supabaseAdmin, caller, {
+        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        stage: 'db_commit',
+        errorCode: 'atomic_commit_failed',
+        fileName: originalFilename,
+        fileSizeBytes: rawBytes.length,
+        fileSha256: sourceSha,
+        batchId: screened.batch_id,
+        errorMessage: rpcError?.message || 'Atomic commit failed',
+      });
       return jsonResponse({ error: 'Atomic commit failed' }, 500);
     }
 
@@ -3376,6 +3471,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
 
     if (pubErr) {
+      await captureServerUploadFailure(supabaseAdmin, caller, {
+        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        stage: 'storage',
+        errorCode: 'publish_interrupted',
+        fileName: originalFilename,
+        fileSizeBytes: rawBytes.length,
+        fileSha256: sourceSha,
+        batchId: screened.batch_id,
+        errorMessage: `Storage publish interrupted (${pubErr.message})`,
+      });
       await supabaseAdmin.rpc('rollback_interrupted_corpus_commit', {
         p_batch_id: screened.batch_id,
         p_upload_id: rpcResult.upload_id,
@@ -3404,9 +3509,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
   } catch (err) {
     if (err instanceof IntakeError) {
+      if (activeAdmin && activeCaller) {
+        await captureServerUploadFailure(activeAdmin, activeCaller, {
+          source: activeCaller.authMethod === 'api_key' ? 'cli' : 'server',
+          stage: activeAction ? 'finalize' : 'preflight',
+          errorCode: 'intake_error',
+          errorMessage: err.message,
+          diagnostics: { action: activeAction || 'direct_upload' },
+        });
+      }
       return jsonResponse({ error: err.message, training_authorized: false }, 400);
     }
     console.error('[corpus-upload] Unexpected error:', err);
+    if (activeAdmin && activeCaller) {
+      await captureServerUploadFailure(activeAdmin, activeCaller, {
+        source: activeCaller.authMethod === 'api_key' ? 'cli' : 'server',
+        stage: activeAction ? 'finalize' : 'preflight',
+        errorCode: 'unexpected_server_error',
+        errorMessage: err instanceof Error ? err.message : 'Unexpected server error',
+        diagnostics: { action: activeAction || 'direct_upload' },
+      });
+    }
     return jsonResponse({ error: 'Unexpected server error', training_authorized: false }, 500);
   }
 });

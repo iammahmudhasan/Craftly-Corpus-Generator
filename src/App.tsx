@@ -7,6 +7,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
+import { UploadDiagnosticsCard } from './features/uploads';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { AccountProfileSection } from './components/AccountProfileSection';
@@ -135,6 +136,16 @@ export const App: React.FC = () => {
                       refreshTrigger={refreshKey}
                     />
                   </section>
+
+                  {isAdmin && adminViewMode !== 'mine' && (
+                    <section aria-label="Live Upload Failure Diagnostics">
+                      <UploadDiagnosticsCard
+                        isAdmin={isAdmin}
+                        userId={user?.id ?? null}
+                        refreshTrigger={refreshKey}
+                      />
+                    </section>
+                  )}
 
                   {isAdmin && (
                     <section aria-label="Next 5000 r12.1 Mix Progress">

@@ -7605,6 +7605,247 @@ async function runTests() {
     assert.equal(dedupeChecked[1].serverDeduped, true);
     assert.equal(dedupeChecked[1].status, 'skipped_duplicate');
 
+    // Automated upload failure diagnostics: redaction, fingerprint collapsing, RLS boundaries, browser batch grouping, CLI actions
+    const uploadDiagServerBundle = path.join(tempRoot, 'uploadDiagServer.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/upload_diagnostics.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: uploadDiagServerBundle,
+    });
+    const uploadDiagServerMod = await import(pathToFileURL(uploadDiagServerBundle).href);
+
+    assert.equal(
+      uploadDiagServerMod.redactDiagnosticText('Token cfk_live_secretvalue99 and Bearer abcdefghijklmnop failed').includes('secretvalue99'),
+      false
+    );
+    const diagFpA = await uploadDiagServerMod.computeDiagnosticFingerprint({
+      stage: 'preflight',
+      errorCode: 'untraced_number',
+      errorMessage: 'Case r1111a-0001: number "44" in answer is not traceable to exhibits or tool outputs',
+    });
+    const diagFpB = await uploadDiagServerMod.computeDiagnosticFingerprint({
+      stage: 'preflight',
+      errorCode: 'untraced_number',
+      errorMessage: 'Case r2222b-0009: number "16.67" in answer is not traceable to exhibits or tool outputs',
+    });
+    assert.equal(diagFpA, diagFpB);
+
+    const mockDiagRows = [];
+    const makeMockDiagDb = () => ({
+      async rpc(fnName, params) {
+        if (fnName !== 'upsert_upload_diagnostic') throw new Error(`Unexpected rpc ${fnName}`);
+        const existing = mockDiagRows.find(
+          (r) => r.user_id === params.p_user_id && r.fingerprint === params.p_fingerprint && r.status === 'open'
+        );
+        if (existing) {
+          existing.failed_count += Number(params.p_failed_count || 1);
+          existing.occurrence_count += 1;
+          existing.error_message = params.p_error_message;
+          existing.last_seen_at = '2026-12-13T12:05:00.000Z';
+          return { data: existing, error: null };
+        }
+        const created = {
+          id: '22222222-2222-4222-8222-222222222222',
+          fingerprint: params.p_fingerprint,
+          user_id: params.p_user_id,
+          contributor_name: params.p_contributor_name,
+          contributor_email: params.p_contributor_email,
+          source: params.p_source,
+          stage: params.p_stage,
+          error_code: params.p_error_code,
+          file_name: params.p_file_name,
+          file_size_bytes: params.p_file_size_bytes,
+          file_sha256: params.p_file_sha256,
+          batch_id: params.p_batch_id,
+          case_id: params.p_case_id,
+          error_message: params.p_error_message,
+          failed_count: params.p_failed_count,
+          occurrence_count: 1,
+          sample_items: params.p_sample_items || [],
+          diagnostics: params.p_diagnostics || {},
+          status: 'open',
+          resolution_note: null,
+          resolved_by: null,
+          resolved_at: null,
+          first_seen_at: '2026-12-13T12:00:00.000Z',
+          last_seen_at: '2026-12-13T12:00:00.000Z',
+          created_at: '2026-12-13T12:00:00.000Z',
+          updated_at: '2026-12-13T12:00:00.000Z',
+        };
+        mockDiagRows.unshift(created);
+        return { data: created, error: null };
+      },
+      from(table) {
+        if (table === 'profiles') {
+          return {
+            select() { return this; },
+            eq() { return this; },
+            async maybeSingle() {
+              return { data: { full_name: 'Taseen Contributor', email: 'taseen@craftly.example' } };
+            },
+          };
+        }
+        if (table === 'upload_diagnostics') {
+          const filters = [];
+          let headOnly = false;
+          let updatePatch = null;
+          return {
+            select(_cols, opts) {
+              headOnly = Boolean(opts?.head);
+              return this;
+            },
+            update(patch) {
+              updatePatch = patch;
+              return this;
+            },
+            eq(col, val) {
+              filters.push({ col, val });
+              return this;
+            },
+            order() { return this; },
+            limit() { return this; },
+            then(resolve, reject) {
+              const matched = mockDiagRows.filter((row) => filters.every((f) => row[f.col] === f.val));
+              const res = headOnly
+                ? { data: null, count: matched.length, error: null }
+                : { data: matched, error: null };
+              return Promise.resolve(res).then(resolve, reject);
+            },
+            async maybeSingle() {
+              const matched = mockDiagRows.find((row) => filters.every((f) => row[f.col] === f.val));
+              if (!matched) return { data: null, error: null };
+              Object.assign(matched, updatePatch);
+              return { data: matched, error: null };
+            },
+          };
+        }
+        throw new Error(`Unexpected diag mock table ${table}`);
+      },
+    });
+    const mockDiagDb = makeMockDiagDb();
+    const diagFetch = async (url, init = {}) => {
+      const parsedUrl = new URL(url);
+      const action = parsedUrl.searchParams.get('action');
+      let res;
+      if (action === 'upload_diagnostics_report') {
+        res = await uploadDiagServerMod.submitUploadDiagnostic(
+          mockDiagDb,
+          { userId: 'u-contrib-1', isAdmin: false },
+          JSON.parse(init.body || '{}')
+        );
+      } else if (action === 'upload_diagnostics') {
+        res = await uploadDiagServerMod.listUploadDiagnostics(
+          mockDiagDb,
+          { userId: 'u-admin-1', isAdmin: true },
+          {
+            status: parsedUrl.searchParams.get('status'),
+            limit: Number(parsedUrl.searchParams.get('limit') || '30'),
+          }
+        );
+      } else if (action === 'upload_diagnostics_update') {
+        res = await uploadDiagServerMod.updateUploadDiagnosticStatus(
+          mockDiagDb,
+          { userId: 'u-admin-1', isAdmin: true },
+          JSON.parse(init.body || '{}')
+        );
+      } else {
+        throw new Error(`Unexpected diag action ${action}`);
+      }
+      return new Response(JSON.stringify(res.body), {
+        status: res.httpStatus,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const reportedCliFail = await cliBugModule.reportCliUploadFailure({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_topsecret999',
+      fileName: 'corpus_fail_01.zip',
+      fileSizeBytes: 120000,
+      stage: 'cli_upload',
+      errorMessage: 'Rejection with Bearer eyJaaaaa.bbbbb.ccccc on rights_status',
+      fetchImpl: diagFetch,
+    });
+    assert.equal(reportedCliFail.ok, true);
+    assert.equal(reportedCliFail.diagnostic.error_message.includes('topsecret999'), false);
+    assert.equal(reportedCliFail.diagnostic.error_message.includes('aaaaa'), false);
+
+    const listedDiagAdmin = await cliBugModule.listCliUploadDiagnostics({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_topsecret999',
+      status: 'open',
+      fetchImpl: diagFetch,
+    });
+    assert.equal(listedDiagAdmin.diagnostics.length, 1);
+    assert.equal(listedDiagAdmin.open_count, 1);
+
+    const otherContribView = await uploadDiagServerMod.listUploadDiagnostics(
+      mockDiagDb,
+      { userId: 'u-contrib-other', isAdmin: false },
+      { status: 'open', limit: 20 }
+    );
+    assert.equal(otherContribView.httpStatus, 200);
+    assert.equal(otherContribView.body.diagnostics.length, 0);
+
+    const nonAdminResolveAttempt = await uploadDiagServerMod.updateUploadDiagnosticStatus(
+      mockDiagDb,
+      { userId: 'u-contrib-1', isAdmin: false },
+      { id: listedDiagAdmin.diagnostics[0].id, status: 'resolved' }
+    );
+    assert.equal(nonAdminResolveAttempt.httpStatus, 403);
+
+    const adminResolvedDiag = await cliBugModule.updateCliUploadDiagnostic({
+      apiUrl: 'https://example.supabase.co/functions/v1/corpus-api',
+      apiKey: 'cfk_live_topsecret999',
+      id: listedDiagAdmin.diagnostics[0].id,
+      status: 'resolved',
+      notes: 'Prompt updated for rights_status',
+      fetchImpl: diagFetch,
+    });
+    assert.equal(adminResolvedDiag.ok, true);
+    assert.equal(adminResolvedDiag.diagnostic.status, 'resolved');
+
+    const uploadDiagModelBundle = path.join(tempRoot, 'uploadDiagModel.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/uploads/uploadDiagnostics.model.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: uploadDiagModelBundle,
+    });
+    const uploadDiagModelMod = await import(pathToFileURL(uploadDiagModelBundle).href);
+    const seenKeys = new Set();
+    const groupedBatchFailures = uploadDiagModelMod.groupFailedQueueItems(
+      [
+        { id: 'q1', file: { name: 'corpus-1.zip', size: 1024 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b1' },
+        { id: 'q2', file: { name: 'corpus-2.zip', size: 2048 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b2' },
+        { id: 'q3', file: { name: 'corpus-3.zip', size: 3072 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b3' },
+        { id: 'q4', file: { name: 'corpus-ok.zip', size: 1024 }, status: 'uploaded' },
+      ],
+      seenKeys,
+      '1'
+    );
+    assert.equal(groupedBatchFailures.length, 1);
+    assert.equal(groupedBatchFailures[0].failedCount, 3);
+    assert.equal(groupedBatchFailures[0].errorCode, 'rights_status_missing');
+    for (const k of groupedBatchFailures[0].itemKeys) seenKeys.add(k);
+    assert.equal(
+      uploadDiagModelMod.groupFailedQueueItems(
+        [{ id: 'q1', file: { name: 'corpus-1.zip', size: 1024 }, status: 'failed', reason: 'manifest.json: rights_status must be filled' }],
+        seenKeys,
+        '1'
+      ).length,
+      0
+    );
+    const clipMd = uploadDiagModelMod.formatDiagnosisForClipboard({
+      ...adminResolvedDiag.diagnostic,
+      error_message: 'Bearer abcdefghijklmnop failed check',
+    });
+    assert.equal(clipMd.includes('abcdefghijklmnop'), false);
+    assert.equal(clipMd.includes('Upload Failure Diagnosis'), true);
+
     console.log(
       JSON.stringify(
         {
@@ -7663,6 +7904,7 @@ async function runTests() {
           bulk_1000_selection_streaming_verified: true,
           deflate_stream_no_deadlock_ms: Number(deflateNoDeadlockMs.toFixed(3)),
           attribution_regex_ms: Number(attrRegexMs.toFixed(3)),
+          upload_failure_auto_diagnostics_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
