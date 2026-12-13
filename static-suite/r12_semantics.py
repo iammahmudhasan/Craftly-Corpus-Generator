@@ -189,7 +189,8 @@ def validate_batch_semantic_quality(cases: list[dict], case_meta: list[dict], si
     """Enforce batch-level approach diversity, user correction honouring, bn exhibit grounding, and eval panel spread."""
     n = len(cases)
     splits = {m["split"] for m in case_meta}
-    if splits == {"evaluation"}:
+    distinct_skills = {m["skill"] for m in case_meta if m.get("skill")}
+    if splits == {"evaluation"} and len(distinct_skills) <= 2:
         if n >= 10:
             langs = {str(c.get("language") or "") for c in cases}
             diffs = {int(c.get("difficulty") or 0) for c in cases}

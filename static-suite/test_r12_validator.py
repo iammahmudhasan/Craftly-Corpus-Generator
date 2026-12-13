@@ -1025,6 +1025,92 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](bad_mix_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
 
+        # 13. Regression checks: prog_files cwd receipt, stderr AssertionError, feasible:false, discovery attempt3.py, & evaluation mix bypass
+        import hashlib as _hl
+        import r12_grounding as _r12g
+
+        def _sha_s(t: str) -> str:
+            return _hl.sha256(t.encode("utf-8")).hexdigest()
+
+        cwd_code = "import helper_mod\nprint(helper_mod.VALUE)"
+        cwd_out = "42\n"
+        _r12g.validate_case_receipts_doc_read_and_numbers(
+            "cwd-receipt-0001",
+            "discovery.search",
+            [
+                {"role": "user", "content": "Run helper check."},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "t1", "name": "python.run", "arguments": {"code": cwd_code}}]},
+                {
+                    "role": "tool",
+                    "tool_call_id": "t1",
+                    "content": cwd_out,
+                    "execution_receipt": {
+                        "tool_name": "python.run",
+                        "code_sha256": _sha_s(cwd_code),
+                        "python_version": "3.12.0",
+                        "stdout": cwd_out,
+                        "exit_code": 0,
+                        "result_sha256": _sha_s(cwd_out),
+                    },
+                },
+                {"role": "assistant", "content": "Computed value 42 [e1]."},
+            ],
+            {"e1": "Target metric reference: 42."},
+            "42",
+            "Computed value 42 [e1].",
+            execute_python=True,
+            prog_files={"helper_mod.py": b"VALUE = 42\n"},
+        )
+
+        self.assertTrue(r12._is_tool_result_failure('{"feasible": false, "gap": 1}'))
+        self.assertTrue(r12._is_tool_result_failure('{"ok": false}'))
+
+        err_code = "assert False, 'boom_trace'"
+        with tempfile.TemporaryDirectory() as td_z:
+            # Verify stamp_case_grounding_and_receipts captures stderr on non-zero exit & avoids duplicate hardcoded conflict strings
+            err_case = {
+                "case_id": "err-0001",
+                "task": "tools.chain",
+                "language": "en",
+                "difficulty": 3,
+                "messages": [
+                    {"role": "user", "content": "Check failure mode."},
+                    {"role": "assistant", "content": "", "tool_calls": [{"id": "te", "name": "python.run", "arguments": {"code": err_code}}]},
+                    {"role": "tool", "tool_call_id": "te", "content": "failed"},
+                    {"role": "assistant", "content": "AssertionError captured cleanly."},
+                ],
+                "noise": [{"exhibit_id": "e1", "quote": "deprecated figure", "relevant": True, "note": "tariff_erratum_v2"}],
+                "citations": [],
+                "passages": [],
+            }
+            ns["stamp_case_grounding_and_receipts"](err_case, {"e1": "deprecated figure in annex"})
+            self.assertEqual(err_case["messages"][2]["execution_receipt"]["exit_code"], 1)
+            self.assertIn("AssertionError", err_case["messages"][2]["execution_receipt"]["stdout"])
+            self.assertEqual(err_case["conflicts"][0]["topic"], "tariff_erratum_v2")
+
+        # Verify discovery.search runs final attempt3.py instead of failing baseline attempt1.py
+        r12._run_case_programs(
+            "disc-ep-0001",
+            {
+                "programs/disc-ep-0001/attempt1.py": b"import sys; sys.exit(1)\n",
+                "programs/disc-ep-0001/attempt2.py": b"print('final-ok')\n",
+                "programs/disc-ep-0001/checker.py": b"def ok(): return True\n",
+            },
+            "final-ok",
+            {"type": "program_tests"},
+            task="discovery.search",
+        )
+
+        # Verify >2 skills with split='evaluation' cannot bypass validate_batch_course_mix
+        eval_fake_cases = [{"task": "code.write"} for _ in range(10)]
+        eval_fake_meta = [
+            {"family_id": f"f-{i}", "split": "evaluation", "skill": sk}
+            for i, sk in enumerate(["coding_assist", "coding_assist", "coding_assist", "research", "math_python", "report", "presentation", "explanation", "abstain", "discovery"])
+        ]
+        with self.assertRaises(ValueError):
+            _r12g.validate_batch_course_mix(eval_fake_cases, eval_fake_meta, {"noise_cases": 8, "multi_exhibit_2plus": 8, "assistant_chars": 5000, "tool_chars": 2000})
+
+
 
 if __name__ == "__main__":
     unittest.main()

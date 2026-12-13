@@ -252,7 +252,7 @@ def _is_tool_result_failure(content: str) -> bool:
                 return parsed["exit_code"] != 0
             if parsed.get("error"):
                 return True
-            if parsed.get("valid") is False:
+            if parsed.get("valid") is False or parsed.get("feasible") is False or parsed.get("ok") is False or parsed.get("passed") is False:
                 return True
     except Exception:
         pass
@@ -304,6 +304,7 @@ def _verify_python_run_calls(
     members: dict[str, bytes],
     *,
     timeout_sec: int = 5,
+    py_receipt_exits: dict[str, int] | None = None,
 ) -> None:
     py_calls = [(tc, res) for tc, res in ordered_call_pairs if tc.get("name") == "python.run"]
     if not py_calls:
@@ -354,16 +355,20 @@ def _verify_python_run_calls(
                 rec_obj = None
 
             if proc.returncode != 0 and ("NameError" in proc.stderr or "SyntaxError" in proc.stderr):
-                if not _is_tool_result_failure(rec):
+                rec_exit = py_receipt_exits.get(str(tc.get("id") or "").strip()) if py_receipt_exits else None
+                rec_failed = _is_tool_result_failure(rec) or (rec_exit is not None and rec_exit != 0)
+                if not rec_failed:
                     raise R12ValidationError(
                         f"Case {cid}: python.run[{idx}] code crashes ({proc.stderr.splitlines()[-1][:120]}) while recorded output claims success"
                     )
-                if "NameError" not in rec and "SyntaxError" not in rec:
+                rec_err_text = rec + ("\n" + str(rec_obj.get("stdout") or "") if isinstance(rec_obj, dict) else "")
+                if "NameError" not in rec_err_text and "SyntaxError" not in rec_err_text and rec_exit != proc.returncode:
                     raise R12ValidationError(
                         f"Case {cid}: python.run[{idx}] recorded error does not match actual execution ({proc.stderr.splitlines()[-1][:120]})"
                     )
 
-            claims_pass = not _is_tool_result_failure(rec)
+            rec_exit = py_receipt_exits.get(str(tc.get("id") or "").strip()) if py_receipt_exits else None
+            claims_pass = (not _is_tool_result_failure(rec)) and (rec_exit is None or rec_exit == 0)
             is_pre_edit_debug = task == "code.debug" and not claims_pass and (prog_files or has_file_edit)
             if claims_pass and proc.returncode != 0:
                 raise R12ValidationError(
@@ -552,6 +557,7 @@ def _run_case_programs(
     answer: object,
     check_obj: dict,
     timeout_sec: int = 10,
+    task: str = "",
 ) -> None:
     prog_prefix = f"programs/{case_id}/"
     prog_files = {k[len(prog_prefix):]: v for k, v in members.items() if k.startswith(prog_prefix)}
@@ -597,7 +603,14 @@ def _run_case_programs(
                     stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                     raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
         else:
-            entrypoint = check_obj.get("entrypoint") if isinstance(check_obj.get("entrypoint"), str) else py_files[0]
+            if isinstance(check_obj.get("entrypoint"), str):
+                entrypoint = check_obj["entrypoint"]
+            elif task == "discovery.search":
+                attempt_files = sorted(f for f in py_files if Path(f).name.startswith("attempt"))
+                checker_files = [f for f in py_files if Path(f).name == "checker.py"]
+                entrypoint = attempt_files[-1] if attempt_files else (checker_files[0] if checker_files else py_files[0])
+            else:
+                entrypoint = py_files[0]
             if entrypoint not in prog_files:
                 raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
             proc = subprocess.run(
@@ -814,6 +827,7 @@ def validate_r12_zip_bytes(
             tool_results_list: list[tuple[str, str]] = []
             ordered_events: list[tuple[str, str]] = []
             ordered_call_pairs: list[tuple[dict, str]] = []
+            py_receipt_exits: dict[str, int] = {}
             last_assistant_text = ""
 
             for mi, m in enumerate(messages):
@@ -859,6 +873,9 @@ def validate_r12_zip_bytes(
                     tc_id = m.get("tool_call_id")
                     if not isinstance(tc_id, str) or not tc_id.strip():
                         raise R12ValidationError(f"Case {cid}: tool message {mi} missing tool_call_id")
+                    rec_meta = m.get("execution_receipt")
+                    if isinstance(rec_meta, dict) and type(rec_meta.get("exit_code")) is int:
+                        py_receipt_exits[tc_id.strip()] = int(rec_meta["exit_code"])
                     if isinstance(content, str):
                         tool_results_list.append((tc_id.strip(), content))
                         matched_tc = tool_calls_by_id.get(tc_id.strip())
@@ -891,7 +908,14 @@ def validate_r12_zip_bytes(
                 if r_err:
                     raise R12ValidationError(r_err)
             if run_programs:
-                _verify_python_run_calls(cid, task, ordered_call_pairs, members, timeout_sec=min(5, program_timeout_sec))
+                _verify_python_run_calls(
+                    cid,
+                    task,
+                    ordered_call_pairs,
+                    members,
+                    timeout_sec=min(5, program_timeout_sec),
+                    py_receipt_exits=py_receipt_exits,
+                )
 
             conv_turns = sum(1 for m in messages if m.get("role") in ("user", "assistant"))
             if task == "conversation.multiturn" and conv_turns >= 10:
@@ -1080,7 +1104,7 @@ def validate_r12_zip_bytes(
 
             if chk_type == "program_tests":
                 if run_programs:
-                    _run_case_programs(cid, members, c["answer"], chk, timeout_sec=program_timeout_sec)
+                    _run_case_programs(cid, members, c["answer"], chk, timeout_sec=program_timeout_sec, task=task)
                 elif not any(k.startswith(f"programs/{cid}/") for k in members):
                     raise R12ValidationError(f"Case {cid}: check.type='program_tests' missing files under programs/{cid}/")
                 program_test_cases += 1
@@ -1224,6 +1248,8 @@ def validate_r12_zip_bytes(
                 try:
                     g_res = r12_grounding.validate_case_grounding_and_offsets(cid, c, exhibit_texts)
                     m_res = r12_grounding.validate_case_course_metadata(cid, c, last_assistant_text, exhibit_texts)
+                    prog_prefix = f"programs/{cid}/"
+                    case_prog_files = {k[len(prog_prefix):]: v for k, v in members.items() if k.startswith(prog_prefix)}
                     r_res = r12_grounding.validate_case_receipts_doc_read_and_numbers(
                         cid,
                         task,
@@ -1232,6 +1258,7 @@ def validate_r12_zip_bytes(
                         c["answer"],
                         last_assistant_text,
                         execute_python=run_programs,
+                        prog_files=case_prog_files or None,
                     )
                     r12_semantics.validate_dependent_tool_chain(cid, task, messages)
                     r12_semantics.validate_approach_and_presentation(cid, c, last_assistant_text, exhibit_texts)

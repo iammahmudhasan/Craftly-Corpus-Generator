@@ -281,7 +281,8 @@ export function validateBatchCourseMix(
   for (const [fam, sp] of famSplits.entries()) {
     if (sp.size > 1) return `Train/evaluation leakage: family_id "${fam}" appears in both splits`;
   }
-  if (splits.size === 1 && splits.has('evaluation')) return null;
+  const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
+  if (splits.size === 1 && splits.has('evaluation') && distinctSkills.size <= 2) return null;
   if (n < 10) return null;
 
   const codingCount = cases.filter(

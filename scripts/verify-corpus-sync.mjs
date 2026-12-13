@@ -8020,6 +8020,35 @@ async function runTests() {
     assert.equal(multiFailRes.valid, false);
     assert.equal(multiFailRes.defects.length >= 2, true, `Expected >=2 collected defects in one pass, got: ${JSON.stringify(multiFailRes.defects)}`);
 
+    // Verify disguised multi-skill (>2 skills) batches cannot bypass course-mix gate by setting split='evaluation'
+    const evalBypassEntries = await attrZipInspectMod.extractNormalizedZipEntries(validR12Zip, 10 * 1024 * 1024);
+    const evalBypassManifest = JSON.parse(Buffer.from(evalBypassEntries.get('manifest.json')).toString('utf8'));
+    const evalBypassCases = Buffer.from(evalBypassEntries.get('cases.jsonl'))
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const obj = JSON.parse(line);
+        obj.split = 'evaluation';
+        if (obj.task === 'reasoning.math') {
+          obj.task = 'research.web';
+          obj.skill = 'research';
+          obj.approach = 'fetch_and_cite';
+        }
+        return JSON.stringify(obj);
+      });
+    const evalBypassCasesBytes = Buffer.from(evalBypassCases.join('\n') + '\n', 'utf8');
+    evalBypassManifest.sha256['cases.jsonl'] = sha256BufferHex(evalBypassCasesBytes);
+    const evalBypassRawZip = buildMultiZip([
+      ...Array.from(evalBypassEntries.entries()).filter(([k]) => k !== 'manifest.json' && k !== 'cases.jsonl'),
+      ['cases.jsonl', evalBypassCasesBytes],
+      ['manifest.json', JSON.stringify(evalBypassManifest, null, 2) + '\n'],
+    ]);
+    const evalBypassRes = await r12ClientMod.validateR12ArchiveBytes(evalBypassRawZip);
+    assert.equal(evalBypassRes.valid, false, 'Expected multi-skill batch with split=evaluation to enforce coding/mix rules');
+    const evalBypassMsg = String(evalBypassRes.error || (evalBypassRes.defects || []).join(' '));
+    assert.equal(/reasoning\.math|Coding drift/i.test(evalBypassMsg), true, `Unexpected error: ${evalBypassMsg}`);
+
     // Prompt R12.1 update detection & notification state verification
     const promptVersionBundle = path.join(tempRoot, 'promptVersionBundle.mjs');
     await esbuild({

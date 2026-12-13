@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 VALID_SPLITS = frozenset({"train", "evaluation"})
 VALID_SKILLS = frozenset({
@@ -143,11 +144,17 @@ def run_python_code_sandbox(code: str, cwd: str | None = None, timeout_sec: int 
             timeout=timeout_sec,
         )
         stdout = (proc.stdout or "").replace("\r\n", "\n")
+        stderr = (proc.stderr or "").replace("\r\n", "\n")
+        combined = stdout
+        if stderr:
+            combined = f"{stdout}\n{stderr}" if stdout and not stdout.endswith("\n") else f"{stdout}{stderr}"
         return {
             "tool_name": "python.run",
             "code_sha256": sha256_text(code),
             "python_version": py_ver,
             "stdout": stdout,
+            "stderr": stderr,
+            "combined": combined,
             "exit_code": int(proc.returncode),
             "result_sha256": sha256_text(stdout),
         }
@@ -380,6 +387,10 @@ def validate_case_course_metadata(
     return {"family_id": family_id, "template_id": template_id, "split": split, "skill": skill}
 
 
+def _norm_unittest_timing_text(text: str) -> str:
+    return re.sub(r"(Ran \d+ tests? in )\d+(?:\.\d+)?s", r"\1Ts", text)
+
+
 def validate_case_receipts_doc_read_and_numbers(
     cid: str,
     task: str,
@@ -389,6 +400,7 @@ def validate_case_receipts_doc_read_and_numbers(
     last_assistant_text: str,
     *,
     execute_python: bool = False,
+    prog_files: dict[str, bytes] | None = None,
 ) -> dict:
     """Validate execution receipts on python.run/calc, concise doc.read, chain depth, and number tracing."""
     calls_by_id: dict[str, dict] = {}
@@ -446,9 +458,30 @@ def validate_case_receipts_doc_read_and_numbers(
                     if not isinstance(r_out, str) or rec.get("result_sha256") != sha256_text(r_out):
                         raise ValueError(f"Case {cid}: python.run execution_receipt.result_sha256 mismatch")
                     if execute_python and code.strip():
-                        live = run_python_code_sandbox(code)
-                        if live["exit_code"] != rec["exit_code"] or live["stdout"] != r_out:
-                            raise ValueError(f"Case {cid}: python.run live sandbox output mismatch vs execution_receipt")
+                        if prog_files:
+                            with tempfile.TemporaryDirectory(prefix=f"r12_rcpt_{cid}_") as py_tmp:
+                                root = Path(py_tmp)
+                                for rel, data in prog_files.items():
+                                    dest = root / rel
+                                    dest.parent.mkdir(parents=True, exist_ok=True)
+                                    dest.write_bytes(data)
+                                live = run_python_code_sandbox(code, cwd=str(root))
+                        else:
+                            live = run_python_code_sandbox(code)
+                        if live["exit_code"] != rec["exit_code"]:
+                            raise ValueError(
+                                f"Case {cid}: python.run live sandbox exit_code {live['exit_code']} != receipt {rec['exit_code']}"
+                            )
+                        norm_r_out = _norm_unittest_timing_text(r_out)
+                        live_variants = {
+                            live["stdout"],
+                            live.get("combined", live["stdout"]),
+                            _norm_unittest_timing_text(live["stdout"]),
+                            _norm_unittest_timing_text(live.get("combined", live["stdout"])),
+                        }
+                        if r_out not in live_variants and norm_r_out not in live_variants:
+                            if not (live["exit_code"] != 0 and r_out.strip() and r_out.strip() in live.get("combined", "")):
+                                raise ValueError(f"Case {cid}: python.run live sandbox output mismatch vs execution_receipt")
                 else:
                     expr = str(args.get("expression") or "")
                     if rec.get("code_sha256") != sha256_text(expr):
@@ -528,7 +561,8 @@ def validate_batch_course_mix(
     if mixed_fams:
         raise ValueError(f"Train/evaluation leakage: family_id '{mixed_fams[0]}' appears in both splits")
 
-    if splits == {"evaluation"}:
+    distinct_skills = {m["skill"] for m in case_meta if m.get("skill")}
+    if splits == {"evaluation"} and len(distinct_skills) <= 2:
         return  # Single-skill evaluation panel skips training mix ratios
 
     if n < 10:

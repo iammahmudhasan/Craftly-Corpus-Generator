@@ -267,7 +267,8 @@ export function validateBatchSemanticQuality(
 ): string | null {
   const n = cases.length;
   const splits = new Set(metas.map((m) => m.split));
-  if (splits.size === 1 && splits.has('evaluation')) {
+  const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
+  if (splits.size === 1 && splits.has('evaluation') && distinctSkills.size <= 2) {
     if (n >= 10) {
       const langs = new Set(cases.map((c) => String(c.language || '')));
       const diffs = new Set(cases.map((c) => Number(c.difficulty || 0)));
