@@ -245,6 +245,36 @@ export function normalizeCaseSchemaInPlace(
     }
   }
 
+const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
+
+function sliceCodepoints(text: string, chars: string[] | null, start: number, end: number): string {
+  return chars ? chars.slice(start, end).join('') : text.slice(start, end);
+}
+
+function findCodepointSpan(
+  exText: string,
+  exChars: string[] | null,
+  rawQuote: string
+): { quote: string; start: number; end: number } | null {
+  for (const candidate of rawQuote === rawQuote.trim() ? [rawQuote] : [rawQuote, rawQuote.trim()]) {
+    if (!candidate) continue;
+    const utf16Idx = exText.indexOf(candidate);
+    if (utf16Idx < 0) continue;
+    const cpStart = exChars ? Array.from(exText.slice(0, utf16Idx)).length : utf16Idx;
+    const cpLen = exChars ? Array.from(candidate).length : candidate.length;
+    return { quote: candidate, start: cpStart, end: cpStart + cpLen };
+  }
+  return null;
+}
+
+  const exhibitSpanIndex = new Map<string, { text: string; chars: string[] | null }>();
+  for (const [exId, exText] of exhibitTexts.entries()) {
+    exhibitSpanIndex.set(exId, {
+      text: exText,
+      chars: SURROGATE_PAIR_RE.test(exText) ? Array.from(exText) : null,
+    });
+  }
+
   for (const spanKey of ['passages', 'citations', 'noise'] as const) {
     const arr = c[spanKey];
     if (!Array.isArray(arr)) continue;
@@ -252,15 +282,34 @@ export function normalizeCaseSchemaInPlace(
       if (!rawSpan || typeof rawSpan !== 'object' || Array.isArray(rawSpan)) continue;
       const span = rawSpan as Record<string, unknown>;
       const exId = typeof span.exhibit_id === 'string' ? span.exhibit_id.trim() : '';
-      const quote = typeof span.quote === 'string' ? span.quote : '';
-      const exText = exhibitTexts.get(exId);
-      if (!quote || !exText) continue;
-      const idx = exText.indexOf(quote);
-      if (idx < 0) continue;
-      const end = idx + quote.length;
-      if (span.char_start !== idx || span.char_end !== end) {
-        span.char_start = idx;
-        span.char_end = end;
+      const quote = typeof span.quote === 'string' ? normalizeTextEncoding(span.quote).text : '';
+      const exEntry = exhibitSpanIndex.get(exId);
+      if (!quote || !exEntry) continue;
+      const cs = span.char_start;
+      const ce = span.char_end;
+      const maxLen = exEntry.chars ? exEntry.chars.length : exEntry.text.length;
+      if (
+        typeof cs === 'number' &&
+        Number.isInteger(cs) &&
+        typeof ce === 'number' &&
+        Number.isInteger(ce) &&
+        cs >= 0 &&
+        ce > cs &&
+        ce <= maxLen &&
+        sliceCodepoints(exEntry.text, exEntry.chars, cs, ce) === quote
+      ) {
+        if (span.quote !== quote) {
+          span.quote = quote;
+          changed = true;
+        }
+        continue;
+      }
+      const resolved = findCodepointSpan(exEntry.text, exEntry.chars, quote);
+      if (!resolved) continue;
+      if (span.quote !== resolved.quote || span.char_start !== resolved.start || span.char_end !== resolved.end) {
+        span.quote = resolved.quote;
+        span.char_start = resolved.start;
+        span.char_end = resolved.end;
         changed = true;
       }
     }
@@ -269,7 +318,7 @@ export function normalizeCaseSchemaInPlace(
   return changed;
 }
 
-/** Extracts decoded text for each declared exhibit in a case using UTF-8 LF+NFC fallback. */
+/** Extracts decoded text for each declared exhibit in a case, resolving binary companion .txt files. */
 export function collectCaseExhibitTexts(
   c: Record<string, unknown>,
   members: Map<string, Uint8Array>,
@@ -283,12 +332,19 @@ export function collectCaseExhibitTexts(
     const exId = typeof ex.exhibit_id === 'string' ? ex.exhibit_id.trim() : '';
     const relPath = typeof ex.path === 'string' ? ex.path.trim() : '';
     if (!exId || !relPath) continue;
-    const rawBytes = members.get(relPath);
-    if (!rawBytes) continue;
-    try {
-      out.set(exId, normalizeTextEncoding(decoder.decode(rawBytes)).text);
-    } catch {
-      // Binary exhibit (.pdf/.xlsx) without inline UTF-8 decoding
+    const textPath = typeof ex.text_path === 'string' ? ex.text_path.trim() : '';
+    const candidatePaths = /\.(?:pdf|docx|xlsx|csv)$/i.test(relPath)
+      ? [textPath, relPath.replace(/\.[^.]+$/, '.txt'), `${relPath}.txt`, relPath].filter(Boolean)
+      : [relPath];
+    for (const candPath of candidatePaths) {
+      const rawBytes = members.get(candPath);
+      if (!rawBytes) continue;
+      try {
+        out.set(exId, normalizeTextEncoding(decoder.decode(rawBytes)).text);
+        break;
+      } catch {
+        // Binary exhibit without valid UTF-8 decoding; continue to companion text fallback
+      }
     }
   }
   return out;

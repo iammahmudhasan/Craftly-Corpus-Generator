@@ -1108,10 +1108,16 @@ def stamp_case_grounding_and_receipts(
             ex_t = exhibit_texts.get(str(item.get("exhibit_id") or ""), "")
             q = item.get("quote")
             if isinstance(q, str) and q and ex_t:
-                idx = ex_t.find(q)
-                if idx >= 0:
-                    item["char_start"] = idx
-                    item["char_end"] = idx + len(q)
+                cs, ce = item.get("char_start"), item.get("char_end")
+                if isinstance(cs, int) and isinstance(ce, int) and 0 <= cs < ce <= len(ex_t) and ex_t[cs:ce] == q:
+                    continue
+                for cand in ((q,) if q == q.strip() else (q, q.strip())):
+                    idx = ex_t.find(cand)
+                    if idx >= 0:
+                        item["quote"] = cand
+                        item["char_start"] = idx
+                        item["char_end"] = idx + len(cand)
+                        break
     bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
     bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
     uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}

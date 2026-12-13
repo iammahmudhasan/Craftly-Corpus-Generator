@@ -7994,6 +7994,59 @@ async function runTests() {
     );
     assert.equal(healedSnap.r12Defect, null, `Expected lossless canonical normalizer to heal synonyms/CRLF/created_at/offsets, got: ${healedSnap.r12Defect}`);
 
+    // Regression: surrogate-pair emoji before quote + binary companion .txt must compute exact Unicode codepoint offsets
+    const cpEntries = await attrZipInspectMod.extractNormalizedZipEntries(validR12Zip, 10 * 1024 * 1024);
+    const cpManifest = JSON.parse(Buffer.from(cpEntries.get('manifest.json')).toString('utf8'));
+    const cpExtraRel = 'exhibits/b001-0001/extra_note.pdf';
+    const cpExtraTxtRel = 'exhibits/b001-0001/extra_note.txt';
+    const cpText = '📋 Tariff Header\nVerified unit tariff is 4120 BDT.\n';
+    const cpExtraBytes = Buffer.from('%PDF-1.4\n%stub\n', 'utf8');
+    const cpExtraTxtBytes = Buffer.from(cpText, 'utf8');
+    cpManifest.sha256[cpExtraRel] = sha256BufferHex(cpExtraBytes);
+    cpManifest.sha256[cpExtraTxtRel] = sha256BufferHex(cpExtraTxtBytes);
+    const cpQuote = 'Verified unit tariff is 4120 BDT.';
+    const cpCases = Buffer.from(cpEntries.get('cases.jsonl'))
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line, idx) => {
+        const obj = JSON.parse(line);
+        if (idx === 0) {
+          obj.exhibits.push({
+            exhibit_id: 'e_pdf_cp',
+            kind: 'document',
+            path: cpExtraRel,
+            text_path: cpExtraTxtRel,
+            source_url: 'https://tariff.example/extra',
+            retrieved_at: '2026-12-13T10:00:00Z',
+            licence: 'craftly-team',
+            first_visible_turn: 1,
+            invented: true,
+          });
+          obj.passages.push({
+            passage_id: 'p_cp',
+            exhibit_id: 'e_pdf_cp',
+            char_start: 99,
+            char_end: 132,
+            quote: ` ${cpQuote} `,
+          });
+        }
+        return JSON.stringify(obj);
+      });
+    const cpCasesBytes = Buffer.from(cpCases.join('\n') + '\n', 'utf8');
+    cpManifest.sha256['cases.jsonl'] = sha256BufferHex(cpCasesBytes);
+    const cpRawZip = buildMultiZip([
+      ...Array.from(cpEntries.entries()).filter(([k]) => k !== 'manifest.json' && k !== 'cases.jsonl'),
+      [cpExtraRel, cpExtraBytes],
+      [cpExtraTxtRel, cpExtraTxtBytes],
+      ['cases.jsonl', cpCasesBytes],
+      ['manifest.json', JSON.stringify(cpManifest, null, 2) + '\n'],
+    ]);
+    const cpSnap = await snapServiceMod.snapshotZipFileToMemory(
+      new File([cpRawZip], 'surrogate_cp_healed.zip', { type: 'application/zip' })
+    );
+    assert.equal(cpSnap.r12Defect, null, `Expected Unicode codepoint + companion .txt span repair to pass, got: ${cpSnap.r12Defect}`);
+
     const multiFailEntries = await attrZipInspectMod.extractNormalizedZipEntries(validR12Zip, 10 * 1024 * 1024);
     const multiFailManifest = JSON.parse(Buffer.from(multiFailEntries.get('manifest.json')).toString('utf8'));
     const multiFailCases = Buffer.from(multiFailEntries.get('cases.jsonl'))
