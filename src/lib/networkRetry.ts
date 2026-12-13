@@ -1,5 +1,5 @@
-export const DEFAULT_FETCH_TIMEOUT_MS = 12_000;
-export const DEFAULT_RETRY_DELAYS_MS = [300, 800] as const;
+export const DEFAULT_FETCH_TIMEOUT_MS = 20_000;
+export const DEFAULT_RETRY_DELAYS_MS = [400, 1000] as const;
 
 const TRANSIENT_NETWORK_PATTERNS = [
   /failed to fetch/i,
@@ -20,6 +20,10 @@ const DATABASE_TIMEOUT_PATTERNS = [
   /connection to the database timed out/i,
   /connection terminated/i,
   /statement timeout/i,
+  /upstream request timeout/i,
+  /gateway time-?out/i,
+  /connection timed out/i,
+  /\b504\b/,
 ];
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504]);

@@ -766,15 +766,35 @@ async function listContributorsSummary(
     return { emailById, metaNameById };
   };
 
-  const [profilesRes, statsByUser, authDirectory] = await Promise.all([
-    supabaseAdmin.from('profiles').select('id, full_name, avatar_url, role, created_at'),
+  const [profilesRes, statsByUser] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, email, full_name, avatar_url, role, created_at'),
     fetchStatsByUser(),
-    fetchAuthUsersDirectory(),
   ]);
 
   if (profilesRes.error) {
     throw new Error(profilesRes.error.message || 'Failed to load profiles');
   }
+
+  const profileRows = (profilesRes.data ?? []) as {
+    id: string;
+    email?: string | null;
+    full_name: string | null;
+    avatar_url?: string | null;
+    role: string;
+  }[];
+  const profileIdsWithEmail = new Set(
+    profileRows.filter((p) => typeof p.email === 'string' && p.email.trim().length > 0).map((p) => p.id)
+  );
+  const needsAuthFallback =
+    profileRows.some((p) => !profileIdsWithEmail.has(p.id)) ||
+    Array.from(statsByUser.keys()).some((uid) => !profileIdsWithEmail.has(uid));
+
+  const authDirectory = needsAuthFallback
+    ? await fetchAuthUsersDirectory().catch(() => ({
+        emailById: new Map<string, string>(),
+        metaNameById: new Map<string, string>(),
+      }))
+    : { emailById: new Map<string, string>(), metaNameById: new Map<string, string>() };
 
   const { emailById, metaNameById } = authDirectory;
 
@@ -792,17 +812,12 @@ async function listContributorsSummary(
     }
   >();
 
-  for (const p of (profilesRes.data ?? []) as {
-    id: string;
-    full_name: string | null;
-    avatar_url?: string | null;
-    role: string;
-  }[]) {
+  for (const p of profileRows) {
     const stats = statsByUser.get(p.id) ?? { upload_count: 0, total_size_bytes: 0 };
     const normalizedRole = String(p.role || 'contributor').trim().toLowerCase();
     contributorsById.set(p.id, {
       id: p.id,
-      email: emailById.get(p.id) ?? null,
+      email: (typeof p.email === 'string' && p.email.trim()) || emailById.get(p.id) || null,
       full_name: p.full_name || metaNameById.get(p.id) || null,
       avatar_url: p.avatar_url ?? null,
       role: normalizedRole,
@@ -1307,32 +1322,48 @@ function createSupabaseCliKeysAdapter(
       if (ownerIds.length === 0) return map;
       const { data: profilesData } = await supabaseAdmin
         .from('profiles')
-        .select('id, full_name')
+        .select('id, full_name, email')
         .in('id', ownerIds);
       const nameById = new Map<string, string | null>();
-      for (const p of (profilesData ?? []) as { id: string; full_name: string | null }[]) {
+      const missingEmailIds = new Set<string>(ownerIds);
+      for (const p of (profilesData ?? []) as {
+        id: string;
+        full_name: string | null;
+        email?: string | null;
+      }[]) {
         nameById.set(p.id, p.full_name);
-      }
-      const targetSet = new Set(ownerIds);
-      let page = 1;
-      while (true) {
-        const { data: usersPage } = await supabaseAdmin.auth.admin.listUsers({
-          page,
-          perPage: 1000,
-        });
-        const users = usersPage?.users ?? [];
-        for (const u of users) {
-          if (targetSet.has(u.id)) {
-            const metaName =
-              typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : null;
-            map.set(u.id, {
-              full_name: nameById.get(u.id) ?? metaName ?? null,
-              email: u.email ?? null,
-            });
-          }
+        const profileEmail = typeof p.email === 'string' && p.email.trim() ? p.email.trim() : null;
+        if (profileEmail) {
+          map.set(p.id, { full_name: p.full_name, email: profileEmail });
+          missingEmailIds.delete(p.id);
         }
-        if (users.length < 1000) break;
-        page += 1;
+      }
+      if (missingEmailIds.size > 0) {
+        try {
+          let page = 1;
+          while (true) {
+            const { data: usersPage } = await supabaseAdmin.auth.admin.listUsers({
+              page,
+              perPage: 1000,
+            });
+            const users = usersPage?.users ?? [];
+            for (const u of users) {
+              if (missingEmailIds.has(u.id)) {
+                const metaName =
+                  typeof u.user_metadata?.full_name === 'string' ? u.user_metadata.full_name.trim() : null;
+                map.set(u.id, {
+                  full_name: nameById.get(u.id) ?? metaName ?? null,
+                  email: u.email ?? null,
+                });
+                missingEmailIds.delete(u.id);
+              }
+            }
+            if (users.length < 1000 || missingEmailIds.size === 0) break;
+            page += 1;
+          }
+        } catch {
+          // Non-fatal: fall back to profile name without blocking CLI key listing
+        }
       }
       for (const id of ownerIds) {
         if (!map.has(id)) {
