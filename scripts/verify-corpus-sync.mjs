@@ -7480,6 +7480,66 @@ async function runTests() {
     assert.equal(bugSteps.some((s) => s.code.includes('--bugs --status open')), true);
     assert.equal(bugSteps.some((s) => s.code.includes('--resolve-bug')), true);
 
+    // Verify 250-file instant provisional queue hydration + streaming chunked dedupe/snapshot
+    const dupServiceBundle = path.join(tempRoot, 'uploadDupServiceBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/uploads/uploadQueuePrep.model.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: dupServiceBundle,
+    });
+    const dupServiceMod = await import(pathToFileURL(dupServiceBundle).href);
+    const snapServiceBundle = path.join(tempRoot, 'uploadSnapServiceBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/uploads/uploadSnapshot.service.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: snapServiceBundle,
+    });
+    const snapServiceMod = await import(pathToFileURL(snapServiceBundle).href);
+
+    const singleR12File = new File([validR12Zip], 'single_r12_250_test.zip', { type: 'application/zip' });
+    const tSnapStart = performance.now();
+    const singleSnap = await snapServiceMod.snapshotZipFileToMemory(singleR12File);
+    const singleSnapMs = performance.now() - tSnapStart;
+    assert.equal(singleSnap.r12Defect, null, `Expected valid single-pass snapshot, got: ${singleSnap.r12Defect}`);
+    assert.ok(singleSnap.sha256 && singleSnap.sha256.length === 64);
+
+    const synthetic250 = Array.from({ length: 250 }, (_, i) => {
+      if (i === 0) return new File([new Uint8Array(6 * 1024 * 1024)], 'oversized.zip', { type: 'application/zip' });
+      if (i === 1) return new File([new Uint8Array([1, 2, 3])], 'invalid.txt', { type: 'text/plain' });
+      return new File([validR12Zip], `batch_${i}.zip`, { type: 'application/zip' });
+    });
+    const tProvStart = performance.now();
+    const provisional250 = dupServiceMod.buildProvisionalQueueItems(synthetic250, 5 * 1024 * 1024);
+    const provHydrateMs = performance.now() - tProvStart;
+    assert.equal(provisional250.length, 250);
+    assert.equal(provisional250[0].status, 'rejected_size');
+    assert.equal(provisional250[1].status, 'failed');
+    assert.equal(provisional250[2].status, 'queued');
+    assert.equal(provHydrateMs < 100, true, `Provisional 250-file UI hydration should be instant (<100ms), took ${provHydrateMs}ms`);
+
+    let chunkCallbacks = 0;
+    const mergedPatches = new Map();
+    const streamReady = await dupServiceMod.streamPrepareQueueItems({
+      provisionalItems: provisional250.slice(0, 26),
+      existingQueueSnapshot: [],
+      maxFileSizeBytes: 5 * 1024 * 1024,
+      snapshotFile: snapServiceMod.snapshotZipFileToMemory,
+      isCancelled: () => false,
+      onChunkReady: (patches, done, total) => {
+        chunkCallbacks += 1;
+        assert.equal(total, 24);
+        assert.equal(done <= total, true);
+        for (const [id, patch] of patches.entries()) mergedPatches.set(id, patch);
+      },
+    });
+    assert.equal(chunkCallbacks, 3);
+    assert.equal(mergedPatches.size, 24);
+    assert.equal(streamReady.length, 1, 'Expected 23 duplicate copies across chunks to be deduplicated immediately');
+
     console.log(
       JSON.stringify(
         {
@@ -7533,6 +7593,9 @@ async function runTests() {
           pipelined_bulk_upload_and_animations_verified: true,
           r12_1_validator_verified: true,
           cli_bug_reporting_verified: true,
+          bulk_250_selection_hydration_ms: Number(provHydrateMs.toFixed(3)),
+          bulk_1pass_snapshot_ms: Number(singleSnapMs.toFixed(3)),
+          bulk_250_selection_streaming_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,

@@ -4,7 +4,7 @@ import {
   validateR12ArchiveBytes,
   type R12Summary,
 } from '../../lib/r12Validator';
-import { inspectZipContentBytes } from '../../lib/zipContentInspect';
+import { extractNormalizedZipEntries, inspectZipContentBytes } from '../../lib/zipContentInspect';
 import { MAX_UPLOAD_ZIP_BYTES } from './uploads.constants';
 import { normalizeZipMimeType } from './uploadDedupe.model';
 import type { BatchQueueSnapItem } from './uploads.types';
@@ -37,15 +37,16 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
   try {
     const buffer = await file.arrayBuffer();
     let bytes = new Uint8Array(buffer);
+    const initialExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
     let [sha256, fingerprint, r12Result] = await Promise.all([
       computeBytesSha256Hex(bytes).catch(() => null),
-      inspectZipContentBytes(bytes).catch(() => ({
+      inspectZipContentBytes(bytes, initialExtracted).catch(() => ({
         contentSha256: null,
         v21BatchId: null,
         v21CaseIds: [] as string[],
         v21CaseRawHashes: [] as string[],
       })),
-      validateR12ArchiveBytes(bytes).catch((err) => ({
+      validateR12ArchiveBytes(bytes, { preExtracted: initialExtracted }).catch((err) => ({
         valid: false,
         defects: [err instanceof Error ? err.message : 'r12.1-zip/1 validation error'],
         batchId: null,
@@ -54,29 +55,33 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
         summary: null,
       })),
     ]);
+    let currentExtracted = initialExtracted;
     if (!r12Result.valid && /CRLF line endings found/i.test(r12Result.defects[0] || '')) {
       const repaired = await repairR12CrlfArchiveBytes(bytes).catch(() => null);
       if (repaired && repaired.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
-        const rechecked = await validateR12ArchiveBytes(repaired).catch(() => null);
+        const repExtracted = await extractNormalizedZipEntries(repaired, 64 << 20).catch(() => null);
+        const rechecked = await validateR12ArchiveBytes(repaired, { preExtracted: repExtracted }).catch(() => null);
         if (rechecked?.valid) {
           bytes = repaired;
+          currentExtracted = repExtracted;
           r12Result = rechecked;
           [sha256, fingerprint] = await Promise.all([
             computeBytesSha256Hex(bytes).catch(() => null),
-            inspectZipContentBytes(bytes).catch(() => fingerprint),
+            inspectZipContentBytes(bytes, repExtracted).catch(() => fingerprint),
           ]);
         }
       }
     }
-    const sanitized = await sanitizeR12AttributionArchiveBytes(bytes).catch(() => null);
+    const sanitized = await sanitizeR12AttributionArchiveBytes(bytes, currentExtracted).catch(() => null);
     if (sanitized && sanitized.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
-      const rechecked = await validateR12ArchiveBytes(sanitized).catch(() => null);
+      const sanExtracted = await extractNormalizedZipEntries(sanitized, 64 << 20).catch(() => null);
+      const rechecked = await validateR12ArchiveBytes(sanitized, { preExtracted: sanExtracted }).catch(() => null);
       if (rechecked?.valid) {
         bytes = sanitized;
         r12Result = rechecked;
         [sha256, fingerprint] = await Promise.all([
           computeBytesSha256Hex(bytes).catch(() => null),
-          inspectZipContentBytes(bytes).catch(() => fingerprint),
+          inspectZipContentBytes(bytes, sanExtracted).catch(() => fingerprint),
         ]);
       }
     }

@@ -96,6 +96,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
     isUploading,
     isCancelling,
     isCheckingDuplicates,
+    prepProgress,
     finalizingCount,
     consecutiveFailureBurst,
     globalError,
@@ -119,10 +120,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = e.target.files ? Array.from(e.target.files) : [];
+    inputEl.value = '';
     if (files.length > 0) {
       await addFilesToQueue(files);
     }
-    inputEl.value = '';
   };
 
   const renderStatusPill = (item: QueueItem) => {
@@ -231,6 +232,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             isUploading={isUploading}
             isCancelling={isCancelling}
             isCheckingDuplicates={isCheckingDuplicates}
+            prepProgress={prepProgress}
             finalizingCount={finalizingCount}
             consecutiveFailureBurst={consecutiveFailureBurst}
             failureWarningThreshold={CONSECUTIVE_FAILURE_WARNING_THRESHOLD}

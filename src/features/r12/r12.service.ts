@@ -41,6 +41,7 @@ export async function validateR12ArchiveBytes(
     requireToolReasoning?: boolean;
     requireRepoGrounding?: boolean;
     requireCourseCorrection?: boolean;
+    preExtracted?: Map<string, Uint8Array> | null;
   }
 ): Promise<R12ValidationResult> {
   const requireToolReasoning = options?.requireToolReasoning ?? true;
@@ -55,7 +56,7 @@ export async function validateR12ArchiveBytes(
     summary: null,
   });
 
-  const extracted = await extractNormalizedZipEntries(raw, 64 << 20);
+  const extracted = options?.preExtracted ?? (await extractNormalizedZipEntries(raw, 64 << 20));
   if (!extracted || extracted.size === 0) {
     return fail('Invalid or corrupt .zip archive');
   }

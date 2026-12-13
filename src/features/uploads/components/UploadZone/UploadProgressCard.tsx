@@ -17,6 +17,7 @@ interface UploadProgressCardProps {
   isUploading: boolean;
   isCancelling: boolean;
   isCheckingDuplicates: boolean;
+  prepProgress?: { done: number; total: number } | null;
   finalizingCount: number;
   consecutiveFailureBurst: number;
   failureWarningThreshold: number;
@@ -39,6 +40,7 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
   isUploading,
   isCancelling,
   isCheckingDuplicates,
+  prepProgress,
   finalizingCount,
   consecutiveFailureBurst,
   failureWarningThreshold,
@@ -167,7 +169,11 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
             ) : isCheckingDuplicates ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Checking duplicates...</span>
+                <span>
+                  {prepProgress
+                    ? `Preparing (${prepProgress.done}/${prepProgress.total})...`
+                    : 'Checking duplicates...'}
+                </span>
               </>
             ) : (
               <>
@@ -233,9 +239,13 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
               ? finalizingCount > 0 && counts.uploading === 0
                 ? `Finalizing serial archive naming (${finalizingCount} remaining)...`
                 : `Uploading across ${storageUploadConcurrency} parallel streams...`
-              : counts.processed === counts.total
-                ? 'Batch complete'
-                : 'Ready to upload'}
+              : isCheckingDuplicates && prepProgress
+                ? `Preparing & validating selected files (${prepProgress.done} / ${prepProgress.total})...`
+                : isCheckingDuplicates
+                  ? 'Checking server duplicates...'
+                  : counts.processed === counts.total
+                    ? 'Batch complete'
+                    : 'Ready to upload'}
           </span>
         </span>
         <span className="text-black font-semibold tabular-nums">

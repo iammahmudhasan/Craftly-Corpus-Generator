@@ -75,12 +75,13 @@ export function classifyIncomingFilesByHash<T>(
   existingActiveHashes: Iterable<string>,
   maxBytes: number = MAX_UPLOAD_ZIP_BYTES,
   existingActiveContentHashes: Iterable<string> = [],
-  existingActiveCaseRawHashes: Iterable<string> = []
+  existingActiveCaseRawHashes: Iterable<string> = [],
+  existingActiveBatchIds: Iterable<string> = []
 ): ClassifiedQueueCandidate<T>[] {
   const seenHashes = new Set<string>(existingActiveHashes);
   const seenContentHashes = new Set<string>(existingActiveContentHashes);
   const seenCaseRawHashes = new Set<string>(existingActiveCaseRawHashes);
-  const seenBatchIds = new Set<string>();
+  const seenBatchIds = new Set<string>(existingActiveBatchIds);
 
   return candidates.map((cand) => {
     if (!isValidZipFileMeta(cand.name, cand.type)) {

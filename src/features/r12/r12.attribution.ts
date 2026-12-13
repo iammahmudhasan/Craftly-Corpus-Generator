@@ -286,9 +286,10 @@ function sanitizeJsonlEntry(rawText: string): { text: string; changed: boolean }
  * updates affected SHA-256 digests in manifest.json, and rebuilds the ZIP archive (or returns null if unchanged).
  */
 export async function sanitizeR12AttributionArchiveBytes(
-  raw: Uint8Array
+  raw: Uint8Array,
+  preExtracted?: Map<string, Uint8Array> | null
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  const extracted = await extractNormalizedZipEntries(raw, 64 << 20);
+  const extracted = preExtracted ?? (await extractNormalizedZipEntries(raw, 64 << 20));
   if (!extracted || extracted.size === 0) return null;
 
   const { members } = unwrapR12ArchiveMembers(extracted);

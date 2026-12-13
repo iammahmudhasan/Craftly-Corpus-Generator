@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { classifyIncomingFilesByHash } from '../../lib/uploadDedupe';
 import { computeQueueCounts, filterQueueItems } from './uploadZone.model';
 import {
+  buildProvisionalQueueItems,
   checkServerDuplicatesForItems,
-  snapshotIncomingQueueFiles,
+  streamPrepareQueueItems,
 } from './uploadDuplicate.service';
 import { executeUploadPipeline } from './uploadPipeline.service';
 import type { QueueFilterTab, QueueItem, UploadQueueConfig } from './uploadZone.types';
@@ -28,6 +28,7 @@ export function useUploadQueue(params: {
   const [isUploading, setIsUploading] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
+  const [prepProgress, setPrepProgress] = useState<{ done: number; total: number } | null>(null);
   const [finalizingCount, setFinalizingCount] = useState(0);
   const [consecutiveFailureBurst, setConsecutiveFailureBurst] = useState(0);
   const [batchCompleted, setBatchCompleted] = useState(false);
@@ -37,6 +38,9 @@ export function useUploadQueue(params: {
   const autoResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelRequestedRef = useRef(false);
   const uploadAbortControllerRef = useRef<AbortController | null>(null);
+  const queueRef = useRef<QueueItem[]>(queue);
+  queueRef.current = queue;
+  const clearEpochRef = useRef(0);
 
   const cancelAutoReset = useCallback(() => {
     if (autoResetTimerRef.current) {
@@ -53,50 +57,46 @@ export function useUploadQueue(params: {
       const incoming = Array.from(fileList);
       if (incoming.length === 0) return;
 
-      const candidates = await snapshotIncomingQueueFiles({
-        incoming,
-        maxFileSizeBytes: config.maxFileSizeBytes,
-        snapshotFile: config.snapshotFile,
-      });
+      const epochAtStart = clearEpochRef.current;
+      const existingSnapshot = queueRef.current;
+      const provisional = buildProvisionalQueueItems(incoming, config.maxFileSizeBytes);
+      setQueue((prev) => [...prev, ...provisional]);
 
-      let addedQueued: QueueItem[] = [];
-      setQueue((prev) => {
-        const activeItems = prev.filter(
-          (item) =>
-            item.status === 'queued' || item.status === 'uploading' || item.status === 'uploaded'
-        );
-        const existingActiveHashes = activeItems
-          .map((item) => item.sha256)
-          .filter((h): h is string => typeof h === 'string' && h.length === 64);
-        const existingActiveContentHashes = activeItems
-          .map((item) => item.contentSha256)
-          .filter((h): h is string => typeof h === 'string' && h.length === 64);
-        const existingActiveCaseRawHashes = activeItems.flatMap(
-          (item) => item.v21CaseRawHashes ?? []
-        );
+      const validCount = provisional.filter((p) => p.status === 'queued').length;
+      if (validCount === 0) return;
 
-        const additions = classifyIncomingFilesByHash(
-          candidates,
-          existingActiveHashes,
-          config.maxFileSizeBytes,
-          existingActiveContentHashes,
-          existingActiveCaseRawHashes
-        );
-        addedQueued = additions.filter((item) => item.status === 'queued');
-        return [...prev, ...additions];
-      });
+      setIsCheckingDuplicates(true);
+      setPrepProgress({ done: 0, total: validCount });
+      try {
+        const readyQueued = await streamPrepareQueueItems({
+          provisionalItems: provisional,
+          existingQueueSnapshot: existingSnapshot,
+          maxFileSizeBytes: config.maxFileSizeBytes,
+          snapshotFile: config.snapshotFile,
+          isCancelled: () => clearEpochRef.current !== epochAtStart,
+          onChunkReady: (patches, done, total) => {
+            if (clearEpochRef.current !== epochAtStart) return;
+            setPrepProgress({ done, total });
+            setQueue((prev) =>
+              prev.map((item) => {
+                const p = patches.get(item.id);
+                return p ? { ...item, ...p } : item;
+              })
+            );
+          },
+        });
+        if (clearEpochRef.current !== epochAtStart) return;
+        setPrepProgress(null);
 
-      if (addedQueued.length > 0 && user) {
-        setIsCheckingDuplicates(true);
-        try {
+        if (readyQueued.length > 0 && user) {
           const { dupMap } = await checkServerDuplicatesForItems({
             userPresent: true,
-            items: addedQueued,
+            items: readyQueued,
             chunkSize: config.duplicateCheckChunkSize,
             duplicateCheckRpcName: config.duplicateCheckRpcName,
             contentHashField: config.contentHashField,
           });
-          if (dupMap.size > 0) {
+          if (dupMap.size > 0 && clearEpochRef.current === epochAtStart) {
             setQueue((prev) =>
               prev.map((item) =>
                 item.status === 'queued' && dupMap.has(item.id)
@@ -109,7 +109,10 @@ export function useUploadQueue(params: {
               )
             );
           }
-        } finally {
+        }
+      } finally {
+        if (clearEpochRef.current === epochAtStart) {
+          setPrepProgress(null);
           setIsCheckingDuplicates(false);
         }
       }
@@ -177,9 +180,12 @@ export function useUploadQueue(params: {
 
   const clearAllQueue = () => {
     if (isUploading) return;
+    clearEpochRef.current += 1;
     cancelAutoReset();
     setBatchCompleted(false);
     setConsecutiveFailureBurst(0);
+    setPrepProgress(null);
+    setIsCheckingDuplicates(false);
     setQueue([]);
     setGlobalError(null);
     setQueueFilter('all');
@@ -348,6 +354,7 @@ export function useUploadQueue(params: {
     isUploading,
     isCancelling,
     isCheckingDuplicates,
+    prepProgress,
     finalizingCount,
     consecutiveFailureBurst,
     globalError,

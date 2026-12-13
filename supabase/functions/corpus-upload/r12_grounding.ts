@@ -44,18 +44,25 @@ const VALID_HYP_STATUSES = new Set([
 ]);
 const VALID_OBL_STATES = new Set(['open', 'delivered', 'held', 'out_of_scope']);
 
+interface SpanIndexEntry {
+  text: string;
+  chars: string[] | null;
+}
+
+const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
+
 function checkUtf8OffsetSpan(
   cid: string,
   label: string,
   item: Record<string, unknown>,
-  exhibitCodePoints: Map<string, string[]>
+  exhibitSpans: Map<string, SpanIndexEntry>
 ): string | null {
   const exId = typeof item.exhibit_id === 'string' ? item.exhibit_id.trim() : '';
   const quote = item.quote;
   const cs = item.char_start;
   const ce = item.char_end;
-  const chars = exhibitCodePoints.get(exId);
-  if (!chars) return `Case ${cid}: ${label} references unknown exhibit_id "${exId}"`;
+  const entry = exhibitSpans.get(exId);
+  if (!entry) return `Case ${cid}: ${label} references unknown exhibit_id "${exId}"`;
   if (typeof quote !== 'string' || !quote) return `Case ${cid}: ${label} requires non-empty quote string`;
   if (
     typeof cs !== 'number' ||
@@ -67,8 +74,10 @@ function checkUtf8OffsetSpan(
   ) {
     return `Case ${cid}: ${label} requires integer char_start/char_end (0 <= start < end)`;
   }
-  if (ce > chars.length) return `Case ${cid}: ${label} char_end (${ce}) exceeds exhibit length (${chars.length})`;
-  if (chars.slice(cs, ce).join('') !== quote) {
+  const len = entry.chars ? entry.chars.length : entry.text.length;
+  if (ce > len) return `Case ${cid}: ${label} char_end (${ce}) exceeds exhibit length (${len})`;
+  const sliced = entry.chars ? entry.chars.slice(cs, ce).join('') : entry.text.slice(cs, ce);
+  if (sliced !== quote) {
     return `Case ${cid}: ${label} exhibit[${cs}:${ce}] does not match quote verbatim`;
   }
   return null;
@@ -92,8 +101,13 @@ export function validateCaseGroundingAndMeta(
   for (const key of ['passages', 'facts', 'claims', 'conflicts', 'hypotheses', 'obligations']) {
     if (!Array.isArray(c[key])) return { error: `Case ${cid}: '${key}' must be an array (Evidence Grounding Layer)` };
   }
-  const exCodePoints = new Map<string, string[]>();
-  for (const [exId, txt] of exhibitTexts.entries()) exCodePoints.set(exId, Array.from(txt));
+  const exCodePoints = new Map<string, SpanIndexEntry>();
+  for (const [exId, txt] of exhibitTexts.entries()) {
+    exCodePoints.set(exId, {
+      text: txt,
+      chars: SURROGATE_PAIR_RE.test(txt) ? Array.from(txt) : null,
+    });
+  }
 
   const passages = c.passages as Record<string, unknown>[];
   const passageIds = new Set<string>();

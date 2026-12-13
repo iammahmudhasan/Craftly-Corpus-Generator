@@ -181,7 +181,10 @@ export async function extractNormalizedZipEntries(
  * Computes a deterministic canonical inner-content SHA-256 across all sorted non-directory
  * entries of a ZIP archive, plus V21 batch/case fingerprints when present.
  */
-export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipContentFingerprint> {
+export async function inspectZipContentBytes(
+  raw: Uint8Array,
+  preExtracted?: Map<string, Uint8Array> | null
+): Promise<ZipContentFingerprint> {
   const empty: ZipContentFingerprint = {
     contentSha256: null,
     v21BatchId: null,
@@ -190,7 +193,7 @@ export async function inspectZipContentBytes(raw: Uint8Array): Promise<ZipConten
   };
 
   try {
-    const members = await extractNormalizedZipEntries(raw);
+    const members = preExtracted ?? (await extractNormalizedZipEntries(raw));
     if (!members || members.size === 0) {
       return empty;
     }

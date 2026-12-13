@@ -2,70 +2,18 @@ import { supabase } from '../../lib/supabase';
 import {
   chunkArray,
   createConcurrencyLimiter,
-  isValidZipFileMeta,
-  type IncomingHashCandidate,
 } from '../../lib/uploadDedupe';
-import type { R12Summary } from '../../lib/r12Validator';
 import { withUploadTimeout } from './uploadZone.model';
 import type {
   DuplicateCheckRpcRow,
   QueueItem,
-  SnapshotZipResult,
 } from './uploadZone.types';
 
-/** Snapshot incoming ZIP files into memory, extract hashes, and run R12 pre-validation. */
-export async function snapshotIncomingQueueFiles(params: {
-  incoming: File[];
-  maxFileSizeBytes: number;
-  snapshotFile: (file: File) => Promise<SnapshotZipResult>;
-}): Promise<IncomingHashCandidate<File>[]> {
-  const { incoming, maxFileSizeBytes, snapshotFile } = params;
-  const snapLimit = createConcurrencyLimiter(16);
-  return Promise.all(
-    incoming.map((file) =>
-      snapLimit(async () => {
-        const id = crypto.randomUUID();
-        let snappedFile = file;
-        let sha256: string | null = null;
-        let contentSha256: string | null = null;
-        let v21BatchId: string | null = null;
-        let v21CaseIds: string[] = [];
-        let v21CaseRawHashes: string[] = [];
-        let validationError: string | null = null;
-        let r12Summary: R12Summary | null = null;
-        let readError: string | null = null;
-
-        if (isValidZipFileMeta(file.name, file.type) && file.size <= maxFileSizeBytes) {
-          const snap = await snapshotFile(file);
-          snappedFile = snap.file;
-          sha256 = snap.sha256;
-          contentSha256 = snap.contentSha256;
-          v21BatchId = snap.v21BatchId;
-          v21CaseIds = snap.v21CaseIds;
-          v21CaseRawHashes = snap.v21CaseRawHashes;
-          validationError = snap.r12Defect ?? null;
-          r12Summary = snap.r12Summary ?? null;
-          readError = snap.readError;
-        }
-        return {
-          id,
-          file: snappedFile,
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          sha256,
-          contentSha256,
-          v21BatchId,
-          v21CaseIds,
-          v21CaseRawHashes,
-          validationError,
-          r12Summary,
-          readError,
-        };
-      })
-    )
-  );
-}
+export {
+  buildProvisionalQueueItems,
+  snapshotIncomingQueueFiles,
+  streamPrepareQueueItems,
+} from './uploadQueuePrep.model';
 
 /** Query server RPC (and legacy own-row hash fallback) for existing corpus duplicates. */
 export async function checkServerDuplicatesForItems(params: {
