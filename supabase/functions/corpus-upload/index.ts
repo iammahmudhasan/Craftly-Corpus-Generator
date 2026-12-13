@@ -64,6 +64,11 @@ import {
   type SerialStorageTargetRow,
 } from './serial_storage.ts';
 import {
+  listCliBugReports,
+  submitCliBugReport,
+  updateCliBugReportStatus,
+} from './cli_bug_reports.ts';
+import {
   handleCliCommitSignedUpload,
   handleCliPrepareSignedUpload,
   type SignedCliUploadAdapter,
@@ -1511,6 +1516,39 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (req.method === 'GET' && action === 'leaderboard') {
       const entries = await listPublicLeaderboardEntries(supabaseAdmin);
       return jsonResponse({ entries });
+    }
+
+    // -------------------------------------------------------------------------
+    // GET|POST /functions/v1/corpus-upload?action=cli_bug_report|cli_bug_reports|cli_bug_report_update
+    // Corpus CLI bug submission, listing, and admin/CEO status triage backed by workspace_feedback
+    // -------------------------------------------------------------------------
+    if (req.method === 'GET' && action === 'cli_bug_reports') {
+      const status = url.searchParams.get('status');
+      const limit = Number(url.searchParams.get('limit') || '25');
+      const includeAll = url.searchParams.get('all') === '1' || url.searchParams.get('all') === 'true';
+      const res = await listCliBugReports(supabaseAdmin, { status, limit, includeAll });
+      return jsonResponse(res.body, res.httpStatus);
+    }
+
+    if (req.method === 'POST' && (action === 'cli_bug_report' || action === 'cli_bug_report_update')) {
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            bodyParams = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const res =
+        action === 'cli_bug_report'
+          ? await submitCliBugReport(supabaseAdmin, caller, bodyParams)
+          : await updateCliBugReportStatus(supabaseAdmin, caller, bodyParams);
+      return jsonResponse(res.body, res.httpStatus);
     }
 
     // -------------------------------------------------------------------------

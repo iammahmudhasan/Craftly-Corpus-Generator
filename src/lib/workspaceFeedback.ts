@@ -79,6 +79,19 @@ export const FEEDBACK_STATUS_OPTIONS: readonly {
   { id: 'closed', label: 'Closed' },
 ] as const;
 
+export const CLI_DIAGNOSTICS_MARKER = '--- CLI Diagnostics ---';
+
+/** Identify bug reports submitted from the Corpus CLI (tagged `[CLI]` or carrying CLI diagnostics). */
+export function isCliBugReport(
+  item: Pick<WorkspaceFeedbackItem, 'kind' | 'title' | 'description'> | null | undefined
+): boolean {
+  if (!item || item.kind !== 'bug_report') return false;
+  return (
+    item.title.trim().startsWith('[CLI]') ||
+    item.description.includes(CLI_DIAGNOSTICS_MARKER)
+  );
+}
+
 export function getFeedbackKindMeta(kind: FeedbackKind) {
   return FEEDBACK_KIND_OPTIONS.find((item) => item.id === kind) ?? FEEDBACK_KIND_OPTIONS[0];
 }

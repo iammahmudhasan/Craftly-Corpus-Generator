@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   applyFeedbackRealtimeEvent,
   getFeedbackKindMeta,
+  isCliBugReport,
   readFeedbackCache,
   sortFeedbackNewestFirst,
   validateFeedbackDraft,
@@ -51,6 +52,7 @@ export function useFeedbackSectionController({
   const [items, setItems] = useState<WorkspaceFeedbackItem[]>(() => readFeedbackCache());
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
   const [activeKind, setActiveKind] = useState<FeedbackKind>('bug_report');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'cli'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -113,9 +115,20 @@ export function useFeedbackSectionController({
   }, [realtimeChannel, realtimeEventType, userId]);
 
   const kindMeta = useMemo(() => getFeedbackKindMeta(activeKind), [activeKind]);
+  const cliBugCount = useMemo(
+    () => items.filter((item) => isCliBugReport(item)).length,
+    [items]
+  );
   const filteredItems = useMemo(
-    () => items.filter((item) => item.kind === activeKind),
-    [items, activeKind]
+    () =>
+      items.filter((item) => {
+        if (item.kind !== activeKind) return false;
+        if (activeKind === 'bug_report' && sourceFilter === 'cli') {
+          return isCliBugReport(item);
+        }
+        return true;
+      }),
+    [items, activeKind, sourceFilter]
   );
   const selectedItem = useMemo(
     () => filteredItems.find((item) => item.id === selectedId) ?? null,
@@ -128,6 +141,7 @@ export function useFeedbackSectionController({
 
   const handleSwitchKind = (kind: FeedbackKind) => {
     setActiveKind(kind);
+    if (kind !== 'bug_report') setSourceFilter('all');
     setSelectedId(null);
     setIsCreating(false);
     setFeedbackError(null);
@@ -320,6 +334,9 @@ export function useFeedbackSectionController({
     canTriage,
     loading,
     activeKind,
+    sourceFilter,
+    setSourceFilter,
+    cliBugCount,
     isCreating,
     setIsCreating,
     draftTitle,

@@ -5,6 +5,7 @@ import {
   FEEDBACK_STATUS_OPTIONS,
   formatFeedbackStatusLabel,
   getFeedbackStatusBadgeClass,
+  isCliBugReport,
 } from '../../../lib/workspaceFeedback';
 import { getDepartmentDefinition } from '../../../lib/workspaceDepartments';
 import type { WorkspaceSectionSharedProps } from '../workspaceFormats';
@@ -34,6 +35,9 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
     canTriage,
     loading,
     activeKind,
+    sourceFilter,
+    setSourceFilter,
+    cliBugCount,
     isCreating,
     setIsCreating,
     draftTitle,
@@ -128,6 +132,33 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
               </div>
             </div>
 
+            {activeKind === 'bug_report' && (
+              <div className="flex items-center gap-1 px-1 mb-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSourceFilter('all')}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors cursor-pointer ${
+                    sourceFilter === 'all'
+                      ? 'bg-[#09090B] text-white border-black'
+                      : 'bg-white text-zinc-600 border-zinc-200 hover:border-black'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceFilter('cli')}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors cursor-pointer tabular-nums ${
+                    sourceFilter === 'cli'
+                      ? 'bg-[#09090B] text-white border-black'
+                      : 'bg-white text-zinc-600 border-zinc-200 hover:border-black'
+                  }`}
+                >
+                  CLI ({cliBugCount})
+                </button>
+              </div>
+            )}
+
             <div className="max-h-[380px] overflow-y-auto space-y-0.5 pr-1">
               {loading && filteredItems.length === 0 ? (
                 <p className="px-2 py-2 text-xs text-zinc-400">Loading...</p>
@@ -197,6 +228,11 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  {isCliBugReport(selectedItem) && (
+                    <span className="px-2 py-1 rounded-md bg-zinc-100 border border-zinc-300 text-[10px] font-mono font-semibold text-black">
+                      CORPUS CLI
+                    </span>
+                  )}
                   <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-medium text-zinc-700 capitalize">
                     {selectedItem.priority}
                   </span>

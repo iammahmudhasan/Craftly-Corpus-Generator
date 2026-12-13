@@ -9,6 +9,12 @@ import {
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
 import { uploadCorpusArchiveViaCli } from './lib/cli-upload.mjs';
+import {
+  listCliBugReports,
+  recordLastCliError,
+  submitCliBugReport,
+  updateCliBugReport,
+} from './lib/cli-bug-report.mjs';
 
 // Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
 const CRC32_TABLE = (() => {
@@ -1202,7 +1208,12 @@ Commands:
 
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
-     node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)`;
+     node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)
+
+  9) CLI Bug Reports & Issue Tracking (saved to Workspace -> Feedback -> Bug Reports):
+     node scripts/craftly-corpus.mjs --report-bug --title "Short summary" [--description "..."] [--priority low|medium|high|critical] [--attach-last-error]
+     node scripts/craftly-corpus.mjs --bugs [--status open|in_review|in_progress|resolved|closed|all] [--limit 25]
+     node scripts/craftly-corpus.mjs --resolve-bug <uuid> [--status resolved|in_progress|in_review|planned|closed] [--notes "Fix details"]`;
 }
 
 function parseCsvFlag(raw) {
@@ -1303,6 +1314,20 @@ async function runFromCli() {
   const holdoutJsonlFlag = getCliArgValue(args, '--holdout-jsonl');
   const uploadPath = getCliArgValue(args, '--upload');
   const syncMode = args.includes('--sync') || subcmd === 'sync' || process.env.CRAFTLY_SYNC === '1';
+  const reportBugMode =
+    args.includes('--report-bug') ||
+    args.includes('--bug-report') ||
+    subcmd === 'report-bug' ||
+    subcmd === 'bug-report';
+  const listBugsMode =
+    args.includes('--bugs') ||
+    args.includes('--bug-reports') ||
+    subcmd === 'bugs' ||
+    subcmd === 'bug-reports';
+  const resolveBugId =
+    getCliArgValue(args, '--resolve-bug') ||
+    getCliArgValue(args, '--update-bug') ||
+    (subcmd === 'resolve-bug' ? args[1] && !args[1].startsWith('-') ? args[1] : '' : '');
 
   const defaultStateFilename = qualityQueueMode
     ? '.craftly-quality-check.json'
@@ -1413,6 +1438,47 @@ async function runFromCli() {
       forceSigned: args.includes('--signed'),
     });
     console.log(JSON.stringify(uploadRes, null, 2));
+  } else if (reportBugMode) {
+    const bugTitle = getCliArgValue(args, '--title') || '';
+    const bugDesc =
+      getCliArgValue(args, '--description') ||
+      getCliArgValue(args, '--desc') ||
+      qualityNotesFlag ||
+      '';
+    const bugPriority = (getCliArgValue(args, '--priority') || '').trim().toLowerCase() || undefined;
+    const bugCmd = getCliArgValue(args, '--command') || '';
+    const bugErr = getCliArgValue(args, '--error') || '';
+    const attachLastError =
+      args.includes('--attach-last-error') || args.includes('--attach-last');
+    const bugRes = await submitCliBugReport({
+      apiUrl,
+      apiKey,
+      title: bugTitle,
+      description: bugDesc,
+      priority: bugPriority,
+      command: bugCmd,
+      errorText: bugErr,
+      attachLastError,
+    });
+    console.log(JSON.stringify(bugRes, null, 2));
+  } else if (listBugsMode) {
+    const bugList = await listCliBugReports({
+      apiUrl,
+      apiKey,
+      status: statusFlag || 'all',
+      limit: Number(getCliArgValue(args, '--limit') || '25') || 25,
+      includeAll: args.includes('--all'),
+    });
+    console.log(JSON.stringify(bugList, null, 2));
+  } else if (resolveBugId) {
+    const updatedBug = await updateCliBugReport({
+      apiUrl,
+      apiKey,
+      id: resolveBugId,
+      status: statusFlag || 'resolved',
+      notes: hasNotesFlag ? qualityNotesFlag : '',
+    });
+    console.log(JSON.stringify(updatedBug, null, 2));
   } else if (statsMode) {
     const stats = await fetchCorpusStats({ apiUrl, apiKey, dataset });
     console.log(JSON.stringify(stats, null, 2));
@@ -1624,7 +1690,16 @@ const isMainModule =
 
 if (isMainModule) {
   runFromCli().catch((err) => {
+    const rawArgs = process.argv.slice(2);
     console.error(err instanceof Error ? err.message : err);
+    const isBugSubcmd = rawArgs.some((a) =>
+      ['--report-bug', '--bug-report', 'report-bug', 'bug-report'].includes(a)
+    );
+    if (!isBugSubcmd && recordLastCliError(rawArgs, err)) {
+      console.error(
+        'Tip: Report this CLI issue with: node scripts/craftly-corpus.mjs --report-bug --attach-last-error --title "Short summary"'
+      );
+    }
     process.exit(1);
   });
 }
