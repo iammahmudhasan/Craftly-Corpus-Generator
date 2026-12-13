@@ -136,12 +136,12 @@ export function isExampleUrl(rawUrl: string): boolean {
   }
 }
 
-function stripJsonObjectsFromText(text: string): string {
+function stripJsonObjectsFromText(text: string, onJson?: (slice: string) => string): string {
   const trimmed = text.trim();
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
       const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === 'object') return ' ';
+      if (parsed && typeof parsed === 'object') return onJson ? onJson(text) : ' ';
     } catch {
       // Fall through to selective inline JSON object stripping
     }
@@ -180,7 +180,7 @@ function stripJsonObjectsFromText(text: string): string {
           try {
             const parsed = JSON.parse(text.slice(i, matchedEnd + 1));
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              out.push(' ');
+              out.push(onJson ? onJson(text.slice(i, matchedEnd + 1)) : ' ');
               i = matchedEnd + 1;
               continue;
             }
@@ -208,6 +208,40 @@ function stripNonProseForDigits(text: string): string {
     .replace(EX_BRACKET_REGEX, ' ')
     .replace(TECH_ALNUM_REGEX, ' ')
     .replace(DOTTED_TRIPLE_REGEX, ' ');
+}
+
+const BN_NUM_CHARS = '০১২৩৪৫৬৭৮৯';
+
+/** Converts bare ASCII digits in Bangla prose to `০–৯` while preserving code, JSON, URLs, IDs, dates, and technical tokens. */
+export function normalizeBnMixedDigitsInText(text: string): string {
+  if (!text || !/[0-9]/.test(text)) return text;
+  const saved: string[] = [];
+  const hold = (seg: string): string => {
+    const idx = saved.length;
+    saved.push(seg);
+    const alpha = idx.toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
+    return `\uE000P${alpha}\uE001`;
+  };
+  let work = stripJsonObjectsFromText(text, hold);
+  for (const pat of [
+    FENCE_CODE_REGEX,
+    JSON_ARRAY_LITERAL_REGEX,
+    URL_REGEX,
+    UUID_REGEX,
+    FILE_LINE_REF_REGEX,
+    ISO_DATE_REGEX,
+    HMS_TIME_REGEX,
+    EX_BRACKET_REGEX,
+    TECH_ALNUM_REGEX,
+    DOTTED_TRIPLE_REGEX,
+  ]) {
+    work = work.replace(pat, (m) => hold(m));
+  }
+  work = work.replace(/[0-9]/g, (d) => BN_NUM_CHARS[Number(d)]);
+  return work.replace(/\uE000P([a-p]+)\uE001/g, (_, tag: string) => {
+    const hex = tag.replace(/[g-p]/g, (c) => String(c.charCodeAt(0) - 103));
+    return saved[parseInt(hex, 16)] ?? '';
+  });
 }
 
 /** Rejects mixing Bangla and Western numerals in pure `en`/`bn` prose. */

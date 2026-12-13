@@ -110,7 +110,7 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
-  if (Array.isArray(c.messages) && Array.isArray(c.citations) && Array.isArray(c.passages) && exhibitSpanIndex.size > 0) {
+  if (Array.isArray(c.messages) && Array.isArray(c.citations) && exhibitSpanIndex.size > 0) {
     let lastAsst = '';
     for (let i = c.messages.length - 1; i >= 0; i--) {
       const m = c.messages[i] as Record<string, unknown> | null;
@@ -126,7 +126,7 @@ export function normalizeSpansAndPromoteCitations(
           .filter(Boolean)
       );
       const passageByEx = new Map<string, Record<string, unknown>>();
-      for (const p of c.passages as Record<string, unknown>[]) {
+      for (const p of [...(Array.isArray(c.passages) ? (c.passages as Record<string, unknown>[]) : []), ...(Array.isArray(c.noise) ? (c.noise as Record<string, unknown>[]) : [])]) {
         const exId = typeof p?.exhibit_id === 'string' ? p.exhibit_id.trim() : '';
         if (exId && !passageByEx.has(exId) && typeof p.quote === 'string' && typeof p.char_start === 'number' && typeof p.char_end === 'number') {
           passageByEx.set(exId, p);
@@ -138,14 +138,21 @@ export function normalizeSpansAndPromoteCitations(
       while ((bm = bracketRe.exec(cleanedAsst)) !== null) {
         const tok = bm[1];
         if (!exhibitSpanIndex.has(tok) || citedIds.has(tok)) continue;
-        const p = passageByEx.get(tok);
-        if (!p) continue;
+        let spanRec = passageByEx.get(tok);
+        if (!spanRec) {
+          const exEntry = exhibitSpanIndex.get(tok)!;
+          const firstLine = exEntry.text.split('\n').map((s) => s.trim()).find((s) => s.length > 0) ?? '';
+          const sliced = firstLine ? Array.from(firstLine).slice(0, 180).join('') : '';
+          const resolved = sliced ? findCodepointSpan(exEntry.text, exEntry.chars, sliced) : null;
+          if (resolved) spanRec = { quote: resolved.quote, char_start: resolved.start, char_end: resolved.end };
+        }
+        if (!spanRec) continue;
         (c.citations as Record<string, unknown>[]).push({
           claim: 'Verified exhibit reference',
           exhibit_id: tok,
-          quote: p.quote,
-          char_start: p.char_start,
-          char_end: p.char_end,
+          quote: spanRec.quote,
+          char_start: spanRec.char_start,
+          char_end: spanRec.char_end,
         });
         citedIds.add(tok);
         changed = true;

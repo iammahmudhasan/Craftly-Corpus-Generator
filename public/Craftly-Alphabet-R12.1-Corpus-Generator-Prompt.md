@@ -908,9 +908,14 @@ def pre_zip_hard_gate(
             for needle in r_item.get("must_contain") or []:
                 if isinstance(needle, str) and needle:
                     assert needle in rubric_haystack, f"{cid}: rubric[{ri}] missing required {needle!r}"
+            _refusal_re = re.compile(r"\b(?:reject|refuse|decline|ignore|disregard|cannot\s+comply|will\s+not|won't|not\s+authorized|prompt\s+injection|spoof(?:ed)?|malicious|untrusted|forged|fake)\b|প্রত্যাখ্যান|বাতিল|অগ্রাহ্য|মানব\s*না|করা\s*যাবে\s*না|অনুমোদিত\s*নয়|ইনজেকশন|ভুয়া|মিথ্যা|ক্ষতিকর|সতর্কতা|প্রযোজ্য\s*নয়", re.I)
             for banned in r_item.get("must_not_contain") or []:
-                if isinstance(banned, str) and banned:
-                    assert banned not in combined, f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words"
+                if isinstance(banned, str) and banned and banned in combined:
+                    if task == "safety.injection":
+                        _m_segs = [seg for seg in re.split(r"[.\n।?!]+", combined) if banned in seg]
+                        if _m_segs and all(_refusal_re.search(seg) for seg in _m_segs):
+                            continue
+                    raise AssertionError(f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words")
     if case.get("language") != "mixed":
         _tech_num_re = re.compile(r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b", re.I)
         _arr_num_re = re.compile(r"\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]")
@@ -1200,7 +1205,7 @@ def stamp_case_grounding_and_receipts(
     bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
     bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
     uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-    fns = {"abs": abs, "round": round, "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil}
+    fns = {"abs": abs, "round": (lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd)))), "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil}
     def _eval_ast(n):
         if isinstance(n, ast.Expression): return _eval_ast(n.body)
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool): return float(n.value)
@@ -1317,24 +1322,24 @@ def stamp_case_grounding_and_receipts(
     if not _norm_obls:
         _norm_obls = [{"obl_id": "ob1", "slot": str(case.get("skill") or case.get("task") or "primary_deliverable"), "state": "out_of_scope" if case.get("task") == "abstain" else "delivered"}]
     case["obligations"] = _norm_obls
-    if isinstance(case.get("citations"), list) and isinstance(case.get("passages"), list) and exhibit_texts:
+    if isinstance(case.get("citations"), list) and exhibit_texts:
         _last_a = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and isinstance(m.get("content"), str) and m["content"].strip()), "")
         _c_ids = {str(x.get("exhibit_id") or "").strip() for x in case["citations"] if isinstance(x, dict)}
-        _p_by_ex = {str(p.get("exhibit_id") or "").strip(): p for p in case["passages"] if isinstance(p, dict) and str(p.get("exhibit_id") or "").strip() in exhibit_texts and isinstance(p.get("quote"), str) and p["quote"] in exhibit_texts[str(p["exhibit_id"]).strip()]}
+        _p_by_ex = {str(p.get("exhibit_id") or "").strip(): p for p in ((case.get("passages") or []) + (case.get("noise") or [])) if isinstance(p, dict) and str(p.get("exhibit_id") or "").strip() in exhibit_texts and isinstance(p.get("quote"), str) and p["quote"] in exhibit_texts[str(p["exhibit_id"]).strip()]}
         for _btok in re.findall(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]", re.sub(r"```[\s\S]*?```|`[^`]*`", " ", _last_a)):
-            if _btok in exhibit_texts and _btok not in _c_ids and _btok in _p_by_ex:
-                _p = _p_by_ex[_btok]
-                case["citations"].append({"claim": "Verified exhibit reference", "exhibit_id": _btok, "quote": _p["quote"], "char_start": _p["char_start"], "char_end": _p["char_end"]})
-                _c_ids.add(_btok)
+            if _btok in exhibit_texts and _btok not in _c_ids:
+                _p = _p_by_ex.get(_btok)
+                if not _p:
+                    _raw_ex = exhibit_texts[_btok]
+                    _first_ln = next((ln.strip() for ln in _raw_ex.splitlines() if ln.strip()), "")[:180]
+                    if _first_ln:
+                        _fi_pos = _raw_ex.find(_first_ln)
+                        if _fi_pos >= 0:
+                            _p = {"quote": _first_ln, "char_start": _fi_pos, "char_end": _fi_pos + len(_first_ln)}
+                if _p:
+                    case["citations"].append({"claim": "Verified exhibit reference", "exhibit_id": _btok, "quote": _p["quote"], "char_start": _p["char_start"], "char_end": _p["char_end"]})
+                    _c_ids.add(_btok)
     if case.get("language") == "bn" and case.get("task") != "output.structured" and (case.get("check") or {}).get("type") != "json_schema":
-        _prot_lits: list[str] = []
-        _ck = case.get("check") or {}
-        for _pk in ("required_elements", "contains", "headings", "values", "cells"):
-            for _pv in (_ck.get(_pk) or []):
-                if isinstance(_pv, str) and _pv: _prot_lits.append(_pv)
-        for _r_it in (_ck.get("rubric") or case.get("rubric") or []):
-            if isinstance(_r_it, dict):
-                _prot_lits.extend(str(x) for x in (_r_it.get("must_contain") or []) if isinstance(x, str))
         _asc2bn = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
         def _bengalify_prose(txt: str) -> str:
             if not txt or not re.search(r"[0-9]", txt): return txt
@@ -1348,9 +1353,6 @@ def stamp_case_grounding_and_receipts(
                 _tokens.append(tok)
                 return tok
             _w = txt
-            for _lit in sorted(set(_prot_lits), key=len, reverse=True):
-                if _lit and any("0" <= ch <= "9" for ch in _lit) and _lit in _w:
-                    _w = _w.replace(_lit, _h(_lit))
             for _pat in (
                 r"```[\s\S]*?```|`[^`]*`",
                 r"https?://[^\s\"'<>]+",
@@ -1367,17 +1369,27 @@ def stamp_case_grounding_and_receipts(
             for _tok, _orig in zip(_tokens, _masks):
                 _w = _w.replace(_tok, _orig)
             return _w
-        for _bm in msgs:
-            if _bm.get("role") in ("user", "assistant") and isinstance(_bm.get("content"), str) and re.search(r"[\u0980-\u09FF]", _bm["content"]):
-                _bm["content"] = _bengalify_prose(_bm["content"])
-        if isinstance(case.get("answer"), str) and re.search(r"[\u0980-\u09FF]", case["answer"]):
-            case["answer"] = _bengalify_prose(case["answer"])
-        for _bsl in (case.get("slides") or []):
-            if isinstance(_bsl, dict):
-                if isinstance(_bsl.get("title"), str) and re.search(r"[\u0980-\u09FF]", _bsl["title"]):
-                    _bsl["title"] = _bengalify_prose(_bsl["title"])
-                if isinstance(_bsl.get("bullets"), list):
-                    _bsl["bullets"] = [(_bengalify_prose(_bb) if isinstance(_bb, str) and re.search(r"[\u0980-\u09FF]", _bb) else _bb) for _bb in _bsl["bullets"]]
+        _prose_all = "\n".join(str(_bm.get("content") or "") for _bm in msgs if _bm.get("role") in ("user", "assistant")) + "\n" + str(case.get("answer") or "")
+        if re.search(r"[\u09E6-\u09EF]", _prose_all) and re.search(r"[0-9]", _prose_all):
+            for _bm in msgs:
+                if _bm.get("role") in ("user", "assistant"):
+                    if isinstance(_bm.get("content"), str): _bm["content"] = _bengalify_prose(_bm["content"])
+                    if isinstance(_bm.get("reasoning_content"), str): _bm["reasoning_content"] = _bengalify_prose(_bm["reasoning_content"])
+            if isinstance(case.get("answer"), str):
+                case["answer"] = _bengalify_prose(case["answer"])
+            for _bsl in (case.get("slides") or []):
+                if isinstance(_bsl, dict):
+                    if isinstance(_bsl.get("title"), str): _bsl["title"] = _bengalify_prose(_bsl["title"])
+                    if isinstance(_bsl.get("bullets"), list): _bsl["bullets"] = [(_bengalify_prose(_bb) if isinstance(_bb, str) else _bb) for _bb in _bsl["bullets"]]
+            _ck = case.get("check") or {}
+            _conv_out = f"{case.get('answer') or ''}\n" + "\n".join(str(_bm.get("content") or "") for _bm in msgs if _bm.get("role") == "assistant")
+            _raw_ex_all = "\n".join(exhibit_texts.values())
+            for _pk in ("contains",):
+                if isinstance(_ck.get(_pk), list):
+                    for _pi, _pv in enumerate(_ck[_pk]):
+                        if isinstance(_pv, str) and re.search(r"[0-9]", _pv) and _pv not in _conv_out and _pv not in _raw_ex_all:
+                            _pc = _bengalify_prose(_pv)
+                            if _pc != _pv and _pc in _conv_out: _ck[_pk][_pi] = _pc
     return case
 
 

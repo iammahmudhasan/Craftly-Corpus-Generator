@@ -1,3 +1,5 @@
+import { checkConsistentDigits, normalizeBnMixedDigitsInText } from './r12.textModel';
+
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
 
 /** Normalizes UTF-8 BOM and CRLF/CR line endings losslessly. */
@@ -110,7 +112,7 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
-  if (Array.isArray(c.messages) && Array.isArray(c.citations) && Array.isArray(c.passages) && exhibitSpanIndex.size > 0) {
+  if (Array.isArray(c.messages) && Array.isArray(c.citations) && exhibitSpanIndex.size > 0) {
     let lastAsst = '';
     for (let i = c.messages.length - 1; i >= 0; i--) {
       const m = c.messages[i] as Record<string, unknown> | null;
@@ -126,7 +128,7 @@ export function normalizeSpansAndPromoteCitations(
           .filter(Boolean)
       );
       const passageByEx = new Map<string, Record<string, unknown>>();
-      for (const p of c.passages as Record<string, unknown>[]) {
+      for (const p of [...(Array.isArray(c.passages) ? (c.passages as Record<string, unknown>[]) : []), ...(Array.isArray(c.noise) ? (c.noise as Record<string, unknown>[]) : [])]) {
         const exId = typeof p?.exhibit_id === 'string' ? p.exhibit_id.trim() : '';
         if (exId && !passageByEx.has(exId) && typeof p.quote === 'string' && typeof p.char_start === 'number' && typeof p.char_end === 'number') {
           passageByEx.set(exId, p);
@@ -138,14 +140,21 @@ export function normalizeSpansAndPromoteCitations(
       while ((bm = bracketRe.exec(cleanedAsst)) !== null) {
         const tok = bm[1];
         if (!exhibitSpanIndex.has(tok) || citedIds.has(tok)) continue;
-        const p = passageByEx.get(tok);
-        if (!p) continue;
+        let spanRec = passageByEx.get(tok);
+        if (!spanRec) {
+          const exEntry = exhibitSpanIndex.get(tok)!;
+          const firstLine = exEntry.text.split('\n').map((s) => s.trim()).find((s) => s.length > 0) ?? '';
+          const sliced = firstLine ? Array.from(firstLine).slice(0, 180).join('') : '';
+          const resolved = sliced ? findCodepointSpan(exEntry.text, exEntry.chars, sliced) : null;
+          if (resolved) spanRec = { quote: resolved.quote, char_start: resolved.start, char_end: resolved.end };
+        }
+        if (!spanRec) continue;
         (c.citations as Record<string, unknown>[]).push({
           claim: 'Verified exhibit reference',
           exhibit_id: tok,
-          quote: p.quote,
-          char_start: p.char_start,
-          char_end: p.char_end,
+          quote: spanRec.quote,
+          char_start: spanRec.char_start,
+          char_end: spanRec.char_end,
         });
         citedIds.add(tok);
         changed = true;
@@ -186,4 +195,96 @@ export function collectCaseExhibitTexts(
     }
   }
   return out;
+}
+
+/** Auto-normalizes mixed Western digits in Bangla prose when Bangla numerals are already present. */
+export function normalizeBnMixedDigitsInCase(
+  c: Record<string, unknown>,
+  exhibitTexts: Map<string, string>
+): boolean {
+  const chk = c.check && typeof c.check === 'object' && !Array.isArray(c.check) ? (c.check as Record<string, unknown>) : null;
+  if (c.language !== 'bn' || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
+  const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+  const segs: string[] = [];
+  for (const m of msgs) {
+    if (!m || typeof m !== 'object') continue;
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') segs.push(m.content);
+    if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
+  }
+  if (typeof c.answer === 'string') segs.push(c.answer);
+  if (!checkConsistentDigits(segs, 'bn', String(c.case_id || ''))) return false;
+
+  let changed = false;
+  for (const m of msgs) {
+    if (!m || typeof m !== 'object') continue;
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
+      const next = normalizeBnMixedDigitsInText(m.content);
+      if (next !== m.content) {
+        m.content = next;
+        changed = true;
+      }
+    }
+    if (m.role === 'assistant' && typeof m.reasoning_content === 'string') {
+      const next = normalizeBnMixedDigitsInText(m.reasoning_content);
+      if (next !== m.reasoning_content) {
+        m.reasoning_content = next;
+        changed = true;
+      }
+    }
+  }
+  if (typeof c.answer === 'string') {
+    const nextAns = normalizeBnMixedDigitsInText(c.answer);
+    if (nextAns !== c.answer) {
+      c.answer = nextAns;
+      changed = true;
+    }
+  }
+  if (Array.isArray(c.slides)) {
+    for (const s of c.slides as Record<string, unknown>[]) {
+      if (!s || typeof s !== 'object') continue;
+      if (typeof s.title === 'string') {
+        const nextT = normalizeBnMixedDigitsInText(s.title);
+        if (nextT !== s.title) {
+          s.title = nextT;
+          changed = true;
+        }
+      }
+      if (Array.isArray(s.bullets)) {
+        for (let bi = 0; bi < s.bullets.length; bi += 1) {
+          if (typeof s.bullets[bi] === 'string') {
+            const nextB = normalizeBnMixedDigitsInText(String(s.bullets[bi]));
+            if (nextB !== s.bullets[bi]) {
+              s.bullets[bi] = nextB;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (changed && chk) {
+    const allAsst = msgs
+      .filter((m) => m && m.role === 'assistant' && typeof m.content === 'string')
+      .map((m) => m.content as string)
+      .join('\n');
+    const convertedOut = `${typeof c.answer === 'string' ? c.answer : ''}\n${allAsst}`;
+    const rawEx = Array.from(exhibitTexts.values()).join('\n');
+    const remapList = (arr: unknown[]) => {
+      for (let i = 0; i < arr.length; i += 1) {
+        const item = arr[i];
+        if (typeof item === 'string' && /[0-9]/.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
+          const cand = normalizeBnMixedDigitsInText(item);
+          if (cand !== item && convertedOut.includes(cand)) arr[i] = cand;
+        }
+      }
+    };
+    if (Array.isArray(chk.contains)) remapList(chk.contains);
+    const rubric = Array.isArray(chk.rubric) ? chk.rubric : Array.isArray(c.rubric) ? c.rubric : null;
+    if (rubric) {
+      for (const r of rubric as Record<string, unknown>[]) {
+        if (r && typeof r === 'object' && Array.isArray(r.must_contain)) remapList(r.must_contain);
+      }
+    }
+  }
+  return changed;
 }

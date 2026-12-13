@@ -82,7 +82,7 @@ _BIN_OPS = {
 _UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 _MATH_FUNCS = {
     "abs": abs,
-    "round": round,
+    "round": lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd))),
     "min": min,
     "max": max,
     "sum": sum,
@@ -101,7 +101,7 @@ def sha256_text(raw: str) -> str:
 
 def safe_eval_calc(expr: str) -> float:
     """Safely evaluate basic arithmetic/math expressions without Python eval()."""
-    cleaned = (expr or "").strip().translate(BN_TO_ASCII).replace(",", "")
+    cleaned = re.sub(r"(?<=\d),(?=\d)", "", (expr or "").strip().translate(BN_TO_ASCII))
     if not cleaned or len(cleaned) > 400:
         raise ValueError("calc expression empty or too long")
     node = ast.parse(cleaned, mode="eval")
@@ -113,7 +113,7 @@ def safe_eval_calc(expr: str) -> float:
             return float(n.value)
         if isinstance(n, ast.BinOp) and type(n.op) in _BIN_OPS:
             left, right = _eval(n.left), _eval(n.right)
-            if isinstance(n.op, ast.Pow) and abs(right) > 20:
+            if isinstance(n.op, ast.Pow) and abs(right) > 1000:
                 raise ValueError("exponent too large")
             return float(_BIN_OPS[type(n.op)](left, right))
         if isinstance(n, ast.UnaryOp) and type(n.op) in _UNARY_OPS:

@@ -1,5 +1,6 @@
 import {
   collectCaseExhibitTexts,
+  normalizeBnMixedDigitsInCase,
   normalizeSpansAndPromoteCitations,
   normalizeTextEncoding,
 } from './r12.spanNormalize';
@@ -313,6 +314,8 @@ export function normalizeCaseSchemaInPlace(
   }
 
   if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
+
+  if (normalizeBnMixedDigitsInCase(c, exhibitTexts)) changed = true;
 
   return changed;
 }

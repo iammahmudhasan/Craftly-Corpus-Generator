@@ -39,7 +39,7 @@ const CALC_FUNCS: Record<string, (...args: number[]) => number> = {
 
 /** Safe recursive-descent arithmetic evaluator without eval(). */
 export function safeEvalCalcExpr(expr: string): number {
-  const src = toAsciiDigits(expr).replace(/,/g, '').trim();
+  const src = toAsciiDigits(expr).replace(/(?<=\d),(?=\d)/g, '').trim();
   if (!src || src.length > 400) throw new Error('calc expression empty or too long');
   let pos = 0;
   const skipWs = () => {
@@ -90,7 +90,7 @@ export function safeEvalCalcExpr(expr: string): number {
     if (src.slice(pos, pos + 2) === '**') {
       pos += 2;
       const exp = parsePow();
-      if (Math.abs(exp) > 20) throw new Error('exponent too large');
+      if (Math.abs(exp) > 1000) throw new Error('exponent too large');
       return base ** exp;
     }
     return base;

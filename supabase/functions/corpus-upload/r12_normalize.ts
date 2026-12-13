@@ -314,5 +314,207 @@ export function normalizeCaseSchemaInPlace(
 
   if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
 
+  if (normalizeBnMixedDigitsInCase(c, exhibitTexts)) changed = true;
+
+  return changed;
+}
+
+const BN_DIGITS_EDGE = '০১২৩৪৫৬৭৮৯';
+const EDGE_JSON_ARR_RE =
+  /\[\s*(?:\{[\s\S]*?\}|(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\])(?:\s*,\s*(?:-?\d+(?:\.\d+)?|\[\s*-?\d+(?:\s*,\s*-?\d+)*\s*\]))+)\s*\]/g;
+const EDGE_TECH_ALNUM_RE =
+  /\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:HTTP|TLS|SSL|ISO|IEC|IEEE|IS|ASTM|BS|EN|RFC|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|INC|SOP|QC|LOT|PN|SN|REV|CL|Python|Node|React|TypeScript|Postgres|PostgreSQL|MySQL|SQLite|Redis|Docker|exit\s*code|exit_code|exit|status|line|port|tier|phase|step|draft|version|ver|sha|utf|ascii|utc|gmt|v|Section|Part|Clause|Article|Table|Annex|Appendix|Figure|Fig\.?|Form|Rule|Batch|Unit|Zone|Bay|Gate|Slot|Channel|Type|Level|Grade|Stage|Round|Attempt|Retry|Shift|Page|Pages|Row|Col|Column|Sheet|Tab|Box|Rack|Ward|Plot|Sector|No\.?|Ref|Error|Code|pH)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b/gi;
+const EDGE_PROT_PATTERNS: RegExp[] = [
+  /```[\s\S]*?```|`[^`]*`/g,
+  EDGE_JSON_ARR_RE,
+  /https?:\/\/[^\s"'<>]+/g,
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  /\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b/g,
+  /\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g,
+  /\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g,
+  /\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]/g,
+  EDGE_TECH_ALNUM_RE,
+  /\b\d+(?:\.\d+){2,}\b/g,
+];
+
+function scanJsonObjects(text: string, onJson: (slice: string) => string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') return onJson(text);
+    } catch {
+      // Fall through to inline JSON scan
+    }
+  }
+  if (!text.includes('{')) return text;
+  const out: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '{') {
+      let k = i + 1;
+      while (k < text.length && /\s/.test(text[k])) k++;
+      if (k < text.length && (text[k] === '"' || text[k] === '}')) {
+        let depth = 0;
+        let inStr = false;
+        let escaped = false;
+        let matchedEnd = -1;
+        for (let j = i; j < text.length; j++) {
+          const ch = text[j];
+          if (inStr) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inStr = false;
+          } else {
+            if (ch === '"') inStr = true;
+            else if (ch === '{') depth++;
+            else if (ch === '}') {
+              depth--;
+              if (depth === 0) {
+                matchedEnd = j;
+                break;
+              }
+            }
+          }
+        }
+        if (matchedEnd !== -1) {
+          try {
+            const parsed = JSON.parse(text.slice(i, matchedEnd + 1));
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              out.push(onJson(text.slice(i, matchedEnd + 1)));
+              i = matchedEnd + 1;
+              continue;
+            }
+          } catch {
+            // Not JSON
+          }
+        }
+      }
+    }
+    out.push(text[i]);
+    i++;
+  }
+  return out.join('');
+}
+
+function hasMixedBnDigits(segs: string[]): boolean {
+  const stripped = segs
+    .map((s) => {
+      let w = scanJsonObjects(s, () => ' ');
+      for (const pat of EDGE_PROT_PATTERNS) w = w.replace(pat, ' ');
+      return w;
+    })
+    .join(' ');
+  return /[\u09E6-\u09EF]+/.test(stripped) && /[0-9]+(?:\.[0-9]+)?/.test(stripped);
+}
+
+function bengalifyEdgeText(text: string): string {
+  if (!text || !/[0-9]/.test(text)) return text;
+  const saved: string[] = [];
+  const hold = (seg: string): string => {
+    const idx = saved.length;
+    saved.push(seg);
+    const alpha = idx.toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
+    return `\uE000P${alpha}\uE001`;
+  };
+  let work = scanJsonObjects(text, hold);
+  for (const pat of EDGE_PROT_PATTERNS) {
+    work = work.replace(pat, (m) => hold(m));
+  }
+  work = work.replace(/[0-9]/g, (d) => BN_DIGITS_EDGE[Number(d)]);
+  return work.replace(/\uE000P([a-p]+)\uE001/g, (_, tag: string) => {
+    const hex = tag.replace(/[g-p]/g, (c) => String(c.charCodeAt(0) - 103));
+    return saved[parseInt(hex, 16)] ?? '';
+  });
+}
+
+function normalizeBnMixedDigitsInCase(
+  c: Record<string, unknown>,
+  exhibitTexts: Map<string, string>
+): boolean {
+  const chk = c.check && typeof c.check === 'object' && !Array.isArray(c.check) ? (c.check as Record<string, unknown>) : null;
+  if (c.language !== 'bn' || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
+  const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+  const segs: string[] = [];
+  for (const m of msgs) {
+    if (!m || typeof m !== 'object') continue;
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') segs.push(m.content);
+    if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
+  }
+  if (typeof c.answer === 'string') segs.push(c.answer);
+  if (!hasMixedBnDigits(segs)) return false;
+
+  let changed = false;
+  for (const m of msgs) {
+    if (!m || typeof m !== 'object') continue;
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
+      const next = bengalifyEdgeText(m.content);
+      if (next !== m.content) {
+        m.content = next;
+        changed = true;
+      }
+    }
+    if (m.role === 'assistant' && typeof m.reasoning_content === 'string') {
+      const next = bengalifyEdgeText(m.reasoning_content);
+      if (next !== m.reasoning_content) {
+        m.reasoning_content = next;
+        changed = true;
+      }
+    }
+  }
+  if (typeof c.answer === 'string') {
+    const nextAns = bengalifyEdgeText(c.answer);
+    if (nextAns !== c.answer) {
+      c.answer = nextAns;
+      changed = true;
+    }
+  }
+  if (Array.isArray(c.slides)) {
+    for (const s of c.slides as Record<string, unknown>[]) {
+      if (!s || typeof s !== 'object') continue;
+      if (typeof s.title === 'string') {
+        const nextT = bengalifyEdgeText(s.title);
+        if (nextT !== s.title) {
+          s.title = nextT;
+          changed = true;
+        }
+      }
+      if (Array.isArray(s.bullets)) {
+        for (let bi = 0; bi < s.bullets.length; bi += 1) {
+          if (typeof s.bullets[bi] === 'string') {
+            const nextB = bengalifyEdgeText(String(s.bullets[bi]));
+            if (nextB !== s.bullets[bi]) {
+              s.bullets[bi] = nextB;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (changed && chk) {
+    const allAsst = msgs
+      .filter((m) => m && m.role === 'assistant' && typeof m.content === 'string')
+      .map((m) => m.content as string)
+      .join('\n');
+    const convertedOut = `${typeof c.answer === 'string' ? c.answer : ''}\n${allAsst}`;
+    const rawEx = Array.from(exhibitTexts.values()).join('\n');
+    const remapList = (arr: unknown[]) => {
+      for (let i = 0; i < arr.length; i += 1) {
+        const item = arr[i];
+        if (typeof item === 'string' && /[0-9]/.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
+          const cand = bengalifyEdgeText(item);
+          if (cand !== item && convertedOut.includes(cand)) arr[i] = cand;
+        }
+      }
+    };
+    if (Array.isArray(chk.contains)) remapList(chk.contains);
+    const rubric = Array.isArray(chk.rubric) ? chk.rubric : Array.isArray(c.rubric) ? c.rubric : null;
+    if (rubric) {
+      for (const r of rubric as Record<string, unknown>[]) {
+        if (r && typeof r === 'object' && Array.isArray(r.must_contain)) remapList(r.must_contain);
+      }
+    }
+  }
   return changed;
 }

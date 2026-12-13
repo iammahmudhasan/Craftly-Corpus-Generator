@@ -1214,6 +1214,10 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_var["ok"])
         self.assertTrue(any("variant_of" in d for d in res_var["defects"]))
 
+        # Verify calc allows realistic compound-interest exponents (>20 up to 1000)
+        import r12_grounding as _r12g_exp
+        self.assertAlmostEqual(_r12g_exp.safe_eval_calc("round((1 + 0.005) ** 360, 4)"), 6.0226, places=4)
+
 
 
 if __name__ == "__main__":
