@@ -6,6 +6,7 @@ import {
 } from './uploadDiagnostics.model';
 import {
   fetchUploadDiagnostics,
+  resolveUploadDiagnosticsBatch,
   sendUploadDiagnosticGroups,
   subscribeToUploadDiagnostics,
   updateUploadDiagnosticStatus,
@@ -76,33 +77,61 @@ export function useUploadDiagnosticsController(params: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [resolvingAll, setResolvingAll] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const recentlyUpdatedRef = useRef<Map<string, { status: UploadDiagnosticStatus; ts: number }>>(new Map());
 
-  const loadDiagnostics = useCallback(async () => {
+  const loadDiagnostics = useCallback(async (silent = false) => {
     if (!isAdmin) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     const res = await fetchUploadDiagnostics({ status: statusFilter, limit: 40 });
-    setRows(res.rows);
+    const now = Date.now();
+    for (const [k, v] of recentlyUpdatedRef.current.entries()) {
+      if (now - v.ts > 10_000) recentlyUpdatedRef.current.delete(k);
+    }
+    const filteredRows = res.rows
+      .map((r) => {
+        const pending = recentlyUpdatedRef.current.get(r.id);
+        return pending ? { ...r, status: pending.status } : r;
+      })
+      .filter((r) => statusFilter === 'all' || r.status === statusFilter);
+    setRows(filteredRows);
     setOpenCount(res.openCount);
     setError(res.error);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [isAdmin, statusFilter]);
 
   useEffect(() => {
     if (!isAdmin) return;
-    void loadDiagnostics();
+    void loadDiagnostics(false);
   }, [isAdmin, loadDiagnostics, refreshTrigger]);
 
   useEffect(() => {
     if (!isAdmin) return;
     return subscribeToUploadDiagnostics(() => {
-      void loadDiagnostics();
+      void loadDiagnostics(true);
     });
   }, [isAdmin, loadDiagnostics]);
 
   const handleSetStatus = useCallback(
     async (id: string, nextStatus: UploadDiagnosticStatus, note?: string) => {
       if (!isAdmin || !userId) return;
+      const targetRow = rows.find((r) => r.id === id);
+      const prevStatus = targetRow?.status ?? 'open';
+      recentlyUpdatedRef.current.set(id, { status: nextStatus, ts: Date.now() });
+      setError(null);
+      setRows((prev) => {
+        if (statusFilter === 'all') {
+          return prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r));
+        }
+        return statusFilter === nextStatus ? prev : prev.filter((r) => r.id !== id);
+      });
+      if (prevStatus === 'open' && nextStatus !== 'open') {
+        setOpenCount((c) => Math.max(0, c - 1));
+      } else if (prevStatus !== 'open' && nextStatus === 'open') {
+        setOpenCount((c) => c + 1);
+      }
+
       setUpdatingId(id);
       const res = await updateUploadDiagnosticStatus({
         id,
@@ -112,13 +141,40 @@ export function useUploadDiagnosticsController(params: {
       });
       setUpdatingId(null);
       if (res.error) {
+        recentlyUpdatedRef.current.delete(id);
         setError(res.error);
-        return;
+        await loadDiagnostics(true);
       }
-      await loadDiagnostics();
     },
-    [isAdmin, userId, loadDiagnostics]
+    [isAdmin, userId, rows, statusFilter, loadDiagnostics]
   );
+
+  const handleResolveAllOpen = useCallback(async () => {
+    if (!isAdmin || !userId) return;
+    const openIds = rows.filter((r) => r.status === 'open').map((r) => r.id);
+    if (openIds.length === 0) return;
+
+    const now = Date.now();
+    for (const id of openIds) {
+      recentlyUpdatedRef.current.set(id, { status: 'resolved', ts: now });
+    }
+    setError(null);
+    setRows((prev) =>
+      statusFilter === 'all'
+        ? prev.map((r) => (openIds.includes(r.id) ? { ...r, status: 'resolved' } : r))
+        : prev.filter((r) => !openIds.includes(r.id))
+    );
+    setOpenCount((c) => Math.max(0, c - openIds.length));
+
+    setResolvingAll(true);
+    const res = await resolveUploadDiagnosticsBatch({ ids: openIds, resolvedBy: userId });
+    setResolvingAll(false);
+    if (res.error) {
+      for (const id of openIds) recentlyUpdatedRef.current.delete(id);
+      setError(res.error);
+      await loadDiagnostics(true);
+    }
+  }, [isAdmin, userId, rows, statusFilter, loadDiagnostics]);
 
   const handleCopyDiagnosis = useCallback(async (row: UploadDiagnosticRow) => {
     try {
@@ -140,9 +196,11 @@ export function useUploadDiagnosticsController(params: {
     loading,
     error,
     updatingId,
+    resolvingAll,
     copiedId,
-    reload: loadDiagnostics,
+    reload: () => loadDiagnostics(false),
     handleSetStatus,
+    handleResolveAllOpen,
     handleCopyDiagnosis,
   };
 }

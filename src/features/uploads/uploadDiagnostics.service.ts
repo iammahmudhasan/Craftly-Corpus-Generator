@@ -161,18 +161,51 @@ export async function updateUploadDiagnosticStatus(params: {
   return { row: (data ?? null) as UploadDiagnosticRow | null, error: null };
 }
 
+/** Bulk-resolve multiple open upload diagnostic groups in one query. */
+export async function resolveUploadDiagnosticsBatch(params: {
+  ids: string[];
+  resolvedBy: string;
+  resolutionNote?: string;
+}): Promise<{ error: string | null }> {
+  const uniqueIds = Array.from(new Set(params.ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return { error: null };
+
+  const { error } = await supabase
+    .from('upload_diagnostics')
+    .update({
+      status: 'resolved',
+      resolved_by: params.resolvedBy,
+      resolved_at: new Date().toISOString(),
+      ...(params.resolutionNote !== undefined
+        ? { resolution_note: params.resolutionNote.trim().slice(0, 1000) || null }
+        : {}),
+    })
+    .in('id', uniqueIds);
+
+  return { error: error ? error.message : null };
+}
+
 /** Subscribe to realtime inserts/updates on `public.upload_diagnostics`. */
 export function subscribeToUploadDiagnostics(onChange: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      onChange();
+    }, 450);
+  };
   const channel = supabase
     .channel(`upload-diagnostics-${Math.random().toString(36).slice(2, 8)}`)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'upload_diagnostics' },
-      () => onChange()
+      trigger
     )
     .subscribe();
 
   return () => {
+    if (timer) clearTimeout(timer);
     void supabase.removeChannel(channel);
   };
 }

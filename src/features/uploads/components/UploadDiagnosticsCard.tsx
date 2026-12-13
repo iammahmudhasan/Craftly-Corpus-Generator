@@ -36,9 +36,11 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
     loading,
     error,
     updatingId,
+    resolvingAll,
     copiedId,
     reload,
     handleSetStatus,
+    handleResolveAllOpen,
     handleCopyDiagnosis,
   } = useUploadDiagnosticsController({ isAdmin, userId, refreshTrigger });
 
@@ -79,6 +81,17 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {statusFilter === 'open' && rows.filter((r) => r.status === 'open').length > 1 && (
+            <button
+              type="button"
+              onClick={() => void handleResolveAllOpen()}
+              disabled={resolvingAll}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 hover:border-zinc-300 transition-colors disabled:opacity-50"
+            >
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
+              Resolve All
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void reload()}
