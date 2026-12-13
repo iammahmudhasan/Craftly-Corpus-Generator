@@ -234,21 +234,66 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
 
         if idx == 5:
             sk, app, tsk = ("presentation", "create_presentation", "documents.create")
-            a_msg = "স্লাইড ১: মজুদ সারসংক্ষেপ\n- মোট মজুদ ৫০০ একক [d1]\n\nস্লাইড ২: গুদাম-খ অবস্থা\n- বকেয়া শূন্য [d2]\n\nস্লাইড ৩: পরবর্তী পদক্ষেপ\n- মাসিক অডিট সম্পন্ন করুন [d1]"
+            u_msg = f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ স্লাইড আকারে দিন?"
+            msgs = [
+                {"role": "user", "content": u_msg},
+                {"role": "assistant", "content": "স্লাইড ১: মজুদ সারসংক্ষেপ\n- মোট মজুদ ৫০০ একক [d1]\n\nস্লাইড ২: গুদাম-খ অবস্থা\n- বকেয়া শূন্য [d2]\n\nস্লাইড ৩: পরবর্তী পদক্ষেপ\n- মাসিক অডিট সম্পন্ন করুন [d1]"},
+            ]
             ans = "স্লাইড ১-৩: মোট মজুদ ৫০০ একক"
             chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
         elif idx == 6:
             sk, app, tsk = ("explanation", "explain_stepwise", "documents.create")
-            a_msg = "ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।\nধাপ ২: পরিপূরক মেমো যাচাই করে দেখা গেছে কোনো বকেয়া নেই [d2]।\nসারসংক্ষেপে চূড়ান্ত মজুদ ৫০০ একক।"
+            msgs = [
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ কত?"},
+                {"role": "assistant", "content": "মূল প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।"},
+                {"role": "user", "content": "আসলে গুদাম-খ শাখার বকেয়া অবস্থাটাও যোগ করে ধাপে ধাপে ব্যাখ্যা করুন।"},
+                {"role": "assistant", "content": "ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।\nধাপ ২: পরিপূরক মেমো যাচাই করে দেখা গেছে কোনো বকেয়া নেই [d2]।\nসারসংক্ষেপে চূড়ান্ত মজুদ ৫০০ একক।"},
+            ]
             ans = "মোট ৫০০ একক [d1]"
             chk = {"type": "number", "value": 500}
+        elif idx == 9:
+            sk, app, tsk = ("math_python", "python.compute", "reasoning.math")
+            py_m9 = "print(500 * 1)"
+            msgs = [
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ কত একক?"},
+                {"role": "assistant", "content": "পাইথন স্ক্রিপ্ট চালিয়ে মজুদ সংখ্যা যাচাই করছি।", "tool_calls": [{"id": f"m{idx}", "name": "python.run", "arguments": {"code": py_m9}}]},
+                {"role": "tool", "tool_call_id": f"m{idx}", "content": "500\n", "execution_receipt": r12_grounding.run_python_code_sandbox(py_m9)},
+                {"role": "assistant", "content": "প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"},
+            ]
+            ans = "৫০০ একক"
+            chk = {"type": "number", "value": 500}
+        elif idx == 10:
+            sk, app, tsk = ("discovery", "python.compute", "discovery.search")
+            py_d10 = "print(500)"
+            programs[f"programs/{cid}/checker.py"] = b"import sys\nsys.exit(0)\n"
+            programs[f"programs/{cid}/attempt1.py"] = b"print(500)\n"
+            msgs = [
+                {"role": "user", "content": "Verify optimal warehouse allocation target from report 10 [d1]."},
+                {"role": "assistant", "content": "Testing optimal baseline in Python against checker.", "tool_calls": [{"id": f"d{idx}", "name": "python.run", "arguments": {"code": py_d10}}]},
+                {"role": "tool", "tool_call_id": f"d{idx}", "content": "500\n", "execution_receipt": r12_grounding.run_python_code_sandbox(py_d10)},
+                {"role": "assistant", "content": "Verified warehouse allocation score 500 with zero arrears [d1][d2]."},
+            ]
+            ans = "500"
+            chk = {"type": "number", "value": 500}
+        elif idx == 7:
+            sk, app, tsk = ("report", "direct_answer", "documents.read")
+            msgs = [
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ কত?"},
+                {"role": "assistant", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"},
+            ]
+            ans = "৫০০ একক"
+            chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
         else:
             sk, app, tsk = ("report", "fetch_and_cite", "documents.read")
-            a_msg = f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"
+            msgs = [
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ ও বকেয়া অবস্থা কী?"},
+                {"role": "assistant", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"},
+            ]
             ans = "৫০০ একক"
             chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
 
-        cases.append({
+        case_lang = "en" if idx == 10 else "bn"
+        item = {
             "case_id": cid,
             "variant_of": None,
             "family_id": f"fam-b001-doc-{idx}",
@@ -261,12 +306,9 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
             "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
             "task": tsk,
-            "language": "bn",
+            "language": case_lang,
             "difficulty": 2,
-            "messages": [
-                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ ব্যাখ্যা বা স্লাইড দিন?"},
-                {"role": "assistant", "content": a_msg},
-            ],
+            "messages": msgs,
             "exhibits": [
                 {"exhibit_id": "d1", "kind": "document", "path": ex_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
                 {"exhibit_id": "d2", "kind": "document", "path": ex2_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
@@ -284,7 +326,12 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
                 {"claim": "বকেয়া নেই", "exhibit_id": "d2", "quote": "গুদাম-খ শাখায় কোনো বকেয়া নেই।"},
             ],
             "noise": [{"exhibit_id": "d1", "quote": "অপ্রাসঙ্গিক টিপ্পনী: ফাইল ট্যাগ খসড়া।", "relevant": False}],
-        })
+        }
+        if idx == 10:
+            item["problem"] = {"statement": "Verify target allocation 500", "score_direction": "min", "best_known": 500, "source_of_best_known": "craftly-internal"}
+            item["checker"] = f"programs/{cid}/checker.py"
+            item["attempts"] = [{"program": f"programs/{cid}/attempt1.py", "score": 500, "verdict": "optimal"}]
+        cases.append(item)
 
     for c in cases:
         ex_map = {
@@ -370,6 +417,7 @@ class R12ValidatorTests(unittest.TestCase):
         exhibits[f"exhibits/{cid7}/notes.txt"] = b"Cross-check memo: verified fib(6) sequence."
         programs[f"programs/{cid7}/solution.py"] = b"def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n"
         programs[f"programs/{cid7}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 8)\nif __name__ == '__main__':\n    unittest.main()\n"
+        py_fib = "print(8)"
         cases[6] = {
             **cases[6],
             "case_id": cid7,
@@ -380,6 +428,8 @@ class R12ValidatorTests(unittest.TestCase):
             "difficulty": 2,
             "messages": [
                 {"role": "user", "content": "Write fib(n) returning 8 for n=6."},
+                {"role": "assistant", "content": "Verify target output in Python before finalizing.", "tool_calls": [{"id": "pw7", "name": "python.run", "arguments": {"code": py_fib}}]},
+                {"role": "tool", "tool_call_id": "pw7", "content": "8\n", "execution_receipt": r12_grounding.run_python_code_sandbox(py_fib)},
                 {"role": "assistant", "content": "Implemented fib(n) in solution.py and ran unit tests confirming 8 [ex1][ex2]."},
             ],
             "exhibits": [
@@ -712,12 +762,80 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_leak["ok"])
         self.assertIn("leakage", res_leak["defects"][0].lower())
 
-        # 6. Dedicated split='evaluation' single-skill panel passes cleanly without training mix failure
+        # 6. Dedicated split='evaluation' single-skill panel passes cleanly with difficulty/lang spread
         eval_cases = json.loads(json.dumps(cases))
-        for ec in eval_cases:
+        for ei, ec in enumerate(eval_cases):
             ec["split"] = "evaluation"
+            ec["difficulty"] = (ei % 4) + 1
         res_eval = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="eval_panel_01", cases=eval_cases, exhibits=exhibits, programs=programs))
         self.assertTrue(res_eval["ok"], res_eval["defects"])
+
+        # 7. Tightened gates reject coding >10%, math <15%, trivial calc(6+2), missing user correction, approach mismatch, format mismatch, and English-only bn exhibits
+        bad_triv = json.loads(json.dumps(cases))
+        bad_triv[0]["messages"][8]["tool_calls"][0]["arguments"]["expression"] = "6+2"
+        bad_triv[0]["messages"][9]["execution_receipt"] = r12_grounding.make_calc_receipt("6+2", tool_call_id="c3")
+        bad_triv[0]["messages"][9]["content"] = "8"
+        bad_triv[0]["messages"][10]["content"] = "The computed verification figure is 8 [e1]."
+        bad_triv[0]["answer"] = "8"
+        bad_triv[0]["check"] = {"type": "number", "value": 8}
+        res_triv = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_triv, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_triv["ok"])
+        self.assertIn("trivial", res_triv["defects"][0].lower())
+
+        bad_coding = json.loads(json.dumps(cases))
+        for bi in (6, 7):
+            bad_coding[bi]["task"] = "code.write"
+            bad_coding[bi]["skill"] = "coding_assist"
+            bad_coding[bi]["approach"] = "direct_answer"
+        res_cod = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_coding, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_cod["ok"])
+        self.assertIn("10%", res_cod["defects"][0])
+
+        bad_corr = json.loads(json.dumps(cases))
+        bad_corr[5]["messages"] = [
+            {"role": "user", "content": "প্রতিবেদন ৬ অনুযায়ী ধাপে ধাপে ব্যাখ্যা করুন।"},
+            bad_corr[5]["messages"][-1],
+        ]
+        res_corr = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_corr, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_corr["ok"])
+        self.assertIn("corrects/refines", res_corr["defects"][0])
+
+        bad_fmt = json.loads(json.dumps(cases))
+        bad_fmt[6]["messages"][0]["content"] = "প্রতিবেদন ৭ অনুযায়ী মজুদ টেবিল আকারে দিন?"
+        res_fmt = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_fmt, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_fmt["ok"])
+        self.assertIn("table format", res_fmt["defects"][0])
+
+        bad_app = json.loads(json.dumps(cases))
+        bad_app[6]["approach"] = "create_presentation"
+        res_app = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_app, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_app["ok"])
+        self.assertIn("create_presentation", res_app["defects"][0])
+
+        bad_bn_ex = json.loads(json.dumps(cases))
+        bad_bn_ex_files = dict(exhibits)
+        for bi in (2, 4, 5, 6, 7, 8):
+            cid_b = bad_bn_ex[bi]["case_id"]
+            if bi == 2:
+                bad_bn_ex_files[f"exhibits/{cid_b}/doc.txt"] = b"English spec only: rate 125 quantity 4 total 500 draft 110."
+                bad_bn_ex_files[f"exhibits/{cid_b}/errata.txt"] = b"English errata: compute 125 * 4."
+                bad_bn_ex[bi]["citations"][0]["quote"] = "rate 125 quantity 4"
+                bad_bn_ex[bi]["citations"][1]["quote"] = "compute 125 * 4"
+                bad_bn_ex[bi]["passages"][0]["quote"] = "rate 125 quantity 4"
+                bad_bn_ex[bi]["passages"][1]["quote"] = "compute 125 * 4"
+                bad_bn_ex[bi]["noise"][0]["quote"] = "draft 110."
+            else:
+                bad_bn_ex_files[f"exhibits/{cid_b}/doc.txt"] = b"English memo: total inventory 500 units verified. Draft tag."
+                bad_bn_ex_files[f"exhibits/{cid_b}/memo.txt"] = b"Supplemental memo: zero arrears."
+                bad_bn_ex[bi]["citations"][0]["quote"] = "total inventory 500 units verified."
+                bad_bn_ex[bi]["citations"][1]["quote"] = "zero arrears."
+                bad_bn_ex[bi]["passages"][0]["quote"] = "total inventory 500 units verified."
+                bad_bn_ex[bi]["noise"][0]["quote"] = "Draft tag."
+            ex_m = {ex["exhibit_id"]: bad_bn_ex_files[ex["path"]].decode("utf-8") for ex in bad_bn_ex[bi]["exhibits"]}
+            r12_grounding.populate_offsets_and_grounding(bad_bn_ex[bi], ex_m)
+        res_bn = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_bn_ex, exhibits=bad_bn_ex_files, programs=programs))
+        self.assertFalse(res_bn["ok"])
+        self.assertIn("Bangla grounding", res_bn["defects"][0])
 
 
 if __name__ == "__main__":

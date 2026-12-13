@@ -12,6 +12,13 @@ import {
   validateBatchCourseMix,
   validateCaseGroundingAndMeta,
 } from './r12.grounding';
+import {
+  type CaseSemanticSignals,
+  inspectCaseSemanticSignals,
+  validateApproachAndPresentation,
+  validateBatchSemanticQuality,
+  validateDependentToolChain,
+} from './r12.semantics';
 import { validateCaseReceiptsDocReadAndNumbers } from './r12.receipts';
 import {
   BENCHMARK_MARKERS_REGEX,
@@ -92,6 +99,7 @@ export async function validateR12ArchiveBytes(
   const caseRawHashes: string[] = [];
   const openWebUrls: string[] = [];
   const caseMetas: CaseMetaSummary[] = [];
+  const semanticSignals: CaseSemanticSignals[] = [];
   const uniqueFamilies = new Set<string>();
 
   for (const c of parsedCases) {
@@ -257,6 +265,11 @@ export async function validateR12ArchiveBytes(
         lastAssistantText
       );
       if (recRes.error) return fail(recRes.error);
+      const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
+      if (chainErr) return fail(chainErr);
+      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText);
+      if (appPresErr) return fail(appPresErr);
+      semanticSignals.push(inspectCaseSemanticSignals(c, exRes.exhibitTexts, lastAssistantText));
       if (gmRes.meta.hasGrounding) counters.groundingCases += 1;
       if (recRes.hasReceipt) counters.receiptVerifiedCases += 1;
       if (gmRes.meta.skill === 'presentation') counters.presentationCases += 1;
@@ -289,6 +302,8 @@ export async function validateR12ArchiveBytes(
       toolChars: counters.toolChars,
     });
     if (batchMixErr) return fail(batchMixErr);
+    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals);
+    if (batchSemErr) return fail(batchSemErr);
   }
 
   if (requireToolReasoning) {

@@ -26,6 +26,13 @@ import {
   validateBatchCourseMix,
   validateCaseGroundingAndMeta,
 } from './r12_grounding.ts';
+import {
+  type CaseSemanticSignals,
+  inspectCaseSemanticSignals,
+  validateApproachAndPresentation,
+  validateBatchSemanticQuality,
+  validateDependentToolChain,
+} from './r12_semantics.ts';
 import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
@@ -763,6 +770,7 @@ export async function screenR12Archive(
   let toolChars = 0;
   const uniqueFamilies = new Set<string>();
   const caseMetas: CaseMetaSummary[] = [];
+  const semanticSignals: CaseSemanticSignals[] = [];
   let maxExhibitChars = 0;
   let multiFileRepoCases = 0;
   let maxRepoFiles = 0;
@@ -1276,6 +1284,11 @@ export async function screenR12Archive(
         lastAssistantText
       );
       if (recRes.error) throw new IntakeError(recRes.error);
+      const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
+      if (chainErr) throw new IntakeError(chainErr);
+      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText);
+      if (appPresErr) throw new IntakeError(appPresErr);
+      semanticSignals.push(inspectCaseSemanticSignals(c, exhibitTexts, lastAssistantText));
       if (gmRes.meta.hasGrounding) groundingCases += 1;
       if (recRes.hasReceipt) receiptVerifiedCases += 1;
       if (gmRes.meta.skill === 'presentation') presentationCases += 1;
@@ -1346,6 +1359,8 @@ export async function screenR12Archive(
       toolChars,
     });
     if (batchMixErr) throw new IntakeError(batchMixErr);
+    const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals);
+    if (batchSemErr) throw new IntakeError(batchSemErr);
   }
 
   const [sourceSha, contentSha] = await Promise.all([

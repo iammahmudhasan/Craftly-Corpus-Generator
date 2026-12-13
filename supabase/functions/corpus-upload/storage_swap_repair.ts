@@ -36,12 +36,15 @@ export async function repairSwappedAndAuditMissingStorage(
     if (batch.length < 1000) break;
   }
 
-  const rowBySha = new Map<string, TargetRow>();
+  const rowsBySha = new Map<string, TargetRow[]>();
   const ownerSet = new Set<string>();
   for (const r of rows) {
     ownerSet.add(r.uploaded_by);
     if (typeof r.sha256 === 'string' && r.sha256.length === 64) {
-      rowBySha.set(r.sha256.toLowerCase(), r);
+      const k = r.sha256.toLowerCase();
+      const list = rowsBySha.get(k) || [];
+      list.push(r);
+      rowsBySha.set(k, list);
     }
   }
 
@@ -99,7 +102,28 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  // Download only candidate swapped/size-matched staging blobs, verify SHA-256 against rowBySha
+  const missingShas = Array.from(
+    new Set(
+      missingInStorage
+        .map((m) => rows.find((r) => r.batch_id === m.batch_id)?.sha256?.toLowerCase())
+        .filter((s): s is string => typeof s === 'string' && s.length === 64)
+    )
+  );
+  if (missingShas.length > 0) {
+    for (let i = 0; i < missingShas.length; i += 40) {
+      const { data: donors } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('storage_path, sha256')
+        .in('sha256', missingShas.slice(i, i + 40));
+      for (const d of (donors || []) as Array<{ storage_path?: string; sha256?: string }>) {
+        if (d.storage_path && !d.storage_path.includes('/.staging_')) {
+          candidatePool.add(d.storage_path);
+        }
+      }
+    }
+  }
+
+  // Download only candidate swapped/staging/donor blobs, verify SHA-256 against rowsBySha
   const blobByTargetId = new Map<string, { bytes: Uint8Array; sha: string; foundAt: string }>();
   const candidates = Array.from(candidatePool);
   for (let i = 0; i < candidates.length; i += 6) {
@@ -109,9 +133,10 @@ export async function repairSwappedAndAuditMissingStorage(
         if (dlErr || !blob) return;
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const sha = (await sha256Hex(bytes)).toLowerCase();
-        const matched = rowBySha.get(sha);
-        if (matched) {
-          blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
+        for (const matched of rowsBySha.get(sha) || []) {
+          if (!blobByTargetId.has(matched.id)) {
+            blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
+          }
         }
       })
     );
@@ -151,41 +176,45 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  for (const m of missingInStorage) {
-    const row = rows.find((r) => r.batch_id === m.batch_id);
-    const hit = row ? blobByTargetId.get(row.id) : undefined;
-    if (hit && row && typeof row.corpus_seq === 'number' && row.corpus_seq > 0) {
-      const canonicalPath = `${row.uploaded_by}/corpus_${String(row.corpus_seq).padStart(6, '0')}.zip`;
-      if (!opts.dryRun) {
-        const { error: upErr } = await supabaseAdmin.storage
-          .from('corpus-archives')
-          .upload(canonicalPath, hit.bytes, { contentType: 'application/zip', upsert: true });
-        if (!upErr) {
-          await supabaseAdmin
-            .from('corpus_uploads')
-            .update({ storage_path: canonicalPath, file_size_bytes: hit.bytes.length, sha256: hit.sha })
-            .eq('id', row.id);
-          repaired.push({
-            corpus_seq: row.corpus_seq,
-            batch_id: row.batch_id,
-            storage_path: canonicalPath,
-            restored_bytes: hit.bytes.length,
-            found_at: hit.foundAt,
-          });
-          continue;
+  for (let i = 0; i < missingInStorage.length; i += 6) {
+    await Promise.all(
+      missingInStorage.slice(i, i + 6).map(async (m) => {
+        const row = rows.find((r) => r.batch_id === m.batch_id);
+        const hit = row ? blobByTargetId.get(row.id) : undefined;
+        if (hit && row && typeof row.corpus_seq === 'number' && row.corpus_seq > 0) {
+          const canonicalPath = `${row.uploaded_by}/corpus_${String(row.corpus_seq).padStart(6, '0')}.zip`;
+          if (!opts.dryRun) {
+            const { error: upErr } = await supabaseAdmin.storage
+              .from('corpus-archives')
+              .upload(canonicalPath, hit.bytes, { contentType: 'application/zip', upsert: true });
+            if (!upErr) {
+              await supabaseAdmin
+                .from('corpus_uploads')
+                .update({ storage_path: canonicalPath, file_size_bytes: hit.bytes.length, sha256: hit.sha })
+                .eq('id', row.id);
+              repaired.push({
+                corpus_seq: row.corpus_seq,
+                batch_id: row.batch_id,
+                storage_path: canonicalPath,
+                restored_bytes: hit.bytes.length,
+                found_at: hit.foundAt,
+              });
+              return;
+            }
+          } else {
+            repaired.push({
+              corpus_seq: row.corpus_seq,
+              batch_id: row.batch_id,
+              storage_path: canonicalPath,
+              restored_bytes: hit.bytes.length,
+              found_at: hit.foundAt,
+            });
+            return;
+          }
         }
-      } else {
-        repaired.push({
-          corpus_seq: row.corpus_seq,
-          batch_id: row.batch_id,
-          storage_path: canonicalPath,
-          restored_bytes: hit.bytes.length,
-          found_at: hit.foundAt,
-        });
-        continue;
-      }
-    }
-    stillMissing.push(m);
+        stillMissing.push(m);
+      })
+    );
   }
 
   return {

@@ -6297,23 +6297,81 @@ async function runTests() {
       ];
 
       for (let i = 5; i <= 10; i++) {
+        const isPres = i === 5;
+        const isExpl = i === 6;
+        const isMath2 = i === 9;
+        const isDisc2 = i === 10;
         const cid = `b001-${String(i).padStart(4, '0')}`;
         const exPath = `exhibits/${cid}/doc.txt`;
         const ex2Path = `exhibits/${cid}/memo.txt`;
-        const exTxt = `প্রতিবেদন ${bnDigit(i)}: মোট ১২টি প্যাকেট গুদামে জমা আছে। অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।\n`;
-        const ex2Txt = `পরিপূরক মেমো ${bnDigit(i)}: গুদাম শাখায় কোনো বকেয়া নেই।\n`;
+        const exTxt = isDisc2
+          ? 'Warehouse target spec: 12 packets verified in stock. Draft tag: unverified note.\n'
+          : `প্রতিবেদন ${bnDigit(i)}: মোট ১২টি প্যাকেট গুদামে জমা আছে। অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।\n`;
+        const ex2Txt = isDisc2
+          ? 'Supplemental branch memo: warehouse branch has zero arrears.\n'
+          : `পরিপূরক মেমো ${bnDigit(i)}: গুদাম শাখায় কোনো বকেয়া নেই।\n`;
         filesMap.set(exPath, exTxt);
         filesMap.set(ex2Path, ex2Txt);
-        const isPres = i === 5;
-        const isExpl = i === 6;
-        const sk = isPres ? 'presentation' : isExpl ? 'explanation' : 'report';
-        const app = isPres ? 'create_presentation' : isExpl ? 'explain_stepwise' : 'fetch_and_cite';
-        const tsk = isPres || isExpl ? 'documents.create' : 'documents.read';
+        const sk = isPres ? 'presentation' : isExpl ? 'explanation' : isMath2 ? 'math_python' : isDisc2 ? 'discovery' : 'report';
+        const app = isPres
+          ? 'create_presentation'
+          : isExpl
+            ? 'explain_stepwise'
+            : isMath2 || isDisc2
+              ? 'python.compute'
+              : i === 7
+                ? 'direct_answer'
+                : 'fetch_and_cite';
+        const tsk = isPres || isExpl ? 'documents.create' : isMath2 ? 'reasoning.math' : isDisc2 ? 'discovery.search' : 'documents.read';
         const asstText = isPres
           ? 'স্লাইড ১: গুদাম সারসংক্ষেপ\n- মোট ১২টি প্যাকেট জমা আছে [ex-1]\n\nস্লাইড ২: মেমো যাচাই\n- কোনো বকেয়া নেই [ex-2]\n\nস্লাইড ৩: অডিট অনুমোদন\n- মাসিক হিসাব চূড়ান্ত [ex-1]'
           : isExpl
             ? 'ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1]।\nধাপ ২: পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।'
             : 'মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1] এবং পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।';
+        const caseMessages = isPres
+          ? [
+              { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে তা স্লাইড আকারে দিন?` },
+              { role: 'assistant', content: asstText },
+            ]
+          : isExpl
+            ? [
+                { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী মোট প্যাকেট কত?` },
+                { role: 'assistant', content: 'মূল প্রতিবেদন অনুযায়ী ১২টি প্যাকেট জমা আছে [ex-1]।' },
+                { role: 'user', content: 'আসলে গুদাম শাখার বকেয়া অবস্থাও যোগ করে ধাপে ধাপে ব্যাখ্যা করুন।' },
+                { role: 'assistant', content: asstText },
+              ]
+            : isMath2 || isDisc2
+              ? [
+                  { role: 'user', content: isDisc2 ? 'Verify optimal warehouse packet target 12 [ex-1].' : `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে?` },
+                  {
+                    role: 'assistant',
+                    content: isDisc2 ? 'Checking target with Python script.' : 'পাইথনে সংখ্যাটি যাচাই করছি।',
+                    tool_calls: [{ id: `c${i}`, name: 'calc', arguments: { expression: '6+6' } }],
+                  },
+                  {
+                    role: 'tool',
+                    tool_call_id: `c${i}`,
+                    content: '12',
+                    execution_receipt: {
+                      tool_name: 'calc',
+                      expression: '6+6',
+                      code_sha256: sha256BufferHex(Buffer.from('6+6', 'utf8')),
+                      verified_result: 12,
+                      stdout: '12',
+                      exit_code: 0,
+                      result_sha256: sha256BufferHex(Buffer.from('12', 'utf8')),
+                    },
+                  },
+                  { role: 'assistant', content: isDisc2 ? 'Verified optimal allocation 12 packets with zero arrears [ex-1][ex-2].' : asstText },
+                ]
+              : [
+                  { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে?` },
+                  { role: 'assistant', content: asstText },
+                ];
+        if (isDisc2) {
+          filesMap.set(`programs/${cid}/checker.py`, checkerSrc);
+          filesMap.set(`programs/${cid}/attempt1.py`, attemptSrc);
+        }
         defaultCases.push({
           case_id: cid,
           variant_of: null,
@@ -6327,29 +6385,63 @@ async function runTests() {
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
           tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
           task: tsk,
-          language: 'bn',
+          language: isDisc2 ? 'en' : 'bn',
           difficulty: 2,
-          messages: [
-            { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে?` },
-            { role: 'assistant', content: asstText },
-          ],
+          messages: caseMessages,
+          ...(isDisc2
+            ? {
+                problem: { statement: 'Verify 12 packet target', score_direction: 'min', best_known: 12, source_of_best_known: 'craftly-internal' },
+                checker: `programs/${cid}/checker.py`,
+                attempts: [{ program: `programs/${cid}/attempt1.py`, score: 12, verdict: 'optimal' }],
+              }
+            : {}),
           exhibits: [
             { exhibit_id: 'ex-1', kind: 'document', path: exPath, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
             { exhibit_id: 'ex-2', kind: 'document', path: ex2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
           ],
-          answer: isExpl ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
-          check: isExpl ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
-          passages: [{ passage_id: 'p1', ...spanOf(exTxt, 'ex-1', 'মোট ১২টি প্যাকেট গুদামে জমা আছে') }],
-          facts: [{ fact_id: 'f1', passage_id: 'p1', statement: 'মোট ১২টি প্যাকেট জমা আছে', status: 'in_force' }],
-          claims: [{ claim_id: 'cl1', statement: 'মোট ১২টি প্যাকেট জমা আছে', fact_ids: ['f1'], supported: true }],
+          answer: isDisc2 ? '12' : isExpl ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
+          check: isExpl || isDisc2 ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
+          passages: [
+            {
+              passage_id: 'p1',
+              ...spanOf(exTxt, 'ex-1', isDisc2 ? '12 packets verified in stock' : 'মোট ১২টি প্যাকেট গুদামে জমা আছে'),
+            },
+          ],
+          facts: [
+            {
+              fact_id: 'f1',
+              passage_id: 'p1',
+              statement: isDisc2 ? '12 packets verified in stock' : 'মোট ১২টি প্যাকেট জমা আছে',
+              status: 'in_force',
+            },
+          ],
+          claims: [
+            {
+              claim_id: 'cl1',
+              statement: isDisc2 ? '12 packets verified in stock' : 'মোট ১২টি প্যাকেট জমা আছে',
+              fact_ids: ['f1'],
+              supported: true,
+            },
+          ],
           conflicts: [],
           hypotheses: [],
           obligations: [{ obl_id: 'ob1', slot: 'packet_count', state: 'delivered', witness: 'ex-1' }],
           citations: [
-            { claim: 'মোট ১২টি প্যাকেট জমা আছে', ...spanOf(exTxt, 'ex-1', 'মোট ১২টি প্যাকেট গুদামে জমা আছে') },
-            { claim: 'কোনো বকেয়া নেই', ...spanOf(ex2Txt, 'ex-2', 'গুদাম শাখায় কোনো বকেয়া নেই।') },
+            {
+              claim: isDisc2 ? '12 packets verified in stock' : 'মোট ১২টি প্যাকেট জমা আছে',
+              ...spanOf(exTxt, 'ex-1', isDisc2 ? '12 packets verified in stock' : 'মোট ১২টি প্যাকেট গুদামে জমা আছে'),
+            },
+            {
+              claim: isDisc2 ? 'zero arrears' : 'কোনো বকেয়া নেই',
+              ...spanOf(ex2Txt, 'ex-2', isDisc2 ? 'warehouse branch has zero arrears.' : 'গুদাম শাখায় কোনো বকেয়া নেই।'),
+            },
           ],
-          noise: [{ ...spanOf(exTxt, 'ex-1', 'অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।'), relevant: false }],
+          noise: [
+            {
+              ...spanOf(exTxt, 'ex-1', isDisc2 ? 'Draft tag: unverified note.' : 'অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।'),
+              relevant: false,
+            },
+          ],
         });
       }
 
@@ -6379,7 +6471,7 @@ async function runTests() {
     assert.equal(clientValidRes.valid, true, `Expected valid r12 client result, got: ${clientValidRes.defects.join('; ')}`);
     assert.equal(clientValidRes.batchId, 'r12-smoke-batch-001');
     assert.equal(clientValidRes.summary.case_count, 10);
-    assert.equal(clientValidRes.summary.languages.bn, 8);
+    assert.equal(clientValidRes.summary.languages.bn, 7);
     assert.equal(clientValidRes.summary.tools_with_recovery, 1);
     assert.equal(clientValidRes.summary.grounding_cases, 10);
     assert.equal(clientValidRes.summary.presentation_cases >= 1, true);
@@ -6391,8 +6483,8 @@ async function runTests() {
     assert.equal(edgeValidRes.case_count, 10);
     assert.equal(edgeValidRes.summary.tasks['tools.chain'], 1);
     assert.equal(edgeValidRes.summary.tasks['research.web'], 1);
-    assert.equal(edgeValidRes.summary.tasks['reasoning.math'], 1);
-    assert.equal(edgeValidRes.summary.tasks['discovery.search'], 1);
+    assert.equal(edgeValidRes.summary.tasks['reasoning.math'], 2);
+    assert.equal(edgeValidRes.summary.tasks['discovery.search'], 2);
 
     const inspectedR12 = await zipInspectMod.inspectZipContentBytes(validR12Zip);
     assert.equal(inspectedR12.v21BatchId, 'r12-smoke-batch-001');

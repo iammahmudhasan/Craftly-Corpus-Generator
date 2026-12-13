@@ -267,15 +267,16 @@ export function validateBatchCourseMix(
   const codingCount = cases.filter(
     (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
   ).length;
-  if (codingCount > Math.max(1, Math.floor(n * 0.15))) {
-    return `Coding drift: ${codingCount}/${n} cases exceed 15% cap (target <=10% Python-for-reasoning)`;
+  if (codingCount > Math.floor(n * 0.1)) {
+    return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} Python-for-reasoning cases)`;
   }
+  const minMathDisc = Math.max(1, Math.round(n * 0.15));
   const mathCount = cases.filter((c) => c.task === 'reasoning.math').length;
   const discCount = cases.filter((c) => c.task === 'discovery.search').length;
   const presCount = metas.filter((m) => m.skill === 'presentation').length;
   const explCount = metas.filter((m) => m.skill === 'explanation').length;
-  if (mathCount < 1 || discCount < 1) {
-    return `Batch must include >=1 reasoning.math (${mathCount}) and >=1 discovery.search (${discCount}) case`;
+  if (mathCount < minMathDisc || discCount < minMathDisc) {
+    return `Batch must include >=15% reasoning.math (${mathCount}/${n}, need ${minMathDisc}) and >=15% discovery.search (${discCount}/${n}, need ${minMathDisc})`;
   }
   if (presCount < 1 || explCount < 1) {
     return `Batch must include >=1 "presentation" (${presCount}) and >=1 "explanation" (${explCount}) skill case`;

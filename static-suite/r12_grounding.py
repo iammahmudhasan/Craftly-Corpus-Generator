@@ -496,18 +496,19 @@ def validate_batch_course_mix(
         1 for c, m in zip(cases, case_meta)
         if c.get("task") in ("code.write", "code.debug") or m["skill"] == "coding_assist"
     )
-    if coding_count > max(1, int(n * 0.15)):
+    if coding_count > int(n * 0.10):
         raise ValueError(
-            f"Coding drift: {coding_count}/{n} cases ({coding_count / n:.0%}) exceed 15% cap (target <=10% Python-for-reasoning)"
+            f"Coding drift: {coding_count}/{n} cases ({coding_count / n:.0%}) exceed 10% cap (max {int(n * 0.10)} Python-for-reasoning)"
         )
 
+    min_math_disc = max(1, round(n * 0.15))
     math_count = sum(1 for c in cases if c.get("task") == "reasoning.math")
     disc_count = sum(1 for c in cases if c.get("task") == "discovery.search")
     pres_count = sum(1 for m in case_meta if m["skill"] == "presentation")
     expl_count = sum(1 for m in case_meta if m["skill"] == "explanation")
-    if math_count < 1 or disc_count < 1:
+    if math_count < min_math_disc or disc_count < min_math_disc:
         raise ValueError(
-            f"Batch must include >=1 reasoning.math ({math_count}) and >=1 discovery.search ({disc_count}) case (target >=15% each)"
+            f"Batch must include >=15% reasoning.math ({math_count}/{n}, need {min_math_disc}) and >=15% discovery.search ({disc_count}/{n}, need {min_math_disc})"
         )
     if pres_count < 1 or expl_count < 1:
         raise ValueError(

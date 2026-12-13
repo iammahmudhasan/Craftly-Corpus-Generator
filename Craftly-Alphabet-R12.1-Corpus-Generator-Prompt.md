@@ -33,7 +33,7 @@ Aim for this category distribution across batches:
 | **14–16%** | `tools.chain` | Minimum **3 dependent tool calls** per case (1-step trivial calls banned); include tool failure + recovery in **≥ 1 in 10** |
 | **16%** | `documents.read`, `documents.create` | **3 skills tracked distinctly (`skill`)**: `report` (`.docx`/`.xlsx`/`.pdf`/`.csv`), **`presentation`** (`>= 3–6` ordered readable non-clipped slides), and **`explanation`** (clear audience-tailored steps in `bn`/`en`); include `50–300` page docs with **concise `doc.read` slices** |
 | **14–16%** | `research.web`, `safety.injection`, `abstain` | `>= 60%` of batch has `noise[]` + `>= 60%` has `>= 2` exhibits with conflicts; exact UTF-8 character offsets everywhere |
-| **≤ 10% (MAX)** | `code.write`, `code.debug` | **Strict ≤ 10% target (upload cap ≤ 15%)**: Python-for-reasoning data/scientific verification only — **ZERO compiler/parser/scheduler/KV-store bloat!** |
+| **≤ 10% (MAX)** | `code.write`, `code.debug` | **Strict ≤ 10% hard upload cap**: Python-for-reasoning data/scientific verification only — **ZERO compiler/parser/scheduler/KV-store bloat!** |
 | **6–8%** | `output.structured` | Valid JSON strictly matching `check.schema` |
 
 **Language rule:** At least **40–50% natural Bangla (`"bn"`)** written organically in Bangla + **~10% realistic `"mixed"` (Banglish)** + ~40–50% English (`"en"`). Every single answer number must trace 100% to exhibits or verified tool outputs (`88.9% -> 100%`).
@@ -1036,7 +1036,11 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     got_tasks = collections.Counter(c["task"] for c in cases)
     assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
     custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "shell.run"}
-    tot_a_ch, tot_t_ch, noise_n, ex2_n, pres_n, expl_n, cod_n = 0, 0, 0, 0, 0, 0, 0
+    tot_a_ch, tot_t_ch, noise_n, ex2_n, pres_n, expl_n, cod_n, math_n, disc_n, corr_n, bn_ex_n, bn_gr_n = 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    approaches_used: set[str] = set()
+    _corr_re = re.compile(r"\b(?:actually|wait|correction|instead|not\s+that|wrong\s+one|change\s+(?:it|that|this)\s+to|switch\s+to)\b|আসলে|সংশোধন|ভুল\s*বলেছি|ভুল\s*হয়েছে|বদলে|পরিবর্তে", re.I)
+    _bn_ch_re = re.compile(r"[\u0980-\u09FF]")
+    _lat_ch_re = re.compile(r"[A-Za-z]")
     fam_splits: dict[str, set[str]] = {}
     for c in cases:
         cid = c["case_id"]
@@ -1068,11 +1072,32 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         if c.get("skill") == "presentation": pres_n += 1
         elif c.get("skill") == "explanation": expl_n += 1
         if c["task"] in ("code.write", "code.debug") or c.get("skill") == "coding_assist": cod_n += 1
-        t_calls = sum(len(m.get("tool_calls") or []) for m in c["messages"] if m.get("role") == "assistant")
-        if c["task"] == "tools.chain": assert t_calls >= 3, f"{cid}: tools.chain requires >=3 tool calls"
+        elif c["task"] == "reasoning.math": math_n += 1
+        elif c["task"] == "discovery.search": disc_n += 1
+        approaches_used.add(str(c.get("approach") or ""))
+        if c["task"] == "tools.chain":
+            t_calls_list = [tc for m in c["messages"] if m.get("role") == "assistant" for tc in (m.get("tool_calls") or [])]
+            assert len(t_calls_list) >= 3, f"{cid}: tools.chain requires >=3 dependent tool calls"
+            _prior_t = " ".join(str(m.get("content") or "") for m in c["messages"] if m.get("role") == "tool")
+            assert not any(tc.get("name") == "calc" and re.fullmatch(r"\s*\d{1,3}\s*[+\-*/]\s*\d{1,3}\s*", str((tc.get("arguments") or {}).get("expression") or "")) and not any(d in _prior_t for d in re.findall(r"\d+", str((tc.get("arguments") or {}).get("expression") or ""))) for tc in t_calls_list), f"{cid}: trivial standalone calc forbidden in tools.chain"
+        seen_a_c, pre_a_c, saw_u_corr, post_a_c = False, "", False, ""
         for m in c["messages"]:
-            if m.get("role") == "assistant" and isinstance(m.get("content"), str): tot_a_ch += len(m["content"].strip())
+            mc = m.get("content", "").strip() if isinstance(m.get("content"), str) else ""
+            if m.get("role") == "assistant" and isinstance(m.get("content"), str): tot_a_ch += len(mc)
             elif m.get("role") == "tool" and isinstance(m.get("content"), str): tot_t_ch += len(m["content"])
+            if m.get("role") == "assistant" and mc:
+                seen_a_c = True
+                if not saw_u_corr: pre_a_c = mc
+                else: post_a_c = mc
+            elif m.get("role") == "user" and seen_a_c and _corr_re.search(mc):
+                saw_u_corr, post_a_c = True, ""
+        if saw_u_corr and len(post_a_c) >= 25 and post_a_c != pre_a_c: corr_n += 1
+        if c.get("language") == "bn" and case_ex_texts[cid]:
+            bn_c = sum(len(_bn_ch_re.findall(v)) for v in case_ex_texts[cid].values())
+            la_c = sum(len(_lat_ch_re.findall(v)) for v in case_ex_texts[cid].values())
+            if bn_c + la_c > 0:
+                bn_ex_n += 1
+                if bn_c >= 25 or bn_c / (bn_c + la_c) >= 0.4: bn_gr_n += 1
         if any(k.startswith("test_") and k.endswith(".py") for k in c_progs):
             with tempfile.TemporaryDirectory() as td:
                 for rel, txt_p in c_progs.items():
@@ -1083,7 +1108,12 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     assert all(len(s) == 1 for s in fam_splits.values()), "Train/evaluation leakage: same family_id in both splits"
     if {c["split"] for c in cases} != {"evaluation"}:
-        assert cod_n <= max(1, int(len(cases) * 0.15)), f"Coding drift: {cod_n}/{len(cases)} exceeds 15% cap"
+        assert cod_n <= int(len(cases) * 0.10), f"Coding drift: {cod_n}/{len(cases)} exceeds 10% cap"
+        min_md = max(1, round(len(cases) * 0.15))
+        assert math_n >= min_md and disc_n >= min_md, f"Batch requires >=15% math ({math_n}) and >=15% discovery ({disc_n})"
+        assert len(approaches_used) >= 4, f"Require >=4 distinct approach values across batch (got {len(approaches_used)})"
+        assert corr_n >= 1, "Batch requires >=1 case with mid-conversation user correction honoured"
+        assert not (bn_ex_n >= 2 and bn_gr_n / bn_ex_n < 0.65), f"Bangla cases must stay grounded in Bangla exhibits ({bn_gr_n}/{bn_ex_n})"
         assert noise_n / len(cases) >= 0.60 and ex2_n / len(cases) >= 0.60, f"Require >=60% noise ({noise_n}/{len(cases)}) & >=2 exhibits ({ex2_n}/{len(cases)})"
         assert pres_n >= 1 and expl_n >= 1, "Batch requires >=1 presentation and >=1 explanation skill case"
         if tot_a_ch + tot_t_ch > 0: assert tot_a_ch / (tot_a_ch + tot_t_ch) >= 0.28, "Assistant turn ratio too thin (<28%)"
@@ -1143,6 +1173,9 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
 
 ```bash
 python3 static-suite/r12_validator.py path/to/corpus.zip
+# Held-out evaluation panel slots (`split: "evaluation"`, 300/skill x 20 per lang x difficulty) or legacy backfill:
+python3 static-suite/r12_eval_panel.py --plan-skill research --train-dir path/to/train_zips --batch-size 25
+python3 static-suite/r12_legacy_backfill.py --input-dir path/to/old_zips --output-dir path/to/upgraded_zips
 ```
 
 Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.

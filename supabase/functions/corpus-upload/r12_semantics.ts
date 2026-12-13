@@ -1,0 +1,281 @@
+import type { CaseMetaSummary } from './r12_grounding.ts';
+
+const TRIVIAL_CALC_RE = /^\s*[\d০-৯]{1,3}\s*[+\-*/]\s*[\d০-৯]{1,3}\s*$/;
+const CORRECTION_CUE_RE =
+  /\b(?:actually|wait|correction|instead|not\s+that|wrong\s+one|ignore\s+my\s+earlier|change\s+(?:it|that|this)\s+to|switch\s+to)\b|আসলে|সংশোধন|ভুল\s*বলেছি|ভুল\s*হয়েছে|বদলে|পরিবর্তে|না[,\s]+(?:ওটা|এটা)\s*(?:নয়|না)/i;
+const ASK_SLIDES_RE =
+  /\b(?:presentation|slide\s*deck|slides)\b|প্রেজেন্টেশন|স্লাইড\s*আকারে|স্লাইড\s*বান/i;
+const ASK_TABLE_RE =
+  /\b(?:markdown\s+table|comparison\s+table|as\s+a\s+table|in\s+a\s+table)\b|টেবিল\s*আকারে|সারণি\s*আকারে/i;
+const ASK_ONE_SENTENCE_RE =
+  /\b(?:in\s+one\s+sentence|single\s+sentence|one-sentence)\b|এক\s*বাক্যে/i;
+const ASK_BULLETS_RE =
+  /\b(?:bullet\s*points|bulleted\s+list)\b|বুলেট\s*পয়েন্টে|বুলেট\s*তালিকা/i;
+const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+/gi;
+const LIST_ITEM_RE = /(?:^|\n)\s*(?:[-*•]|[\d০-৯]+[.)])\s+\S/g;
+
+function extractLinkTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>()]+|[A-Za-z0-9_.-]{3,}|\d{2,}/g)) {
+    tokens.add(m[0].toLowerCase());
+  }
+  return tokens;
+}
+
+/** Validates deep dependent chains (>=3 calls, causal link or error recovery, no trivial calc-only). */
+export function validateDependentToolChain(
+  cid: string,
+  task: string,
+  messages: Record<string, unknown>[]
+): string | null {
+  if (task !== 'tools.chain') return null;
+
+  const calls: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
+  const resultsById = new Map<string, string>();
+  const orderedEvents: Array<{ id: string; name: string; argsText: string; result: string }> = [];
+
+  for (const m of messages) {
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls as Record<string, unknown>[]) {
+        calls.push({
+          id: String(tc.id || ''),
+          name: String(tc.name || ''),
+          args: (tc.arguments && typeof tc.arguments === 'object' ? tc.arguments : {}) as Record<string, unknown>,
+        });
+      }
+    } else if (m.role === 'tool') {
+      const id = String(m.tool_call_id || '').trim();
+      const out = typeof m.content === 'string' ? m.content : '';
+      resultsById.set(id, out);
+    }
+  }
+
+  if (calls.length < 3) {
+    return `Case ${cid}: tools.chain requires >=3 meaningful dependent tool calls (got ${calls.length})`;
+  }
+  const uniqueSignatures = new Set(calls.map((c) => `${c.name}:${JSON.stringify(c.args)}`));
+  if (uniqueSignatures.size < 2) {
+    return `Case ${cid}: tools.chain cannot repeat identical tool+args to pad call count`;
+  }
+
+  for (const c of calls) {
+    orderedEvents.push({
+      id: c.id,
+      name: c.name,
+      argsText: JSON.stringify(c.args),
+      result: resultsById.get(c.id) || '',
+    });
+  }
+
+  const priorTokens = new Set<string>();
+  let hasErrorRetry = false;
+  let hasCausalLink = false;
+  let seenPriorError = false;
+
+  for (let i = 0; i < orderedEvents.length; i++) {
+    const ev = orderedEvents[i];
+    if (ev.name === 'calc') {
+      const expr = String(calls[i].args.expression || '');
+      if (TRIVIAL_CALC_RE.test(expr)) {
+        const nums = Array.from(expr.matchAll(/[\d০-৯]+/g)).map((m) => m[0]);
+        if (!nums.some((n) => priorTokens.has(n))) {
+          return `Case ${cid}: tools.chain trivial standalone calc("${expr}") is not allowed`;
+        }
+      }
+    }
+    if (i > 0) {
+      if (seenPriorError) hasErrorRetry = true;
+      for (const t of extractLinkTokens(ev.argsText)) {
+        if (priorTokens.has(t)) {
+          hasCausalLink = true;
+          break;
+        }
+      }
+    }
+    if (/(?:error|timeout|failed|exception|not found|unavailable)/i.test(ev.result)) {
+      seenPriorError = true;
+    }
+    for (const t of extractLinkTokens(ev.result)) {
+      priorTokens.add(t);
+    }
+  }
+
+  if (!hasCausalLink && !hasErrorRetry && uniqueSignatures.size < 3) {
+    return `Case ${cid}: tools.chain steps lack observable dependency on prior tool outputs or failure recovery`;
+  }
+  return null;
+}
+
+/** Enforces approach <-> behavior alignment and explicit user presentation format requests. */
+export function validateApproachAndPresentation(
+  cid: string,
+  c: Record<string, unknown>,
+  lastAssistantText: string
+): string | null {
+  const approach = String(c.approach || '').trim();
+  const skill = String(c.skill || '').trim();
+  const task = String(c.task || '').trim();
+  const messages = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+
+  const usedTools = new Set<string>();
+  let userTurnCount = 0;
+  let lastUserPrompt = '';
+  for (const m of messages) {
+    if (m.role === 'user') {
+      userTurnCount += 1;
+      if (typeof m.content === 'string' && m.content.trim()) lastUserPrompt = m.content;
+    }
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls as Record<string, unknown>[]) {
+        if (typeof tc.name === 'string') usedTools.add(tc.name);
+      }
+    }
+  }
+
+  if (approach === 'python.compute' && !usedTools.has('python.run') && !usedTools.has('calc')) {
+    return `Case ${cid}: approach "python.compute" requires python.run or calc tool call`;
+  }
+  if (
+    approach === 'fetch_and_cite' &&
+    !usedTools.has('web.search') &&
+    !usedTools.has('web.fetch') &&
+    !usedTools.has('doc.read') &&
+    !usedTools.has('repo.search') &&
+    !usedTools.has('file.read') &&
+    (!Array.isArray(c.citations) || c.citations.length === 0)
+  ) {
+    return `Case ${cid}: approach "fetch_and_cite" requires retrieval tool or grounded citations`;
+  }
+  if (approach === 'create_presentation' && skill !== 'presentation') {
+    return `Case ${cid}: approach "create_presentation" must pair with skill "presentation"`;
+  }
+  if (approach === 'create_report' && task !== 'documents.create') {
+    return `Case ${cid}: approach "create_report" must pair with task "documents.create"`;
+  }
+  if (approach === 'explain_stepwise' && skill !== 'explanation') {
+    return `Case ${cid}: approach "explain_stepwise" must pair with skill "explanation"`;
+  }
+  if (approach === 'abstain' && task !== 'abstain') {
+    return `Case ${cid}: approach "abstain" must pair with task "abstain"`;
+  }
+  if (approach === 'clarify_first' && userTurnCount < 2) {
+    return `Case ${cid}: approach "clarify_first" requires >=2 user turns`;
+  }
+
+  if (ASK_SLIDES_RE.test(lastUserPrompt)) {
+    const slides = Array.isArray(c.slides) ? c.slides : null;
+    const count = slides ? slides.length : Array.from(lastAssistantText.matchAll(SLIDE_HEADING_RE)).length;
+    if (count < 3) {
+      return `Case ${cid}: user explicitly asked for slides/presentation but output lacks >=3 slides`;
+    }
+  }
+  if (ASK_TABLE_RE.test(lastUserPrompt) && skill !== 'presentation' && !lastAssistantText.includes('|')) {
+    return `Case ${cid}: user explicitly requested a table format but assistant output has no table`;
+  }
+  if (ASK_BULLETS_RE.test(lastUserPrompt) && Array.from(lastAssistantText.matchAll(LIST_ITEM_RE)).length < 2) {
+    return `Case ${cid}: user explicitly requested bullet points but output has <2 list items`;
+  }
+  if (ASK_ONE_SENTENCE_RE.test(lastUserPrompt) && lastAssistantText.trim().length > 450) {
+    return `Case ${cid}: user requested a single sentence response but output exceeds 450 chars`;
+  }
+
+  return null;
+}
+
+export interface CaseSemanticSignals {
+  approach: string;
+  hasHonouredCorrection: boolean;
+  hasTextExhibits: boolean;
+  isBanglaGrounded: boolean;
+}
+
+/** Collects per-case user-correction follow-through and Bangla exhibit grounding signals. */
+export function inspectCaseSemanticSignals(
+  c: Record<string, unknown>,
+  exhibitTexts: Map<string, string>,
+  lastAssistantText: string
+): CaseSemanticSignals {
+  const approach = String(c.approach || '').trim();
+  const messages = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
+
+  let seenAssistant = false;
+  let preCorrectionAssistant = '';
+  let sawCorrectionUser = false;
+  let postCorrectionReply = '';
+
+  for (const m of messages) {
+    const content = typeof m.content === 'string' ? m.content.trim() : '';
+    if (m.role === 'assistant' && content) {
+      seenAssistant = true;
+      if (!sawCorrectionUser) {
+        preCorrectionAssistant = content;
+      } else {
+        postCorrectionReply = content;
+      }
+    } else if (m.role === 'user' && seenAssistant && CORRECTION_CUE_RE.test(content)) {
+      sawCorrectionUser = true;
+      postCorrectionReply = '';
+    }
+  }
+
+  const finalAsst = postCorrectionReply || lastAssistantText.trim();
+  const hasHonouredCorrection =
+    sawCorrectionUser && finalAsst.length >= 25 && finalAsst !== preCorrectionAssistant;
+
+  let bnChars = 0;
+  let latinChars = 0;
+  for (const txt of exhibitTexts.values()) {
+    bnChars += (txt.match(/[\u0980-\u09FF]/g) || []).length;
+    latinChars += (txt.match(/[A-Za-z]/g) || []).length;
+  }
+  const hasTextExhibits = exhibitTexts.size > 0 && bnChars + latinChars > 0;
+  const isBanglaGrounded =
+    !hasTextExhibits || bnChars >= 25 || (bnChars + latinChars > 0 && bnChars / (bnChars + latinChars) >= 0.4);
+
+  return { approach, hasHonouredCorrection, hasTextExhibits, isBanglaGrounded };
+}
+
+/** Validates batch-level approach diversity, correction honouring, bn exhibit grounding, and eval diversity. */
+export function validateBatchSemanticQuality(
+  cases: Record<string, unknown>[],
+  metas: CaseMetaSummary[],
+  signals: CaseSemanticSignals[]
+): string | null {
+  const n = cases.length;
+  const splits = new Set(metas.map((m) => m.split));
+  if (splits.size === 1 && splits.has('evaluation')) {
+    if (n >= 10) {
+      const langs = new Set(cases.map((c) => String(c.language || '')));
+      const diffs = new Set(cases.map((c) => Number(c.difficulty || 0)));
+      if (langs.size < 2 && diffs.size < 2) {
+        return 'Evaluation panel zip (>=10 cases) must span >=2 languages or >=2 difficulty levels';
+      }
+    }
+    return null;
+  }
+  if (n < 10) return null;
+
+  const distinctApproaches = new Set(signals.map((s) => s.approach).filter(Boolean));
+  if (distinctApproaches.size < 4) {
+    return `Adaptive approach diversity too low (${distinctApproaches.size}); require >=4 distinct approaches per batch`;
+  }
+
+  const correctionCount = signals.filter((s) => s.hasHonouredCorrection).length;
+  if (correctionCount < 1) {
+    return 'Batch must include >=1 multi-turn case where user corrects/refines assistant mid-conversation and final reply honours it';
+  }
+
+  let bnWithEx = 0;
+  let bnGrounded = 0;
+  for (let i = 0; i < cases.length; i++) {
+    if (cases[i].language === 'bn' && signals[i]?.hasTextExhibits) {
+      bnWithEx += 1;
+      if (signals[i].isBanglaGrounded) bnGrounded += 1;
+    }
+  }
+  if (bnWithEx >= 2 && bnGrounded / bnWithEx < 0.65) {
+    return `Bangla grounding regression: only ${bnGrounded}/${bnWithEx} bn cases have Bangla exhibits (require >=65%)`;
+  }
+
+  return null;
+}

@@ -21,6 +21,7 @@ try:
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
+    import r12_semantics
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_anti_repetition
@@ -28,6 +29,7 @@ except ModuleNotFoundError:  # pragma: no cover
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
+    import r12_semantics
 
 R12_FORMAT_VERSION = "r12.1-zip/1"
 MAX_R12_ZIP_BYTES = 200 * 1024 * 1024
@@ -768,6 +770,7 @@ def validate_r12_zip_bytes(
         tool_chars = 0
         unique_families: set[str] = set()
         case_meta_list: list[dict] = []
+        semantic_signals: list[dict] = []
         unique_system_prompts: set[str] = set()
         total_tool_turns = 0
         reasoned_tool_turns = 0
@@ -1203,6 +1206,11 @@ def validate_r12_zip_bytes(
                         last_assistant_text,
                         execute_python=run_programs,
                     )
+                    r12_semantics.validate_dependent_tool_chain(cid, task, messages)
+                    r12_semantics.validate_approach_and_presentation(cid, c, last_assistant_text)
+                    semantic_signals.append(
+                        r12_semantics.inspect_case_semantic_signals(c, exhibit_texts, last_assistant_text)
+                    )
                 except ValueError as g_exc:
                     raise R12ValidationError(str(g_exc)) from g_exc
                 if g_res["has_grounding"]:
@@ -1245,6 +1253,7 @@ def validate_r12_zip_bytes(
                         "tool_chars": tool_chars,
                     },
                 )
+                r12_semantics.validate_batch_semantic_quality(parsed_cases, case_meta_list, semantic_signals)
             except ValueError as bm_exc:
                 raise R12ValidationError(str(bm_exc)) from bm_exc
 
