@@ -34,6 +34,19 @@ import {
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
 
+function readUploadsModuleBundle() {
+  const files = [path.resolve(process.cwd(), 'src/components/UploadsTable.tsx')];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(path.resolve(process.cwd(), 'src/features/uploads'));
+  return files.map((filePath) => fs.readFileSync(filePath, 'utf8')).join('\n');
+}
+
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -1511,10 +1524,7 @@ async function runTests() {
     // ------------------------------------------------------------------
     // Scenario 16: Quality & Augmentation Audit + UploadsTable UI checks
     // ------------------------------------------------------------------
-    const uiTableSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
-      'utf8'
-    );
+    const uiTableSrc = readUploadsModuleBundle();
     assert.equal(uiTableSrc.includes('60-second cryptographic signed URLs'), false);
     assert.equal(uiTableSrc.includes('Realtime Sync Active'), false);
     assert.equal(uiTableSrc.includes('Dataset / Model'), true);
@@ -2164,10 +2174,7 @@ async function runTests() {
     assert.equal(corpusUploadSrc.includes('SAFE_BATCH_ID_REGEX'), true);
     assert.equal(corpusUploadSrc.includes('Only .zip corpus archives are accepted.'), true);
 
-    const uploadsTableSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
-      'utf8'
-    );
+    const uploadsTableSrc = readUploadsModuleBundle();
     assert.equal(
       uploadsTableSrc.includes('status, error_message, created_at, updated_at'),
       false
@@ -2852,7 +2859,10 @@ async function runTests() {
     assert.equal(schemaSrc.includes('REVOKE ALL ON FUNCTION public.set_corpus_training_status_batch'), true);
     assert.equal(uploadsTableSrc.includes('const canManageTraining = Boolean(isAdmin && !adminFilterMineOnly)'), true);
     assert.equal(uploadsTableSrc.includes('{canManageTraining && ('), true);
-    assert.equal(uploadsTableSrc.includes('{isAdmin && (uploads.length > 0 || filteredUploads.length > 0 || selectedIds.size > 0) && ('), true);
+    assert.equal(
+      uploadsTableSrc.includes('{isAdmin && (uploadsLength > 0 || selectedIds.size > 0) && ('),
+      true
+    );
     assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
     assert.equal(uploadsTableSrc.includes('Send to Training'), true);
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
@@ -3359,7 +3369,7 @@ async function runTests() {
     assert.equal(uploadsTableSrc.includes('Send to Quality Check'), true);
     assert.equal(uploadsTableSrc.includes('Mark Quality Passed'), true);
     assert.equal(uploadsTableSrc.includes('Move to Active'), true);
-    assert.equal(uploadsTableSrc.includes('in_quality_queue:\n                            trainingStatus === \'in_training\' ? false'), true);
+    assert.equal(uploadsTableSrc.includes("in_quality_queue: trainingStatus === 'in_training' ? false"), true);
 
     // ------------------------------------------------------------------
     // Scenario 28: Isolated Audit Reference ZIP, Agent Key Prompt & Training Notebook Guide
@@ -3621,10 +3631,7 @@ async function runTests() {
     assert.equal(mockStorage.length, 0);
 
     // Verify fast non-blocking cached auth hydration, parallel SWR fetch & DB RPC/indexes
-    const uploadsTableLatestSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
-      'utf8'
-    );
+    const uploadsTableLatestSrc = readUploadsModuleBundle();
     const authContextLatestSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
       'utf8'
@@ -3655,8 +3662,8 @@ async function runTests() {
     assert.equal(authContextLatestSrc.includes('if (hasCachedProfile)'), true);
     assert.equal(uploadsTableLatestSrc.includes('readUploadsSnapshot'), true);
     assert.equal(uploadsTableLatestSrc.includes('writeUploadsSnapshot'), true);
-    assert.equal(uploadsTableLatestSrc.includes('fetchCurrentUploadPage()'), true);
-    assert.equal(uploadsTableLatestSrc.includes('fetchContributorDirectory()'), true);
+    assert.equal(uploadsTableLatestSrc.includes('fetchCorpusUploadsPageRpc('), true);
+    assert.equal(uploadsTableLatestSrc.includes('fetchEdgeContributorsDirectory('), true);
     assert.equal(schemaLatestSrc.includes('get_corpus_contributor_stats'), true);
     assert.equal(schemaLatestSrc.includes('idx_corpus_uploads_active_uploader_bytes'), true);
     assert.equal(fastMigrationSrc.includes('get_corpus_contributor_stats'), true);
@@ -3918,10 +3925,7 @@ async function runTests() {
       false
     );
 
-    const uploadsTableTimeoutSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/UploadsTable.tsx'),
-      'utf8'
-    );
+    const uploadsTableTimeoutSrc = readUploadsModuleBundle();
     assert.equal(uploadsTableTimeoutSrc.includes('runQueryWithRetry'), true);
     assert.equal(uploadsTableTimeoutSrc.includes('handleManualRefresh'), true);
 
@@ -5726,10 +5730,7 @@ async function runTests() {
       assert.equal(leaderboardCardSrc.includes(bannedToken), false);
     }
 
-    const uploadsTableSyncSrc = fs.readFileSync(
-      path.resolve('src/components/UploadsTable.tsx'),
-      'utf8'
-    );
+    const uploadsTableSyncSrc = readUploadsModuleBundle();
     assert.equal(uploadsTableSyncSrc.includes('emitContributorsLeaderboardSync'), true);
 
     const appTrainingSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
@@ -6640,6 +6641,115 @@ async function runTests() {
     const rubBadZip = buildRubricZip(rubricCases);
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(rubBadZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(rubBadZip, 5_242_880));
+
+    // Verify AI Attribution Sanitizer across client, snapshot auto-repair, and server Edge Function
+    const buildAttrZip = () => {
+      const casesAttr = rubricCases.map((c, idx) =>
+        idx === 0
+          ? {
+              ...c,
+              messages: [
+                { role: 'user', content: 'Which circular is newer?' },
+                {
+                  role: 'assistant',
+                  content:
+                    'The 2026 official circular sets the fee at 500 (generated by the origin server); summary Written by Gemini 2.5 Pro and Astra [w1].',
+                },
+              ],
+              citations: [
+                {
+                  claim: 'Official 2026 circular fee is 500',
+                  exhibit_id: 'w1',
+                  quote: 'Official 2026 circular fee is 500. Authored by Claude Opus.',
+                },
+              ],
+              check: { type: 'citations', required: ['w1'], contains: ['500'] },
+            }
+          : c
+      );
+      const files = new Map([
+        ['cases.jsonl', casesAttr.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500. Authored by Claude Opus.\n# Generated by Gemini Neon\n'],
+        ['programs/rub-2/helper.py', '# Developed by Astra\nVAL = 1\n'],
+      ]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-attr-sanitize-test',
+        created: '2026-12-13',
+        authors: ['Gemini 2.5 Pro'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    };
+    const rawAttrZip = buildAttrZip();
+    const clientSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(rawAttrZip);
+    assert.ok(clientSanitized, 'Expected sanitizeR12AttributionArchiveBytes to rewrite AI attributions');
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(clientSanitized)).valid, true);
+    const serverAttrScreened = await r12WorkerMod.screenR12Archive(rawAttrZip, 5_242_880);
+    assert.ok(serverAttrScreened.repaired_bytes, 'Expected server screenR12Archive to emit sanitized repaired_bytes');
+    const serverReserialized = await r12ClientMod.validateR12ArchiveBytes(serverAttrScreened.repaired_bytes);
+    assert.equal(serverReserialized.valid, true);
+    const serverSanitizedAgain = await r12ClientMod.sanitizeR12AttributionArchiveBytes(serverAttrScreened.repaired_bytes);
+    assert.equal(serverSanitizedAgain, null, 'Server-sanitized archive should need zero further attribution sanitization');
+
+    // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
+    const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
+      const casesBlk = rubricCases.map((c, idx) =>
+        idx === 0
+          ? {
+              ...c,
+              messages: [
+                { role: 'user', content: 'Which circular is newer?' },
+                { role: 'assistant', content: 'The 2026 official circular sets the fee at 500 [w1].' },
+              ],
+              citations: [{ claim: 'circular ref', exhibit_id: 'w1', quote: customQuote }],
+              check: { type: 'citations', required: ['w1'], contains: ['500'] },
+            }
+          : c
+      );
+      const files = new Map([
+        ['cases.jsonl', casesBlk.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500.\n'],
+        ...extraFiles,
+      ]);
+      const sha256 = {};
+      for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
+      const manifestObj = {
+        format_version: 'r12.1-zip/1',
+        batch_id: 'r12-antirep-test',
+        created: '2026-12-13',
+        authors: ['author-alpha'],
+        tools_used: [{ name: 'gemini', purpose: 'editing' }],
+        licence: 'craftly-team',
+        case_count: 10,
+        sha256,
+      };
+      return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
+    };
+    const oldRepoZip = buildBlockedZip(
+      ['edi_parser', 'fx_close', 'assay_qc'].map((m) => [
+        `programs/rub-2/${m}.py`,
+        `DEFAULT_LIMIT = 100\ndef clamp_${m}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n`,
+      ])
+    );
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(oldRepoZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(oldRepoZip, 5_242_880));
+
+    const linearRows = Array.from({ length: 8 }, (_, i) => `| R-${i} | Z | ${(26.9 + i * 1.1).toFixed(1)} | PASS |`).join('\n');
+    const linearDoc = 'Official 2026 circular fee is 500.\n'.repeat(800) + linearRows + '\n';
+    const linearZip = buildBlockedZip([['exhibits/rub-1/w1.txt', linearDoc]]);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(linearZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(linearZip, 5_242_880));
+
+    const pipeDoc = 'AD-LOG-001 | Corridor-A | 42.5 | kPa | NOMINAL | Official 2026 circular fee is 500.\n'.repeat(700);
+    const pipeZip = buildBlockedZip([['exhibits/rub-1/w1.txt', pipeDoc]]);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(pipeZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(pipeZip, 5_242_880));
 
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 

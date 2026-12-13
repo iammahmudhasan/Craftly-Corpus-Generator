@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -121,6 +122,32 @@ export function inspectLocalR12Archive(zipPath, skipValidator = false) {
   return JSON.parse(out);
 }
 
+export function sanitizeLocalR12ArchiveToTemp(zipPath) {
+  const staticSuiteDir = path.resolve(process.cwd(), 'static-suite');
+  const sanitizerPy = path.join(staticSuiteDir, 'r12_attribution.py');
+  if (!fs.existsSync(sanitizerPy)) return { uploadPath: zipPath, tempPath: null };
+  const tmpOut = path.join(os.tmpdir(), `craftly_sanitized_${process.pid}_${Date.now()}.zip`);
+  const script = `
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from r12_attribution import sanitize_r12_attribution_bytes
+raw = Path(sys.argv[2]).read_bytes()
+cleaned = sanitize_r12_attribution_bytes(raw)
+if cleaned is not None:
+    Path(sys.argv[3]).write_bytes(cleaned)
+    print("SANITIZED")
+`;
+  const res = execFileSync('python3', ['-c', script, staticSuiteDir, zipPath, tmpOut], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  }).trim();
+  if (res === 'SANITIZED' && fs.existsSync(tmpOut)) {
+    return { uploadPath: tmpOut, tempPath: tmpOut };
+  }
+  return { uploadPath: zipPath, tempPath: null };
+}
+
 export async function uploadCorpusArchiveViaCli({
   apiUrl,
   apiKey,
@@ -135,94 +162,101 @@ export async function uploadCorpusArchiveViaCli({
   if (!fs.existsSync(resolvedPath)) {
     throw new Error(`File not found: ${resolvedPath}`);
   }
-  const stat = fs.statSync(resolvedPath);
-  if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_CLI_SIGNED_UPLOAD_BYTES) {
-    throw new Error(`Archive size (${stat.size} bytes) must be between 1 and ${MAX_CLI_SIGNED_UPLOAD_BYTES} bytes (200 MB).`);
-  }
-
-  const uploadUrl = deriveUploadEndpointUrl(apiUrl);
-  const originalFilename = path.basename(resolvedPath);
-
-  if (stat.size <= DIRECT_HTTP_MAX_BYTES && !forceSigned) {
-    if (!skipValidator) {
-      inspectLocalR12Archive(resolvedPath, false);
+  const { uploadPath, tempPath } = sanitizeLocalR12ArchiveToTemp(resolvedPath);
+  try {
+    const stat = fs.statSync(uploadPath);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_CLI_SIGNED_UPLOAD_BYTES) {
+      throw new Error(`Archive size (${stat.size} bytes) must be between 1 and ${MAX_CLI_SIGNED_UPLOAD_BYTES} bytes (200 MB).`);
     }
-    const rawBuf = fs.readFileSync(resolvedPath);
-    const res = await fetchImpl(uploadUrl, {
+
+    const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+    const originalFilename = path.basename(resolvedPath);
+
+    if (stat.size <= DIRECT_HTTP_MAX_BYTES && !forceSigned) {
+      if (!skipValidator) {
+        inspectLocalR12Archive(uploadPath, false);
+      }
+      const rawBuf = fs.readFileSync(uploadPath);
+      const res = await fetchImpl(uploadUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/zip',
+          'X-Original-Filename': originalFilename,
+          'X-Dataset-Name': datasetName,
+          'X-Model-Version': modelVersion,
+        },
+        body: rawBuf,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`);
+      }
+      return body;
+    }
+
+    // Signed Storage Upload pipeline (> 5 MB up to 200 MB)
+    const [sourceSha, meta] = await Promise.all([
+      sha256FileStream(uploadPath),
+      Promise.resolve(inspectLocalR12Archive(uploadPath, skipValidator)),
+    ]);
+    meta.source_sha256 = sourceSha;
+
+    const prepRes = await fetchImpl(`${uploadUrl}?action=cli_prepare_signed_upload`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/zip',
-        'X-Original-Filename': originalFilename,
-        'X-Dataset-Name': datasetName,
-        'X-Model-Version': modelVersion,
-      },
-      body: rawBuf,
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        original_filename: originalFilename,
+        file_size_bytes: stat.size,
+        batch_id: meta.batch_id,
+        source_sha256: sourceSha,
+        content_sha256: meta.content_sha256,
+        case_raw_hashes: meta.case_raw_hashes,
+      }),
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`);
+    const prepBody = await prepRes.json().catch(() => ({}));
+    if (prepRes.status === 200 && prepBody.idempotent) {
+      return prepBody;
     }
-    return body;
-  }
+    if (!prepRes.ok || !prepBody.signed_url || !prepBody.pending_path) {
+      throw new Error(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`);
+    }
 
-  // Signed Storage Upload pipeline (> 5 MB up to 200 MB)
-  const [sourceSha, meta] = await Promise.all([
-    sha256FileStream(resolvedPath),
-    Promise.resolve(inspectLocalR12Archive(resolvedPath, skipValidator)),
-  ]);
-  meta.source_sha256 = sourceSha;
+    const stream = Readable.toWeb(fs.createReadStream(uploadPath));
+    const putRes = await fetchImpl(prepBody.signed_url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Length': String(stat.size),
+      },
+      body: stream,
+      duplex: 'half',
+    });
+    if (!putRes.ok) {
+      const errTxt = await putRes.text().catch(() => '');
+      throw new Error(`Signed storage PUT failed (${putRes.status}): ${errTxt}`);
+    }
 
-  const prepRes = await fetchImpl(`${uploadUrl}?action=cli_prepare_signed_upload`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      original_filename: originalFilename,
-      file_size_bytes: stat.size,
-      batch_id: meta.batch_id,
-      source_sha256: sourceSha,
-      content_sha256: meta.content_sha256,
-      case_raw_hashes: meta.case_raw_hashes,
-    }),
-  });
-  const prepBody = await prepRes.json().catch(() => ({}));
-  if (prepRes.status === 200 && prepBody.idempotent) {
-    return prepBody;
+    const commitRes = await fetchImpl(`${uploadUrl}?action=cli_commit_signed_upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pending_path: prepBody.pending_path,
+        original_filename: originalFilename,
+        dataset_name: datasetName,
+        model_version: modelVersion,
+        source_sha256: sourceSha,
+        screened_metadata: meta,
+      }),
+    });
+    const commitBody = await commitRes.json().catch(() => ({}));
+    if (!commitRes.ok) {
+      throw new Error(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`);
+    }
+    return commitBody;
+  } finally {
+    if (tempPath && fs.existsSync(tempPath)) {
+      fs.rmSync(tempPath, { force: true });
+    }
   }
-  if (!prepRes.ok || !prepBody.signed_url || !prepBody.pending_path) {
-    throw new Error(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`);
-  }
-
-  const stream = Readable.toWeb(fs.createReadStream(resolvedPath));
-  const putRes = await fetchImpl(prepBody.signed_url, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/zip',
-      'Content-Length': String(stat.size),
-    },
-    body: stream,
-    duplex: 'half',
-  });
-  if (!putRes.ok) {
-    const errTxt = await putRes.text().catch(() => '');
-    throw new Error(`Signed storage PUT failed (${putRes.status}): ${errTxt}`);
-  }
-
-  const commitRes = await fetchImpl(`${uploadUrl}?action=cli_commit_signed_upload`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      pending_path: prepBody.pending_path,
-      original_filename: originalFilename,
-      dataset_name: datasetName,
-      model_version: modelVersion,
-      source_sha256: sourceSha,
-      screened_metadata: meta,
-    }),
-  });
-  const commitBody = await commitRes.json().catch(() => ({}));
-  if (!commitRes.ok) {
-    throw new Error(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`);
-  }
-  return commitBody;
 }

@@ -112,37 +112,13 @@ git rebase origin/main
 
 ---
 
-## 1. Known debt that MUST be cleared (not grandfathered forever)
+## 1. Oversized file debt (file-size gate = PASS)
 
-The gate is currently **FAILING** on oversized files. These are not acceptable steady states:
+The gate command is authoritative. Currently **0 files** exceed 400 lines.
 
-### 1.1 Oversized files (file-size gate = FAIL)
-
-The gate command is authoritative. Current failures (**11 files**):
-
-| File | Lines |
-| --- | ---: |
-| `src/components/UploadsTable.tsx` | 4,994 |
-| `src/components/WorkspaceSections.tsx` | 3,544 |
-| `src/lib/workspaceDepartments.ts` | 917 |
-| `src/lib/bulkDelete.ts` | 840 |
-| `src/lib/uploadDedupe.ts` | 495 |
-| `src/lib/workspaceWork.ts` | 472 |
-| `src/App.tsx` | 435 |
-| `src/components/ProfileModal.tsx` | 433 |
-| `src/lib/profileHelpers.ts` | 406 |
-
-"Don't make it bigger" is **not** compliance. As long as any file above is over
-400 lines, the gate is FAIL and the next refactor PR must **reduce** at least
-one of them. Split incrementally; never attempt a full rewrite in a single PR.
-
-Order suggestion: smallest first for momentum (`profileHelpers` →
-`ProfileModal` → `AuthScreen` …), then the giants (`UploadZone` →
-`WorkspaceSections` → `UploadsTable`). The contributor may choose any order;
-doing nothing is not an option.
-
-Once a file is under 400 lines, remove it from this list and from the mirrors.
-Re-run the gate command after every split.
+Keep every new and existing file within the 400-line hard limit (`<= 300`
+lines target). Split before any file exceeds 400 lines, and re-run the gate
+command after structural changes.
 
 ---
 

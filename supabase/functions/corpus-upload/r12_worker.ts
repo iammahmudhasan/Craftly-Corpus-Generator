@@ -13,6 +13,12 @@ import {
   validateCaseToolReasoning,
 } from './r12_reasoning.ts';
 import { validateRepoExecutionGrounding, type OrderedToolCallPair } from './r12_repo_grounding.ts';
+import {
+  checkAntiRepetitionExhibit,
+  checkAntiRepetitionOpenSeedMonoculture,
+  checkAntiRepetitionPrograms,
+} from './r12_anti_repetition.ts';
+import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
@@ -648,7 +654,13 @@ export async function screenR12Archive(
       repairedAnyCrlf = true;
     }
   }
-  if (repairedAnyCrlf) {
+  const sanitizedAttribution = await sanitizeR12AttributionMembers(
+    manifest,
+    rawHashMap,
+    members,
+    isLikelyTextPath
+  );
+  if (repairedAnyCrlf || sanitizedAttribution) {
     const cleanManifestBytes = crlfEncoder.encode(JSON.stringify(manifest, null, 2) + '\n');
     members.set('manifest.json', cleanManifestBytes);
     repairedRawBytes = await buildCanonicalZip(members);
@@ -726,6 +738,7 @@ export async function screenR12Archive(
   let reasonedToolTurns = 0;
   let toolReasoningCases = 0;
   const caseRawHashes: string[] = [];
+  const openWebUrls: string[] = [];
   const projections: ScreenedArchive['cases'] = [];
 
   for (const c of parsedCases) {
@@ -923,21 +936,27 @@ export async function screenR12Archive(
         }
         try {
           const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
+          const repErr = checkAntiRepetitionExhibit(cid, exId, decoded, '.txt');
+          if (repErr) throw new IntakeError(repErr);
           exhibitTexts.set(exId, decoded);
           if (decoded.length >= 15000 || (decoded.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
             hasLongDocExhibit = true;
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof IntakeError) throw err;
           throw new IntakeError(`Case ${cid}: companion file "${chosenTxt}" is not valid UTF-8`);
         }
       } else {
         try {
           const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
+          const repErr = checkAntiRepetitionExhibit(cid, exId, txt, ext);
+          if (repErr) throw new IntakeError(repErr);
           exhibitTexts.set(exId, txt);
           if (txt.length >= 15000 || (txt.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
             hasLongDocExhibit = true;
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof IntakeError) throw err;
           exhibitTexts.set(exId, '');
         }
       }
@@ -960,6 +979,13 @@ export async function screenR12Archive(
     }
     if (caseProgFiles > maxRepoFiles) maxRepoFiles = caseProgFiles;
     if (caseProgFiles >= 15) multiFileRepoCases += 1;
+    const progRepErr = checkAntiRepetitionPrograms(cid, members);
+    if (progRepErr) throw new IntakeError(progRepErr);
+    for (const ex of c.exhibits as Record<string, unknown>[]) {
+      if (ex && ex.invented === false && typeof ex.source_url === 'string' && ex.source_url.trim()) {
+        openWebUrls.push(ex.source_url.trim());
+      }
+    }
     if (
       (c.exhibits as Record<string, unknown>[]).some(
         (ex) =>
@@ -1249,6 +1275,8 @@ export async function screenR12Archive(
     const batchReasoningErr = validateBatchToolReasoning(totalToolTurns, reasonedToolTurns);
     if (batchReasoningErr) throw new IntakeError(batchReasoningErr);
   }
+  const openSeedErr = checkAntiRepetitionOpenSeedMonoculture(openWebUrls);
+  if (openSeedErr) throw new IntakeError(openSeedErr);
 
   const [sourceSha, contentSha] = await Promise.all([
     sha256Hex(repairedRawBytes),

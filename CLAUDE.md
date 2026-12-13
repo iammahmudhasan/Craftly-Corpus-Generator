@@ -25,16 +25,10 @@ PR (upgrade deps, correct docs, split files). Never ask the maintainer to do it.
 the failing check at the start of every subsequent task until it passes. A prior
 refusal is not permission to stop mentioning it.
 
-## 1. Current known debt — gate is FAILING today
+## 1. Oversized file debt — gate is PASS today
 
-- **11 files** currently exceed 400 lines (the gate command is authoritative).
-  Largest: `UploadsTable.tsx` (4,994), `WorkspaceSections.tsx` (3,544),
-  `workspaceDepartments.ts` (917), `bulkDelete.ts` (840), `AccountProfileSection.tsx` (631).
-  The next refactor PR must reduce at least one; "don't grow it" is not
-  compliance.
-
-As long as these exist, the file-size gate fails and the next refactor PR must
-split one of them. "Don't grow it" is not compliance.
+- **0 files** exceed 400 lines (the gate command is authoritative).
+  Keep every new and modified `src` file at or below 400 lines (`<= 300` target).
 
 ## 2. Architecture — vertical modules with internal MVC layers
 

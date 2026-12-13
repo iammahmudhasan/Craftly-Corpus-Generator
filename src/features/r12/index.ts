@@ -9,6 +9,12 @@ export {
   R12_VALID_ROLES,
   R12_VALID_TASKS,
 } from './r12.constants';
+export {
+  CRAFTLY_ATTRIBUTION_REPLACEMENT,
+  sanitizeAttributionJsonValue,
+  sanitizeAttributionText,
+  sanitizeR12AttributionArchiveBytes,
+} from './r12.attribution';
 export { repairR12CrlfArchiveBytes } from './r12.repair';
 export { validateR12ArchiveBytes } from './r12.service';
 export type { R12Summary, R12ValidationResult } from './r12.types';

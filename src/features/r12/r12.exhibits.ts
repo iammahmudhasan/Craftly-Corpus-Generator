@@ -1,4 +1,8 @@
 import {
+  checkAntiRepetitionExhibit,
+  checkAntiRepetitionPrograms,
+} from './r12.antiRepetition';
+import {
   BENCHMARK_MARKERS_REGEX,
   DOC_NEEDS_TXT_EXTS,
   R12_VALID_EXHIBIT_KINDS,
@@ -114,6 +118,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       }
       try {
         const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
+        const repErr = checkAntiRepetitionExhibit(cid, exId, decoded, '.txt');
+        if (repErr) return fail(repErr);
         exhibitTexts.set(exId, decoded);
         if (decoded.length >= 15000 || (decoded.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
           hasLongDocExhibit = true;
@@ -124,6 +130,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     } else {
       try {
         const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
+        const repErr = checkAntiRepetitionExhibit(cid, exId, txt, ext);
+        if (repErr) return fail(repErr);
         exhibitTexts.set(exId, txt);
         if (txt.length >= 15000 || (txt.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
           hasLongDocExhibit = true;
@@ -153,6 +161,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
   }
   if (caseProgFiles > counters.maxRepoFiles) counters.maxRepoFiles = caseProgFiles;
   if (caseProgFiles >= 15) counters.multiFileRepoCases += 1;
+  const progRepErr = checkAntiRepetitionPrograms(cid, members);
+  if (progRepErr) return fail(progRepErr);
   if (
     (c.exhibits as Record<string, unknown>[]).some(
       (ex) =>
