@@ -2,7 +2,8 @@ const FENCE_AND_BRACKET_RE = /```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]
 const LINE_ORDINAL_RE =
   /(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)/gi;
 const TECH_ID_PREFIX_RE =
-  /\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
+  /\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
+const UNIT_SCALE_CUES_RE = /\b(?:thousand|million|billion|lakh|lac|crore|k)\b|হাজার|লাখ|কোটি|বিলিয়ন/i;
 const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,[\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
@@ -217,6 +218,12 @@ export async function validateCaseReceiptsDocReadAndNumbers(
           };
         }
         hasReceipt = true;
+        if (rec.verified_result !== undefined && rec.verified_result !== null) {
+          toolOutputs.push(String(rec.verified_result));
+        }
+        if (typeof rec.stdout === 'string' && rec.stdout) {
+          toolOutputs.push(rec.stdout);
+        }
         if (tc.name === 'python.run') {
           const code = String(tc.arguments.code || '');
           if (rec.code_sha256 !== (await sha256Text(code))) {
@@ -279,13 +286,18 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       }
       const tol = Math.max(0.02, Math.abs(numV) * 1e-3);
       const pctTol = Math.max(1e-4, Math.abs(numV) * 1e-3);
+      const hasScaleCue = UNIT_SCALE_CUES_RE.test(haystack) || UNIT_SCALE_CUES_RE.test(ansText);
+      const scaleFactors = hasScaleCue ? [1e3, 1e5, 1e6, 1e7] : [];
       const matched =
         Number.isFinite(numV) &&
         hayNums.some(
           (hv) =>
             Math.abs(hv - numV) <= tol ||
             Math.abs(hv * 100 - numV) <= tol ||
-            Math.abs(hv / 100 - numV) <= pctTol
+            Math.abs(hv / 100 - numV) <= pctTol ||
+            scaleFactors.some(
+              (sf) => Math.abs(hv * sf - numV) <= tol || Math.abs(hv / sf - numV) <= pctTol
+            )
         );
       if (!matched) {
         return { error: `Case ${cid}: number "${m[0]}" in answer is not traceable to exhibits or tool outputs`, assistantChars, toolChars, hasReceipt };

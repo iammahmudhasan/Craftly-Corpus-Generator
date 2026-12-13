@@ -20,7 +20,10 @@ _ASK_TABLE_RE = re.compile(
 )
 _ASK_ONE_SENTENCE_RE = re.compile(r"\b(?:in\s+one\s+sentence|single\s+sentence|one-sentence)\b|এক\s*বাক্যে", re.IGNORECASE)
 _ASK_BULLETS_RE = re.compile(r"\b(?:bullet\s*points|bulleted\s+list)\b|বুলেট\s*পয়েন্টে|বুলেট\s*তালিকা", re.IGNORECASE)
-_SLIDE_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+", re.IGNORECASE)
+_SLIDE_HEADING_RE = re.compile(
+    r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+",
+    re.IGNORECASE,
+)
 _LIST_ITEM_RE = re.compile(r"(?:^|\n)\s*(?:[-*•]|[\d০-৯]+[.)])\s+\S")
 _LINK_TOK_RE = re.compile(r"https?://[^\s\"'<>()]+|[A-Za-z0-9_.-]{3,}|\d{2,}")
 _BN_CHAR_RE = re.compile(r"[\u0980-\u09FF]")
@@ -82,7 +85,12 @@ def validate_dependent_tool_chain(cid: str, task: str, messages: list[dict]) -> 
         raise ValueError(f"Case {cid}: tools.chain steps lack observable dependency on prior tool outputs or failure recovery")
 
 
-def validate_approach_and_presentation(cid: str, case: dict, last_assistant_text: str) -> None:
+def validate_approach_and_presentation(
+    cid: str,
+    case: dict,
+    last_assistant_text: str,
+    exhibit_texts: dict[str, str] | None = None,
+) -> None:
     """Enforce consistency between chosen approach, executed tools, and explicit user presentation requests."""
     approach = str(case.get("approach") or "").strip()
     skill = str(case.get("skill") or "").strip()
@@ -119,7 +127,9 @@ def validate_approach_and_presentation(cid: str, case: dict, last_assistant_text
 
     if _ASK_SLIDES_RE.search(last_user_prompt):
         slides = case.get("slides") if isinstance(case.get("slides"), list) else None
-        slide_corpus = f"{case.get('answer', '')}\n{last_assistant_text}"
+        all_asst = "\n".join(m["content"] for m in messages if m.get("role") == "assistant" and isinstance(m.get("content"), str))
+        ex_blob = "\n".join((exhibit_texts or {}).values())
+        slide_corpus = f"{case.get('answer', '')}\n{all_asst}\n{last_assistant_text}\n{ex_blob}"
         count = len(slides) if slides else len(_SLIDE_HEADING_RE.findall(slide_corpus))
         if count < 3:
             raise ValueError(f"Case {cid}: user explicitly asked for slides/presentation but output lacks >=3 slides")

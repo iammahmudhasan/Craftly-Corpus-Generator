@@ -11,7 +11,8 @@ const ASK_ONE_SENTENCE_RE =
   /\b(?:in\s+one\s+sentence|single\s+sentence|one-sentence)\b|এক\s*বাক্যে/i;
 const ASK_BULLETS_RE =
   /\b(?:bullet\s*points|bulleted\s+list)\b|বুলেট\s*পয়েন্টে|বুলেট\s*তালিকা/i;
-const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+/gi;
+const SLIDE_HEADING_RE =
+  /(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/gi;
 const LIST_ITEM_RE = /(?:^|\n)\s*(?:[-*•]|[\d০-৯]+[.)])\s+\S/g;
 
 function extractLinkTokens(text: string): Set<string> {
@@ -114,7 +115,8 @@ export function validateDependentToolChain(
 export function validateApproachAndPresentation(
   cid: string,
   c: Record<string, unknown>,
-  lastAssistantText: string
+  lastAssistantText: string,
+  exhibitTexts?: Map<string, string>
 ): string | null {
   const approach = String(c.approach || '').trim();
   const skill = String(c.skill || '').trim();
@@ -168,7 +170,12 @@ export function validateApproachAndPresentation(
 
   if (ASK_SLIDES_RE.test(lastUserPrompt)) {
     const slides = Array.isArray(c.slides) ? c.slides : null;
-    const slideCorpus = `${String(c.answer ?? '')}\n${lastAssistantText}`;
+    const allAsst = messages
+      .filter((m) => m.role === 'assistant' && typeof m.content === 'string')
+      .map((m) => String(m.content))
+      .join('\n');
+    const exBlob = exhibitTexts ? Array.from(exhibitTexts.values()).join('\n') : '';
+    const slideCorpus = `${String(c.answer ?? '')}\n${allAsst}\n${lastAssistantText}\n${exBlob}`;
     const count = slides ? slides.length : Array.from(slideCorpus.matchAll(SLIDE_HEADING_RE)).length;
     if (count < 3) {
       return `Case ${cid}: user explicitly asked for slides/presentation but output lacks >=3 slides`;

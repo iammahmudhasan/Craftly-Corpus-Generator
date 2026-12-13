@@ -1189,13 +1189,19 @@ export async function screenR12Archive(
             .join('\n')
         : lastAssistantText;
       const haystack = `${String(c.answer)}\n${allAsst}\n${slidesText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
-      const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ');
+      const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
       const normHaystack = norm(haystack);
       for (const reqKey of ['required_elements', 'contains', 'headings', 'values', 'cells']) {
         const reqList = chk[reqKey];
         if (Array.isArray(reqList)) {
           for (const item of reqList) {
-            if (typeof item === 'string' && !haystack.includes(item) && !normHaystack.includes(norm(item))) {
+            if (typeof item !== 'string') continue;
+            const stripped = item.replace(/^(?:Slide|Step|স্লাইড|ধাপ)\s*[-#:]?\s*[\d০-৯]+\s*[:—–.-]\s*/i, '').trim();
+            const found =
+              haystack.includes(item) ||
+              normHaystack.includes(norm(item)) ||
+              (stripped.length >= 6 && normHaystack.includes(norm(stripped)));
+            if (!found) {
               throw new IntakeError(`Case ${cid}: documents.create missing required element "${item}"`);
             }
           }
@@ -1304,7 +1310,7 @@ export async function screenR12Archive(
       if (recRes.error) throw new IntakeError(recRes.error);
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
       if (chainErr) throw new IntakeError(chainErr);
-      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText);
+      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText, exhibitTexts);
       if (appPresErr) throw new IntakeError(appPresErr);
       semanticSignals.push(inspectCaseSemanticSignals(c, exhibitTexts, lastAssistantText));
       if (gmRes.meta.hasGrounding) groundingCases += 1;

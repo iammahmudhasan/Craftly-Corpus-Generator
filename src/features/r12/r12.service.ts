@@ -268,7 +268,7 @@ export async function validateR12ArchiveBytes(
       if (recRes.error) return fail(recRes.error);
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
       if (chainErr) return fail(chainErr);
-      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText);
+      const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText, exRes.exhibitTexts);
       if (appPresErr) return fail(appPresErr);
       semanticSignals.push(inspectCaseSemanticSignals(c, exRes.exhibitTexts, lastAssistantText));
       if (gmRes.meta.hasGrounding) counters.groundingCases += 1;

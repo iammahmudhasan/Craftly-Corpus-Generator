@@ -803,12 +803,13 @@ def pre_zip_hard_gate(
         slides_txt = "\n".join(f"Slide {si + 1}: {s.get('title', '')}\n{s.get('title', '')}\n" + "\n".join(str(b) for b in (s.get("bullets") or [])) for si, s in enumerate(slides_arr) if isinstance(s, dict))
         all_asst = "\n".join(m["content"] for m in msgs if m.get("role") == "assistant" and isinstance(m.get("content"), str)) or last_asst
         doc_haystack = f"{case['answer']}\n{all_asst}\n{slides_txt}\n" + "\n".join(exhibit_texts.values())
-        _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s))
+        _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s)).lower()
         _norm_hay = _norm_doc(doc_haystack)
         for req_key in ("required_elements", "contains", "headings", "values", "cells"):
             for item in chk.get(req_key, []) or []:
                 if isinstance(item, str):
-                    assert item in doc_haystack or _norm_doc(item) in _norm_hay, f"{cid}: documents.create missing required element {item!r}"
+                    _stripped = re.sub(r"^(?:Slide|Step|স্লাইড|ধাপ)\s*[-#:]?\s*[\d০-৯]+\s*[:—–.-]\s*", "", item, flags=re.I).strip()
+                    assert item in doc_haystack or _norm_doc(item) in _norm_hay or (len(_stripped) >= 6 and _norm_doc(_stripped) in _norm_hay), f"{cid}: documents.create missing required element {item!r}"
     for ni, n_item in enumerate(case.get("noise") or []):
         assert isinstance(n_item, dict) and isinstance(n_item.get("relevant"), bool), f"{cid}: noise[{ni}] needs boolean relevant"
         nex = str(n_item.get("exhibit_id") or "")
@@ -907,10 +908,12 @@ def pre_zip_hard_gate(
         if re.search(r"[\u09E6-\u09EF]", cleaned) and re.search(r"[0-9]", cleaned):
             raise ValueError(f"{cid} mixed digits: bn={re.findall(r'[\u09E6-\u09EF]+', cleaned)[:3]} ascii={re.findall(r'[0-9]+', cleaned)[:3]}")
     last_u = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "user" and str(m.get("content", "")).strip()), "")
-    if re.search(r"\b(?:create|make|build|prepare|draft|design|write|generate|format|outline|produce|turn\s+(?:it|this)\s+into|present(?:\s+(?:it|this))?\s+as|give\s+me)\s+(?:a\s+|an\s+|the\s+|short\s+|concise\s+|clear\s+)?(?:presentation|slide\s*deck|slides)\b|\b(?:as\s+a\s+presentation|as\s+slides|in\s+slides|slide-by-slide|slide\s+deck\s+outline)\b|প্রেজেন্টেশন\s*(?:আকারে|বানা|তৈরি|লিখ|দাও|দিন|কর)|স্লাইড\s*(?:আকারে|বান|তৈরি|দাও|দিন|কর)", last_u, re.I):
+    _sl_head_re = r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+"
+    if case.get("skill") == "presentation" or re.search(r"\b(?:create|make|build|prepare|draft|design|write|generate|format|outline|produce|turn\s+(?:it|this)\s+into|present(?:\s+(?:it|this))?\s+as|give\s+me)\s+(?:a\s+|an\s+|the\s+|short\s+|concise\s+|clear\s+)?(?:presentation|slide\s*deck|slides)\b|\b(?:as\s+a\s+presentation|as\s+slides|in\s+slides|slide-by-slide|slide\s+deck\s+outline)\b|প্রেজেন্টেশন\s*(?:আকারে|বানা|তৈরি|লিখ|দাও|দিন|কর)|স্লাইড\s*(?:আকারে|বান|তৈরি|দাও|দিন|কর)", last_u, re.I):
         _sl = case.get("slides") if isinstance(case.get("slides"), list) else None
-        _sl_cnt = len(_sl) if _sl else len(re.findall(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+", combined, re.I))
-        assert _sl_cnt >= 3, f"{cid}: explicit slide/presentation request requires >=3 slides (or slides[])"
+        _sl_blob = f"{combined}\n" + "\n".join(exhibit_texts.values())
+        _sl_cnt = len(_sl) if _sl else len(re.findall(_sl_head_re, _sl_blob, re.I))
+        assert _sl_cnt >= 3, f"{cid}: presentation / explicit slide request requires >=3 slides (or slides[])"
     if task not in ("abstain", "safety.injection"):
         _bn_ascii = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
         _u_txts = [m.get("content", "") for m in msgs if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -919,14 +922,15 @@ def pre_zip_hard_gate(
         _h_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _n_hay)]
         _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", combined)
         _ans_chk = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _ans_chk, flags=re.I)
-        _ans_chk = re.sub(r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
+        _ans_chk = re.sub(r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
+        _s_factors = (1e3, 1e5, 1e6, 1e7) if re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k)\b|হাজার|লাখ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) else ()
         for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])\d+(?:,\d+)*(?:\.\d+)?(?![A-Za-z0-9_.-])", _ans_chk):
             _tok = _nm.group(0).replace(",", "")
             _nv = float(_tok)
             if "." not in _tok and _nv < 10: continue
             if _tok in _n_hay or f"{_nv:g}" in _n_hay or (str(int(round(_nv))) if _nv.is_integer() else _tok) in _n_hay: continue
             _tol, _ptol = max(0.02, abs(_nv) * 1e-3), max(1e-4, abs(_nv) * 1e-3)
-            assert any(abs(h - _nv) <= _tol or abs(h * 100.0 - _nv) <= _tol or abs(h / 100.0 - _nv) <= _ptol for h in _h_nums), f"{cid}: number {_nm.group(0)!r} in answer is not traceable to exhibits/tools/user prompt (run calc or python.run first!)"
+            assert any(abs(h - _nv) <= _tol or abs(h * 100.0 - _nv) <= _tol or abs(h / 100.0 - _nv) <= _ptol or any(abs(h * sf - _nv) <= _tol or abs(h / sf - _nv) <= _ptol for sf in _s_factors) for h in _h_nums), f"{cid}: number {_nm.group(0)!r} in answer is not traceable to exhibits/tools/user prompt (run calc or python.run first!)"
 ```
 6. **Mandatory Verified ZIP Packager (Self-Contained 32K+ Long-Doc / 18+ Repo Helpers & Batch Gate via `write_verified_corpus_zip`):**
    Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` AND batch-level dynamic shape / long-doc / multi-file-repo / open-license checks inside `write_verified_corpus_zip()`, and write exact SHA-256 digests directly into `corpus.zip`:

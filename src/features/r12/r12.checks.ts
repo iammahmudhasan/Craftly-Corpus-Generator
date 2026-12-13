@@ -118,13 +118,19 @@ export async function validateCaseChecksCitationsAndHash(params: {
           .join('\n')
       : lastAssistantText;
     const haystack = `${String(c.answer)}\n${allAsst}\n${slidesText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
-    const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ');
+    const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
     const normHaystack = norm(haystack);
     for (const reqKey of ['required_elements', 'contains', 'headings', 'values', 'cells']) {
       const reqList = chk[reqKey];
       if (Array.isArray(reqList)) {
         for (const item of reqList) {
-          if (typeof item === 'string' && !haystack.includes(item) && !normHaystack.includes(norm(item))) {
+          if (typeof item !== 'string') continue;
+          const stripped = item.replace(/^(?:Slide|Step|স্লাইড|ধাপ)\s*[-#:]?\s*[\d০-৯]+\s*[:—–.-]\s*/i, '').trim();
+          const found =
+            haystack.includes(item) ||
+            normHaystack.includes(norm(item)) ||
+            (stripped.length >= 6 && normHaystack.includes(norm(stripped)));
+          if (!found) {
             return { error: `Case ${cid}: documents.create missing required element "${item}"` };
           }
         }

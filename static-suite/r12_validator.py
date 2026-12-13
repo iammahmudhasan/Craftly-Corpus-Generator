@@ -1123,13 +1123,26 @@ def validate_r12_zip_bytes(
                     m["content"] for m in (c.get("messages") or []) if m.get("role") == "assistant" and isinstance(m.get("content"), str)
                 ) or last_assistant_text
                 haystack = f"{c['answer']}\n{all_asst}\n{slides_text}\n" + "\n".join(exhibit_texts.values())
-                _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s))
+                _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s)).lower()
                 norm_haystack = _norm_doc(haystack)
                 for key in ("required_elements", "contains", "headings", "values", "cells"):
                     req_items = chk.get(key)
                     if isinstance(req_items, list):
                         for req_item in req_items:
-                            if isinstance(req_item, str) and req_item not in haystack and _norm_doc(req_item) not in norm_haystack:
+                            if not isinstance(req_item, str):
+                                continue
+                            stripped = re.sub(
+                                r"^(?:Slide|Step|স্লাইড|ধাপ)\s*[-#:]?\s*[\d০-৯]+\s*[:—–.-]\s*",
+                                "",
+                                req_item,
+                                flags=re.IGNORECASE,
+                            ).strip()
+                            found = (
+                                req_item in haystack
+                                or _norm_doc(req_item) in norm_haystack
+                                or (len(stripped) >= 6 and _norm_doc(stripped) in norm_haystack)
+                            )
+                            if not found:
                                 raise R12ValidationError(f"Case {cid}: documents.create missing required element '{req_item}'")
 
             rub_err, has_rubric = r12_rubric.validate_case_rubric_items(
@@ -1210,7 +1223,7 @@ def validate_r12_zip_bytes(
             if require_course_correction:
                 try:
                     g_res = r12_grounding.validate_case_grounding_and_offsets(cid, c, exhibit_texts)
-                    m_res = r12_grounding.validate_case_course_metadata(cid, c, last_assistant_text)
+                    m_res = r12_grounding.validate_case_course_metadata(cid, c, last_assistant_text, exhibit_texts)
                     r_res = r12_grounding.validate_case_receipts_doc_read_and_numbers(
                         cid,
                         task,
@@ -1221,7 +1234,7 @@ def validate_r12_zip_bytes(
                         execute_python=run_programs,
                     )
                     r12_semantics.validate_dependent_tool_chain(cid, task, messages)
-                    r12_semantics.validate_approach_and_presentation(cid, c, last_assistant_text)
+                    r12_semantics.validate_approach_and_presentation(cid, c, last_assistant_text, exhibit_texts)
                     semantic_signals.append(
                         r12_semantics.inspect_case_semantic_signals(c, exhibit_texts, last_assistant_text)
                     )

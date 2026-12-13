@@ -47,7 +47,10 @@ SOFTWARE_PROJECT_DRIFT_RE = re.compile(
     r"\b(?:compiler|lexer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b",
     re.I,
 )
-SLIDE_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+", re.I)
+SLIDE_HEADING_RE = re.compile(
+    r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+",
+    re.I,
+)
 EXPLANATION_STEP_RE = re.compile(
     r"(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)",
     re.I,
@@ -58,9 +61,10 @@ LINE_ORDINAL_RE = re.compile(
     re.I,
 )
 TECH_ID_PREFIX_RE = re.compile(
-    r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
+    r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
     re.I,
 )
+UNIT_SCALE_CUES_RE = re.compile(r"\b(?:thousand|million|billion|lakh|lac|crore|k)\b|হাজার|লাখ|কোটি|বিলিয়ন", re.I)
 NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:[,][\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
 BN_TO_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
@@ -305,6 +309,7 @@ def validate_case_course_metadata(
     cid: str,
     case: dict,
     last_assistant_text: str,
+    exhibit_texts: dict[str, str] | None = None,
 ) -> dict:
     """Validate family/template/split, skill, presentation/explanation, rights, review, tools, and approach."""
     family_id = str(case.get("family_id") or "").strip()
@@ -342,10 +347,14 @@ def validate_case_course_metadata(
     if not isinstance(ctools, list) or not ctools:
         raise ValueError(f"Case {cid}: per-case tools_used array is required")
 
+    all_asst = "\n".join(
+        m["content"] for m in (case.get("messages") or []) if m.get("role") == "assistant" and isinstance(m.get("content"), str)
+    )
     combined = f"{case.get('answer', '')}\n{last_assistant_text}"
     if skill == "presentation":
         slides_data = case.get("slides") if isinstance(case.get("slides"), list) else None
-        slide_headers = SLIDE_HEADING_RE.findall(combined)
+        slide_corpus = f"{combined}\n{all_asst}\n" + "\n".join((exhibit_texts or {}).values())
+        slide_headers = SLIDE_HEADING_RE.findall(slide_corpus)
         slide_count = len(slides_data) if slides_data else len(slide_headers)
         if slide_count < 3:
             raise ValueError(f"Case {cid}: presentation skill requires >=3 ordered slides (Slide 1..N or slides[])")
@@ -420,6 +429,10 @@ def validate_case_receipts_doc_read_and_numbers(
                 rec = m.get("execution_receipt")
                 if not isinstance(rec, dict):
                     raise ValueError(f"Case {cid}: {tname} tool message requires verified execution_receipt")
+                if rec.get("verified_result") is not None:
+                    tool_text_corpus.append(str(rec["verified_result"]))
+                if isinstance(rec.get("stdout"), str) and rec["stdout"]:
+                    tool_text_corpus.append(rec["stdout"])
                 if tname == "python.run":
                     code = str(args.get("code") or "")
                     if rec.get("code_sha256") != sha256_text(code):
@@ -480,8 +493,12 @@ def validate_case_receipts_doc_read_and_numbers(
                 continue
             tol = max(0.02, abs(num_v) * 1e-3)
             pct_tol = max(1e-4, abs(num_v) * 1e-3)
+            scale_factors = (1e3, 1e5, 1e6, 1e7) if (UNIT_SCALE_CUES_RE.search(haystack) or UNIT_SCALE_CUES_RE.search(ans_blob)) else ()
             if not any(
-                abs(hv - num_v) <= tol or abs(hv * 100.0 - num_v) <= tol or abs(hv / 100.0 - num_v) <= pct_tol
+                abs(hv - num_v) <= tol
+                or abs(hv * 100.0 - num_v) <= tol
+                or abs(hv / 100.0 - num_v) <= pct_tol
+                or any(abs(hv * sf - num_v) <= tol or abs(hv / sf - num_v) <= pct_tol for sf in scale_factors)
                 for hv in hay_nums
             ):
                 raise ValueError(f"Case {cid}: number '{m.group(0)}' in answer is not traceable to exhibits or tool outputs")

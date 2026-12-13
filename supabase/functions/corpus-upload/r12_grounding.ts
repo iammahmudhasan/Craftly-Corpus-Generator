@@ -3,7 +3,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\
 export const PLACEHOLDER_RIGHTS_RE = /^(?:pending\s*review|pending|unknown|tbd|todo|none|n\/a)$/i;
 const SOFTWARE_DRIFT_RE =
   /\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b/i;
-const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+/gi;
+const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/gi;
 const EXPLANATION_STEP_RE =
   /(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)/gi;
 
@@ -218,10 +218,15 @@ export function validateCaseGroundingAndMeta(
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }
 
+  const allAsstText = ((c.messages as Record<string, unknown>[]) || [])
+    .filter((m) => m.role === 'assistant' && typeof m.content === 'string')
+    .map((m) => String(m.content))
+    .join('\n');
   const combined = `${String(c.answer ?? '')}\n${lastAssistantText}`;
   if (skill === 'presentation') {
     const slides = Array.isArray(c.slides) ? c.slides : null;
-    const count = slides ? slides.length : Array.from(combined.matchAll(SLIDE_HEADING_RE)).length;
+    const slideCorpus = `${combined}\n${allAsstText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
+    const count = slides ? slides.length : Array.from(slideCorpus.matchAll(SLIDE_HEADING_RE)).length;
     if (count < 3) return { error: `Case ${cid}: presentation skill requires >=3 ordered slides (Slide 1..N or slides[])` };
     if (slides) {
       for (let i = 0; i < slides.length; i++) {

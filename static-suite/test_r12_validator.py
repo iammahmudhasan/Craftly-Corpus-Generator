@@ -840,8 +840,8 @@ class R12ValidatorTests(unittest.TestCase):
         # 8. Regression checks for rounded/percent/trailing-zero number tracing, non-creation 'presentation' mentions, relevant noise without conflicts[], and slides[] in documents.create
         edge_ok = json.loads(json.dumps(cases))
         edge_ex = dict(exhibits)
-        # Trailing-zero (0.70 from 0.7), percent scaling (37.5 from 0.375), rounding (16.67 from 16.6667), and user-stated budget (2,200)
-        edge_ok[0]["messages"][1]["content"] = "Assuming our Q3 budget is 2,200 units, confirm total."
+        # Trailing-zero (0.70 from 0.7), percent scaling (37.5 from 0.375), rounding (16.67 from 16.6667), South Asian lakh scaling (2,73,000 from 2.73 lakh), and user-stated budget (2,200)
+        edge_ok[0]["messages"][1]["content"] = "Assuming our Q3 budget is 2,200 units (2.73 lakh BDT), confirm total."
         _py_code = "print('ratio=0.375 rate=0.7 avg=16.66667')"
         _py_out = "ratio=0.375 rate=0.7 avg=16.66667\n"
         edge_ok[0]["messages"][-1:-1] = [
@@ -860,21 +860,37 @@ class R12ValidatorTests(unittest.TestCase):
                 },
             },
         ]
-        edge_ok[0]["answer"] = "16,250 (ratio 37.5%, rate 0.70, avg 16.67, budget 2,200)"
-        edge_ok[0]["messages"][-1]["content"] = "Final total is 16,250 across 2,200 budget with 37.5% ratio, 0.70 rate, 16.67 avg [e1]."
+        edge_ok[0]["answer"] = "16,250 (ratio 37.5%, rate 0.70, avg 16.67, budget 2,200, fund 2,73,000)"
+        edge_ok[0]["messages"][-1]["content"] = "Final total is 16,250 across 2,200 budget (2,73,000 BDT) with 37.5% ratio, 0.70 rate, 16.67 avg [e1]."
         # Non-creation mention of 'presentation' in user prompt must not require >=3 slides
         edge_ok[6]["messages"][0]["content"] = "প্রতিবেদন ৭ অনুযায়ী বোর্ড প্রেজেন্টেশন বাজেট ও মজুদ কত?"
         # relevant:true in noise with empty conflicts[] must not reject
         edge_ok[2]["conflicts"] = []
         edge_ok[2]["noise"][0]["relevant"] = True
-        # documents.create with required_elements referring to Slide 2 inside slides[]
+        # documents.create with required_elements referring to Slide 1..3 inside markdown exhibit (not just slides[]/lastAssistantText)
         dc = edge_ok[5]
-        dc["slides"] = [
-            {"title": "Overview", "bullets": ["Summary"]},
-            {"title": "Q3 2026 Baseline Performance", "bullets": ["Revenue target"]},
-            {"title": "Next Steps", "bullets": ["Execute"]},
+        dc.pop("slides", None)
+        dc_ex_path = dc["exhibits"][0]["path"]
+        edge_ex[dc_ex_path] = (
+            "**Slide 1**: Q4 ML Evaluation Pipeline Audit (EVAL-RC28A0-01)\n"
+            "- Overview (মোট ৫০০ নমুনা)\n"
+            "- Slide 2: Q3 2026 Baseline Performance\n"
+            "### Slide 3: Next Steps\n"
+            "সমাপ্ত ও বিস্তারিত ফলাফল যাচাইকৃত।"
+        ).encode("utf-8")
+        dc["citations"][0] = {"claim": "Overview", "exhibit_id": dc["exhibits"][0]["exhibit_id"], "quote": "Q4 ML Evaluation Pipeline Audit (EVAL-RC28A0-01)"}
+        dc["passages"] = [{"passage_id": "p1", "exhibit_id": dc["exhibits"][0]["exhibit_id"], "quote": "Q4 ML Evaluation Pipeline Audit (EVAL-RC28A0-01)"}]
+        dc["facts"] = [{"fact_id": "f1", "passage_id": "p1", "statement": "Audit scope.", "status": "in_force"}]
+        dc["claims"] = [{"claim_id": "cl1", "statement": "Audit verified.", "fact_ids": ["f1"], "supported": True}]
+        dc["noise"] = [{"exhibit_id": dc["exhibits"][0]["exhibit_id"], "quote": "Overview", "relevant": False}]
+        r12_grounding.populate_offsets_and_grounding(
+            dc,
+            {ex["exhibit_id"]: edge_ex[ex["path"]].decode("utf-8") for ex in dc["exhibits"]},
+        )
+        dc["check"]["required_elements"] = [
+            "Slide 1: Q4 ML Evaluation Pipeline Audit (EVAL-RC28A0-01)",
+            "Slide 2: Q3 2026 Baseline Performance",
         ]
-        dc["check"]["required_elements"] = ["Slide 2: Q3 2026 Baseline Performance"]
         res_edge = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=edge_ok, exhibits=edge_ex, programs=programs))
         self.assertTrue(res_edge["ok"], res_edge["defects"])
 
