@@ -118,7 +118,12 @@ export async function validateCaseChecksCitationsAndHash(params: {
           .join('\n')
       : lastAssistantText;
     const haystack = `${String(c.answer)}\n${allAsst}\n${slidesText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
-    const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+    const norm = (s: string) =>
+      s
+        .replace(/[*_`#]+/g, '')
+        .replace(/[\u2013\u2014:-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
     const normHaystack = norm(haystack);
     for (const reqKey of ['required_elements', 'contains', 'headings', 'values', 'cells']) {
       const reqList = chk[reqKey];

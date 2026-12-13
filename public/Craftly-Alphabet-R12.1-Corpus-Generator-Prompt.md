@@ -812,7 +812,7 @@ def pre_zip_hard_gate(
         slides_txt = "\n".join(f"Slide {si + 1}: {s.get('title', '')}\n{s.get('title', '')}\n" + "\n".join(str(b) for b in (s.get("bullets") or [])) for si, s in enumerate(slides_arr) if isinstance(s, dict))
         all_asst = "\n".join(m["content"] for m in msgs if m.get("role") == "assistant" and isinstance(m.get("content"), str)) or last_asst
         doc_haystack = f"{case['answer']}\n{all_asst}\n{slides_txt}\n" + "\n".join(exhibit_texts.values())
-        _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s)).lower()
+        _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", re.sub(r"[*_`#]+", "", s))).lower()
         _norm_hay = _norm_doc(doc_haystack)
         for req_key in ("required_elements", "contains", "headings", "values", "cells"):
             for item in chk.get(req_key, []) or []:
@@ -933,8 +933,8 @@ def pre_zip_hard_gate(
         _h_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _n_hay)]
         _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", combined)
         _ans_chk = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _ans_chk, flags=re.I)
-        _ans_chk = re.sub(r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
-        _s_factors = (1e3, 1e5, 1e6, 1e7) if re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k)\b|হাজার|লাখ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) else ()
+        _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
+        _s_factors = (1e3, 1e5, 1e6, 1e7) if re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) else ()
         for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])\d+(?:,\d+)*(?:\.\d+)?(?![A-Za-z0-9_.-])", _ans_chk):
             _tok = _nm.group(0).replace(",", "")
             _nv = float(_tok)
@@ -1110,6 +1110,13 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     for c in cases:
         cid = c["case_id"]
         c["tools_used"] = _scrub_tools(c.get("tools_used"))
+        for _gk in ("citations", "passages", "noise"):
+            for _ge in (c.get(_gk) or []):
+                if isinstance(_ge, dict) and isinstance(_ge.get("quote"), str):
+                    _ge["quote"] = _scrub(_ge["quote"])
+        for _gm in (c.get("messages") or []):
+            if _gm.get("role") == "tool" and isinstance(_gm.get("content"), str) and not _gm["content"].lstrip().startswith("{\"error\""):
+                _gm["content"] = _scrub(_gm["content"])
         stamp_case_grounding_and_receipts(c, case_ex_texts[cid])
         pre_p = f"programs/{cid}/"
         c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").lstrip("\ufeff").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}

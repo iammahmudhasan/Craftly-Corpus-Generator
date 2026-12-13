@@ -1123,7 +1123,7 @@ def validate_r12_zip_bytes(
                     m["content"] for m in (c.get("messages") or []) if m.get("role") == "assistant" and isinstance(m.get("content"), str)
                 ) or last_assistant_text
                 haystack = f"{c['answer']}\n{all_asst}\n{slides_text}\n" + "\n".join(exhibit_texts.values())
-                _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s)).lower()
+                _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", re.sub(r"[*_`#]+", "", s))).lower()
                 norm_haystack = _norm_doc(haystack)
                 for key in ("required_elements", "contains", "headings", "values", "cells"):
                     req_items = chk.get(key)
