@@ -212,9 +212,10 @@ function stripNonProseForDigits(text: string): string {
 
 const BN_NUM_CHARS = '০১২৩৪৫৬৭৮৯';
 
-/** Converts bare ASCII digits in Bangla prose to `০–৯` while preserving code, JSON, URLs, IDs, dates, and technical tokens. */
-export function normalizeBnMixedDigitsInText(text: string): string {
-  if (!text || !/[0-9]/.test(text)) return text;
+/** Converts bare digits in prose (`toBn`: ASCII->Bangla, `toEn`: Bangla->ASCII) while preserving code, JSON, URLs, IDs, dates, and technical tokens. */
+export function convertProseDigitsInText(text: string, toBn: boolean): string {
+  const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
+  if (!text || !trigger.test(text)) return text;
   const saved: string[] = [];
   const hold = (seg: string): string => {
     const idx = saved.length;
@@ -237,11 +238,18 @@ export function normalizeBnMixedDigitsInText(text: string): string {
   ]) {
     work = work.replace(pat, (m) => hold(m));
   }
-  work = work.replace(/[0-9]/g, (d) => BN_NUM_CHARS[Number(d)]);
+  work = toBn
+    ? work.replace(/[0-9]/g, (d) => BN_NUM_CHARS[Number(d)])
+    : work.replace(/[\u09E6-\u09EF]/g, (d) => String(BN_NUM_CHARS.indexOf(d)));
   return work.replace(/\uE000P([a-p]+)\uE001/g, (_, tag: string) => {
     const hex = tag.replace(/[g-p]/g, (c) => String(c.charCodeAt(0) - 103));
     return saved[parseInt(hex, 16)] ?? '';
   });
+}
+
+/** Converts bare ASCII digits in Bangla prose to `০–৯` while preserving protected tokens. */
+export function normalizeBnMixedDigitsInText(text: string): string {
+  return convertProseDigitsInText(text, true);
 }
 
 /** Rejects mixing Bangla and Western numerals in pure `en`/`bn` prose. */

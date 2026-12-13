@@ -1322,6 +1322,23 @@ def stamp_case_grounding_and_receipts(
     if not _norm_obls:
         _norm_obls = [{"obl_id": "ob1", "slot": str(case.get("skill") or case.get("task") or "primary_deliverable"), "state": "out_of_scope" if case.get("task") == "abstain" else "delivered"}]
     case["obligations"] = _norm_obls
+    _u_turns_cnt = max(1, sum(1 for _m in msgs if _m.get("role") == "user"))
+    _ua_u_prefix: list[int] = []
+    _u_seen = 0
+    for _m in msgs:
+        if _m.get("role") == "user":
+            _u_seen += 1
+            _ua_u_prefix.append(_u_seen)
+        elif _m.get("role") == "assistant":
+            _ua_u_prefix.append(max(1, _u_seen))
+    for _ex_it in case.get("exhibits") or []:
+        if isinstance(_ex_it, dict):
+            _fvt = _ex_it.get("first_visible_turn")
+            if type(_fvt) is not int or _fvt < 1:
+                _ex_it["first_visible_turn"] = 1
+            elif _fvt > _u_turns_cnt:
+                _mapped = _ua_u_prefix[_fvt - 1] if _fvt <= len(_ua_u_prefix) else _u_turns_cnt
+                _ex_it["first_visible_turn"] = max(1, min(_u_turns_cnt, _mapped))
     if isinstance(case.get("citations"), list) and exhibit_texts:
         _last_a = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and isinstance(m.get("content"), str) and m["content"].strip()), "")
         _c_ids = {str(x.get("exhibit_id") or "").strip() for x in case["citations"] if isinstance(x, dict)}

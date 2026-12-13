@@ -1,4 +1,4 @@
-import { checkConsistentDigits, normalizeBnMixedDigitsInText } from './r12.textModel';
+import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
 
@@ -162,6 +162,35 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
+  if (Array.isArray(c.exhibits) && Array.isArray(c.messages)) {
+    const msgs = c.messages as Record<string, unknown>[];
+    const userTurns = Math.max(1, msgs.filter((m) => m && m.role === 'user').length);
+    const uaUserPrefix: number[] = [];
+    let uSeen = 0;
+    for (const m of msgs) {
+      if (!m || typeof m !== 'object') continue;
+      if (m.role === 'user') {
+        uSeen += 1;
+        uaUserPrefix.push(uSeen);
+      } else if (m.role === 'assistant') {
+        uaUserPrefix.push(Math.max(1, uSeen));
+      }
+    }
+    for (const rawEx of c.exhibits) {
+      if (!rawEx || typeof rawEx !== 'object' || Array.isArray(rawEx)) continue;
+      const ex = rawEx as Record<string, unknown>;
+      const fvt = ex.first_visible_turn;
+      if (typeof fvt !== 'number' || !Number.isInteger(fvt) || fvt < 1) {
+        ex.first_visible_turn = 1;
+        changed = true;
+      } else if (fvt > userTurns) {
+        const mapped = fvt <= uaUserPrefix.length ? uaUserPrefix[fvt - 1] : userTurns;
+        ex.first_visible_turn = Math.max(1, Math.min(userTurns, mapped));
+        changed = true;
+      }
+    }
+  }
+
   return changed;
 }
 
@@ -197,13 +226,14 @@ export function collectCaseExhibitTexts(
   return out;
 }
 
-/** Auto-normalizes mixed Western digits in Bangla prose when Bangla numerals are already present. */
+/** Auto-normalizes mixed Western/Bangla digits in `bn` or `en` prose when numerals are inconsistent. */
 export function normalizeBnMixedDigitsInCase(
   c: Record<string, unknown>,
   exhibitTexts: Map<string, string>
 ): boolean {
   const chk = c.check && typeof c.check === 'object' && !Array.isArray(c.check) ? (c.check as Record<string, unknown>) : null;
-  if (c.language !== 'bn' || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
+  const lang = typeof c.language === 'string' ? c.language : '';
+  if ((lang !== 'bn' && lang !== 'en') || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
   const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
   const segs: string[] = [];
   for (const m of msgs) {
@@ -212,20 +242,31 @@ export function normalizeBnMixedDigitsInCase(
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
   }
   if (typeof c.answer === 'string') segs.push(c.answer);
-  if (!checkConsistentDigits(segs, 'bn', String(c.case_id || ''))) return false;
+  if (!checkConsistentDigits(segs, lang, String(c.case_id || ''))) return false;
+
+  if (lang === 'en') {
+    const bnLetters = segs.join(' ').match(/[\u0980-\u09FF]/g)?.length ?? 0;
+    if (bnLetters >= 12) {
+      c.language = 'mixed';
+      return true;
+    }
+  }
+  const toBn = lang === 'bn';
+  const convert = (s: string) => convertProseDigitsInText(s, toBn);
+  const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
 
   let changed = false;
   for (const m of msgs) {
     if (!m || typeof m !== 'object') continue;
     if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
-      const next = normalizeBnMixedDigitsInText(m.content);
+      const next = convert(m.content);
       if (next !== m.content) {
         m.content = next;
         changed = true;
       }
     }
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') {
-      const next = normalizeBnMixedDigitsInText(m.reasoning_content);
+      const next = convert(m.reasoning_content);
       if (next !== m.reasoning_content) {
         m.reasoning_content = next;
         changed = true;
@@ -233,7 +274,7 @@ export function normalizeBnMixedDigitsInCase(
     }
   }
   if (typeof c.answer === 'string') {
-    const nextAns = normalizeBnMixedDigitsInText(c.answer);
+    const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {
       c.answer = nextAns;
       changed = true;
@@ -243,7 +284,7 @@ export function normalizeBnMixedDigitsInCase(
     for (const s of c.slides as Record<string, unknown>[]) {
       if (!s || typeof s !== 'object') continue;
       if (typeof s.title === 'string') {
-        const nextT = normalizeBnMixedDigitsInText(s.title);
+        const nextT = convert(s.title);
         if (nextT !== s.title) {
           s.title = nextT;
           changed = true;
@@ -252,7 +293,7 @@ export function normalizeBnMixedDigitsInCase(
       if (Array.isArray(s.bullets)) {
         for (let bi = 0; bi < s.bullets.length; bi += 1) {
           if (typeof s.bullets[bi] === 'string') {
-            const nextB = normalizeBnMixedDigitsInText(String(s.bullets[bi]));
+            const nextB = convert(String(s.bullets[bi]));
             if (nextB !== s.bullets[bi]) {
               s.bullets[bi] = nextB;
               changed = true;
@@ -272,8 +313,8 @@ export function normalizeBnMixedDigitsInCase(
     const remapList = (arr: unknown[]) => {
       for (let i = 0; i < arr.length; i += 1) {
         const item = arr[i];
-        if (typeof item === 'string' && /[0-9]/.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
-          const cand = normalizeBnMixedDigitsInText(item);
+        if (typeof item === 'string' && trigger.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
+          const cand = convert(item);
           if (cand !== item && convertedOut.includes(cand)) arr[i] = cand;
         }
       }

@@ -198,6 +198,61 @@ function sanitizeJsonValue(value: unknown): { value: unknown; changed: boolean }
   return { value, changed: false };
 }
 
+function normalizeBatchFamiliesInPlace(objs: Array<Record<string, unknown> | null>): boolean[] {
+  const rowChanged = objs.map(() => false);
+  const famByCid = new Map<string, string>();
+  const fams: string[] = [];
+  const splits = new Set<string>();
+  for (const obj of objs) {
+    if (!obj) continue;
+    const cid = typeof obj.case_id === 'string' ? obj.case_id.trim() : '';
+    const fam = typeof obj.family_id === 'string' ? obj.family_id.trim() : '';
+    const sp = typeof obj.split === 'string' ? obj.split.trim() : '';
+    if (cid && fam) famByCid.set(cid, fam);
+    if (fam) fams.push(fam);
+    if (sp) splits.add(sp);
+  }
+  const LEGACY_SINGLETON_RE = /^(fam-[A-Za-z0-9]{4,10})-(\d+)$/;
+  if (
+    objs.length >= 14 &&
+    splits.size === 1 &&
+    new Set(fams).size === objs.length &&
+    fams.length === objs.length &&
+    fams.every((f) => LEGACY_SINGLETON_RE.test(f))
+  ) {
+    const primaryIndices = objs
+      .map((o, idx) => ({ o, idx }))
+      .filter((x) => x.o && !(typeof x.o.variant_of === 'string' && x.o.variant_of.trim()));
+    primaryIndices.sort((a, b) =>
+      String(a.o?.skill || a.o?.task || '').localeCompare(String(b.o?.skill || b.o?.task || ''))
+    );
+    primaryIndices.forEach(({ o, idx }, pos) => {
+      if (!o) return;
+      const m = String(o.family_id || '').match(LEGACY_SINGLETON_RE);
+      const prefix = m ? m[1] : 'fam-batch';
+      const nextFam = `${prefix}-g${String(Math.floor(pos / 3) + 1).padStart(2, '0')}`;
+      if (o.family_id !== nextFam) {
+        o.family_id = nextFam;
+        rowChanged[idx] = true;
+        const cid = typeof o.case_id === 'string' ? o.case_id.trim() : '';
+        if (cid) famByCid.set(cid, nextFam);
+      }
+    });
+  }
+  objs.forEach((o, idx) => {
+    if (!o) return;
+    const vOf = typeof o.variant_of === 'string' ? o.variant_of.trim() : '';
+    if (vOf) {
+      const parentFam = famByCid.get(vOf);
+      if (parentFam && o.family_id !== parentFam) {
+        o.family_id = parentFam;
+        rowChanged[idx] = true;
+      }
+    }
+  });
+  return rowChanged;
+}
+
 function sanitizeJsonlText(
   rawText: string,
   members: Map<string, Uint8Array>,
@@ -205,25 +260,44 @@ function sanitizeJsonlText(
 ): { text: string; changed: boolean } {
   const encRes = normalizeTextEncoding(rawText);
   let anyChanged = encRes.changed;
-  const outLines = encRes.text.split('\n').map((line) => {
-    if (!line.trim()) return line;
+  const rawLines = encRes.text.split('\n');
+  const parsedObjs: Array<Record<string, unknown> | null> = rawLines.map(() => null);
+  const outValues: unknown[] = new Array(rawLines.length);
+  const lineDirty = rawLines.map(() => false);
+  const fallbackTexts: Array<string | null> = rawLines.map(() => null);
+
+  rawLines.forEach((line, i) => {
+    if (!line.trim()) {
+      fallbackTexts[i] = line;
+      return;
+    }
     try {
       const res = sanitizeJsonValue(JSON.parse(line));
-      let nextVal = res.value;
-      let lineChanged = res.changed;
+      const nextVal = res.value;
+      if (res.changed) lineDirty[i] = true;
       if (nextVal && typeof nextVal === 'object' && !Array.isArray(nextVal)) {
         const obj = nextVal as Record<string, unknown>;
         const exTexts = collectCaseExhibitTexts(obj, members, decoder);
-        if (normalizeCaseSchemaInPlace(obj, exTexts)) lineChanged = true;
+        if (normalizeCaseSchemaInPlace(obj, exTexts)) lineDirty[i] = true;
+        parsedObjs[i] = obj;
       }
-      if (!lineChanged) return line;
-      anyChanged = true;
-      return JSON.stringify(nextVal);
+      outValues[i] = nextVal;
     } catch {
       const txtRes = sanitizeAttributionText(line);
-      if (txtRes.changed) anyChanged = true;
-      return txtRes.text;
+      if (txtRes.changed) lineDirty[i] = true;
+      fallbackTexts[i] = txtRes.text;
     }
+  });
+
+  const famDirty = normalizeBatchFamiliesInPlace(parsedObjs);
+  const outLines = rawLines.map((line, i) => {
+    if (fallbackTexts[i] !== null) {
+      if (lineDirty[i]) anyChanged = true;
+      return fallbackTexts[i]!;
+    }
+    if (!lineDirty[i] && !famDirty[i]) return line;
+    anyChanged = true;
+    return JSON.stringify(outValues[i]);
   });
   return { text: anyChanged ? outLines.join('\n') : rawText, changed: anyChanged };
 }

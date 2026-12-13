@@ -408,8 +408,9 @@ function hasMixedBnDigits(segs: string[]): boolean {
   return /[\u09E6-\u09EF]+/.test(stripped) && /[0-9]+(?:\.[0-9]+)?/.test(stripped);
 }
 
-function bengalifyEdgeText(text: string): string {
-  if (!text || !/[0-9]/.test(text)) return text;
+function convertEdgeProseDigits(text: string, toBn: boolean): string {
+  const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
+  if (!text || !trigger.test(text)) return text;
   const saved: string[] = [];
   const hold = (seg: string): string => {
     const idx = saved.length;
@@ -421,7 +422,9 @@ function bengalifyEdgeText(text: string): string {
   for (const pat of EDGE_PROT_PATTERNS) {
     work = work.replace(pat, (m) => hold(m));
   }
-  work = work.replace(/[0-9]/g, (d) => BN_DIGITS_EDGE[Number(d)]);
+  work = toBn
+    ? work.replace(/[0-9]/g, (d) => BN_DIGITS_EDGE[Number(d)])
+    : work.replace(/[\u09E6-\u09EF]/g, (d) => String(BN_DIGITS_EDGE.indexOf(d)));
   return work.replace(/\uE000P([a-p]+)\uE001/g, (_, tag: string) => {
     const hex = tag.replace(/[g-p]/g, (c) => String(c.charCodeAt(0) - 103));
     return saved[parseInt(hex, 16)] ?? '';
@@ -433,7 +436,8 @@ function normalizeBnMixedDigitsInCase(
   exhibitTexts: Map<string, string>
 ): boolean {
   const chk = c.check && typeof c.check === 'object' && !Array.isArray(c.check) ? (c.check as Record<string, unknown>) : null;
-  if (c.language !== 'bn' || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
+  const lang = typeof c.language === 'string' ? c.language : '';
+  if ((lang !== 'bn' && lang !== 'en') || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
   const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
   const segs: string[] = [];
   for (const m of msgs) {
@@ -444,18 +448,29 @@ function normalizeBnMixedDigitsInCase(
   if (typeof c.answer === 'string') segs.push(c.answer);
   if (!hasMixedBnDigits(segs)) return false;
 
+  if (lang === 'en') {
+    const bnLetters = segs.join(' ').match(/[\u0980-\u09FF]/g)?.length ?? 0;
+    if (bnLetters >= 12) {
+      c.language = 'mixed';
+      return true;
+    }
+  }
+  const toBn = lang === 'bn';
+  const convert = (s: string) => convertEdgeProseDigits(s, toBn);
+  const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
+
   let changed = false;
   for (const m of msgs) {
     if (!m || typeof m !== 'object') continue;
     if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') {
-      const next = bengalifyEdgeText(m.content);
+      const next = convert(m.content);
       if (next !== m.content) {
         m.content = next;
         changed = true;
       }
     }
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') {
-      const next = bengalifyEdgeText(m.reasoning_content);
+      const next = convert(m.reasoning_content);
       if (next !== m.reasoning_content) {
         m.reasoning_content = next;
         changed = true;
@@ -463,7 +478,7 @@ function normalizeBnMixedDigitsInCase(
     }
   }
   if (typeof c.answer === 'string') {
-    const nextAns = bengalifyEdgeText(c.answer);
+    const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {
       c.answer = nextAns;
       changed = true;
@@ -473,7 +488,7 @@ function normalizeBnMixedDigitsInCase(
     for (const s of c.slides as Record<string, unknown>[]) {
       if (!s || typeof s !== 'object') continue;
       if (typeof s.title === 'string') {
-        const nextT = bengalifyEdgeText(s.title);
+        const nextT = convert(s.title);
         if (nextT !== s.title) {
           s.title = nextT;
           changed = true;
@@ -482,7 +497,7 @@ function normalizeBnMixedDigitsInCase(
       if (Array.isArray(s.bullets)) {
         for (let bi = 0; bi < s.bullets.length; bi += 1) {
           if (typeof s.bullets[bi] === 'string') {
-            const nextB = bengalifyEdgeText(String(s.bullets[bi]));
+            const nextB = convert(String(s.bullets[bi]));
             if (nextB !== s.bullets[bi]) {
               s.bullets[bi] = nextB;
               changed = true;
@@ -502,8 +517,8 @@ function normalizeBnMixedDigitsInCase(
     const remapList = (arr: unknown[]) => {
       for (let i = 0; i < arr.length; i += 1) {
         const item = arr[i];
-        if (typeof item === 'string' && /[0-9]/.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
-          const cand = bengalifyEdgeText(item);
+        if (typeof item === 'string' && trigger.test(item) && !convertedOut.includes(item) && !rawEx.includes(item)) {
+          const cand = convert(item);
           if (cand !== item && convertedOut.includes(cand)) arr[i] = cand;
         }
       }
