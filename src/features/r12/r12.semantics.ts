@@ -4,7 +4,7 @@ const TRIVIAL_CALC_RE = /^\s*[\d০-৯]{1,3}\s*[+\-*/]\s*[\d০-৯]{1,3}\s*$/;
 const CORRECTION_CUE_RE =
   /\b(?:actually|wait|correction|instead|not\s+that|wrong\s+one|ignore\s+my\s+earlier|change\s+(?:it|that|this)\s+to|switch\s+to)\b|আসলে|সংশোধন|ভুল\s*বলেছি|ভুল\s*হয়েছে|বদলে|পরিবর্তে|না[,\s]+(?:ওটা|এটা)\s*(?:নয়|না)/i;
 const ASK_SLIDES_RE =
-  /\b(?:presentation|slide\s*deck|slides)\b|প্রেজেন্টেশন|স্লাইড\s*আকারে|স্লাইড\s*বান/i;
+  /\b(?:create|make|build|prepare|draft|design|write|generate|format|outline|produce|turn\s+(?:it|this)\s+into|present(?:\s+(?:it|this))?\s+as|give\s+me)\s+(?:a\s+|an\s+|the\s+|short\s+|concise\s+|clear\s+)?(?:presentation|slide\s*deck|slides)\b|\b(?:as\s+a\s+presentation|as\s+slides|in\s+slides|slide-by-slide|slide\s+deck\s+outline)\b|প্রেজেন্টেশন\s*(?:আকারে|বানা|তৈরি|লিখ|দাও|দিন|কর)|স্লাইড\s*(?:আকারে|বান|তৈরি|দাও|দিন|কর)/i;
 const ASK_TABLE_RE =
   /\b(?:markdown\s+table|comparison\s+table|as\s+a\s+table|in\s+a\s+table)\b|টেবিল\s*আকারে|সারণি\s*আকারে/i;
 const ASK_ONE_SENTENCE_RE =
@@ -168,7 +168,8 @@ export function validateApproachAndPresentation(
 
   if (ASK_SLIDES_RE.test(lastUserPrompt)) {
     const slides = Array.isArray(c.slides) ? c.slides : null;
-    const count = slides ? slides.length : Array.from(lastAssistantText.matchAll(SLIDE_HEADING_RE)).length;
+    const slideCorpus = `${String(c.answer ?? '')}\n${lastAssistantText}`;
+    const count = slides ? slides.length : Array.from(slideCorpus.matchAll(SLIDE_HEADING_RE)).length;
     if (count < 3) {
       return `Case ${cid}: user explicitly asked for slides/presentation but output lacks >=3 slides`;
     }

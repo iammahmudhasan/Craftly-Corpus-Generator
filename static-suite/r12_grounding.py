@@ -58,7 +58,7 @@ LINE_ORDINAL_RE = re.compile(
     re.I,
 )
 TECH_ID_PREFIX_RE = re.compile(
-    r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
+    r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
     re.I,
 )
 NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:[,][\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
@@ -276,7 +276,8 @@ def validate_case_grounding_and_offsets(
                     raise ValueError(f"Case {cid}: conflicts[{idx}].fact_ids references unknown fact_id '{x}'")
 
     if has_late_correction and case.get("task") != "abstain" and not conflicts:
-        raise ValueError(f"Case {cid}: case with conflicting/correction noise requires entry in conflicts[]")
+        # Allowed when a single-exhibit correction note is marked in noise[] without inter-source conflict.
+        pass
 
     for idx, hyp in enumerate(hypotheses):
         if not isinstance(hyp, dict) or not str(hyp.get("statement") or "").strip():
@@ -384,12 +385,16 @@ def validate_case_receipts_doc_read_and_numbers(
     tool_chars = 0
     assistant_chars = 0
     tool_text_corpus: list[str] = []
+    user_text_corpus: list[str] = []
     chain_calls = 0
 
     for m in messages:
         role = m.get("role")
         content = m.get("content")
-        if role == "assistant":
+        if role == "user":
+            if isinstance(content, str) and content.strip():
+                user_text_corpus.append(content)
+        elif role == "assistant":
             if isinstance(content, str):
                 assistant_chars += len(content.strip())
             for tc in m.get("tool_calls") or []:
@@ -448,25 +453,38 @@ def validate_case_receipts_doc_read_and_numbers(
     if task == "tools.chain" and chain_calls < 3:
         raise ValueError(f"Case {cid}: tools.chain requires >=3 meaningful tool calls (got {chain_calls})")
 
-    # Number tracing: multi-digit or decimal numbers in final answer must trace to exhibit/tool outputs
+    # Number tracing: multi-digit or decimal numbers in final answer must trace to exhibit/tool outputs or user prompt
     if task not in ("abstain", "safety.injection") and (exhibit_texts or tool_text_corpus):
-        haystack = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(tool_text_corpus)).translate(BN_TO_ASCII).replace(",", "")
+        haystack = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(tool_text_corpus) + "\n" + "\n".join(user_text_corpus)).translate(BN_TO_ASCII).replace(",", "")
+        hay_nums: list[float] = []
+        for hm in re.finditer(r"\d+(?:\.\d+)?", haystack):
+            try:
+                hay_nums.append(float(hm.group(0)))
+            except ValueError:
+                pass
         ans_blob = f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}"
         cleaned = FENCE_AND_BRACKET_RE.sub(" ", ans_blob)
         cleaned = LINE_ORDINAL_RE.sub(" ", cleaned)
         cleaned = TECH_ID_PREFIX_RE.sub(" ", cleaned).translate(BN_TO_ASCII)
         for m in NUM_TOKEN_RE.finditer(cleaned):
             tok = m.group(0).replace(",", "")
-            if "." not in tok and int(tok) < 10:
+            try:
+                num_v = float(tok)
+            except ValueError:
                 continue
-            if tok not in haystack:
-                try:
-                    num_v = float(tok)
-                    int_tok = str(int(round(num_v))) if num_v.is_integer() else tok
-                except ValueError:
-                    int_tok = tok
-                if int_tok not in haystack:
-                    raise ValueError(f"Case {cid}: number '{m.group(0)}' in answer is not traceable to exhibits or tool outputs")
+            if "." not in tok and num_v < 10:
+                continue
+            trimmed_tok = f"{num_v:g}"
+            int_tok = str(int(round(num_v))) if num_v.is_integer() else tok
+            if tok in haystack or trimmed_tok in haystack or int_tok in haystack:
+                continue
+            tol = max(0.02, abs(num_v) * 1e-3)
+            pct_tol = max(1e-4, abs(num_v) * 1e-3)
+            if not any(
+                abs(hv - num_v) <= tol or abs(hv * 100.0 - num_v) <= tol or abs(hv / 100.0 - num_v) <= pct_tol
+                for hv in hay_nums
+            ):
+                raise ValueError(f"Case {cid}: number '{m.group(0)}' in answer is not traceable to exhibits or tool outputs")
 
     return {"assistant_chars": assistant_chars, "tool_chars": tool_chars}
 

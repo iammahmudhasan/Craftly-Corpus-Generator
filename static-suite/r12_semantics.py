@@ -11,7 +11,7 @@ _CORRECTION_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 _ASK_SLIDES_RE = re.compile(
-    r"\b(?:presentation|slide\s*deck|slides)\b|প্রেজেন্টেশন|স্লাইড\s*আকারে|স্লাইড\s*বান",
+    r"\b(?:create|make|build|prepare|draft|design|write|generate|format|outline|produce|turn\s+(?:it|this)\s+into|present(?:\s+(?:it|this))?\s+as|give\s+me)\s+(?:a\s+|an\s+|the\s+|short\s+|concise\s+|clear\s+)?(?:presentation|slide\s*deck|slides)\b|\b(?:as\s+a\s+presentation|as\s+slides|in\s+slides|slide-by-slide|slide\s+deck\s+outline)\b|প্রেজেন্টেশন\s*(?:আকারে|বানা|তৈরি|লিখ|দাও|দিন|কর)|স্লাইড\s*(?:আকারে|বান|তৈরি|দাও|দিন|কর)",
     re.IGNORECASE,
 )
 _ASK_TABLE_RE = re.compile(
@@ -119,7 +119,8 @@ def validate_approach_and_presentation(cid: str, case: dict, last_assistant_text
 
     if _ASK_SLIDES_RE.search(last_user_prompt):
         slides = case.get("slides") if isinstance(case.get("slides"), list) else None
-        count = len(slides) if slides else len(_SLIDE_HEADING_RE.findall(last_assistant_text))
+        slide_corpus = f"{case.get('answer', '')}\n{last_assistant_text}"
+        count = len(slides) if slides else len(_SLIDE_HEADING_RE.findall(slide_corpus))
         if count < 3:
             raise ValueError(f"Case {cid}: user explicitly asked for slides/presentation but output lacks >=3 slides")
     if _ASK_TABLE_RE.search(last_user_prompt) and skill != "presentation" and "|" not in last_assistant_text:

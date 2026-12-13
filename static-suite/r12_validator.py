@@ -1112,12 +1112,24 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: exact answer mismatch")
 
             if task == "documents.create":
-                haystack = f"{c['answer']}\n{last_assistant_text}\n" + "\n".join(exhibit_texts.values())
+                slides_arr = c.get("slides") if isinstance(c.get("slides"), list) else []
+                slides_text = "\n".join(
+                    f"Slide {si + 1}: {sl.get('title', '')}\n{sl.get('title', '')}\n"
+                    + "\n".join(str(b) for b in (sl.get("bullets") or []))
+                    for si, sl in enumerate(slides_arr)
+                    if isinstance(sl, dict)
+                )
+                all_asst = "\n".join(
+                    m["content"] for m in (c.get("messages") or []) if m.get("role") == "assistant" and isinstance(m.get("content"), str)
+                ) or last_assistant_text
+                haystack = f"{c['answer']}\n{all_asst}\n{slides_text}\n" + "\n".join(exhibit_texts.values())
+                _norm_doc = lambda s: re.sub(r"\s+", " ", re.sub(r"[\u2013\u2014:-]+", " ", s))
+                norm_haystack = _norm_doc(haystack)
                 for key in ("required_elements", "contains", "headings", "values", "cells"):
                     req_items = chk.get(key)
                     if isinstance(req_items, list):
                         for req_item in req_items:
-                            if isinstance(req_item, str) and req_item not in haystack:
+                            if isinstance(req_item, str) and req_item not in haystack and _norm_doc(req_item) not in norm_haystack:
                                 raise R12ValidationError(f"Case {cid}: documents.create missing required element '{req_item}'")
 
             rub_err, has_rubric = r12_rubric.validate_case_rubric_items(

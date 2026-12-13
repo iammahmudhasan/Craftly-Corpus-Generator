@@ -103,12 +103,28 @@ export async function validateCaseChecksCitationsAndHash(params: {
   }
 
   if (task === 'documents.create') {
-    const haystack = `${String(c.answer)}\n${lastAssistantText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
+    const slidesArr = Array.isArray(c.slides) ? (c.slides as Record<string, unknown>[]) : [];
+    const slidesText = slidesArr
+      .map((s, idx) => {
+        const title = typeof s?.title === 'string' ? s.title : '';
+        const bullets = Array.isArray(s?.bullets) ? s.bullets.map(String).join('\n') : '';
+        return `Slide ${idx + 1}: ${title}\n${title}\n${bullets}`;
+      })
+      .join('\n');
+    const allAsst = Array.isArray(c.messages)
+      ? (c.messages as Record<string, unknown>[])
+          .filter((m) => m.role === 'assistant' && typeof m.content === 'string')
+          .map((m) => m.content as string)
+          .join('\n')
+      : lastAssistantText;
+    const haystack = `${String(c.answer)}\n${allAsst}\n${slidesText}\n${Array.from(exhibitTexts.values()).join('\n')}`;
+    const norm = (s: string) => s.replace(/[\u2013\u2014:-]+/g, ' ').replace(/\s+/g, ' ');
+    const normHaystack = norm(haystack);
     for (const reqKey of ['required_elements', 'contains', 'headings', 'values', 'cells']) {
       const reqList = chk[reqKey];
       if (Array.isArray(reqList)) {
         for (const item of reqList) {
-          if (typeof item === 'string' && !haystack.includes(item)) {
+          if (typeof item === 'string' && !haystack.includes(item) && !normHaystack.includes(norm(item))) {
             return { error: `Case ${cid}: documents.create missing required element "${item}"` };
           }
         }

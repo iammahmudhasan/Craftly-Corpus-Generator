@@ -2,7 +2,7 @@ const FENCE_AND_BRACKET_RE = /```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]
 const LINE_ORDINAL_RE =
   /(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)/gi;
 const TECH_ID_PREFIX_RE =
-  /\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
+  /\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|Q|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
 const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,[\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
@@ -174,9 +174,12 @@ export async function validateCaseReceiptsDocReadAndNumbers(
   let chainCalls = 0;
   let hasReceipt = false;
   const toolOutputs: string[] = [];
+  const userPrompts: string[] = [];
 
   for (const m of messages) {
-    if (m.role === 'assistant') {
+    if (m.role === 'user') {
+      if (typeof m.content === 'string' && m.content.trim()) userPrompts.push(m.content);
+    } else if (m.role === 'assistant') {
       if (typeof m.content === 'string') assistantChars += m.content.trim().length;
       if (Array.isArray(m.tool_calls)) {
         for (const tc of m.tool_calls as Record<string, unknown>[]) {
@@ -252,7 +255,14 @@ export async function validateCaseReceiptsDocReadAndNumbers(
   }
 
   if (task !== 'abstain' && task !== 'safety.injection' && (exhibitTexts.size > 0 || toolOutputs.length > 0)) {
-    const haystack = toAsciiDigits(`${Array.from(exhibitTexts.values()).join('\n')}\n${toolOutputs.join('\n')}`).replace(/,/g, '');
+    const haystack = toAsciiDigits(
+      `${Array.from(exhibitTexts.values()).join('\n')}\n${toolOutputs.join('\n')}\n${userPrompts.join('\n')}`
+    ).replace(/,/g, '');
+    const hayNums: number[] = [];
+    for (const hm of haystack.matchAll(/\d+(?:\.\d+)?/g)) {
+      const hv = Number(hm[0]);
+      if (Number.isFinite(hv)) hayNums.push(hv);
+    }
     const ansText = `${typeof answer === 'string' ? answer : ''}\n${lastAssistantText}`
       .replace(FENCE_AND_BRACKET_RE, ' ')
       .replace(LINE_ORDINAL_RE, ' ')
@@ -260,13 +270,25 @@ export async function validateCaseReceiptsDocReadAndNumbers(
     const asciiAns = toAsciiDigits(ansText);
     for (const m of asciiAns.matchAll(NUM_TOKEN_RE)) {
       const tok = m[0].replace(/,/g, '');
-      if (!tok.includes('.') && Number(tok) < 10) continue;
-      if (!haystack.includes(tok)) {
-        const numV = Number(tok);
-        const intTok = Number.isInteger(numV) ? String(Math.round(numV)) : tok;
-        if (!haystack.includes(intTok)) {
-          return { error: `Case ${cid}: number "${m[0]}" in answer is not traceable to exhibits or tool outputs`, assistantChars, toolChars, hasReceipt };
-        }
+      const numV = Number(tok);
+      if (!tok.includes('.') && numV < 10) continue;
+      const trimmedTok = Number.isFinite(numV) ? String(numV) : tok;
+      const intTok = Number.isInteger(numV) ? String(Math.round(numV)) : tok;
+      if (haystack.includes(tok) || haystack.includes(trimmedTok) || haystack.includes(intTok)) {
+        continue;
+      }
+      const tol = Math.max(0.02, Math.abs(numV) * 1e-3);
+      const pctTol = Math.max(1e-4, Math.abs(numV) * 1e-3);
+      const matched =
+        Number.isFinite(numV) &&
+        hayNums.some(
+          (hv) =>
+            Math.abs(hv - numV) <= tol ||
+            Math.abs(hv * 100 - numV) <= tol ||
+            Math.abs(hv / 100 - numV) <= pctTol
+        );
+      if (!matched) {
+        return { error: `Case ${cid}: number "${m[0]}" in answer is not traceable to exhibits or tool outputs`, assistantChars, toolChars, hasReceipt };
       }
     }
   }

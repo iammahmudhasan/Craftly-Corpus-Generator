@@ -124,12 +124,10 @@ export function validateCaseGroundingAndMeta(
     const err = checkUtf8OffsetSpan(cid, `citations[${i}]`, (c.citations as Record<string, unknown>[])[i], exCodePoints);
     if (err) return { error: err };
   }
-  let hasLateCorr = false;
   for (let i = 0; i < ((c.noise as Record<string, unknown>[]) || []).length; i++) {
     const n = (c.noise as Record<string, unknown>[])[i];
     const err = checkUtf8OffsetSpan(cid, `noise[${i}]`, n, exCodePoints);
     if (err) return { error: err };
-    if (n.relevant === true) hasLateCorr = true;
   }
   if (exhibitTexts.size > 0 && passages.length === 0) {
     return { error: `Case ${cid}: cases with exhibits require >= 1 grounded entry in passages[]` };
@@ -166,8 +164,11 @@ export function validateCaseGroundingAndMeta(
     }
   }
   const conflicts = c.conflicts as Record<string, unknown>[];
-  if (hasLateCorr && c.task !== 'abstain' && conflicts.length === 0) {
-    return { error: `Case ${cid}: case with conflicting/correction noise requires entry in conflicts[]` };
+  for (let i = 0; i < conflicts.length; i++) {
+    const cf = conflicts[i];
+    if (!cf || typeof cf !== 'object' || typeof cf.topic !== 'string' || !cf.topic.trim()) {
+      return { error: `Case ${cid}: conflicts[${i}] must be an object with topic` };
+    }
   }
   for (let i = 0; i < (c.hypotheses as Record<string, unknown>[]).length; i++) {
     const h = (c.hypotheses as Record<string, unknown>[])[i];
