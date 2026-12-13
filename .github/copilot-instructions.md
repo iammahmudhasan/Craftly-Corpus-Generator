@@ -16,9 +16,9 @@ COMPLIANCE CHECK
 - Required actions: ...
 ```
 
-Do not write feature code while any check fails. Fix it yourself in a small PR —
-upgrade deps, correct stale docs, or split the oversized file. Never ask the
-maintainer to do it.
+Do not write feature code while any check fails. Fix it yourself in a small
+isolated commit on `main` — upgrade deps, correct stale docs, or split the
+oversized file. Never ask the maintainer to do it.
 
 If the contributor says "later" or ignores it, the gate is still FAIL: repeat the
 failing check at the start of every subsequent task until it passes.
@@ -51,19 +51,19 @@ src/features/<module>/
 
 ## Git sync (mandatory)
 
-Before changes: `git checkout main`, `git pull --ff-only origin main`, then
-create a branch.
+Before changes: `git checkout main`, `git pull --ff-only origin main` (work
+directly on `main`; do not create branches or PRs).
 
 Before push: `git fetch origin`, `git rebase origin/main`, resolve conflicts,
-re-run checks. Never push directly to `main`; never force-push `main`.
+re-run checks, then run `git push origin main`. Never force-push `main`.
 
 ## Exception
 
 `typescript-eslint` does not support TypeScript 7 yet. Do not downgrade
 TypeScript or add ESLint.
 
-## Before committing
+## Before pushing to `main`
 
 `npm run typecheck`, `npm run build`, `npm run test:gate`, `npm run test:sync`,
-and Python tests. Small, single-purpose PRs; no secrets, no `.local/`, no
-`--no-verify`.
+and Python tests. Small, single-purpose commits on `main`; no secrets, no
+`.local/`, no `--no-verify`.

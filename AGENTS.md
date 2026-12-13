@@ -45,7 +45,7 @@ COMPLIANCE CHECK
 
 1. **STOP.** Do not start the requested feature or bug fix.
 2. Show the failing check to the contributor in plain language.
-3. **Fix it yourself**, in a small isolated PR:
+3. **Fix it yourself**, in a small isolated commit on `main`:
    - toolchain → upgrade deps, lockfile, config, build fixes;
    - documentation → correct the stale claim;
    - file size → split the oversized file.
@@ -61,7 +61,7 @@ task/session you must:
 - print the COMPLIANCE CHECK block again,
 - state which check is still failing,
 - state that feature work is blocked until it is fixed,
-- offer the fix PR again.
+- offer to apply the compliance fix commit first.
 
 A previous refusal is **not** permission to stop mentioning it. Do not silently
 continue. Do not bury it in a footnote.
@@ -70,7 +70,7 @@ continue. Do not bury it in a footnote.
 
 If the contributor explicitly asks for a feature while the gate is red, the
 compliance fix is not optional and must be part of the same effort (its own
-commit/PR first). Do not mix it into the feature PR.
+commit first). Do not mix it into the feature commit.
 
 ### Toolchain exception
 
@@ -80,21 +80,21 @@ the ADR describing that decision must still be factually correct.
 
 ---
 
-## 0.5 GIT SYNC GATE — pull before changes, sync before push
+## 0.5 GIT SYNC GATE — pull before changes, push directly to `main`
 
 ### Before making any change
 
 ```bash
 git checkout main
 git pull --ff-only origin main
-git checkout -b <type>/<short-name>
 ```
 
-- Never start work on a stale branch or a stale `main`.
+- Always work directly on `main` (do **not** create feature branches or PRs).
+- Never start work on a stale `main`.
 - If `--ff-only` fails, stop and reconcile first; do not build on a diverged
   `main`.
 
-### Before every push / PR
+### Before every push to `main`
 
 ```bash
 git fetch origin
@@ -102,10 +102,9 @@ git rebase origin/main
 ```
 
 - Resolve conflicts locally, then re-run the full verification in section 4.
-- If your own feature branch was rebased after being pushed, update it with
-  `git push --force-with-lease origin <branch>`.
+- **Always push directly to `main`** (`git push origin main`). Do **not** push
+  feature branches or open pull requests.
 - **Never force-push `main`.**
-- **Never push directly to `main`.** All work goes through a PR.
 - Before `git push`, run `git status` and `git diff` and confirm only intended
   files are included.
 - If a rebase conflict is unclear, stop and ask; never guess-merge.
@@ -199,8 +198,8 @@ Split by **domain**, then separate the module's internal MVC layers:
 7. Expose only what other modules need via `index.ts`.
 8. Keep tests next to the module (`<module>.test.ts` or `__tests__/`).
 
-- One PR = one meaningful extraction. It must build, typecheck, and pass all
-  checks before the next extraction.
+- One commit = one meaningful extraction. It must build, typecheck, and pass
+  all checks before the next extraction.
 - Never leave a parallel copy behind after moving code.
 - Update the known-debt list in this file and the mirrors when a file drops
   under 400 lines.
@@ -217,7 +216,7 @@ Split by **domain**, then separate the module's internal MVC layers:
 
 ---
 
-## 4. Verify before every PR
+## 4. Verify before every push to `main`
 
 ```bash
 npm run typecheck
@@ -227,7 +226,7 @@ npm run test:sync
 (cd static-suite && python -m unittest discover -v)
 ```
 
-- Small, single-purpose PRs only.
+- Small, single-purpose commits on `main` only.
 - Never mix behavior changes with refactors or formatting.
 - CI must be green: `typecheck`, `build`, `gate`, `python`, `sync`.
 
@@ -236,9 +235,9 @@ npm run test:sync
 ## 5. Documentation is part of the change
 
 - When you change a dependency, command, path, or structure, update the docs in
-  the **same PR**: `README`, `docs/decisions/*`, and this file if affected.
+  the **same commit**: `README`, `docs/decisions/*`, and this file if affected.
 - Stale docs are a gate failure, not a follow-up.
-- If you discover drift, fix it immediately (small PR) and note it.
+- If you discover drift, fix it immediately (small commit) and note it.
 
 ---
 
@@ -271,4 +270,4 @@ npm run test:sync
 ---
 
 **Definition of done:** compliance gate PASS, files split and under 400 lines,
-docs current, all checks green, small reviewable PR.
+docs current, all checks green, clean commit pushed directly to `main`.
