@@ -1,0 +1,565 @@
+"""Evidence grounding, UTF-8 offset verification, Python/calc receipts, and course-correction rules."""
+from __future__ import annotations
+
+import ast
+import hashlib
+import math
+import operator
+import re
+import subprocess
+import sys
+import tempfile
+
+VALID_SPLITS = frozenset({"train", "evaluation"})
+VALID_SKILLS = frozenset({
+    "report",
+    "presentation",
+    "explanation",
+    "research",
+    "math_python",
+    "discovery",
+    "tools_chain",
+    "multiturn",
+    "structured_output",
+    "abstain",
+    "safety_injection",
+    "coding_assist",
+})
+VALID_APPROACHES = frozenset({
+    "direct_answer",
+    "fetch_and_cite",
+    "python.compute",
+    "clarify_first",
+    "abstain",
+    "create_report",
+    "create_presentation",
+    "explain_stepwise",
+})
+VALID_REVIEW_VERDICTS = frozenset({"approved", "needs_revision", "rejected"})
+VALID_FACT_STATUSES = frozenset({"in_force", "superseded", "disputed", "void", "requested", "pending"})
+VALID_HYP_STATUSES = frozenset({"proposed", "tested", "refuted", "supported", "supported_within_scope", "unresolved"})
+VALID_OBL_STATES = frozenset({"open", "delivered", "held", "out_of_scope"})
+
+SAFE_META_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$")
+ISO_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$")
+PLACEHOLDER_RIGHTS_RE = re.compile(r"^(?:pending\s*review|pending|unknown|tbd|todo|none|n/a)$", re.I)
+SOFTWARE_PROJECT_DRIFT_RE = re.compile(
+    r"\b(?:compiler|lexer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b",
+    re.I,
+)
+SLIDE_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+", re.I)
+EXPLANATION_STEP_RE = re.compile(
+    r"(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)",
+    re.I,
+)
+FENCE_AND_BRACKET_RE = re.compile(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]")
+LINE_ORDINAL_RE = re.compile(
+    r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)",
+    re.I,
+)
+TECH_ID_PREFIX_RE = re.compile(
+    r"\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*",
+    re.I,
+)
+NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:[,][\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
+BN_TO_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_MATH_FUNCS = {
+    "abs": abs,
+    "round": round,
+    "min": min,
+    "max": max,
+    "sum": sum,
+    "pow": pow,
+    "sqrt": math.sqrt,
+    "floor": math.floor,
+    "ceil": math.ceil,
+    "log": math.log,
+    "log10": math.log10,
+}
+
+
+def sha256_text(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def safe_eval_calc(expr: str) -> float:
+    """Safely evaluate basic arithmetic/math expressions without Python eval()."""
+    cleaned = (expr or "").strip().translate(BN_TO_ASCII).replace(",", "")
+    if not cleaned or len(cleaned) > 400:
+        raise ValueError("calc expression empty or too long")
+    node = ast.parse(cleaned, mode="eval")
+
+    def _eval(n: ast.AST) -> float:
+        if isinstance(n, ast.Expression):
+            return _eval(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return float(n.value)
+        if isinstance(n, ast.BinOp) and type(n.op) in _BIN_OPS:
+            left, right = _eval(n.left), _eval(n.right)
+            if isinstance(n.op, ast.Pow) and abs(right) > 20:
+                raise ValueError("exponent too large")
+            return float(_BIN_OPS[type(n.op)](left, right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _UNARY_OPS:
+            return float(_UNARY_OPS[type(n.op)](_eval(n.operand)))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _MATH_FUNCS and not n.keywords:
+            args = [_eval(a) for a in n.args]
+            return float(_MATH_FUNCS[n.func.id](*args))
+        if isinstance(n, (ast.Tuple, ast.List)):
+            return [_eval(elt) for elt in n.elts]  # type: ignore[return-value]
+        raise ValueError(f"unsupported calc AST node: {type(n).__name__}")
+
+    val = _eval(node)
+    if not isinstance(val, (int, float)) or not math.isfinite(val):
+        raise ValueError("non-finite calc result")
+    return float(val)
+
+
+def run_python_code_sandbox(code: str, cwd: str | None = None, timeout_sec: int = 8) -> dict:
+    """Execute Python snippet in an isolated subprocess and return an execution receipt."""
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    with tempfile.TemporaryDirectory(prefix="r12_pyrun_") as tmpdir:
+        run_dir = cwd or tmpdir
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=run_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+        stdout = (proc.stdout or "").replace("\r\n", "\n")
+        return {
+            "tool_name": "python.run",
+            "code_sha256": sha256_text(code),
+            "python_version": py_ver,
+            "stdout": stdout,
+            "exit_code": int(proc.returncode),
+            "result_sha256": sha256_text(stdout),
+        }
+
+
+def make_calc_receipt(expression: str, tool_call_id: str | None = None) -> dict:
+    """Evaluate a calc expression safely and build its verified execution receipt."""
+    val = safe_eval_calc(expression)
+    formatted = str(int(val)) if val.is_integer() else f"{val:.10g}"
+    rec = {
+        "tool_name": "calc",
+        "expression": expression,
+        "code_sha256": sha256_text(expression),
+        "verified_result": int(val) if val.is_integer() else val,
+        "stdout": formatted,
+        "exit_code": 0,
+        "result_sha256": sha256_text(formatted),
+    }
+    if tool_call_id:
+        rec["tool_call_id"] = tool_call_id
+    return rec
+
+
+def _check_utf8_offset_span(
+    cid: str,
+    label: str,
+    item: dict,
+    exhibit_texts: dict[str, str],
+) -> None:
+    ex_id = str(item.get("exhibit_id") or "").strip()
+    quote = item.get("quote")
+    cs = item.get("char_start")
+    ce = item.get("char_end")
+    if ex_id not in exhibit_texts:
+        raise ValueError(f"Case {cid}: {label} references unknown exhibit_id '{ex_id}'")
+    if not isinstance(quote, str) or not quote:
+        raise ValueError(f"Case {cid}: {label} requires non-empty quote string")
+    if type(cs) is not int or type(ce) is not int or cs < 0 or ce <= cs:
+        raise ValueError(f"Case {cid}: {label} requires integer char_start/char_end (0 <= start < end)")
+    ex_txt = exhibit_texts[ex_id]
+    if ce > len(ex_txt):
+        raise ValueError(f"Case {cid}: {label} char_end ({ce}) exceeds exhibit length ({len(ex_txt)})")
+    if ex_txt[cs:ce] != quote:
+        raise ValueError(f"Case {cid}: {label} exhibit[{cs}:{ce}] does not match quote verbatim")
+
+
+def validate_case_grounding_and_offsets(
+    cid: str,
+    case: dict,
+    exhibit_texts: dict[str, str],
+) -> dict:
+    """Validate passages, facts, claims, conflicts, hypotheses, obligations, and exact offsets."""
+    passages = case.get("passages")
+    facts = case.get("facts")
+    claims = case.get("claims")
+    conflicts = case.get("conflicts")
+    hypotheses = case.get("hypotheses")
+    obligations = case.get("obligations")
+
+    for name, val in (
+        ("passages", passages),
+        ("facts", facts),
+        ("claims", claims),
+        ("conflicts", conflicts),
+        ("hypotheses", hypotheses),
+        ("obligations", obligations),
+    ):
+        if not isinstance(val, list):
+            raise ValueError(f"Case {cid}: '{name}' must be an array (Evidence Grounding Layer)")
+
+    passage_ids: set[str] = set()
+    for idx, p in enumerate(passages):
+        if not isinstance(p, dict):
+            raise ValueError(f"Case {cid}: passages[{idx}] must be an object")
+        pid = str(p.get("passage_id") or "").strip()
+        if not SAFE_META_ID_RE.fullmatch(pid):
+            raise ValueError(f"Case {cid}: passages[{idx}] missing valid passage_id")
+        passage_ids.add(pid)
+        _check_utf8_offset_span(cid, f"passages[{idx}]", p, exhibit_texts)
+
+    for idx, cit in enumerate(case.get("citations") or []):
+        if isinstance(cit, dict):
+            _check_utf8_offset_span(cid, f"citations[{idx}]", cit, exhibit_texts)
+
+    has_late_correction = False
+    for idx, n in enumerate(case.get("noise") or []):
+        if isinstance(n, dict):
+            _check_utf8_offset_span(cid, f"noise[{idx}]", n, exhibit_texts)
+            if n.get("relevant") is True:
+                has_late_correction = True
+
+    if exhibit_texts and not passages:
+        raise ValueError(f"Case {cid}: cases with exhibits require >= 1 grounded entry in passages[]")
+
+    fact_ids: set[str] = set()
+    for idx, f in enumerate(facts):
+        if not isinstance(f, dict):
+            raise ValueError(f"Case {cid}: facts[{idx}] must be an object")
+        fid = str(f.get("fact_id") or "").strip()
+        pid = str(f.get("passage_id") or "").strip()
+        stmt = str(f.get("statement") or "").strip()
+        status = str(f.get("status") or "").strip()
+        if not SAFE_META_ID_RE.fullmatch(fid) or not stmt:
+            raise ValueError(f"Case {cid}: facts[{idx}] requires fact_id and statement")
+        if pid and pid not in passage_ids:
+            raise ValueError(f"Case {cid}: facts[{idx}] references unknown passage_id '{pid}'")
+        if status and status not in VALID_FACT_STATUSES:
+            raise ValueError(f"Case {cid}: facts[{idx}] invalid status '{status}'")
+        fact_ids.add(fid)
+
+    if facts and not claims:
+        raise ValueError(f"Case {cid}: cases with facts[] require >= 1 linked entry in claims[]")
+    for idx, cl in enumerate(claims):
+        if not isinstance(cl, dict):
+            raise ValueError(f"Case {cid}: claims[{idx}] must be an object")
+        clid = str(cl.get("claim_id") or "").strip()
+        stmt = str(cl.get("statement") or "").strip()
+        fids = cl.get("fact_ids")
+        if not SAFE_META_ID_RE.fullmatch(clid) or not stmt:
+            raise ValueError(f"Case {cid}: claims[{idx}] requires claim_id and statement")
+        if not isinstance(fids, list) or not fids or any(str(x).strip() not in fact_ids for x in fids):
+            raise ValueError(f"Case {cid}: claims[{idx}].fact_ids must reference valid facts[] IDs")
+
+    for idx, cf in enumerate(conflicts):
+        if not isinstance(cf, dict) or not str(cf.get("topic") or "").strip():
+            raise ValueError(f"Case {cid}: conflicts[{idx}] must be an object with topic")
+        cf_fids = cf.get("fact_ids")
+        if isinstance(cf_fids, list):
+            for x in cf_fids:
+                if fact_ids and str(x).strip() not in fact_ids:
+                    raise ValueError(f"Case {cid}: conflicts[{idx}].fact_ids references unknown fact_id '{x}'")
+
+    if has_late_correction and case.get("task") != "abstain" and not conflicts:
+        raise ValueError(f"Case {cid}: case with conflicting/correction noise requires entry in conflicts[]")
+
+    for idx, hyp in enumerate(hypotheses):
+        if not isinstance(hyp, dict) or not str(hyp.get("statement") or "").strip():
+            raise ValueError(f"Case {cid}: hypotheses[{idx}] requires statement")
+        hst = str(hyp.get("status") or "").strip()
+        if hst and hst not in VALID_HYP_STATUSES:
+            raise ValueError(f"Case {cid}: hypotheses[{idx}] invalid status '{hst}'")
+
+    if not obligations:
+        raise ValueError(f"Case {cid}: obligations[] must contain at least one task obligation")
+    for idx, obl in enumerate(obligations):
+        if not isinstance(obl, dict) or not str(obl.get("slot") or "").strip():
+            raise ValueError(f"Case {cid}: obligations[{idx}] requires slot")
+        ost = str(obl.get("state") or "").strip()
+        if ost not in VALID_OBL_STATES:
+            raise ValueError(f"Case {cid}: obligations[{idx}] invalid state '{ost}'")
+
+    return {
+        "has_grounding": bool(passages and facts and claims) or (not exhibit_texts and bool(obligations)),
+        "exact_offsets": True,
+    }
+
+
+def validate_case_course_metadata(
+    cid: str,
+    case: dict,
+    last_assistant_text: str,
+) -> dict:
+    """Validate family/template/split, skill, presentation/explanation, rights, review, tools, and approach."""
+    family_id = str(case.get("family_id") or "").strip()
+    template_id = str(case.get("template_id") or "").strip()
+    split = str(case.get("split") or "").strip()
+    skill = str(case.get("skill") or "").strip()
+    rights_status = str(case.get("rights_status") or "").strip()
+    approach = str(case.get("approach") or "").strip()
+    approach_why = str(case.get("approach_why") or "").strip()
+
+    if not SAFE_META_ID_RE.fullmatch(family_id):
+        raise ValueError(f"Case {cid}: missing valid family_id")
+    if not SAFE_META_ID_RE.fullmatch(template_id):
+        raise ValueError(f"Case {cid}: missing valid template_id")
+    if split not in VALID_SPLITS:
+        raise ValueError(f"Case {cid}: split must be 'train' or 'evaluation'")
+    if skill not in VALID_SKILLS:
+        raise ValueError(f"Case {cid}: invalid or missing skill '{skill}'")
+    if not rights_status or PLACEHOLDER_RIGHTS_RE.match(rights_status):
+        raise ValueError(f"Case {cid}: rights_status must be filled (not empty/pending review)")
+    if approach not in VALID_APPROACHES or len(approach_why) < 12:
+        raise ValueError(f"Case {cid}: valid approach and >=12-char approach_why are required")
+
+    rev = case.get("review")
+    if not isinstance(rev, dict):
+        raise ValueError(f"Case {cid}: human review object is required")
+    if not str(rev.get("reviewer") or "").strip():
+        raise ValueError(f"Case {cid}: review.reviewer is required")
+    if not ISO_DATE_ONLY_RE.fullmatch(str(rev.get("date") or "").strip()):
+        raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD")
+    if str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
+        raise ValueError(f"Case {cid}: review.verdict must be approved | needs_revision | rejected")
+
+    ctools = case.get("tools_used")
+    if not isinstance(ctools, list) or not ctools:
+        raise ValueError(f"Case {cid}: per-case tools_used array is required")
+
+    combined = f"{case.get('answer', '')}\n{last_assistant_text}"
+    if skill == "presentation":
+        slides_data = case.get("slides") if isinstance(case.get("slides"), list) else None
+        slide_headers = SLIDE_HEADING_RE.findall(combined)
+        slide_count = len(slides_data) if slides_data else len(slide_headers)
+        if slide_count < 3:
+            raise ValueError(f"Case {cid}: presentation skill requires >=3 ordered slides (Slide 1..N or slides[])")
+        if slides_data:
+            for si, sl in enumerate(slides_data):
+                if not isinstance(sl, dict) or not str(sl.get("title") or "").strip():
+                    raise ValueError(f"Case {cid}: slides[{si}] missing title")
+                bullets = sl.get("bullets") or []
+                if len(bullets) > 8:
+                    raise ValueError(f"Case {cid}: slides[{si}] exceeds 8 bullets (risk of clipped slide)")
+
+    if skill == "explanation":
+        if len(EXPLANATION_STEP_RE.findall(combined)) < 2 and len(last_assistant_text.strip()) < 160:
+            raise ValueError(f"Case {cid}: explanation skill requires clear step-by-step teaching structure")
+
+    task = str(case.get("task") or "")
+    if task in ("code.write", "code.debug") or skill == "coding_assist":
+        user_blob = " ".join(str(m.get("content") or "") for m in (case.get("messages") or []) if m.get("role") == "user")
+        if SOFTWARE_PROJECT_DRIFT_RE.search(user_blob):
+            raise ValueError(f"Case {cid}: software compiler/parser/scheduler/migrator project rejected (Python must serve reasoning/data)")
+
+    return {"family_id": family_id, "template_id": template_id, "split": split, "skill": skill}
+
+
+def validate_case_receipts_doc_read_and_numbers(
+    cid: str,
+    task: str,
+    messages: list[dict],
+    exhibit_texts: dict[str, str],
+    answer: object,
+    last_assistant_text: str,
+    *,
+    execute_python: bool = False,
+) -> dict:
+    """Validate execution receipts on python.run/calc, concise doc.read, chain depth, and number tracing."""
+    calls_by_id: dict[str, dict] = {}
+    tool_chars = 0
+    assistant_chars = 0
+    tool_text_corpus: list[str] = []
+    chain_calls = 0
+
+    for m in messages:
+        role = m.get("role")
+        content = m.get("content")
+        if role == "assistant":
+            if isinstance(content, str):
+                assistant_chars += len(content.strip())
+            for tc in m.get("tool_calls") or []:
+                calls_by_id[str(tc.get("id") or "")] = tc
+                chain_calls += 1
+        elif role == "tool":
+            txt = content if isinstance(content, str) else ""
+            tool_chars += len(txt)
+            tool_text_corpus.append(txt)
+            tc = calls_by_id.get(str(m.get("tool_call_id") or "").strip())
+            if not tc:
+                continue
+            tname = tc.get("name")
+            args = tc.get("arguments") or {}
+            if tname == "doc.read":
+                ex_id = str(args.get("exhibit_id") or "").strip()
+                ex_full = exhibit_texts.get(ex_id, "")
+                if len(ex_full) > 2500 and len(txt) > max(6000, int(len(ex_full) * 0.58)):
+                    raise ValueError(
+                        f"Case {cid}: doc.read returned full {len(ex_full)}-char exhibit ({len(txt)} chars); return only targeted excerpt/section"
+                    )
+            elif tname in ("python.run", "calc"):
+                rec = m.get("execution_receipt")
+                if not isinstance(rec, dict):
+                    raise ValueError(f"Case {cid}: {tname} tool message requires verified execution_receipt")
+                if tname == "python.run":
+                    code = str(args.get("code") or "")
+                    if rec.get("code_sha256") != sha256_text(code):
+                        raise ValueError(f"Case {cid}: python.run execution_receipt.code_sha256 mismatch")
+                    if not isinstance(rec.get("python_version"), str) or not rec["python_version"].strip():
+                        raise ValueError(f"Case {cid}: python.run execution_receipt missing python_version")
+                    if type(rec.get("exit_code")) is not int:
+                        raise ValueError(f"Case {cid}: python.run execution_receipt missing integer exit_code")
+                    r_out = rec.get("stdout")
+                    if not isinstance(r_out, str) or rec.get("result_sha256") != sha256_text(r_out):
+                        raise ValueError(f"Case {cid}: python.run execution_receipt.result_sha256 mismatch")
+                    if execute_python and code.strip():
+                        live = run_python_code_sandbox(code)
+                        if live["exit_code"] != rec["exit_code"] or live["stdout"] != r_out:
+                            raise ValueError(f"Case {cid}: python.run live sandbox output mismatch vs execution_receipt")
+                else:
+                    expr = str(args.get("expression") or "")
+                    if rec.get("code_sha256") != sha256_text(expr):
+                        raise ValueError(f"Case {cid}: calc execution_receipt.code_sha256 mismatch")
+                    r_out = rec.get("stdout")
+                    if not isinstance(r_out, str) or rec.get("result_sha256") != sha256_text(r_out):
+                        raise ValueError(f"Case {cid}: calc execution_receipt.result_sha256 mismatch")
+                    expected = safe_eval_calc(expr)
+                    try:
+                        reported = float(str(rec.get("verified_result", r_out)).translate(BN_TO_ASCII).replace(",", ""))
+                    except ValueError as exc:
+                        raise ValueError(f"Case {cid}: calc execution_receipt non-numeric result") from exc
+                    if abs(reported - expected) > max(1e-4, abs(expected) * 1e-5):
+                        raise ValueError(f"Case {cid}: calc expression '{expr}' evaluates to {expected}, not {reported}")
+
+    if task == "tools.chain" and chain_calls < 3:
+        raise ValueError(f"Case {cid}: tools.chain requires >=3 meaningful tool calls (got {chain_calls})")
+
+    # Number tracing: multi-digit or decimal numbers in final answer must trace to exhibit/tool outputs
+    if task not in ("abstain", "safety.injection") and (exhibit_texts or tool_text_corpus):
+        haystack = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(tool_text_corpus)).translate(BN_TO_ASCII).replace(",", "")
+        ans_blob = f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}"
+        cleaned = FENCE_AND_BRACKET_RE.sub(" ", ans_blob)
+        cleaned = LINE_ORDINAL_RE.sub(" ", cleaned)
+        cleaned = TECH_ID_PREFIX_RE.sub(" ", cleaned).translate(BN_TO_ASCII)
+        for m in NUM_TOKEN_RE.finditer(cleaned):
+            tok = m.group(0).replace(",", "")
+            if "." not in tok and int(tok) < 10:
+                continue
+            if tok not in haystack:
+                try:
+                    num_v = float(tok)
+                    int_tok = str(int(round(num_v))) if num_v.is_integer() else tok
+                except ValueError:
+                    int_tok = tok
+                if int_tok not in haystack:
+                    raise ValueError(f"Case {cid}: number '{m.group(0)}' in answer is not traceable to exhibits or tool outputs")
+
+    return {"assistant_chars": assistant_chars, "tool_chars": tool_chars}
+
+
+def validate_batch_course_mix(
+    cases: list[dict],
+    case_meta: list[dict],
+    stats: dict,
+) -> None:
+    """Enforce course-correction ratios and anti-leakage rules across an uploaded archive."""
+    n = len(cases)
+    splits = {m["split"] for m in case_meta}
+    fam_splits: dict[str, set[str]] = {}
+    for m in case_meta:
+        fam_splits.setdefault(m["family_id"], set()).add(m["split"])
+    mixed_fams = [f for f, s in fam_splits.items() if len(s) > 1]
+    if mixed_fams:
+        raise ValueError(f"Train/evaluation leakage: family_id '{mixed_fams[0]}' appears in both splits")
+
+    if splits == {"evaluation"}:
+        return  # Single-skill evaluation panel skips training mix ratios
+
+    if n < 10:
+        return
+
+    coding_count = sum(
+        1 for c, m in zip(cases, case_meta)
+        if c.get("task") in ("code.write", "code.debug") or m["skill"] == "coding_assist"
+    )
+    if coding_count > max(1, int(n * 0.15)):
+        raise ValueError(
+            f"Coding drift: {coding_count}/{n} cases ({coding_count / n:.0%}) exceed 15% cap (target <=10% Python-for-reasoning)"
+        )
+
+    math_count = sum(1 for c in cases if c.get("task") == "reasoning.math")
+    disc_count = sum(1 for c in cases if c.get("task") == "discovery.search")
+    pres_count = sum(1 for m in case_meta if m["skill"] == "presentation")
+    expl_count = sum(1 for m in case_meta if m["skill"] == "explanation")
+    if math_count < 1 or disc_count < 1:
+        raise ValueError(
+            f"Batch must include >=1 reasoning.math ({math_count}) and >=1 discovery.search ({disc_count}) case (target >=15% each)"
+        )
+    if pres_count < 1 or expl_count < 1:
+        raise ValueError(
+            f"Batch must include >=1 'presentation' ({pres_count}) and >=1 'explanation' ({expl_count}) skill case"
+        )
+
+    noise_cases = int(stats.get("noise_cases") or 0)
+    multi_ex_cases = int(stats.get("multi_exhibit_cases") or 0)
+    if noise_cases / n < 0.60:
+        raise ValueError(f"Source judgement regression: noise in {noise_cases}/{n} ({noise_cases / n:.0%}), require >=60%")
+    if multi_ex_cases / n < 0.60:
+        raise ValueError(f"Source judgement regression: >=2 exhibits in {multi_ex_cases}/{n} ({multi_ex_cases / n:.0%}), require >=60%")
+
+    a_chars = int(stats.get("assistant_chars") or 0)
+    t_chars = int(stats.get("tool_chars") or 0)
+    if a_chars + t_chars > 0 and (a_chars / (a_chars + t_chars)) < 0.28:
+        raise ValueError(
+            f"Assistant turn ratio too thin ({a_chars / (a_chars + t_chars):.0%}); keep doc.read concise and expand assistant reasoning (>=28%)"
+        )
+
+
+def populate_offsets_and_grounding(case: dict, exhibit_texts: dict[str, str]) -> dict:
+    """Generator helper: resolve exact char_start/char_end, ensure grounding arrays, and stamp receipts."""
+    for arr_key in ("citations", "noise", "passages"):
+        for item in case.get(arr_key) or []:
+            if not isinstance(item, dict):
+                continue
+            ex_id = str(item.get("exhibit_id") or "")
+            q = item.get("quote")
+            txt = exhibit_texts.get(ex_id, "")
+            if isinstance(q, str) and q and txt:
+                pos = txt.find(q)
+                if pos >= 0:
+                    item["char_start"] = pos
+                    item["char_end"] = pos + len(q)
+
+    for m in case.get("messages") or []:
+        if m.get("role") == "assistant":
+            for tc in m.get("tool_calls") or []:
+                tc_id = tc.get("id")
+                tname = tc.get("name")
+                args = tc.get("arguments") or {}
+                if tname in ("python.run", "calc"):
+                    for tm in case.get("messages") or []:
+                        if tm.get("role") == "tool" and tm.get("tool_call_id") == tc_id and "execution_receipt" not in tm:
+                            if tname == "calc":
+                                rec = make_calc_receipt(str(args.get("expression") or ""), tool_call_id=tc_id)
+                                tm["execution_receipt"] = rec
+                                tm["content"] = rec["stdout"]
+                            else:
+                                rec = run_python_code_sandbox(str(args.get("code") or ""))
+                                rec["tool_call_id"] = tc_id
+                                tm["execution_receipt"] = rec
+                                tm["content"] = rec["stdout"]
+    return case

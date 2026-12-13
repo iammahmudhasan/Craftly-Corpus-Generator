@@ -30,6 +30,7 @@ def _pack_r12_zip(cases: list[dict], exhibits: dict[str, bytes], programs: dict[
         "authors": authors or ["author_alpha"],
         "tools_used": [{"name": "gemini", "purpose": "editing"}],
         "licence": "craftly-team",
+        "rights_status": "cleared_original_work",
         "case_count": len(cases),
         "sha256": sha,
     }
@@ -79,7 +80,7 @@ class R12AntiRepAndAttributionTests(unittest.TestCase):
                 self.assertNotIn(forbidden, p_txt)
             self.assertIn(CRAFTLY_ATTRIBUTION_REPLACEMENT, p_txt)
 
-        res = r12.validate_r12_zip_bytes(cleaned)
+        res = r12.validate_r12_zip_bytes(cleaned, require_course_correction=False)
         self.assertTrue(res["ok"], res["defects"])
 
     def test_rejects_old_distractor_linear_table_pipe_longdoc_and_open_monoculture(self) -> None:
@@ -89,7 +90,7 @@ class R12AntiRepAndAttributionTests(unittest.TestCase):
             programs[f"programs/b001-0001/{mod}.py"] = (
                 f"DEFAULT_LIMIT = 100\ndef clamp_{mod}(v: float) -> float:\n    return round(min(max(0.0, v), float(DEFAULT_LIMIT)), 4)\n"
             ).encode("utf-8")
-        res_repo = r12.validate_r12_zip_bytes(_pack_r12_zip(cases, exhibits, programs))
+        res_repo = r12.validate_r12_zip_bytes(_pack_r12_zip(cases, exhibits, programs), require_course_correction=False)
         self.assertFalse(res_repo["ok"])
         self.assertIn("saturated old distractor repo template", res_repo["defects"][0])
 
@@ -99,7 +100,7 @@ class R12AntiRepAndAttributionTests(unittest.TestCase):
         big_txt = ("Narrative intro clause for audit traceability.\n" * 600) + table_rows + "\n"
         exhibits2["exhibits/b001-0001/e1.txt"] = big_txt.encode("utf-8")
         cases2[0]["citations"][0]["quote"] = "Narrative intro clause for audit traceability."
-        res_lin = r12.validate_r12_zip_bytes(_pack_r12_zip(cases2, exhibits2, programs2))
+        res_lin = r12.validate_r12_zip_bytes(_pack_r12_zip(cases2, exhibits2, programs2), require_course_correction=False)
         self.assertFalse(res_lin["ok"])
         self.assertIn("constant +1.1", res_lin["defects"][0])
 
@@ -108,7 +109,7 @@ class R12AntiRepAndAttributionTests(unittest.TestCase):
         pipe_txt = ("AD-LOG-001 | Corridor-A | 42.5 | kPa | NOMINAL | Check\n" * 1000)
         exhibits3["exhibits/b001-0001/e1.txt"] = pipe_txt.encode("utf-8")
         cases3[0]["citations"][0]["quote"] = "AD-LOG-001 | Corridor-A | 42.5 | kPa | NOMINAL | Check"
-        res_pipe = r12.validate_r12_zip_bytes(_pack_r12_zip(cases3, exhibits3, programs3))
+        res_pipe = r12.validate_r12_zip_bytes(_pack_r12_zip(cases3, exhibits3, programs3), require_course_correction=False)
         self.assertFalse(res_pipe["ok"])
         self.assertIn(">=35% pipe-delimited", res_pipe["defects"][0])
 
@@ -119,6 +120,6 @@ class R12AntiRepAndAttributionTests(unittest.TestCase):
             cases4[idx]["exhibits"][0]["source_url"] = "https://www.rfc-editor.org/rfc/rfc9457"
             cases4[idx]["exhibits"][0]["retrieved_at"] = "2026-12-12"
             cases4[idx]["exhibits"][0]["licence"] = "cc-by-4.0"
-        res_open = r12.validate_r12_zip_bytes(_pack_r12_zip(cases4, exhibits4, programs4))
+        res_open = r12.validate_r12_zip_bytes(_pack_r12_zip(cases4, exhibits4, programs4), require_course_correction=False)
         self.assertFalse(res_open["ok"])
         self.assertIn("pinned to one URL", res_open["defects"][0])

@@ -20,6 +20,13 @@ import {
 } from './r12_anti_repetition.ts';
 import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
+import {
+  PLACEHOLDER_RIGHTS_RE,
+  type CaseMetaSummary,
+  validateBatchCourseMix,
+  validateCaseGroundingAndMeta,
+} from './r12_grounding.ts';
+import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -96,6 +103,14 @@ export interface R12Summary {
   repo_grounded_cases?: number;
   frontier_32k_cases?: number;
   multi_exhibit_cases?: number;
+  multi_exhibit_2plus_cases?: number;
+  grounding_cases?: number;
+  receipt_verified_cases?: number;
+  presentation_cases?: number;
+  explanation_cases?: number;
+  assistant_chars?: number;
+  tool_chars?: number;
+  family_count?: number;
   max_exhibit_chars?: number;
   multi_file_repo_cases?: number;
   max_repo_files?: number;
@@ -518,10 +533,15 @@ export async function isR12ArchiveBytes(rawBytes: Uint8Array, maxBytes = MAX_CRA
 export async function screenR12Archive(
   rawBytes: Uint8Array,
   maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES,
-  options?: { requireToolReasoning?: boolean; requireRepoGrounding?: boolean }
+  options?: {
+    requireToolReasoning?: boolean;
+    requireRepoGrounding?: boolean;
+    requireCourseCorrection?: boolean;
+  }
 ): Promise<ScreenedR12Archive> {
   const requireToolReasoning = options?.requireToolReasoning ?? true;
   const requireRepoGrounding = options?.requireRepoGrounding ?? true;
+  const requireCourseCorrection = options?.requireCourseCorrection ?? true;
   const { members: rawMembers, events } = await readZipMembers(rawBytes, maxUploadBytes, {
     requireV21Roots: false,
   });
@@ -593,6 +613,12 @@ export async function screenR12Archive(
   }
   if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
     throw new IntakeError('manifest.json: missing licence string');
+  }
+  if (requireCourseCorrection) {
+    const rightsStatus = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
+    if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
+      throw new IntakeError('manifest.json: rights_status must be filled (not empty or "pending review")');
+    }
   }
   const caseCount = manifest.case_count;
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
@@ -728,6 +754,15 @@ export async function screenR12Archive(
   let repoGroundedCases = 0;
   let frontier32kCases = 0;
   let multiExhibitCases = 0;
+  let multiExhibit2PlusCases = 0;
+  let groundingCases = 0;
+  let receiptVerifiedCases = 0;
+  let presentationCases = 0;
+  let explanationCases = 0;
+  let assistantChars = 0;
+  let toolChars = 0;
+  const uniqueFamilies = new Set<string>();
+  const caseMetas: CaseMetaSummary[] = [];
   let maxExhibitChars = 0;
   let multiFileRepoCases = 0;
   let maxRepoFiles = 0;
@@ -972,6 +1007,7 @@ export async function screenR12Archive(
     if (caseExhibitChars > maxExhibitChars) maxExhibitChars = caseExhibitChars;
     if (caseExhibitChars >= 90_000 || caseMaxPages >= 100) frontier32kCases += 1;
     if (c.exhibits.length >= 3) multiExhibitCases += 1;
+    if (c.exhibits.length >= 2) multiExhibit2PlusCases += 1;
     let caseProgFiles = 0;
     const progPrefixCount = `programs/${cid}/`;
     for (const k of members.keys()) {
@@ -1226,6 +1262,30 @@ export async function screenR12Archive(
       }
     }
 
+    if (requireCourseCorrection) {
+      const gmRes = validateCaseGroundingAndMeta(cid, c, exhibitTexts, lastAssistantText);
+      if (gmRes.error || !gmRes.meta) {
+        throw new IntakeError(gmRes.error || `Case ${cid}: invalid grounding metadata`);
+      }
+      const recRes = await validateCaseReceiptsDocReadAndNumbers(
+        cid,
+        task,
+        c.messages as Record<string, unknown>[],
+        exhibitTexts,
+        c.answer,
+        lastAssistantText
+      );
+      if (recRes.error) throw new IntakeError(recRes.error);
+      if (gmRes.meta.hasGrounding) groundingCases += 1;
+      if (recRes.hasReceipt) receiptVerifiedCases += 1;
+      if (gmRes.meta.skill === 'presentation') presentationCases += 1;
+      else if (gmRes.meta.skill === 'explanation') explanationCases += 1;
+      assistantChars += recRes.assistantChars;
+      toolChars += recRes.toolChars;
+      uniqueFamilies.add(gmRes.meta.familyId);
+      caseMetas.push(gmRes.meta);
+    }
+
     exhibitHashes.sort();
     const visiblePayload = (c.messages as Record<string, unknown>[]).map((m) =>
       typeof m.reasoning_content === 'string' && m.reasoning_content
@@ -1278,6 +1338,16 @@ export async function screenR12Archive(
   const openSeedErr = checkAntiRepetitionOpenSeedMonoculture(openWebUrls);
   if (openSeedErr) throw new IntakeError(openSeedErr);
 
+  if (requireCourseCorrection) {
+    const batchMixErr = validateBatchCourseMix(parsedCases, caseMetas, {
+      noiseCases,
+      multiExhibit2Plus: multiExhibit2PlusCases,
+      assistantChars,
+      toolChars,
+    });
+    if (batchMixErr) throw new IntakeError(batchMixErr);
+  }
+
   const [sourceSha, contentSha] = await Promise.all([
     sha256Hex(repairedRawBytes),
     computeZipContentSha256(repairedRawBytes, maxUploadBytes).catch(() => null),
@@ -1317,6 +1387,14 @@ export async function screenR12Archive(
       repo_grounded_cases: repoGroundedCases,
       frontier_32k_cases: frontier32kCases,
       multi_exhibit_cases: multiExhibitCases,
+      multi_exhibit_2plus_cases: multiExhibit2PlusCases,
+      grounding_cases: groundingCases,
+      receipt_verified_cases: receiptVerifiedCases,
+      presentation_cases: presentationCases,
+      explanation_cases: explanationCases,
+      assistant_chars: assistantChars,
+      tool_chars: toolChars,
+      family_count: uniqueFamilies.size,
       max_exhibit_chars: maxExhibitChars,
       multi_file_repo_cases: multiFileRepoCases,
       max_repo_files: maxRepoFiles,

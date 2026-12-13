@@ -5998,22 +5998,43 @@ async function runTests() {
       const attemptPath = 'programs/b001-0004/attempt1.py';
 
       const e1Text =
-        overrides.e1Text ?? 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000';
+        overrides.e1Text ?? 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nDraft footer: pending cafeteria voucher.';
+      const e2Path = 'exhibits/b001-0001/e2.txt';
+      const e2Text = 'Superseded February draft: total stipend estimate was 14000.';
       const w1Text =
         overrides.w1Text ?? 'হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।';
       const w2Text =
         overrides.w2Text ?? '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।';
-      const progSrc =
-        'def add_two(a: int, b: int) -> int:\n    return a + b\n\nassert add_two(2, 3) == 5\n';
+      const mathE1Path = 'exhibits/b001-0003/doc.txt';
+      const mathE1Text = 'প্রতিবেদন ৩: প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক। পুরনো খসড়া: ১১০ টাকা।';
+      const mathE2Path = 'exhibits/b001-0003/errata.txt';
+      const mathE2Text = 'সংশোধনী: মোট খরচ বের করতে ১২৫ × ৪ হিসাব করতে হবে।';
+      const discE1Path = 'exhibits/b001-0004/spec.txt';
+      const discE1Text = 'Find min partition cost over [2, 3]; optimal cost is 5. Unrelated note: draft tag v0.';
+      const discE2Path = 'exhibits/b001-0004/notes.txt';
+      const discE2Text = 'Verification constraint: items {2, 3} sum to 5.';
       const checkerSrc = 'def score(x): return sum(x)\nassert score([2, 3]) == 5\n';
       const attemptSrc = 'def solve(): return [1, 1]\n';
 
+      const pyCode3 = 'print(125 * 4)';
+      const pyCode4 = 'print(sum([2, 3]))';
+      const calcExpr = '5600+5650+5000';
+      const spanOf = (fullTxt, exId, q) => {
+        const idx = Array.from(fullTxt).indexOf(q[0]) >= 0 ? fullTxt.indexOf(q) : 0;
+        const cpStart = idx >= 0 ? Array.from(fullTxt.slice(0, idx)).length : 0;
+        const cpLen = Array.from(q).length;
+        return { exhibit_id: exId, quote: q, char_start: cpStart, char_end: cpStart + cpLen };
+      };
       const bnDigit = (n) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
       const filesMap = new Map([
         [e1Path, e1Text],
+        [e2Path, e2Text],
         [w1Path, w1Text],
         [w2Path, w2Text],
-        [progPath, progSrc],
+        [mathE1Path, mathE1Text],
+        [mathE2Path, mathE2Text],
+        [discE1Path, discE1Text],
+        [discE2Path, discE2Text],
         [checkerPath, checkerSrc],
         [attemptPath, attemptSrc],
       ]);
@@ -6022,60 +6043,101 @@ async function runTests() {
         {
           case_id: 'b001-0001',
           variant_of: null,
+          family_id: 'fam-b001-stipend',
+          template_id: 'tpl-tools-chain-v2',
+          split: 'train',
+          skill: 'tools_chain',
+          approach: 'python.compute',
+          approach_why: 'Needs multi-step register lookup before exact addition.',
+          rights_status: 'cleared_original_work',
+          review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
+          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
           task: 'tools.chain',
           language: 'en',
           difficulty: 3,
           messages: [
-            { role: 'system', content: 'You are a careful assistant. Use tools. Cite sources as [exhibit_id].' },
-            { role: 'user', content: 'What was the total stipend paid in March, per the register?' },
+            { role: 'system', content: 'You are a careful auditor. Plan each step, compare sources, cite as [exhibit_id].' },
+            { role: 'user', content: 'What was the total stipend paid in March, per the verified register?' },
             {
               role: 'assistant',
-              content: '',
+              content: 'Checking verified March stipend register [e1] first.',
+              reasoning_content: 'Start by fetching e1, cross-check e2 draft, then calculate exact total.',
               tool_calls: [{ id: 'c1', name: overrides.badToolName ?? 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }],
             },
             { role: 'tool', tool_call_id: 'c1', content: '{"error":"timeout"}' },
-            { role: 'assistant', content: '', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
-            { role: 'tool', tool_call_id: 'c2', content: 'Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000' },
-            { role: 'assistant', content: '', tool_calls: [{ id: 'c3', name: 'calc', arguments: { expression: '5600+5650+5000' } }] },
-            { role: 'tool', tool_call_id: 'c3', content: '16250' },
-            { role: 'assistant', content: 'The March register lists three stipends totalling 16,250 [e1].' },
+            { role: 'assistant', content: 'Retrying e1 lookup.', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
+            { role: 'tool', tool_call_id: 'c2', content: 'Karim: 5600\nNusrat: 5650\nJahid: 5000' },
+            { role: 'assistant', content: 'Checking draft e2 to verify superseded figure.', tool_calls: [{ id: 'c2b', name: 'doc.read', arguments: { exhibit_id: 'e2', pages: '1' } }] },
+            { role: 'tool', tool_call_id: 'c2b', content: e2Text },
+            { role: 'assistant', content: 'Summing stipends via calc.', tool_calls: [{ id: 'c3', name: 'calc', arguments: { expression: calcExpr } }] },
+            {
+              role: 'tool',
+              tool_call_id: 'c3',
+              content: '16250',
+              execution_receipt: {
+                tool_name: 'calc',
+                expression: calcExpr,
+                code_sha256: sha256BufferHex(Buffer.from(calcExpr, 'utf8')),
+                verified_result: 16250,
+                stdout: '16250',
+                exit_code: 0,
+                result_sha256: sha256BufferHex(Buffer.from('16250', 'utf8')),
+              },
+            },
+            { role: 'assistant', content: 'The verified March register lists three stipends (5,600 + 5,650 + 5,000) totalling 16,250 [e1], superseding February draft 14,000 [e2].' },
           ],
           exhibits: [
-            {
-              exhibit_id: 'e1',
-              kind: 'document',
-              path: e1Path,
-              source_url: null,
-              retrieved_at: null,
-              licence: 'craftly-team',
-              first_visible_turn: 1,
-              invented: true,
-            },
+            { exhibit_id: 'e1', kind: 'document', path: e1Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+            { exhibit_id: 'e2', kind: 'document', path: e2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
           ],
           answer: '16,250',
           check: { type: 'number', value: 16250 },
-          citations: [{ claim: 'three stipends totalling 16,250', exhibit_id: 'e1', quote: 'Karim: 5600\nNusrat: 5650\nJahid: 5000' }],
-          noise: [],
+          passages: [
+            { passage_id: 'p1', ...spanOf(e1Text, 'e1', 'Karim: 5600\nNusrat: 5650\nJahid: 5000') },
+            { passage_id: 'p2', ...spanOf(e2Text, 'e2', e2Text) },
+          ],
+          facts: [
+            { fact_id: 'f1', passage_id: 'p1', statement: 'Stipends sum to 16250', status: 'in_force' },
+            { fact_id: 'f2', passage_id: 'p2', statement: 'Draft listed 14000', status: 'superseded' },
+          ],
+          claims: [{ claim_id: 'cl1', statement: 'March total stipend is 16250', fact_ids: ['f1', 'f2'], supported: true }],
+          conflicts: [{ conflict_id: 'cf1', topic: 'March total', fact_ids: ['f1', 'f2'], resolution: 'e1 supersedes e2' }],
+          hypotheses: [{ hyp_id: 'h1', statement: 'Sum is 16250', status: 'supported' }],
+          obligations: [{ obl_id: 'ob1', slot: 'march_total', state: 'delivered', witness: 'e1' }],
+          citations: [
+            { claim: 'three stipends totalling 16,250', ...spanOf(e1Text, 'e1', 'Karim: 5600\nNusrat: 5650\nJahid: 5000') },
+            { claim: 'superseded february draft', ...spanOf(e2Text, 'e2', e2Text) },
+          ],
+          noise: [{ ...spanOf(e1Text, 'e1', 'Draft footer: pending cafeteria voucher.'), relevant: false }],
         },
         {
           case_id: 'b001-0002',
           variant_of: null,
+          family_id: 'fam-b001-library',
+          template_id: 'tpl-research-conflict-v2',
+          split: 'train',
+          skill: 'research',
+          approach: 'fetch_and_cite',
+          approach_why: 'Must compare official library site against outdated 2023 blog.',
+          rights_status: 'cleared_original_work',
+          review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
+          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
           task: 'research.web',
           language: 'bn',
           difficulty: 3,
           messages: [
             { role: 'user', content: 'নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?' },
-            { role: 'assistant', content: '', tool_calls: [{ id: 's1', name: 'web.search', arguments: { query: 'নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি' } }] },
+            { role: 'assistant', content: 'ওয়েব সার্চ করে সরকারি সাইট ও অন্য উৎস দেখছি।', tool_calls: [{ id: 's1', name: 'web.search', arguments: { query: 'নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি' } }] },
             {
               role: 'tool',
               tool_call_id: 's1',
               content:
                 '[{"title":"গ্রন্থাগারের সময়সূচি","url":"https://library.nilganj.example/hours","snippet":"শনিবার..."},{"title":"নীলগঞ্জ ভ্রমণ ব্লগ","url":"https://blog.example/nilganj","snippet":"গ্রন্থাগার..."}]',
             },
-            { role: 'assistant', content: '', tool_calls: [{ id: 'f1', name: 'web.fetch', arguments: { url: 'https://library.nilganj.example/hours' } }] },
-            { role: 'tool', tool_call_id: 'f1', content: 'হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।' },
-            { role: 'assistant', content: '', tool_calls: [{ id: 'f2', name: 'web.fetch', arguments: { url: 'https://blog.example/nilganj' } }] },
-            { role: 'tool', tool_call_id: 'f2', content: '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।' },
+            { role: 'assistant', content: 'সরকারি পাতাটি যাচাই করছি।', tool_calls: [{ id: 'f1', name: 'web.fetch', arguments: { url: 'https://library.nilganj.example/hours' } }] },
+            { role: 'tool', tool_call_id: 'f1', content: w1Text },
+            { role: 'assistant', content: 'তুলনার জন্য ব্লগ পাতাটি পড়ছি।', tool_calls: [{ id: 'f2', name: 'web.fetch', arguments: { url: 'https://blog.example/nilganj' } }] },
+            { role: 'tool', tool_call_id: 'f2', content: w2Text },
             {
               role: 'assistant',
               content:
@@ -6106,68 +6168,188 @@ async function runTests() {
           ],
           answer: 'সকাল ১০টা',
           check: { type: 'citations', required: ['w1'], contains: ['১০টা'] },
-          citations: [
-            { claim: 'শনিবার সকাল ১০টায় খোলে', exhibit_id: 'w1', quote: overrides.badQuote ?? 'শনিবার: সকাল ১০টা থেকে বিকেল ৪টা' },
-            { claim: 'ব্লগে সকাল ৯টা, ২০২৩ সালের', exhibit_id: 'w2', quote: '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।' },
+          passages: [
+            { passage_id: 'p1', ...spanOf(w1Text, 'w1', 'শনিবার: সকাল ১০টা থেকে বিকেল ৪টা') },
+            { passage_id: 'p2', ...spanOf(w2Text, 'w2', w2Text) },
           ],
-          noise: [],
+          facts: [
+            { fact_id: 'f1', passage_id: 'p1', statement: 'শনিবার সকাল ১০টায় খোলে', status: 'in_force' },
+            { fact_id: 'f2', passage_id: 'p2', statement: '২০২৩ ব্লগে সকাল ৯টা', status: 'superseded' },
+          ],
+          claims: [{ claim_id: 'cl1', statement: 'শনিবার সকাল ১০টায় খোলে', fact_ids: ['f1', 'f2'], supported: true }],
+          conflicts: [{ conflict_id: 'cf1', topic: 'খোলার সময়', fact_ids: ['f1', 'f2'], resolution: '২০২৬ সাইট গৃহীত' }],
+          hypotheses: [{ hyp_id: 'h1', statement: 'সকাল ১০টা সঠিক', status: 'supported' }],
+          obligations: [{ obl_id: 'ob1', slot: 'opening_hour', state: 'delivered', witness: 'w1' }],
+          citations: [
+            { claim: 'শনিবার সকাল ১০টায় খোলে', ...(overrides.badQuote ? { exhibit_id: 'w1', quote: overrides.badQuote, char_start: 0, char_end: 5 } : spanOf(w1Text, 'w1', 'শনিবার: সকাল ১০টা থেকে বিকেল ৪টা')) },
+            { claim: 'ব্লগে সকাল ৯টা, ২০২৩ সালের', ...spanOf(w2Text, 'w2', '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।') },
+          ],
+          noise: [{ ...spanOf(w2Text, 'w2', '২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।'), relevant: true }],
         },
         {
           case_id: 'b001-0003',
           variant_of: null,
-          task: 'code.write',
-          language: 'en',
-          difficulty: 2,
+          family_id: 'fam-b001-math',
+          template_id: 'tpl-math-py-v2',
+          split: 'train',
+          skill: 'math_python',
+          approach: 'python.compute',
+          approach_why: 'Needs verified Python computation after reading errata.',
+          rights_status: 'cleared_original_work',
+          review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
+          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          task: 'reasoning.math',
+          language: 'bn',
+          difficulty: 3,
           messages: [
-            { role: 'user', content: 'Write a Python function add_two(a, b) returning a + b.' },
-            { role: 'assistant', content: 'Implemented add_two and verified with assertion.' },
+            { role: 'user', content: 'প্রতিবেদন ৩ অনুযায়ী ৪ এককের মোট খরচ কত টাকা?' },
+            { role: 'assistant', content: 'পাইথনে ১২৫ × ৪ হিসাব যাচাই করছি।', tool_calls: [{ id: 'm1', name: 'python.run', arguments: { code: pyCode3 } }] },
+            {
+              role: 'tool',
+              tool_call_id: 'm1',
+              content: '500\n',
+              execution_receipt: {
+                tool_name: 'python.run',
+                code_sha256: sha256BufferHex(Buffer.from(pyCode3, 'utf8')),
+                python_version: '3.12.16',
+                stdout: '500\n',
+                exit_code: 0,
+                result_sha256: sha256BufferHex(Buffer.from('500\n', 'utf8')),
+              },
+            },
+            { role: 'assistant', content: 'প্রতিবেদন ও সংশোধনী অনুযায়ী ১২৫ × ৪ = ৫০০ টাকা মোট খরচ নির্ধারিত হয়েছে [d1][d2]।' },
           ],
-          exhibits: [],
-          answer: 'add_two(2, 3) == 5',
-          check: { type: 'program_tests', entry: progPath },
-          citations: [],
+          exhibits: [
+            { exhibit_id: 'd1', kind: 'document', path: mathE1Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+            { exhibit_id: 'd2', kind: 'document', path: mathE2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+          ],
+          answer: '৫০০',
+          check: { type: 'number', value: 500 },
+          passages: [
+            { passage_id: 'p1', ...spanOf(mathE1Text, 'd1', 'প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক') },
+            { passage_id: 'p2', ...spanOf(mathE2Text, 'd2', '১২৫ × ৪ হিসাব করতে হবে') },
+          ],
+          facts: [{ fact_id: 'f1', passage_id: 'p1', statement: 'মোট খরচ ৫০০', status: 'in_force' }],
+          claims: [{ claim_id: 'cl1', statement: 'মোট খরচ ৫০০ টাকা', fact_ids: ['f1'], supported: true }],
+          conflicts: [{ conflict_id: 'cf1', topic: 'পুরনো খসড়া ১১০', fact_ids: ['f1'], resolution: 'সংশোধনী গৃহীত' }],
+          hypotheses: [{ hyp_id: 'h1', statement: '১২৫ * ৪ = ৫০০', status: 'supported' }],
+          obligations: [{ obl_id: 'ob1', slot: 'total_cost', state: 'delivered', witness: 'd1' }],
+          citations: [
+            { claim: 'দর ১২৫ এবং পরিমাণ ৪ একক', ...spanOf(mathE1Text, 'd1', 'প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক') },
+            { claim: 'সংশোধনী সূত্র', ...spanOf(mathE2Text, 'd2', '১২৫ × ৪ হিসাব করতে হবে') },
+          ],
+          noise: [{ ...spanOf(mathE1Text, 'd1', 'পুরনো খসড়া: ১১০ টাকা।'), relevant: true }],
         },
         {
           case_id: 'b001-0004',
           variant_of: null,
+          family_id: 'fam-b001-disc',
+          template_id: 'tpl-discovery-opt-v2',
+          split: 'train',
+          skill: 'discovery',
+          approach: 'python.compute',
+          approach_why: 'Discovery optimization requires Python checker verification.',
+          rights_status: 'cleared_original_work',
+          review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
+          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
           task: 'discovery.search',
           language: 'en',
-          difficulty: 4,
+          difficulty: 5,
           messages: [
             { role: 'user', content: 'Minimize cover sum.' },
-            { role: 'assistant', content: 'Found minimal cover of score 5.' },
+            { role: 'assistant', content: 'Running verified Python check over partition items [2, 3].', tool_calls: [{ id: 'dc1', name: 'python.run', arguments: { code: pyCode4 } }] },
+            {
+              role: 'tool',
+              tool_call_id: 'dc1',
+              content: '5\n',
+              execution_receipt: {
+                tool_name: 'python.run',
+                code_sha256: sha256BufferHex(Buffer.from(pyCode4, 'utf8')),
+                python_version: '3.12.16',
+                stdout: '5\n',
+                exit_code: 0,
+                result_sha256: sha256BufferHex(Buffer.from('5\n', 'utf8')),
+              },
+            },
+            { role: 'assistant', content: 'Confirmed optimal cover score 5 across {2, 3} [d1][d2].' },
           ],
-          exhibits: [],
+          exhibits: [
+            { exhibit_id: 'd1', kind: 'document', path: discE1Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+            { exhibit_id: 'd2', kind: 'document', path: discE2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+          ],
           problem: { statement: 'Minimize cover score', score_direction: 'min', best_known: 5, source_of_best_known: 'craftly-internal' },
           checker: checkerPath,
           attempts: [{ program: attemptPath, score: 8, verdict: 'suboptimal' }],
           answer: '5',
           check: { type: 'number', value: 5 },
-          citations: [],
+          passages: [{ passage_id: 'p1', ...spanOf(discE1Text, 'd1', 'optimal cost is 5') }],
+          facts: [{ fact_id: 'f1', passage_id: 'p1', statement: 'Optimal cost is 5', status: 'in_force' }],
+          claims: [{ claim_id: 'cl1', statement: 'Optimal score 5', fact_ids: ['f1'], supported: true }],
+          conflicts: [],
+          hypotheses: [{ hyp_id: 'h1', statement: 'sum([2, 3]) == 5', status: 'supported' }],
+          obligations: [{ obl_id: 'ob1', slot: 'min_cost', state: 'delivered', witness: 'd1' }],
+          citations: [
+            { claim: 'optimal cost is 5', ...spanOf(discE1Text, 'd1', 'optimal cost is 5') },
+            { claim: 'verification items', ...spanOf(discE2Text, 'd2', discE2Text) },
+          ],
+          noise: [{ ...spanOf(discE1Text, 'd1', 'Unrelated note: draft tag v0.'), relevant: false }],
         },
       ];
 
       for (let i = 5; i <= 10; i++) {
         const cid = `b001-${String(i).padStart(4, '0')}`;
         const exPath = `exhibits/${cid}/doc.txt`;
-        filesMap.set(exPath, `প্রতিবেদন ${bnDigit(i)}: মোট ১২টি প্যাকেট গুদামে জমা আছে।\n`);
+        const ex2Path = `exhibits/${cid}/memo.txt`;
+        const exTxt = `প্রতিবেদন ${bnDigit(i)}: মোট ১২টি প্যাকেট গুদামে জমা আছে। অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।\n`;
+        const ex2Txt = `পরিপূরক মেমো ${bnDigit(i)}: গুদাম শাখায় কোনো বকেয়া নেই।\n`;
+        filesMap.set(exPath, exTxt);
+        filesMap.set(ex2Path, ex2Txt);
+        const isPres = i === 5;
+        const isExpl = i === 6;
+        const sk = isPres ? 'presentation' : isExpl ? 'explanation' : 'report';
+        const app = isPres ? 'create_presentation' : isExpl ? 'explain_stepwise' : 'fetch_and_cite';
+        const tsk = isPres || isExpl ? 'documents.create' : 'documents.read';
+        const asstText = isPres
+          ? 'স্লাইড ১: গুদাম সারসংক্ষেপ\n- মোট ১২টি প্যাকেট জমা আছে [ex-1]\n\nস্লাইড ২: মেমো যাচাই\n- কোনো বকেয়া নেই [ex-2]\n\nস্লাইড ৩: অডিট অনুমোদন\n- মাসিক হিসাব চূড়ান্ত [ex-1]'
+          : isExpl
+            ? 'ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1]।\nধাপ ২: পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।'
+            : 'মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1] এবং পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।';
         defaultCases.push({
           case_id: cid,
           variant_of: null,
-          task: 'documents.read',
+          family_id: `fam-b001-doc-${i}`,
+          template_id: `tpl-${sk}-v2`,
+          split: 'train',
+          skill: sk,
+          approach: app,
+          approach_why: `Selected ${app} matching requested user format.`,
+          rights_status: 'cleared_original_work',
+          review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
+          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          task: tsk,
           language: 'bn',
           difficulty: 2,
           messages: [
             { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে?` },
-            { role: 'assistant', content: 'মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1]।' },
+            { role: 'assistant', content: asstText },
           ],
           exhibits: [
             { exhibit_id: 'ex-1', kind: 'document', path: exPath, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
+            { exhibit_id: 'ex-2', kind: 'document', path: ex2Path, source_url: null, retrieved_at: null, licence: 'craftly-team', first_visible_turn: 1, invented: true },
           ],
-          answer: i === 6 ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
-          check: i === 6 ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
-          citations: [{ claim: 'মোট ১২টি প্যাকেট জমা আছে', exhibit_id: 'ex-1', quote: 'মোট ১২টি প্যাকেট গুদামে জমা আছে' }],
-          noise: [],
+          answer: isExpl ? 'মোট ১২টি প্যাকেট [ex-1]' : '১২টি প্যাকেট',
+          check: isExpl ? { type: 'number', value: 12 } : { type: 'citations', required: ['ex-1'], contains: ['১২টি'] },
+          passages: [{ passage_id: 'p1', ...spanOf(exTxt, 'ex-1', 'মোট ১২টি প্যাকেট গুদামে জমা আছে') }],
+          facts: [{ fact_id: 'f1', passage_id: 'p1', statement: 'মোট ১২টি প্যাকেট জমা আছে', status: 'in_force' }],
+          claims: [{ claim_id: 'cl1', statement: 'মোট ১২টি প্যাকেট জমা আছে', fact_ids: ['f1'], supported: true }],
+          conflicts: [],
+          hypotheses: [],
+          obligations: [{ obl_id: 'ob1', slot: 'packet_count', state: 'delivered', witness: 'ex-1' }],
+          citations: [
+            { claim: 'মোট ১২টি প্যাকেট জমা আছে', ...spanOf(exTxt, 'ex-1', 'মোট ১২টি প্যাকেট গুদামে জমা আছে') },
+            { claim: 'কোনো বকেয়া নেই', ...spanOf(ex2Txt, 'ex-2', 'গুদাম শাখায় কোনো বকেয়া নেই।') },
+          ],
+          noise: [{ ...spanOf(exTxt, 'ex-1', 'অপ্রাসঙ্গিক টিপ্পনী: খসড়া ট্যাগ।'), relevant: false }],
         });
       }
 
@@ -6180,10 +6362,11 @@ async function runTests() {
       const manifestObj = {
         format_version: overrides.formatVersion ?? 'r12.1-zip/1',
         batch_id: batchId,
-        created: '2026-12-11',
+        created: '2026-12-13',
         authors: ['author-alpha'],
         tools_used: [{ name: 'gemini', purpose: 'editing' }],
         licence: 'craftly-team',
+        rights_status: overrides.rightsStatus ?? 'cleared_original_work',
         case_count: cases.length,
         sha256: shaMap,
       };
@@ -6196,9 +6379,11 @@ async function runTests() {
     assert.equal(clientValidRes.valid, true, `Expected valid r12 client result, got: ${clientValidRes.defects.join('; ')}`);
     assert.equal(clientValidRes.batchId, 'r12-smoke-batch-001');
     assert.equal(clientValidRes.summary.case_count, 10);
-    assert.equal(clientValidRes.summary.languages.bn, 7);
+    assert.equal(clientValidRes.summary.languages.bn, 8);
     assert.equal(clientValidRes.summary.tools_with_recovery, 1);
-    assert.equal(clientValidRes.summary.program_test_cases, 1);
+    assert.equal(clientValidRes.summary.grounding_cases, 10);
+    assert.equal(clientValidRes.summary.presentation_cases >= 1, true);
+    assert.equal(clientValidRes.summary.explanation_cases >= 1, true);
 
     const edgeValidRes = await r12WorkerMod.screenR12Archive(validR12Zip, 5_242_880);
     assert.equal(edgeValidRes.format_version, 'r12.1-zip/1');
@@ -6206,7 +6391,7 @@ async function runTests() {
     assert.equal(edgeValidRes.case_count, 10);
     assert.equal(edgeValidRes.summary.tasks['tools.chain'], 1);
     assert.equal(edgeValidRes.summary.tasks['research.web'], 1);
-    assert.equal(edgeValidRes.summary.tasks['code.write'], 1);
+    assert.equal(edgeValidRes.summary.tasks['reasoning.math'], 1);
     assert.equal(edgeValidRes.summary.tasks['discovery.search'], 1);
 
     const inspectedR12 = await zipInspectMod.inspectZipContentBytes(validR12Zip);
@@ -6374,8 +6559,8 @@ async function runTests() {
       };
       return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
     })();
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(tenBlankZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(tenBlankZip, 5_242_880));
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(tenBlankZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(tenBlankZip, 5_242_880, { requireCourseCorrection: false }));
 
     tenBlankToolCases[0].messages[1].content = 'Read exhibit e1 page 1 first to verify the March stipend entry for Karim.';
     tenBlankToolCases[1].messages[1].reasoning_content = 'Inspect page 1 of exhibit e1 before calculating any totals.';
@@ -6396,11 +6581,11 @@ async function runTests() {
       };
       return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
     })();
-    const clientReasonedRes = await r12ClientMod.validateR12ArchiveBytes(tenReasonedZip);
+    const clientReasonedRes = await r12ClientMod.validateR12ArchiveBytes(tenReasonedZip, { requireCourseCorrection: false });
     assert.equal(clientReasonedRes.valid, true, `Expected reasoned r12 valid, got: ${clientReasonedRes.defects.join('; ')}`);
     assert.equal(clientReasonedRes.summary.total_tool_turns, 10);
     assert.equal(clientReasonedRes.summary.reasoned_tool_turns, 2);
-    const edgeReasonedRes = await r12WorkerMod.screenR12Archive(tenReasonedZip, 5_242_880);
+    const edgeReasonedRes = await r12WorkerMod.screenR12Archive(tenReasonedZip, 5_242_880, { requireCourseCorrection: false });
     assert.equal(edgeReasonedRes.summary.reasoned_tool_turns, 2);
 
     // Real execution grounding: code.debug file.edit path & replacement must match packed programs/<cid>/
@@ -6501,19 +6686,19 @@ async function runTests() {
     };
 
     const groundedDbgZip = buildCodeDebugFixture('    return x');
-    const clientDbgOk = await r12ClientMod.validateR12ArchiveBytes(groundedDbgZip);
+    const clientDbgOk = await r12ClientMod.validateR12ArchiveBytes(groundedDbgZip, { requireCourseCorrection: false });
     assert.equal(clientDbgOk.valid, true, `Expected grounded dbg ok, got: ${clientDbgOk.defects.join('; ')}`);
     assert.equal(clientDbgOk.summary.repo_grounded_cases, 1);
-    const edgeDbgOk = await r12WorkerMod.screenR12Archive(groundedDbgZip, 5_242_880);
+    const edgeDbgOk = await r12WorkerMod.screenR12Archive(groundedDbgZip, 5_242_880, { requireCourseCorrection: false });
     assert.equal(edgeDbgOk.summary.repo_grounded_cases, 1);
 
     const fakeReplZip = buildCodeDebugFixture('    return x + 999');
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(fakeReplZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(fakeReplZip, 5_242_880));
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(fakeReplZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(fakeReplZip, 5_242_880, { requireCourseCorrection: false }));
 
     const phantomFileZip = buildCodeDebugFixture('    return x', 'src/phantom.py');
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(phantomFileZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(phantomFileZip, 5_242_880));
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(phantomFileZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(phantomFileZip, 5_242_880, { requireCourseCorrection: false }));
 
     // Frontier 32K+ long-context (>=90K chars / 100+ pages) and >=15-file repo telemetry parity
     const bigPages = Array.from({ length: 120 }, (_, p) =>
@@ -6584,14 +6769,14 @@ async function runTests() {
       };
       return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
     })();
-    const clientF32 = await r12ClientMod.validateR12ArchiveBytes(frontierZip);
+    const clientF32 = await r12ClientMod.validateR12ArchiveBytes(frontierZip, { requireCourseCorrection: false });
     assert.equal(clientF32.valid, true, `Expected frontier 32K ok, got: ${clientF32.defects.join('; ')}`);
     assert.equal(clientF32.summary.frontier_32k_cases, 1);
     assert.equal(clientF32.summary.multi_exhibit_cases, 1);
     assert.equal(clientF32.summary.multi_file_repo_cases, 1);
     assert.equal(clientF32.summary.max_repo_files, 16);
     assert.equal(clientF32.summary.open_license_cases, 1);
-    const edgeF32 = await r12WorkerMod.screenR12Archive(frontierZip, 5_242_880);
+    const edgeF32 = await r12WorkerMod.screenR12Archive(frontierZip, 5_242_880, { requireCourseCorrection: false });
     assert.equal(edgeF32.summary.frontier_32k_cases, 1);
     assert.equal(edgeF32.summary.multi_file_repo_cases, 1);
     assert.equal(edgeF32.summary.open_license_cases, 1);
@@ -6657,15 +6842,15 @@ async function runTests() {
       return buildMultiZip([['manifest.json', JSON.stringify(manifestObj, null, 2) + '\n'], ...files.entries()]);
     };
     const rubOkZip = buildRubricZip(rubricCases);
-    const clientRubOk = await r12ClientMod.validateR12ArchiveBytes(rubOkZip);
+    const clientRubOk = await r12ClientMod.validateR12ArchiveBytes(rubOkZip, { requireCourseCorrection: false });
     assert.equal(clientRubOk.valid, true, `Expected rubric ok, got: ${clientRubOk.defects.join('; ')}`);
     assert.equal(clientRubOk.summary.rubric_cases, 1);
-    assert.equal((await r12WorkerMod.screenR12Archive(rubOkZip, 5_242_880)).summary.rubric_cases, 1);
+    assert.equal((await r12WorkerMod.screenR12Archive(rubOkZip, 5_242_880, { requireCourseCorrection: false })).summary.rubric_cases, 1);
 
     rubricCases[0].messages[1].content = 'Uses outdated_2021 number 500 [w1].';
     const rubBadZip = buildRubricZip(rubricCases);
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(rubBadZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(rubBadZip, 5_242_880));
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(rubBadZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(rubBadZip, 5_242_880, { requireCourseCorrection: false }));
 
     // Verify AI Attribution Sanitizer across client, snapshot auto-repair, and server Edge Function
     const buildAttrZip = () => {
@@ -6717,10 +6902,10 @@ async function runTests() {
     const rawAttrZip = buildAttrZip();
     const clientSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(rawAttrZip);
     assert.ok(clientSanitized, 'Expected sanitizeR12AttributionArchiveBytes to rewrite AI attributions');
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(clientSanitized)).valid, true);
-    const serverAttrScreened = await r12WorkerMod.screenR12Archive(rawAttrZip, 5_242_880);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(clientSanitized, { requireCourseCorrection: false })).valid, true);
+    const serverAttrScreened = await r12WorkerMod.screenR12Archive(rawAttrZip, 5_242_880, { requireCourseCorrection: false });
     assert.ok(serverAttrScreened.repaired_bytes, 'Expected server screenR12Archive to emit sanitized repaired_bytes');
-    const serverReserialized = await r12ClientMod.validateR12ArchiveBytes(serverAttrScreened.repaired_bytes);
+    const serverReserialized = await r12ClientMod.validateR12ArchiveBytes(serverAttrScreened.repaired_bytes, { requireCourseCorrection: false });
     assert.equal(serverReserialized.valid, true);
     const serverSanitizedAgain = await r12ClientMod.sanitizeR12AttributionArchiveBytes(serverAttrScreened.repaired_bytes);
     assert.equal(serverSanitizedAgain, null, 'Server-sanitized archive should need zero further attribution sanitization');
@@ -6801,8 +6986,13 @@ async function runTests() {
 
     const pipeDoc = 'AD-LOG-001 | Corridor-A | 42.5 | kPa | NOMINAL | Official 2026 circular fee is 500.\n'.repeat(700);
     const pipeZip = buildBlockedZip([['exhibits/rub-1/w1.txt', pipeDoc]]);
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(pipeZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(pipeZip, 5_242_880));
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(pipeZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(pipeZip, 5_242_880, { requireCourseCorrection: false }));
+
+    // Verify Dec-13 course-correction hard gates across client + server parity
+    const missingRightsZip = buildR12Fixture({ rightsStatus: 'pending review' });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(missingRightsZip)).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(missingRightsZip, 5_242_880));
 
     assert.equal(fastUploadZoneSrc.includes('prepareBatchQueueSnapshots'), true);
 

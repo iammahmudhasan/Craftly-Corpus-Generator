@@ -1,0 +1,294 @@
+const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+export const PLACEHOLDER_RIGHTS_RE = /^(?:pending\s*review|pending|unknown|tbd|todo|none|n\/a)$/i;
+const SOFTWARE_DRIFT_RE =
+  /\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b/i;
+const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,3}\s*)?(?:\[\s*)?(?:Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]+/gi;
+const EXPLANATION_STEP_RE =
+  /(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)/gi;
+
+const VALID_SPLITS = new Set(['train', 'evaluation']);
+const VALID_SKILLS = new Set([
+  'report',
+  'presentation',
+  'explanation',
+  'research',
+  'math_python',
+  'discovery',
+  'tools_chain',
+  'multiturn',
+  'structured_output',
+  'abstain',
+  'safety_injection',
+  'coding_assist',
+]);
+const VALID_APPROACHES = new Set([
+  'direct_answer',
+  'fetch_and_cite',
+  'python.compute',
+  'clarify_first',
+  'abstain',
+  'create_report',
+  'create_presentation',
+  'explain_stepwise',
+]);
+const VALID_REVIEW_VERDICTS = new Set(['approved', 'needs_revision', 'rejected']);
+const VALID_FACT_STATUSES = new Set(['in_force', 'superseded', 'disputed', 'void', 'requested', 'pending']);
+const VALID_HYP_STATUSES = new Set([
+  'proposed',
+  'tested',
+  'refuted',
+  'supported',
+  'supported_within_scope',
+  'unresolved',
+]);
+const VALID_OBL_STATES = new Set(['open', 'delivered', 'held', 'out_of_scope']);
+
+function checkUtf8OffsetSpan(
+  cid: string,
+  label: string,
+  item: Record<string, unknown>,
+  exhibitCodePoints: Map<string, string[]>
+): string | null {
+  const exId = typeof item.exhibit_id === 'string' ? item.exhibit_id.trim() : '';
+  const quote = item.quote;
+  const cs = item.char_start;
+  const ce = item.char_end;
+  const chars = exhibitCodePoints.get(exId);
+  if (!chars) return `Case ${cid}: ${label} references unknown exhibit_id "${exId}"`;
+  if (typeof quote !== 'string' || !quote) return `Case ${cid}: ${label} requires non-empty quote string`;
+  if (
+    typeof cs !== 'number' ||
+    !Number.isInteger(cs) ||
+    typeof ce !== 'number' ||
+    !Number.isInteger(ce) ||
+    cs < 0 ||
+    ce <= cs
+  ) {
+    return `Case ${cid}: ${label} requires integer char_start/char_end (0 <= start < end)`;
+  }
+  if (ce > chars.length) return `Case ${cid}: ${label} char_end (${ce}) exceeds exhibit length (${chars.length})`;
+  if (chars.slice(cs, ce).join('') !== quote) {
+    return `Case ${cid}: ${label} exhibit[${cs}:${ce}] does not match quote verbatim`;
+  }
+  return null;
+}
+
+export interface CaseMetaSummary {
+  familyId: string;
+  templateId: string;
+  split: string;
+  skill: string;
+  hasGrounding: boolean;
+}
+
+/** Validates grounding ledger, exact character offsets, provenance, and course-correction metadata. */
+export function validateCaseGroundingAndMeta(
+  cid: string,
+  c: Record<string, unknown>,
+  exhibitTexts: Map<string, string>,
+  lastAssistantText: string
+): { error: string | null; meta?: CaseMetaSummary } {
+  for (const key of ['passages', 'facts', 'claims', 'conflicts', 'hypotheses', 'obligations']) {
+    if (!Array.isArray(c[key])) return { error: `Case ${cid}: '${key}' must be an array (Evidence Grounding Layer)` };
+  }
+  const exCodePoints = new Map<string, string[]>();
+  for (const [exId, txt] of exhibitTexts.entries()) exCodePoints.set(exId, Array.from(txt));
+
+  const passages = c.passages as Record<string, unknown>[];
+  const passageIds = new Set<string>();
+  for (let i = 0; i < passages.length; i++) {
+    const p = passages[i];
+    if (!p || typeof p !== 'object') return { error: `Case ${cid}: passages[${i}] must be an object` };
+    const pid = typeof p.passage_id === 'string' ? p.passage_id.trim() : '';
+    if (!SAFE_META_ID_RE.test(pid)) return { error: `Case ${cid}: passages[${i}] missing valid passage_id` };
+    passageIds.add(pid);
+    const err = checkUtf8OffsetSpan(cid, `passages[${i}]`, p, exCodePoints);
+    if (err) return { error: err };
+  }
+  for (let i = 0; i < ((c.citations as Record<string, unknown>[]) || []).length; i++) {
+    const err = checkUtf8OffsetSpan(cid, `citations[${i}]`, (c.citations as Record<string, unknown>[])[i], exCodePoints);
+    if (err) return { error: err };
+  }
+  let hasLateCorr = false;
+  for (let i = 0; i < ((c.noise as Record<string, unknown>[]) || []).length; i++) {
+    const n = (c.noise as Record<string, unknown>[])[i];
+    const err = checkUtf8OffsetSpan(cid, `noise[${i}]`, n, exCodePoints);
+    if (err) return { error: err };
+    if (n.relevant === true) hasLateCorr = true;
+  }
+  if (exhibitTexts.size > 0 && passages.length === 0) {
+    return { error: `Case ${cid}: cases with exhibits require >= 1 grounded entry in passages[]` };
+  }
+
+  const facts = c.facts as Record<string, unknown>[];
+  const factIds = new Set<string>();
+  for (let i = 0; i < facts.length; i++) {
+    const f = facts[i];
+    const fid = typeof f?.fact_id === 'string' ? f.fact_id.trim() : '';
+    const pid = typeof f?.passage_id === 'string' ? f.passage_id.trim() : '';
+    const st = typeof f?.status === 'string' ? f.status.trim() : '';
+    if (!SAFE_META_ID_RE.test(fid) || typeof f?.statement !== 'string' || !f.statement.trim()) {
+      return { error: `Case ${cid}: facts[${i}] requires fact_id and statement` };
+    }
+    if (pid && !passageIds.has(pid)) return { error: `Case ${cid}: facts[${i}] references unknown passage_id "${pid}"` };
+    if (st && !VALID_FACT_STATUSES.has(st)) return { error: `Case ${cid}: facts[${i}] invalid status "${st}"` };
+    factIds.add(fid);
+  }
+
+  const claims = c.claims as Record<string, unknown>[];
+  if (facts.length > 0 && claims.length === 0) {
+    return { error: `Case ${cid}: cases with facts[] require >= 1 linked entry in claims[]` };
+  }
+  for (let i = 0; i < claims.length; i++) {
+    const cl = claims[i];
+    const clid = typeof cl?.claim_id === 'string' ? cl.claim_id.trim() : '';
+    const fids = cl?.fact_ids;
+    if (!SAFE_META_ID_RE.test(clid) || typeof cl?.statement !== 'string' || !cl.statement.trim()) {
+      return { error: `Case ${cid}: claims[${i}] requires claim_id and statement` };
+    }
+    if (!Array.isArray(fids) || fids.length === 0 || fids.some((x) => !factIds.has(String(x || '').trim()))) {
+      return { error: `Case ${cid}: claims[${i}].fact_ids must reference valid facts[] IDs` };
+    }
+  }
+  const conflicts = c.conflicts as Record<string, unknown>[];
+  if (hasLateCorr && c.task !== 'abstain' && conflicts.length === 0) {
+    return { error: `Case ${cid}: case with conflicting/correction noise requires entry in conflicts[]` };
+  }
+  for (let i = 0; i < (c.hypotheses as Record<string, unknown>[]).length; i++) {
+    const h = (c.hypotheses as Record<string, unknown>[])[i];
+    const hs = typeof h?.status === 'string' ? h.status.trim() : '';
+    if (typeof h?.statement !== 'string' || !h.statement.trim()) return { error: `Case ${cid}: hypotheses[${i}] requires statement` };
+    if (hs && !VALID_HYP_STATUSES.has(hs)) return { error: `Case ${cid}: hypotheses[${i}] invalid status "${hs}"` };
+  }
+  const obligations = c.obligations as Record<string, unknown>[];
+  if (obligations.length === 0) return { error: `Case ${cid}: obligations[] must contain at least one task obligation` };
+  for (let i = 0; i < obligations.length; i++) {
+    const o = obligations[i];
+    if (typeof o?.slot !== 'string' || !o.slot.trim() || !VALID_OBL_STATES.has(String(o?.state || '').trim())) {
+      return { error: `Case ${cid}: obligations[${i}] missing slot or invalid state` };
+    }
+  }
+
+  const familyId = typeof c.family_id === 'string' ? c.family_id.trim() : '';
+  const templateId = typeof c.template_id === 'string' ? c.template_id.trim() : '';
+  const split = typeof c.split === 'string' ? c.split.trim() : '';
+  const skill = typeof c.skill === 'string' ? c.skill.trim() : '';
+  const rightsStatus = typeof c.rights_status === 'string' ? c.rights_status.trim() : '';
+  const approach = typeof c.approach === 'string' ? c.approach.trim() : '';
+  const approachWhy = typeof c.approach_why === 'string' ? c.approach_why.trim() : '';
+
+  if (!SAFE_META_ID_RE.test(familyId)) return { error: `Case ${cid}: missing valid family_id` };
+  if (!SAFE_META_ID_RE.test(templateId)) return { error: `Case ${cid}: missing valid template_id` };
+  if (!VALID_SPLITS.has(split)) return { error: `Case ${cid}: split must be "train" or "evaluation"` };
+  if (!VALID_SKILLS.has(skill)) return { error: `Case ${cid}: invalid or missing skill "${skill}"` };
+  if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
+    return { error: `Case ${cid}: rights_status must be filled (not empty/pending review)` };
+  }
+  if (!VALID_APPROACHES.has(approach) || approachWhy.length < 12) {
+    return { error: `Case ${cid}: valid approach and >=12-char approach_why are required` };
+  }
+  const rev = c.review as Record<string, unknown> | undefined;
+  if (
+    !rev ||
+    typeof rev !== 'object' ||
+    typeof rev.reviewer !== 'string' ||
+    !rev.reviewer.trim() ||
+    !ISO_DATE_RE.test(String(rev.date || '').trim()) ||
+    !VALID_REVIEW_VERDICTS.has(String(rev.verdict || '').trim())
+  ) {
+    return { error: `Case ${cid}: valid human review {reviewer, date, verdict} is required` };
+  }
+  if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
+    return { error: `Case ${cid}: per-case tools_used array is required` };
+  }
+
+  const combined = `${String(c.answer ?? '')}\n${lastAssistantText}`;
+  if (skill === 'presentation') {
+    const slides = Array.isArray(c.slides) ? c.slides : null;
+    const count = slides ? slides.length : Array.from(combined.matchAll(SLIDE_HEADING_RE)).length;
+    if (count < 3) return { error: `Case ${cid}: presentation skill requires >=3 ordered slides (Slide 1..N or slides[])` };
+    if (slides) {
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i] as Record<string, unknown>;
+        if (!s || typeof s.title !== 'string' || !s.title.trim()) return { error: `Case ${cid}: slides[${i}] missing title` };
+        if (Array.isArray(s.bullets) && s.bullets.length > 8) return { error: `Case ${cid}: slides[${i}] exceeds 8 bullets` };
+      }
+    }
+  }
+  if (skill === 'explanation') {
+    if (Array.from(combined.matchAll(EXPLANATION_STEP_RE)).length < 2 && lastAssistantText.trim().length < 160) {
+      return { error: `Case ${cid}: explanation skill requires clear step-by-step teaching structure` };
+    }
+  }
+  if (c.task === 'code.write' || c.task === 'code.debug' || skill === 'coding_assist') {
+    const userText = ((c.messages as Record<string, unknown>[]) || [])
+      .filter((m) => m.role === 'user')
+      .map((m) => String(m.content || ''))
+      .join(' ');
+    if (SOFTWARE_DRIFT_RE.test(userText)) {
+      return { error: `Case ${cid}: software compiler/parser/scheduler/migrator project rejected` };
+    }
+  }
+
+  return {
+    error: null,
+    meta: {
+      familyId,
+      templateId,
+      split,
+      skill,
+      hasGrounding:
+        (passages.length > 0 && facts.length > 0 && claims.length > 0) ||
+        (exhibitTexts.size === 0 && obligations.length > 0),
+    },
+  };
+}
+
+/** Enforces course-correction mix ratios and train/eval anti-leakage across a batch. */
+export function validateBatchCourseMix(
+  cases: Record<string, unknown>[],
+  metas: CaseMetaSummary[],
+  stats: { noiseCases: number; multiExhibit2Plus: number; assistantChars: number; toolChars: number }
+): string | null {
+  const n = cases.length;
+  const splits = new Set(metas.map((m) => m.split));
+  const famSplits = new Map<string, Set<string>>();
+  for (const m of metas) {
+    if (!famSplits.has(m.familyId)) famSplits.set(m.familyId, new Set());
+    famSplits.get(m.familyId)!.add(m.split);
+  }
+  for (const [fam, sp] of famSplits.entries()) {
+    if (sp.size > 1) return `Train/evaluation leakage: family_id "${fam}" appears in both splits`;
+  }
+  if (splits.size === 1 && splits.has('evaluation')) return null;
+  if (n < 10) return null;
+
+  const codingCount = cases.filter(
+    (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
+  ).length;
+  if (codingCount > Math.max(1, Math.floor(n * 0.15))) {
+    return `Coding drift: ${codingCount}/${n} cases exceed 15% cap (target <=10% Python-for-reasoning)`;
+  }
+  const mathCount = cases.filter((c) => c.task === 'reasoning.math').length;
+  const discCount = cases.filter((c) => c.task === 'discovery.search').length;
+  const presCount = metas.filter((m) => m.skill === 'presentation').length;
+  const explCount = metas.filter((m) => m.skill === 'explanation').length;
+  if (mathCount < 1 || discCount < 1) {
+    return `Batch must include >=1 reasoning.math (${mathCount}) and >=1 discovery.search (${discCount}) case`;
+  }
+  if (presCount < 1 || explCount < 1) {
+    return `Batch must include >=1 "presentation" (${presCount}) and >=1 "explanation" (${explCount}) skill case`;
+  }
+  if (stats.noiseCases / n < 0.6) {
+    return `Source judgement regression: noise in ${stats.noiseCases}/${n}, require >=60%`;
+  }
+  if (stats.multiExhibit2Plus / n < 0.6) {
+    return `Source judgement regression: >=2 exhibits in ${stats.multiExhibit2Plus}/${n}, require >=60%`;
+  }
+  const tot = stats.assistantChars + stats.toolChars;
+  if (tot > 0 && stats.assistantChars / tot < 0.28) {
+    return `Assistant turn ratio too thin (${Math.round((stats.assistantChars / tot) * 100)}%); expand assistant reasoning (>=28%)`;
+  }
+  return null;
+}

@@ -29,18 +29,18 @@ OPEN_LICENCES = frozenset({
 _BENCHMARK_RE = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.I)
 
 _BASE_WEIGHTS = {
-    "conversation.multiturn": 0.18,
-    "tools.chain": 0.18,
+    "conversation.multiturn": 0.16,
+    "tools.chain": 0.14,
+    "reasoning.math": 0.16,
+    "discovery.search": 0.16,
     "research.web": 0.08,
-    "discovery.search": 0.05,
-    "safety.injection": 0.04,
-    "abstain": 0.04,
-    "code.write": 0.10,
-    "code.debug": 0.10,
-    "reasoning.math": 0.04,
     "documents.read": 0.08,
-    "documents.create": 0.05,
-    "output.structured": 0.06,
+    "documents.create": 0.08,
+    "output.structured": 0.04,
+    "safety.injection": 0.03,
+    "abstain": 0.03,
+    "code.write": 0.02,
+    "code.debug": 0.02,
 }
 
 OPEN_LICENSE_SOURCES = [
@@ -57,24 +57,26 @@ OPEN_LICENSE_SOURCES = [
 
 _ARCHETYPE_POOL = [
     "balanced_frontier",
-    "engineering_repo_heavy",
-    "engineering_repo_heavy",
+    "python_math_data_analysis",
+    "research_math_explanation_combo",
     "long_doc_research_heavy",
     "bangla_multiturn_heavy",
-    "structured_math_heavy",
+    "discovery_combinatorics_heavy",
     "medical_clinical_research",
     "psychology_behavior_multiturn",
-    "psychology_behavior_multiturn",
+    "presentations_and_explanations",
 ]
 
 _ARCHETYPE_MULTIPLIERS = {
     "balanced_frontier": {},
-    "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.1, "tools.chain": 1.3, "discovery.search": 1.5},
-    "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.8, "abstain": 1.4},
-    "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.6, "tools.chain": 1.3},
-    "structured_math_heavy": {"output.structured": 2.0, "reasoning.math": 2.0, "discovery.search": 1.7},
-    "medical_clinical_research": {"research.web": 1.9, "documents.read": 1.8, "abstain": 1.8, "tools.chain": 1.4, "reasoning.math": 1.3},
-    "psychology_behavior_multiturn": {"conversation.multiturn": 2.2, "safety.injection": 1.6, "abstain": 1.6, "research.web": 1.4, "output.structured": 1.2},
+    "python_math_data_analysis": {"reasoning.math": 2.1, "discovery.search": 1.6, "tools.chain": 1.4},
+    "research_math_explanation_combo": {"research.web": 1.8, "reasoning.math": 1.8, "documents.create": 1.7, "documents.read": 1.5},
+    "long_doc_research_heavy": {"documents.read": 2.0, "documents.create": 1.7, "research.web": 1.7, "abstain": 1.4},
+    "bangla_multiturn_heavy": {"conversation.multiturn": 2.0, "safety.injection": 1.5, "tools.chain": 1.3, "documents.create": 1.4},
+    "discovery_combinatorics_heavy": {"discovery.search": 2.2, "reasoning.math": 2.0, "output.structured": 1.5},
+    "medical_clinical_research": {"research.web": 1.8, "documents.read": 1.7, "abstain": 1.7, "tools.chain": 1.4, "reasoning.math": 1.5},
+    "psychology_behavior_multiturn": {"conversation.multiturn": 2.0, "safety.injection": 1.6, "abstain": 1.5, "documents.create": 1.5},
+    "presentations_and_explanations": {"documents.create": 2.3, "documents.read": 1.6, "reasoning.math": 1.5, "conversation.multiturn": 1.4},
 }
 
 _SYSTEM_VARIANTS = [
@@ -96,15 +98,43 @@ _USER_VOICE_STYLES = [
 ]
 
 
-def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
-    """Sample a variable-size (12-34 cases) dynamic r12.1 batch plan without rigid per-zip quotas."""
+def _default_skill_for_slot(task: str, rng: random.Random) -> tuple[str, str]:
+    if task == "documents.create":
+        return rng.choices(
+            [("presentation", "create_presentation"), ("explanation", "explain_stepwise"), ("report", "create_report")],
+            weights=[0.35, 0.35, 0.30],
+        )[0]
+    if task == "reasoning.math":
+        return rng.choices([("math_python", "python.compute"), ("explanation", "explain_stepwise")], weights=[0.80, 0.20])[0]
+    if task == "discovery.search":
+        return "discovery", "python.compute"
+    if task in ("code.write", "code.debug"):
+        return "coding_assist", "python.compute"
+    if task == "research.web":
+        return "research", "fetch_and_cite"
+    if task == "tools.chain":
+        return "tools_chain", "fetch_and_cite"
+    if task == "output.structured":
+        return "structured_output", "fetch_and_cite"
+    if task == "abstain":
+        return "abstain", "abstain"
+    if task == "safety.injection":
+        return "safety_injection", "fetch_and_cite"
+    if task == "conversation.multiturn":
+        return rng.choices([("multiturn", "clarify_first"), ("explanation", "explain_stepwise")], weights=[0.75, 0.25])[0]
+    return rng.choices([("research", "fetch_and_cite"), ("report", "create_report")], weights=[0.75, 0.25])[0]
+
+
+def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> dict:
+    """Sample a variable-size (12-34 cases) dynamic r12.1 batch plan with <=10% coding and >=15% math & discovery."""
     tag = f"{seed & 0xFFFFFFFF:08x}" if seed is not None else secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
+    clean_split = "evaluation" if split == "evaluation" else "train"
 
     archetype = rng.choice(_ARCHETYPE_POOL)
-    case_count = rng.randint(12, 34)
+    case_count = rng.randint(14, 32)
     batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
-    repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
+    repo_scale_mode = "multi_module_20plus_files" if (archetype == "python_math_data_analysis" and rng.random() < 0.35) else "focused_modules"
     long_doc_page_target = rng.choice(["80-120", "120-180", "180-280"]) if batch_mode == "long_doc_50plus_pages" else None
 
     mult = _ARCHETYPE_MULTIPLIERS[archetype]
@@ -112,11 +142,25 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
     weights = [_BASE_WEIGHTS[t] * mult.get(t, 1.0) for t in task_names]
     sampled_tasks = rng.choices(task_names, weights=weights, k=case_count)
 
-    # Bias natural Bangla/Banglish >= 40% globally while varying ratio per zip
-    bn_prob = rng.uniform(0.40, 0.58)
-    mixed_prob = rng.uniform(0.05, 0.14)
+    # Cap coding slots at <=10% (max 1 per ~10 cases) and ensure >=1 math, >=1 discovery, >=1 doc.create
+    max_coding = max(1, case_count // 10)
+    coding_idxs = [i for i, t in enumerate(sampled_tasks) if t in ("code.write", "code.debug")]
+    for extra_idx in coding_idxs[max_coding:]:
+        sampled_tasks[extra_idx] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
+    if "reasoning.math" not in sampled_tasks:
+        sampled_tasks[0] = "reasoning.math"
+    if "discovery.search" not in sampled_tasks:
+        sampled_tasks[min(1, case_count - 1)] = "discovery.search"
+    if sampled_tasks.count("documents.create") < 2 and case_count >= 6:
+        sampled_tasks[min(2, case_count - 1)] = "documents.create"
+        sampled_tasks[min(3, case_count - 1)] = "documents.create"
+
+    # Bias natural Bangla/Banglish >= 40% globally while keeping ~10% mixed
+    bn_prob = rng.uniform(0.40, 0.54)
+    mixed_prob = rng.uniform(0.08, 0.14)
 
     plan = []
+    seen_doc_create = 0
     for idx, task in enumerate(sampled_tasks, start=1):
         if task == "discovery.search":
             diff = 5
@@ -129,9 +173,24 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
 
         r_lang = rng.random()
         lang = "bn" if r_lang < bn_prob else ("mixed" if r_lang < bn_prob + mixed_prob else "en")
+        if task == "documents.create":
+            seen_doc_create += 1
+            if seen_doc_create == 1:
+                skill, approach = ("presentation", "create_presentation")
+            elif seen_doc_create == 2:
+                skill, approach = ("explanation", "explain_stepwise")
+            else:
+                skill, approach = _default_skill_for_slot(task, rng)
+        else:
+            skill, approach = _default_skill_for_slot(task, rng)
         plan.append({
             "slot": idx,
             "task": task,
+            "skill": skill,
+            "approach": approach,
+            "split": clean_split,
+            "family_id": f"fam-{tag[:6]}-{idx:02d}",
+            "template_id": f"tpl-{skill}-v2-{(idx % 5) + 1}",
             "difficulty": diff,
             "language": lang,
             "system_style": rng.choice(_SYSTEM_VARIANTS),
@@ -142,6 +201,7 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
         "batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}",
         "case_prefix": f"r{tag[:5]}",
         "archetype": archetype,
+        "split": clean_split,
         "case_count": case_count,
         "batch_mode": batch_mode,
         "long_doc_page_target": long_doc_page_target,
@@ -149,6 +209,8 @@ def plan_dynamic_r12_batch(seed: int | None = None) -> dict:
         "open_license_seed_target": rng.randint(2, max(2, case_count // 5)),
         "open_license_focus": rng.choice(OPEN_LICENSE_SOURCES),
         "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
+        "noise_min_ratio": 0.60,
+        "multi_exhibit_min_ratio": 0.60,
         "shuffled_case_plan": plan,
     }
 

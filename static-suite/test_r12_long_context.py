@@ -68,14 +68,15 @@ class R12LongContextTests(unittest.TestCase):
         }
 
         # Case 3: 24+ file repository under programs/b001-0004/
-        cid_repo = "b001-0004"
-        del exhibits[f"exhibits/{cid_repo}/doc.txt"]
+        cid_repo = "b001-0007"
+        exhibits.pop(f"exhibits/{cid_repo}/doc.txt", None)
+        exhibits.pop(f"exhibits/{cid_repo}/memo.txt", None)
         scaffold = scaffold_distractor_repo_files(18)
         self.assertGreaterEqual(len(scaffold), 20)
         self.assertFalse(any("module_01" in p for p in scaffold))
         for rel, body in scaffold.items():
             programs[f"programs/{cid_repo}/{rel}"] = body.encode("utf-8")
-        cases[3] = {
+        cases[6] = {
             "case_id": cid_repo,
             "variant_of": None,
             "task": "code.write",
@@ -112,7 +113,7 @@ class R12LongContextTests(unittest.TestCase):
         raw_zip = buf.getvalue()
         self.assertLess(len(raw_zip), 5 * 1024 * 1024)
 
-        res = r12.validate_r12_zip_bytes(raw_zip)
+        res = r12.validate_r12_zip_bytes(raw_zip, require_course_correction=False)
         self.assertTrue(res["ok"], res["defects"])
         self.assertEqual(res["summary"]["frontier_32k_cases"], 1)
         self.assertEqual(res["summary"]["multi_exhibit_cases"], 1)

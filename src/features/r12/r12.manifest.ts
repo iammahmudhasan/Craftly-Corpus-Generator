@@ -15,6 +15,7 @@ import {
   sha256HexBytes,
 } from './r12.textModel';
 import { extractDeclaredTools, unwrapR12ArchiveMembers } from './r12.toolModel';
+import { PLACEHOLDER_RIGHTS_RE } from './r12.grounding';
 
 export interface ManifestLayoutResult {
   error: string | null;
@@ -26,7 +27,11 @@ export interface ManifestLayoutResult {
 }
 
 /** Validates root manifest fields, member SHA-256 digests, cases.jsonl JSONL lines, and layout. */
-export async function validateR12ManifestAndLayout(rawMembers: Map<string, Uint8Array>): Promise<ManifestLayoutResult> {
+export async function validateR12ManifestAndLayout(
+  rawMembers: Map<string, Uint8Array>,
+  options?: { requireCourseCorrection?: boolean }
+): Promise<ManifestLayoutResult> {
+  const requireCourseCorrection = options?.requireCourseCorrection ?? true;
   const errOut = (error: string): ManifestLayoutResult => ({
     error,
     batchId: '',
@@ -106,6 +111,12 @@ export async function validateR12ManifestAndLayout(rawMembers: Map<string, Uint8
 
   if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
     return errOut('manifest.json: missing licence string');
+  }
+  if (requireCourseCorrection) {
+    const rights = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
+    if (!rights || PLACEHOLDER_RIGHTS_RE.test(rights)) {
+      return errOut('manifest.json: rights_status must be filled (not empty or "pending review")');
+    }
   }
 
   const caseCount = manifest.case_count;

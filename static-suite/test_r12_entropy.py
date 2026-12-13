@@ -14,7 +14,9 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         from r12_entropy import _ARCHETYPE_MULTIPLIERS, _BASE_WEIGHTS
 
         self.assertAlmostEqual(sum(_BASE_WEIGHTS.values()), 1.0, places=6)
-        self.assertGreaterEqual(_BASE_WEIGHTS["code.write"] + _BASE_WEIGHTS["code.debug"] + _BASE_WEIGHTS["discovery.search"], 0.24)
+        self.assertLessEqual(_BASE_WEIGHTS["code.write"] + _BASE_WEIGHTS["code.debug"], 0.10)
+        self.assertGreaterEqual(_BASE_WEIGHTS["reasoning.math"], 0.15)
+        self.assertGreaterEqual(_BASE_WEIGHTS["discovery.search"], 0.15)
         self.assertIn("medical_clinical_research", _ARCHETYPE_MULTIPLIERS)
         self.assertIn("psychology_behavior_multiturn", _ARCHETYPE_MULTIPLIERS)
         self.assertIn("long_doc_research_heavy", _ARCHETYPE_MULTIPLIERS)
@@ -58,17 +60,17 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
 
         # Confirm validators count open_license_cases & unique_system_prompts
         cases, exhibits, programs = _make_base_10_cases()
-        cases[2]["messages"].insert(0, {"role": "system", "content": "You are a bilingual municipal hydrology auditor."})
-        cases[2]["exhibits"] = [{
+        cases[6]["messages"].insert(0, {"role": "system", "content": "You are a bilingual municipal hydrology auditor."})
+        cases[6]["exhibits"][0] = {
             "exhibit_id": "d1",
             "kind": "document",
-            "path": exhibits and "exhibits/b001-0003/doc.txt",
+            "path": exhibits and "exhibits/b001-0007/doc.txt",
             "source_url": "https://data.gov.bd.public-archive.org/circular",
             "retrieved_at": "2026-12-11",
             "licence": "gov-open-data",
             "first_visible_turn": 1,
             "invented": False,
-        }]
+        }
         files = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n").encode("utf-8"), **exhibits, **programs}
         sha = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
         manifest = {
@@ -78,6 +80,7 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
             "authors": ["author_alpha"],
             "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "claude-sonnet", "purpose": "critic"}],
             "licence": "craftly-team",
+            "rights_status": "cleared_original_and_open_seed",
             "case_count": len(cases),
             "sha256": sha,
         }

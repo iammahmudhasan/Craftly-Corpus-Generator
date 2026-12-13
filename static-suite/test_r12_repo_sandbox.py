@@ -119,7 +119,8 @@ class R12RepoSandboxTests(unittest.TestCase):
             progs = sb.export_program_files()
             self.assertFalse(any("test_hidden.py" in k for k in progs))
 
-            cases, exhibits, _ = _make_base_10_cases()
+            cases, exhibits, programs = _make_base_10_cases()
+            programs.update(progs)
             exhibits[f"exhibits/{cid}/e1.txt"] = fail_out.encode("utf-8")
             first_fail_line = next(ln for ln in fail_out.splitlines() if "ZeroDivisionError" in ln)
             cases[0] = {
@@ -147,16 +148,16 @@ class R12RepoSandboxTests(unittest.TestCase):
                 "noise": [],
             }
 
-            raw_good = _pack_zip("sandbox_ok", cases, exhibits, progs)
-            res_good = r12.validate_r12_zip_bytes(raw_good)
+            raw_good = _pack_zip("sandbox_ok", cases, exhibits, programs)
+            res_good = r12.validate_r12_zip_bytes(raw_good, require_course_correction=False)
             self.assertTrue(res_good["ok"], res_good["defects"])
             self.assertEqual(res_good["summary"]["repo_grounded_cases"], 1)
 
             # Mutating the applied file.edit replacement to fabricated code not matching programs/ must reject
             bad_cases = json.loads(json.dumps(cases))
             bad_cases[0]["messages"][10]["tool_calls"][0]["arguments"]["replacement"] = "return 9999"
-            raw_bad = _pack_zip("sandbox_bad", bad_cases, exhibits, progs)
-            res_bad = r12.validate_r12_zip_bytes(raw_bad)
+            raw_bad = _pack_zip("sandbox_bad", bad_cases, exhibits, programs)
+            res_bad = r12.validate_r12_zip_bytes(raw_bad, require_course_correction=False)
             self.assertFalse(res_bad["ok"])
             self.assertIn("does not match packed", res_bad["defects"][0])
 

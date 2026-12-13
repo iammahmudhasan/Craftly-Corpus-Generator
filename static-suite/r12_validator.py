@@ -17,12 +17,14 @@ import zipfile
 
 try:
     import r12_anti_repetition
+    import r12_grounding
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_anti_repetition
+    import r12_grounding
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -622,6 +624,7 @@ def validate_r12_zip_bytes(
     program_timeout_sec: int = 10,
     require_tool_reasoning: bool = True,
     require_repo_grounding: bool = True,
+    require_course_correction: bool = True,
 ) -> dict:
     """Validate an r12.1-zip/1 archive in bytes and return structured report."""
     try:
@@ -671,6 +674,10 @@ def validate_r12_zip_bytes(
 
         if not isinstance(manifest.get("licence"), str) or not manifest["licence"].strip():
             raise R12ValidationError("manifest.json: missing licence string")
+        if require_course_correction:
+            m_rights = str(manifest.get("rights_status") or "").strip()
+            if not m_rights or r12_grounding.PLACEHOLDER_RIGHTS_RE.match(m_rights):
+                raise R12ValidationError("manifest.json: rights_status must be filled (not empty or 'pending review')")
 
         case_count = manifest.get("case_count")
         if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
@@ -747,11 +754,20 @@ def validate_r12_zip_bytes(
         repo_grounded_cases = 0
         frontier_32k_cases = 0
         multi_exhibit_cases = 0
+        multi_exhibit_2plus_cases = 0
         max_exhibit_chars = 0
         multi_file_repo_cases = 0
         max_repo_files = 0
         open_license_cases = 0
         rubric_cases = 0
+        grounding_cases = 0
+        receipt_verified_cases = 0
+        presentation_cases = 0
+        explanation_cases = 0
+        assistant_chars = 0
+        tool_chars = 0
+        unique_families: set[str] = set()
+        case_meta_list: list[dict] = []
         unique_system_prompts: set[str] = set()
         total_tool_turns = 0
         reasoned_tool_turns = 0
@@ -965,6 +981,8 @@ def validate_r12_zip_bytes(
                 frontier_32k_cases += 1
             if len(exhibits) >= 3:
                 multi_exhibit_cases += 1
+            if len(exhibits) >= 2:
+                multi_exhibit_2plus_cases += 1
             case_prog_count = sum(1 for k in members if k.startswith(f"programs/{cid}/"))
             if case_prog_count > max_repo_files:
                 max_repo_files = case_prog_count
@@ -1172,6 +1190,33 @@ def validate_r12_zip_bytes(
                     if has_rel:
                         noise_late_correction += 1
 
+            if require_course_correction:
+                try:
+                    g_res = r12_grounding.validate_case_grounding_and_offsets(cid, c, exhibit_texts)
+                    m_res = r12_grounding.validate_case_course_metadata(cid, c, last_assistant_text)
+                    r_res = r12_grounding.validate_case_receipts_doc_read_and_numbers(
+                        cid,
+                        task,
+                        messages,
+                        exhibit_texts,
+                        c["answer"],
+                        last_assistant_text,
+                        execute_python=run_programs,
+                    )
+                except ValueError as g_exc:
+                    raise R12ValidationError(str(g_exc)) from g_exc
+                if g_res["has_grounding"]:
+                    grounding_cases += 1
+                receipt_verified_cases += 1
+                if m_res["skill"] == "presentation":
+                    presentation_cases += 1
+                elif m_res["skill"] == "explanation":
+                    explanation_cases += 1
+                unique_families.add(m_res["family_id"])
+                case_meta_list.append(m_res)
+                assistant_chars += r_res["assistant_chars"]
+                tool_chars += r_res["tool_chars"]
+
             exhibit_hashes.sort()
             vis = [
                 [m.get("role"), m.get("content", ""), m.get("tool_calls"), m["reasoning_content"]]
@@ -1188,6 +1233,20 @@ def validate_r12_zip_bytes(
         open_seed_err = r12_anti_repetition.check_anti_repetition_open_seeds(open_web_urls)
         if open_seed_err:
             raise R12ValidationError(open_seed_err)
+        if require_course_correction:
+            try:
+                r12_grounding.validate_batch_course_mix(
+                    parsed_cases,
+                    case_meta_list,
+                    {
+                        "noise_cases": noise_cases,
+                        "multi_exhibit_cases": multi_exhibit_2plus_cases,
+                        "assistant_chars": assistant_chars,
+                        "tool_chars": tool_chars,
+                    },
+                )
+            except ValueError as bm_exc:
+                raise R12ValidationError(str(bm_exc)) from bm_exc
 
         return {
             "ok": True,
@@ -1211,6 +1270,14 @@ def validate_r12_zip_bytes(
                 "repo_grounded_cases": repo_grounded_cases,
                 "frontier_32k_cases": frontier_32k_cases,
                 "multi_exhibit_cases": multi_exhibit_cases,
+                "multi_exhibit_2plus_cases": multi_exhibit_2plus_cases,
+                "grounding_cases": grounding_cases,
+                "receipt_verified_cases": receipt_verified_cases,
+                "presentation_cases": presentation_cases,
+                "explanation_cases": explanation_cases,
+                "assistant_chars": assistant_chars,
+                "tool_chars": tool_chars,
+                "family_count": len(unique_families),
                 "max_exhibit_chars": max_exhibit_chars,
                 "multi_file_repo_cases": multi_file_repo_cases,
                 "max_repo_files": max_repo_files,
@@ -1233,6 +1300,7 @@ def validate_r12_path(
     run_programs: bool = True,
     require_tool_reasoning: bool = True,
     require_repo_grounding: bool = True,
+    require_course_correction: bool = True,
 ) -> dict:
     p = Path(target)
     if p.is_file():
@@ -1242,6 +1310,7 @@ def validate_r12_path(
             run_programs=run_programs,
             require_tool_reasoning=require_tool_reasoning,
             require_repo_grounding=require_repo_grounding,
+            require_course_correction=require_course_correction,
         )
         return {"ok": res["ok"], "files": [{**res, "file": p.name}], "mix": _aggregate_mix([res] if res["ok"] else [])}
 
@@ -1259,6 +1328,7 @@ def validate_r12_path(
             run_programs=run_programs,
             require_tool_reasoning=require_tool_reasoning,
             require_repo_grounding=require_repo_grounding,
+            require_course_correction=require_course_correction,
         )
         if res["ok"]:
             for ch in res["case_hashes"]:

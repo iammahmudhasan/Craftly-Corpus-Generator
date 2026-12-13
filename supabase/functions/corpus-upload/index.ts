@@ -17,6 +17,7 @@ import {
   R12_FORMAT_VERSION,
   screenR12Archive,
 } from './r12_worker.ts';
+import { repairSwappedAndAuditMissingStorage } from './storage_swap_repair.ts';
 import {
   clampPerItemBudgetMs,
   clampReconcileBudgetMs,
@@ -2734,6 +2735,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
         includeTrashed,
       });
       return jsonResponse(summary);
+    }
+
+    if (action === 'repair_storage_swaps') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: storage swap repair requires admin role.' }, 403);
+      }
+      let bodyParams: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) bodyParams = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      const minSeq = Math.max(1, Math.trunc(Number(url.searchParams.get('min_seq') ?? bodyParams.min_seq ?? 3200)));
+      const maxSeq = Math.max(minSeq, Math.trunc(Number(url.searchParams.get('max_seq') ?? bodyParams.max_seq ?? 4500)));
+      const dryRun = url.searchParams.get('dry_run') === '1' || bodyParams.dry_run === true;
+      const report = await repairSwappedAndAuditMissingStorage(supabaseAdmin, { minSeq, maxSeq, dryRun });
+      return jsonResponse(report);
     }
 
     // -------------------------------------------------------------------------

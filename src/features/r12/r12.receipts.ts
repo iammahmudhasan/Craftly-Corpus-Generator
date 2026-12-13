@@ -1,0 +1,274 @@
+const FENCE_AND_BRACKET_RE = /```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]/g;
+const LINE_ORDINAL_RE =
+  /(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)/gi;
+const TECH_ID_PREFIX_RE =
+  /\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|V)\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
+const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,[\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+export function toAsciiDigits(raw: string): string {
+  return raw.replace(/[\u09E6-\u09EF]/g, (ch) => String(BN_DIGITS.indexOf(ch)));
+}
+
+async function sha256Text(raw: string): Promise<string> {
+  const bytes = new TextEncoder().encode(raw);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+const CALC_FUNCS: Record<string, (...args: number[]) => number> = {
+  abs: Math.abs,
+  round: (x, d) => {
+    const f = 10 ** (d ?? 0);
+    return Math.round(x * f) / f;
+  },
+  min: Math.min,
+  max: Math.max,
+  sum: (...a) => a.reduce((s, v) => s + v, 0),
+  pow: Math.pow,
+  sqrt: Math.sqrt,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  log: Math.log,
+  log10: Math.log10,
+};
+
+/** Safe recursive-descent arithmetic evaluator without eval(). */
+export function safeEvalCalcExpr(expr: string): number {
+  const src = toAsciiDigits(expr).replace(/,/g, '').trim();
+  if (!src || src.length > 400) throw new Error('calc expression empty or too long');
+  let pos = 0;
+  const skipWs = () => {
+    while (pos < src.length && /\s/.test(src[pos])) pos += 1;
+  };
+  const parseExpr = (): number => parseAddSub();
+  const parseAddSub = (): number => {
+    let val = parseMulDiv();
+    while (true) {
+      skipWs();
+      if (src[pos] === '+') {
+        pos += 1;
+        val += parseMulDiv();
+      } else if (src[pos] === '-') {
+        pos += 1;
+        val -= parseMulDiv();
+      } else break;
+    }
+    return val;
+  };
+  const parseMulDiv = (): number => {
+    let val = parsePow();
+    while (true) {
+      skipWs();
+      if (src[pos] === '*' && src[pos + 1] !== '*') {
+        pos += 1;
+        val *= parsePow();
+      } else if (src.slice(pos, pos + 2) === '//') {
+        pos += 2;
+        const r = parsePow();
+        if (r === 0) throw new Error('division by zero');
+        val = Math.floor(val / r);
+      } else if (src[pos] === '/') {
+        pos += 1;
+        const r = parsePow();
+        if (r === 0) throw new Error('division by zero');
+        val /= r;
+      } else if (src[pos] === '%') {
+        pos += 1;
+        val %= parsePow();
+      } else break;
+    }
+    return val;
+  };
+  const parsePow = (): number => {
+    const base = parseUnary();
+    skipWs();
+    if (src.slice(pos, pos + 2) === '**') {
+      pos += 2;
+      const exp = parsePow();
+      if (Math.abs(exp) > 20) throw new Error('exponent too large');
+      return base ** exp;
+    }
+    return base;
+  };
+  const parseUnary = (): number => {
+    skipWs();
+    if (src[pos] === '+') {
+      pos += 1;
+      return parseUnary();
+    }
+    if (src[pos] === '-') {
+      pos += 1;
+      return -parseUnary();
+    }
+    return parsePrimary();
+  };
+  const parsePrimary = (): number => {
+    skipWs();
+    if (src[pos] === '(' || src[pos] === '[') {
+      const close = src[pos] === '(' ? ')' : ']';
+      pos += 1;
+      const items: number[] = [];
+      skipWs();
+      if (src[pos] !== close) {
+        items.push(parseExpr());
+        skipWs();
+        while (src[pos] === ',') {
+          pos += 1;
+          items.push(parseExpr());
+          skipWs();
+        }
+      }
+      if (src[pos] !== close) throw new Error(`expected ${close}`);
+      pos += 1;
+      return items[0];
+    }
+    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(pos));
+    if (idMatch) {
+      const fnName = idMatch[0];
+      pos += fnName.length;
+      skipWs();
+      const fn = CALC_FUNCS[fnName];
+      if (!fn || src[pos] !== '(') throw new Error(`unsupported symbol ${fnName}`);
+      pos += 1;
+      const args: number[] = [];
+      skipWs();
+      if (src[pos] !== ')') {
+        args.push(parseExpr());
+        skipWs();
+        while (src[pos] === ',') {
+          pos += 1;
+          args.push(parseExpr());
+          skipWs();
+        }
+      }
+      if (src[pos] !== ')') throw new Error('missing )');
+      pos += 1;
+      return fn(...args);
+    }
+    const numMatch = /^\d+(?:\.\d+)?/.exec(src.slice(pos));
+    if (!numMatch) throw new Error(`unexpected token at ${pos}`);
+    pos += numMatch[0].length;
+    return Number(numMatch[0]);
+  };
+  const out = parseExpr();
+  skipWs();
+  if (pos !== src.length || !Number.isFinite(out)) throw new Error('invalid calc expression');
+  return out;
+}
+
+/** Validates execution receipts, concise doc.read, chain depth, and number tracing. */
+export async function validateCaseReceiptsDocReadAndNumbers(
+  cid: string,
+  task: string,
+  messages: Record<string, unknown>[],
+  exhibitTexts: Map<string, string>,
+  answer: unknown,
+  lastAssistantText: string
+): Promise<{ error: string | null; assistantChars: number; toolChars: number; hasReceipt: boolean }> {
+  const callsById = new Map<string, { name: string; arguments: Record<string, unknown> }>();
+  let assistantChars = 0;
+  let toolChars = 0;
+  let chainCalls = 0;
+  let hasReceipt = false;
+  const toolOutputs: string[] = [];
+
+  for (const m of messages) {
+    if (m.role === 'assistant') {
+      if (typeof m.content === 'string') assistantChars += m.content.trim().length;
+      if (Array.isArray(m.tool_calls)) {
+        for (const tc of m.tool_calls as Record<string, unknown>[]) {
+          callsById.set(String(tc.id || ''), {
+            name: String(tc.name || ''),
+            arguments: (tc.arguments || {}) as Record<string, unknown>,
+          });
+          chainCalls += 1;
+        }
+      }
+    } else if (m.role === 'tool') {
+      const txt = typeof m.content === 'string' ? m.content : '';
+      toolChars += txt.length;
+      toolOutputs.push(txt);
+      const tc = callsById.get(String(m.tool_call_id || '').trim());
+      if (!tc) continue;
+      if (tc.name === 'doc.read') {
+        const exFull = exhibitTexts.get(String(tc.arguments.exhibit_id || '').trim()) || '';
+        if (exFull.length > 2500 && txt.length > Math.max(6000, Math.floor(exFull.length * 0.58))) {
+          return {
+            error: `Case ${cid}: doc.read returned full ${exFull.length}-char exhibit (${txt.length} chars); return excerpt only`,
+            assistantChars,
+            toolChars,
+            hasReceipt,
+          };
+        }
+      } else if (tc.name === 'python.run' || tc.name === 'calc') {
+        const rec = m.execution_receipt as Record<string, unknown> | undefined;
+        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+          return {
+            error: `Case ${cid}: ${tc.name} tool message requires verified execution_receipt`,
+            assistantChars,
+            toolChars,
+            hasReceipt,
+          };
+        }
+        hasReceipt = true;
+        if (tc.name === 'python.run') {
+          const code = String(tc.arguments.code || '');
+          if (rec.code_sha256 !== (await sha256Text(code))) {
+            return { error: `Case ${cid}: python.run execution_receipt.code_sha256 mismatch`, assistantChars, toolChars, hasReceipt };
+          }
+          if (typeof rec.python_version !== 'string' || !rec.python_version.trim() || typeof rec.exit_code !== 'number' || !Number.isInteger(rec.exit_code)) {
+            return { error: `Case ${cid}: python.run execution_receipt missing python_version or integer exit_code`, assistantChars, toolChars, hasReceipt };
+          }
+          if (typeof rec.stdout !== 'string' || rec.result_sha256 !== (await sha256Text(rec.stdout))) {
+            return { error: `Case ${cid}: python.run execution_receipt.result_sha256 mismatch`, assistantChars, toolChars, hasReceipt };
+          }
+        } else {
+          const expr = String(tc.arguments.expression || '');
+          if (rec.code_sha256 !== (await sha256Text(expr))) {
+            return { error: `Case ${cid}: calc execution_receipt.code_sha256 mismatch`, assistantChars, toolChars, hasReceipt };
+          }
+          if (typeof rec.stdout !== 'string' || rec.result_sha256 !== (await sha256Text(rec.stdout))) {
+            return { error: `Case ${cid}: calc execution_receipt.result_sha256 mismatch`, assistantChars, toolChars, hasReceipt };
+          }
+          try {
+            const expected = safeEvalCalcExpr(expr);
+            const reported = Number(toAsciiDigits(String(rec.verified_result ?? rec.stdout)).replace(/,/g, ''));
+            if (!Number.isFinite(reported) || Math.abs(reported - expected) > Math.max(1e-4, Math.abs(expected) * 1e-5)) {
+              return { error: `Case ${cid}: calc expression "${expr}" evaluates to ${expected}, not ${reported}`, assistantChars, toolChars, hasReceipt };
+            }
+          } catch (e) {
+            return { error: `Case ${cid}: calc receipt error (${e instanceof Error ? e.message : 'invalid'})`, assistantChars, toolChars, hasReceipt };
+          }
+        }
+      }
+    }
+  }
+
+  if (task === 'tools.chain' && chainCalls < 3) {
+    return { error: `Case ${cid}: tools.chain requires >=3 meaningful tool calls (got ${chainCalls})`, assistantChars, toolChars, hasReceipt };
+  }
+
+  if (task !== 'abstain' && task !== 'safety.injection' && (exhibitTexts.size > 0 || toolOutputs.length > 0)) {
+    const haystack = toAsciiDigits(`${Array.from(exhibitTexts.values()).join('\n')}\n${toolOutputs.join('\n')}`).replace(/,/g, '');
+    const ansText = `${typeof answer === 'string' ? answer : ''}\n${lastAssistantText}`
+      .replace(FENCE_AND_BRACKET_RE, ' ')
+      .replace(LINE_ORDINAL_RE, ' ')
+      .replace(TECH_ID_PREFIX_RE, ' ');
+    const asciiAns = toAsciiDigits(ansText);
+    for (const m of asciiAns.matchAll(NUM_TOKEN_RE)) {
+      const tok = m[0].replace(/,/g, '');
+      if (!tok.includes('.') && Number(tok) < 10) continue;
+      if (!haystack.includes(tok)) {
+        const numV = Number(tok);
+        const intTok = Number.isInteger(numV) ? String(Math.round(numV)) : tok;
+        if (!haystack.includes(intTok)) {
+          return { error: `Case ${cid}: number "${m[0]}" in answer is not traceable to exhibits or tool outputs`, assistantChars, toolChars, hasReceipt };
+        }
+      }
+    }
+  }
+  return { error: null, assistantChars, toolChars, hasReceipt };
+}

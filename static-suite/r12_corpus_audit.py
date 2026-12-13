@@ -91,8 +91,15 @@ def audit_r12_directory(
     noise_cases = noise_late_fix = long_docs = variant_cases = total_cases = open_license_seed_cases = 0
     total_tool_turns = reasoned_tool_turns = tool_cases = reasoned_tool_cases = 0
     code_debug_edit_cases = code_debug_grounded_cases = 0
-    frontier_32k_cases = multi_exhibit_cases = max_exhibit_chars = max_exhibit_tokens = 0
+    frontier_32k_cases = multi_exhibit_cases = multi_exhibit_2plus_cases = max_exhibit_chars = max_exhibit_tokens = 0
     multi_file_repo_cases = max_repo_files = 0
+    grounding_cases = receipt_cases = presentation_cases = explanation_cases = 0
+    rights_filled_cases = reviewed_cases = 0
+    assistant_chars = tool_chars = 0
+    family_splits: dict[str, set[str]] = defaultdict(set)
+    splits_seen: Counter[str] = Counter()
+    skills_seen: Counter[str] = Counter()
+    approaches_seen: Counter[str] = Counter()
 
     records: list[dict] = []
     buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -184,6 +191,34 @@ def audit_r12_directory(
                 ex_list = c.get("exhibits") or []
                 if len(ex_list) >= 3:
                     multi_exhibit_cases += 1
+                if len(ex_list) >= 2:
+                    multi_exhibit_2plus_cases += 1
+                if c.get("passages") and c.get("facts") and c.get("claims"):
+                    grounding_cases += 1
+                if any(isinstance(m.get("execution_receipt"), dict) for m in msgs if m.get("role") == "tool"):
+                    receipt_cases += 1
+                sk = str(c.get("skill") or "")
+                if sk:
+                    skills_seen[sk] += 1
+                if sk == "presentation":
+                    presentation_cases += 1
+                elif sk == "explanation":
+                    explanation_cases += 1
+                if c.get("approach"):
+                    approaches_seen[str(c["approach"])] += 1
+                if c.get("rights_status"):
+                    rights_filled_cases += 1
+                if isinstance(c.get("review"), dict) and c["review"].get("verdict"):
+                    reviewed_cases += 1
+                sp = str(c.get("split") or "train")
+                splits_seen[sp] += 1
+                if c.get("family_id"):
+                    family_splits[str(c["family_id"])].add(sp)
+                for m in msgs:
+                    if m.get("role") == "assistant" and isinstance(m.get("content"), str):
+                        assistant_chars += len(m["content"].strip())
+                    elif m.get("role") == "tool" and isinstance(m.get("content"), str):
+                        tool_chars += len(m["content"])
                 has_open_seed = False
                 for ex in ex_list:
                     if isinstance(ex, dict) and ex.get("invented") is False:
@@ -298,18 +333,40 @@ def audit_r12_directory(
         if len(bmap) >= 2
     ]
     bn_mixed = langs["bn"] + langs["mixed"]
+    coding_cases = tasks["code.write"] + tasks["code.debug"]
+    cross_split_leaks = [f for f, s in family_splits.items() if len(s) > 1]
     return {
         "total_zips": len(zip_paths),
         "total_cases": total_cases,
         "mix_percentages": {
+            "coding_pct": round(coding_cases * 100 / max(total_cases, 1), 1),
+            "reasoning_math_pct": round(tasks["reasoning.math"] * 100 / max(total_cases, 1), 1),
+            "discovery_search_pct": round(tasks["discovery.search"] * 100 / max(total_cases, 1), 1),
             "conversation_multiturn_pct": round(tasks["conversation.multiturn"] * 100 / max(total_cases, 1), 1),
             "multiturn_10plus_share_pct": round(mt_10plus * 100 / max(mt_total, 1), 1),
             "tools_chain_pct": round(tasks["tools.chain"] * 100 / max(total_cases, 1), 1),
             "tools_recovery_share_pct": round(tc_recovery * 100 / max(tc_total, 1), 1),
             "bangla_or_mixed_pct": round(bn_mixed * 100 / max(total_cases, 1), 1),
             "mixed_only_pct": round(langs["mixed"] * 100 / max(total_cases, 1), 1),
+            "noise_pct": round(noise_cases * 100 / max(total_cases, 1), 1),
+            "multi_exhibit_2plus_pct": round(multi_exhibit_2plus_cases * 100 / max(total_cases, 1), 1),
+            "grounding_pct": round(grounding_cases * 100 / max(total_cases, 1), 1),
+            "assistant_turn_share_pct": round(assistant_chars * 100 / max(assistant_chars + tool_chars, 1), 1),
             "long_doc_zip_rate_pct": round(long_docs * 100 / max(len(zip_paths), 1), 1),
             "variant_of_pct": round(variant_cases * 100 / max(total_cases, 1), 2),
+        },
+        "course_correction_health": {
+            "skills": dict(skills_seen),
+            "approaches": dict(approaches_seen),
+            "splits": dict(splits_seen),
+            "presentation_cases": presentation_cases,
+            "explanation_cases": explanation_cases,
+            "grounding_cases": grounding_cases,
+            "receipt_cases": receipt_cases,
+            "rights_filled_cases": rights_filled_cases,
+            "reviewed_cases": reviewed_cases,
+            "unique_families": len(family_splits),
+            "cross_split_family_leaks": cross_split_leaks,
         },
         "tasks": dict(tasks),
         "languages": dict(langs),

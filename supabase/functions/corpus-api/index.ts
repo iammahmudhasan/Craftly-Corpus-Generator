@@ -2255,11 +2255,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (signedError || !signedData?.signedUrl) {
       const errObj = signedError as { message?: string; statusCode?: string | number; status?: number } | null;
       const errMsg = errObj?.message || 'Failed to generate signed URL';
+      const lowerMsg = errMsg.toLowerCase();
       const isMissingObject =
         errObj?.statusCode === 404 ||
         errObj?.statusCode === '404' ||
+        errObj?.statusCode === 400 ||
+        errObj?.statusCode === '400' ||
         errObj?.status === 404 ||
-        errMsg.toLowerCase().includes('not found');
+        lowerMsg.includes('not found') ||
+        lowerMsg.includes('does not exist') ||
+        lowerMsg.includes('no such') ||
+        lowerMsg.includes('unable to locate');
 
       if (isMissingObject) {
         return jsonResponse(

@@ -64,9 +64,10 @@ def export_sft_dataset(
     require_tool_reasoning: bool = False,
     reasoning_style: str = "preserve",
     holdout_jsonl: str | Path | None = None,
+    include_evaluation_split: bool = False,
     seed: int = 202612,
 ) -> dict:
-    """Export validated r12.1-zip/1 cases + optional general/safety mix into grouped train.jsonl / val.jsonl."""
+    """Export validated r12.1-zip/1 cases + optional general/safety mix into family-grouped train.jsonl / val.jsonl."""
     src_root = Path(r12_dir)
     dst_root = Path(out_dir)
     dst_root.mkdir(parents=True, exist_ok=True)
@@ -91,6 +92,7 @@ def export_sft_dataset(
                 raw,
                 require_tool_reasoning=require_tool_reasoning,
                 require_repo_grounding=require_tool_reasoning,
+                require_course_correction=require_tool_reasoning,
             )
             if not vres.get("ok"):
                 skipped_invalid_zips.append(zp.name)
@@ -98,10 +100,16 @@ def export_sft_dataset(
         with zipfile.ZipFile(zp, "r") as zf:
             man = json.loads(zf.read("manifest.json").decode("utf-8"))
             batch_id = str(man.get("batch_id") or zp.name)
-            for line in zf.read("cases.jsonl").decode("utf-8").splitlines():
-                if not line.strip():
+            raw_case_lines = [ln for ln in zf.read("cases.jsonl").decode("utf-8").splitlines() if ln.strip()]
+            id_to_family = {}
+            parsed_batch_objs = []
+            for ln in raw_case_lines:
+                obj = json.loads(ln)
+                parsed_batch_objs.append(obj)
+                id_to_family[str(obj.get("case_id") or "").strip()] = str(obj.get("family_id") or "").strip()
+            for c in parsed_batch_objs:
+                if not include_evaluation_split and c.get("split") == "evaluation":
                     continue
-                c = json.loads(line)
                 if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", c["messages"], holdout_fps):
                     dropped_holdout_leaks += 1
                     continue
@@ -127,11 +135,26 @@ def export_sft_dataset(
                 total_tool_turns += r_stats["turn_count"]
                 reasoned_tool_turns += r_stats["reasoned_turn_count"]
 
-                root_group = f"{batch_id}:{c.get('variant_of')}" if c.get("variant_of") else f"{batch_id}:{c['case_id']}"
+                fam = str(c.get("family_id") or "").strip()
+                var_parent = str(c.get("variant_of") or "").strip()
+                shared_fam = id_to_family.get(var_parent, "") if var_parent else ""
+                root_group = (
+                    f"family:{shared_fam}"
+                    if shared_fam
+                    else (
+                        f"{batch_id}:{var_parent}"
+                        if var_parent
+                        else (f"family:{fam}" if fam else f"{batch_id}:{c['case_id']}")
+                    )
+                )
                 r12_rows.append({
                     "id": f"{batch_id}:{c['case_id']}",
                     "source": "craftly_r12_1",
                     "task": c["task"],
+                    "skill": c.get("skill"),
+                    "family_id": fam or None,
+                    "template_id": c.get("template_id"),
+                    "approach": c.get("approach"),
                     "language": c["language"],
                     "difficulty": c["difficulty"],
                     "variant_of": c.get("variant_of"),

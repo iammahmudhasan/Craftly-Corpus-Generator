@@ -391,6 +391,59 @@ def evaluate_holdout_predictions(
     return report
 
 
+def evaluate_panel_coverage(zip_dir: str | Path, *, target_per_skill: int = 300, target_per_cell: int = 20) -> dict:
+    """Measure coverage of split='evaluation' panels across skills and (language x difficulty) cells."""
+    root = Path(zip_dir)
+    zip_paths = sorted(p for p in root.rglob("*.zip") if p.is_file())
+    skill_totals: Counter[str] = Counter()
+    cell_counts: dict[str, Counter[str]] = {}
+    eval_families: set[str] = set()
+    train_families: set[str] = set()
+
+    for zp in zip_paths:
+        with zipfile.ZipFile(zp, "r") as zf:
+            if "cases.jsonl" not in zf.namelist():
+                continue
+            for line in zf.read("cases.jsonl").decode("utf-8").splitlines():
+                if not line.strip():
+                    continue
+                c = json.loads(line)
+                fam = str(c.get("family_id") or "").strip()
+                sp = str(c.get("split") or "train")
+                if sp != "evaluation":
+                    if fam:
+                        train_families.add(fam)
+                    continue
+                if fam:
+                    eval_families.add(fam)
+                sk = str(c.get("skill") or c.get("task") or "unknown")
+                skill_totals[sk] += 1
+                cell = f"{c.get('language', 'en')}@d{c.get('difficulty', 3)}"
+                cell_counts.setdefault(sk, Counter())[cell] += 1
+
+    skill_gaps = {}
+    for sk, total in sorted(skill_totals.items()):
+        cells = cell_counts.get(sk, Counter())
+        missing_cells = [
+            f"{lang}@d{d}"
+            for lang in ("en", "bn", "mixed")
+            for d in range(1, 6)
+            if cells.get(f"{lang}@d{d}", 0) < target_per_cell
+        ]
+        skill_gaps[sk] = {
+            "total": total,
+            "target": target_per_skill,
+            "remaining": max(0, target_per_skill - total),
+            "underfilled_cells": missing_cells,
+        }
+
+    return {
+        "evaluation_cases": sum(skill_totals.values()),
+        "skills": skill_gaps,
+        "leaked_families": sorted(eval_families & train_families),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Golden Holdout Eval Suite & capability regression benchmark runner")
     ap.add_argument("--holdout", required=True, help="Path to private Golden Holdout JSONL")

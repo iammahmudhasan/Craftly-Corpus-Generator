@@ -46,7 +46,7 @@ class R12RubricTests(unittest.TestCase):
             zdir.mkdir()
             (zdir / "ok.zip").write_bytes(raw_ok)
             hn_path = root / "hard_negatives.jsonl"
-            rep = rub.evaluate_directory_rubrics(zdir, min_score=0.90, hard_negatives_out=hn_path)
+            rep = rub.evaluate_directory_rubrics(zdir, min_score=0.96, hard_negatives_out=hn_path)
             self.assertEqual(rep["total_cases"], 10)
             self.assertEqual(rep["explicit_rubric_cases"], 1)
             self.assertGreaterEqual(rep["hard_negative_count"], 1)

@@ -8,6 +8,12 @@ import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { checkAntiRepetitionOpenSeedMonoculture } from './r12.antiRepetition';
 import { validateCaseChecksCitationsAndHash } from './r12.checks';
 import {
+  type CaseMetaSummary,
+  validateBatchCourseMix,
+  validateCaseGroundingAndMeta,
+} from './r12.grounding';
+import { validateCaseReceiptsDocReadAndNumbers } from './r12.receipts';
+import {
   BENCHMARK_MARKERS_REGEX,
   R12_FORMAT_VERSION,
   R12_VALID_LANGUAGES,
@@ -24,10 +30,15 @@ import type { R12MutableCounters, R12ValidationResult } from './r12.types';
 /** Validates an entire `r12.1-zip/1` archive buffer and returns aggregate quality metrics. */
 export async function validateR12ArchiveBytes(
   raw: Uint8Array,
-  options?: { requireToolReasoning?: boolean; requireRepoGrounding?: boolean }
+  options?: {
+    requireToolReasoning?: boolean;
+    requireRepoGrounding?: boolean;
+    requireCourseCorrection?: boolean;
+  }
 ): Promise<R12ValidationResult> {
   const requireToolReasoning = options?.requireToolReasoning ?? true;
   const requireRepoGrounding = options?.requireRepoGrounding ?? true;
+  const requireCourseCorrection = options?.requireCourseCorrection ?? true;
   const fail = (defect: string): R12ValidationResult => ({
     valid: false,
     defects: [defect],
@@ -42,7 +53,7 @@ export async function validateR12ArchiveBytes(
     return fail('Invalid or corrupt .zip archive');
   }
 
-  const rootCheck = await validateR12ManifestAndLayout(extracted);
+  const rootCheck = await validateR12ManifestAndLayout(extracted, { requireCourseCorrection });
   if (rootCheck.error) return fail(rootCheck.error);
   const { batchId, declaredTools, members, caseIds, parsedCases } = rootCheck;
 
@@ -61,6 +72,13 @@ export async function validateR12ArchiveBytes(
     repoGroundedCases: 0,
     frontier32kCases: 0,
     multiExhibitCases: 0,
+    multiExhibit2PlusCases: 0,
+    groundingCases: 0,
+    receiptVerifiedCases: 0,
+    presentationCases: 0,
+    explanationCases: 0,
+    assistantChars: 0,
+    toolChars: 0,
     maxExhibitChars: 0,
     multiFileRepoCases: 0,
     maxRepoFiles: 0,
@@ -73,6 +91,8 @@ export async function validateR12ArchiveBytes(
   let rubricCases = 0;
   const caseRawHashes: string[] = [];
   const openWebUrls: string[] = [];
+  const caseMetas: CaseMetaSummary[] = [];
+  const uniqueFamilies = new Set<string>();
 
   for (const c of parsedCases) {
     const cid = String(c.case_id).trim();
@@ -224,6 +244,28 @@ export async function validateR12ArchiveBytes(
     if (chkRes.hasNoise) counters.noiseCases += 1;
     if (chkRes.hasLateCorrection) counters.noiseLateCorrection += 1;
     if (chkRes.caseRawHash) caseRawHashes.push(chkRes.caseRawHash);
+
+    if (requireCourseCorrection) {
+      const gmRes = validateCaseGroundingAndMeta(cid, c, exRes.exhibitTexts, lastAssistantText);
+      if (gmRes.error || !gmRes.meta) return fail(gmRes.error || `Case ${cid}: invalid grounding metadata`);
+      const recRes = await validateCaseReceiptsDocReadAndNumbers(
+        cid,
+        task,
+        c.messages as Record<string, unknown>[],
+        exRes.exhibitTexts,
+        c.answer,
+        lastAssistantText
+      );
+      if (recRes.error) return fail(recRes.error);
+      if (gmRes.meta.hasGrounding) counters.groundingCases += 1;
+      if (recRes.hasReceipt) counters.receiptVerifiedCases += 1;
+      if (gmRes.meta.skill === 'presentation') counters.presentationCases += 1;
+      else if (gmRes.meta.skill === 'explanation') counters.explanationCases += 1;
+      counters.assistantChars += recRes.assistantChars;
+      counters.toolChars += recRes.toolChars;
+      uniqueFamilies.add(gmRes.meta.familyId);
+      caseMetas.push(gmRes.meta);
+    }
     for (const ex of (c.exhibits as Record<string, unknown>[]) || []) {
       if (
         ex &&
@@ -238,6 +280,16 @@ export async function validateR12ArchiveBytes(
 
   const openSeedErr = checkAntiRepetitionOpenSeedMonoculture(openWebUrls);
   if (openSeedErr) return fail(openSeedErr);
+
+  if (requireCourseCorrection) {
+    const batchMixErr = validateBatchCourseMix(parsedCases, caseMetas, {
+      noiseCases: counters.noiseCases,
+      multiExhibit2Plus: counters.multiExhibit2PlusCases,
+      assistantChars: counters.assistantChars,
+      toolChars: counters.toolChars,
+    });
+    if (batchMixErr) return fail(batchMixErr);
+  }
 
   if (requireToolReasoning) {
     const batchReasoningErr = validateBatchToolReasoning(counters.totalToolTurns, counters.reasonedToolTurns);
@@ -267,6 +319,14 @@ export async function validateR12ArchiveBytes(
       repo_grounded_cases: counters.repoGroundedCases,
       frontier_32k_cases: counters.frontier32kCases,
       multi_exhibit_cases: counters.multiExhibitCases,
+      multi_exhibit_2plus_cases: counters.multiExhibit2PlusCases,
+      grounding_cases: counters.groundingCases,
+      receipt_verified_cases: counters.receiptVerifiedCases,
+      presentation_cases: counters.presentationCases,
+      explanation_cases: counters.explanationCases,
+      assistant_chars: counters.assistantChars,
+      tool_chars: counters.toolChars,
+      family_count: uniqueFamilies.size,
       max_exhibit_chars: counters.maxExhibitChars,
       multi_file_repo_cases: counters.multiFileRepoCases,
       max_repo_files: counters.maxRepoFiles,

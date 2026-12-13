@@ -8,13 +8,15 @@ import unittest
 import zipfile
 from pathlib import Path
 
+import r12_grounding
 import r12_validator as r12
 
 
 def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes]]:
-    """Build 10 valid r12.1-zip/1 cases including official Addendum Example 1 and Example 2."""
+    """Build 10 valid Dec-13 course-corrected r12.1-zip/1 cases with grounding, receipts, noise, slides, and explanation."""
     exhibits: dict[str, bytes] = {
-        "exhibits/b001-0001/e1.txt": b"Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000",
+        "exhibits/b001-0001/e1.txt": b"Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nNote: Pending cafeteria voucher unverified.",
+        "exhibits/b001-0001/e2.txt": b"Superseded February draft: total stipend estimate was 14000.",
         "exhibits/b001-0002/w1.txt": "হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।".encode("utf-8"),
         "exhibits/b001-0002/w2.txt": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।".encode("utf-8"),
     }
@@ -24,54 +26,79 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
         {
             "case_id": "b001-0001",
             "variant_of": None,
+            "family_id": "fam-b001-stipend",
+            "template_id": "tpl-tools-chain-v2",
+            "split": "train",
+            "skill": "tools_chain",
+            "approach": "python.compute",
+            "approach_why": "Needs multi-step register retrieval followed by exact verified arithmetic.",
+            "rights_status": "cleared_original_work",
+            "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
             "task": "tools.chain",
             "language": "en",
             "difficulty": 3,
             "messages": [
-                {"role": "system", "content": "You are a careful assistant. Use tools. Cite sources as [exhibit_id]."},
-                {"role": "user", "content": "What was the total stipend paid in March, per the register?"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+                {"role": "system", "content": "You are a careful auditor. Plan each step, compare conflicting sources, cite as [exhibit_id]."},
+                {"role": "user", "content": "What was the total stipend paid in March, per the verified register?"},
+                {"role": "assistant", "content": "I will read the current March stipend register [e1] first.", "reasoning_content": "Start by fetching e1, then cross-check e2 draft before calculating.", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
                 {"role": "tool", "tool_call_id": "c1", "content": "{\"error\":\"timeout\"}"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
-                {"role": "tool", "tool_call_id": "c2", "content": "Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "5600+5650+5000"}}]},
+                {"role": "assistant", "content": "Retrying doc.read on e1 after transient timeout.", "reasoning_content": "Retry e1 lookup.", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+                {"role": "tool", "tool_call_id": "c2", "content": "Karim: 5600\nNusrat: 5650\nJahid: 5000"},
+                {"role": "assistant", "content": "Checking the February draft [e2] to confirm whether the 14,000 figure is superseded.", "tool_calls": [{"id": "c2b", "name": "doc.read", "arguments": {"exhibit_id": "e2", "pages": "1"}}]},
+                {"role": "tool", "tool_call_id": "c2b", "content": "Superseded February draft: total stipend estimate was 14000."},
+                {"role": "assistant", "content": "Computing the exact March total via calc.", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "5600+5650+5000"}}]},
                 {"role": "tool", "tool_call_id": "c3", "content": "16250"},
-                {"role": "assistant", "content": "The March register lists three stipends totalling 16,250 [e1]."},
+                {"role": "assistant", "content": "The verified March register lists three stipends (5,600 + 5,650 + 5,000) totalling 16,250 [e1], superseding the February draft estimate of 14,000 [e2]."},
             ],
             "exhibits": [
-                {
-                    "exhibit_id": "e1",
-                    "kind": "document",
-                    "path": "exhibits/b001-0001/e1.txt",
-                    "source_url": None,
-                    "retrieved_at": None,
-                    "licence": "craftly-team",
-                    "first_visible_turn": 1,
-                    "invented": True,
-                }
+                {"exhibit_id": "e1", "kind": "document", "path": "exhibits/b001-0001/e1.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "e2", "kind": "document", "path": "exhibits/b001-0001/e2.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
             ],
             "answer": "16,250",
             "check": {"type": "number", "value": 16250},
-            "citations": [
-                {"claim": "three stipends totalling 16,250", "exhibit_id": "e1", "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000"}
+            "passages": [
+                {"passage_id": "p1", "exhibit_id": "e1", "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000"},
+                {"passage_id": "p2", "exhibit_id": "e2", "quote": "Superseded February draft: total stipend estimate was 14000."},
             ],
-            "noise": [],
+            "facts": [
+                {"fact_id": "f1", "passage_id": "p1", "statement": "Three stipends sum to 16250", "status": "in_force"},
+                {"fact_id": "f2", "passage_id": "p2", "statement": "February draft listed 14000", "status": "superseded"},
+            ],
+            "claims": [{"claim_id": "cl1", "statement": "Total stipend paid in March is 16250", "fact_ids": ["f1", "f2"], "supported": True}],
+            "conflicts": [{"conflict_id": "cf1", "topic": "March stipend total", "fact_ids": ["f1", "f2"], "resolution": "e1 supersedes e2 draft"}],
+            "hypotheses": [{"hyp_id": "h1", "statement": "Sum equals 16250", "status": "supported"}],
+            "obligations": [{"obl_id": "ob1", "slot": "march_stipend_total", "state": "delivered", "witness": "e1"}],
+            "citations": [
+                {"claim": "three stipends totalling 16,250", "exhibit_id": "e1", "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000"},
+                {"claim": "February draft listed 14000", "exhibit_id": "e2", "quote": "Superseded February draft: total stipend estimate was 14000."},
+            ],
+            "noise": [{"exhibit_id": "e1", "quote": "Note: Pending cafeteria voucher unverified.", "relevant": False}],
         },
         {
             "case_id": "b001-0002",
             "variant_of": None,
+            "family_id": "fam-b001-library",
+            "template_id": "tpl-research-conflict-v2",
+            "split": "train",
+            "skill": "research",
+            "approach": "fetch_and_cite",
+            "approach_why": "Must search and compare official library page against outdated 2023 blog.",
+            "rights_status": "cleared_original_work",
+            "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
             "task": "research.web",
             "language": "bn",
             "difficulty": 3,
             "messages": [
                 {"role": "user", "content": "নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"query": "নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]},
+                {"role": "assistant", "content": "ওয়েব সার্চ করে সরকারি সাইট ও অন্য উৎস যাচাই করছি।", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"query": "নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]},
                 {"role": "tool", "tool_call_id": "s1", "content": "[{\"title\":\"গ্রন্থাগারের সময়সূচি\",\"url\":\"https://library.nilganj.example/hours\",\"snippet\":\"শনিবার...\"},{\"title\":\"নীলগঞ্জ ভ্রমণ ব্লগ\",\"url\":\"https://blog.example/nilganj\",\"snippet\":\"গ্রন্থাগার...\"}]"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "f1", "name": "web.fetch", "arguments": {"url": "https://library.nilganj.example/hours"}}]},
+                {"role": "assistant", "content": "প্রথমে গ্রন্থাগারের মূল পাতা পড়ছি।", "tool_calls": [{"id": "f1", "name": "web.fetch", "arguments": {"url": "https://library.nilganj.example/hours"}}]},
                 {"role": "tool", "tool_call_id": "f1", "content": "হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।"},
-                {"role": "assistant", "content": "", "tool_calls": [{"id": "f2", "name": "web.fetch", "arguments": {"url": "https://blog.example/nilganj"}}]},
+                {"role": "assistant", "content": "এবার ২০২৩ সালের ব্লগ পাতাটিও তুলনার জন্য পড়ছি।", "tool_calls": [{"id": "f2", "name": "web.fetch", "arguments": {"url": "https://blog.example/nilganj"}}]},
                 {"role": "tool", "tool_call_id": "f2", "content": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},
-                {"role": "assistant", "content": "গ্রন্থাগারের নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি ব্লগে সকাল ৯টা লেখা আছে, তবে সেটি ২০২৩ সালের পুরনো তথ্য [w2]।"},
+                {"role": "assistant", "content": "গ্রন্থাগারের নিজস্ব ওয়েবসাইট (১ নভেম্বর ২০২৬ হালনাগাদ) অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। একটি পুরনো ২০২৩ সালের ব্লগে সকাল ৯টা লেখা থাকায় সেটি বাতিল ধরা হয়েছে [w2]।"},
             ],
             "exhibits": [
                 {"exhibit_id": "w1", "kind": "web_page", "path": "exhibits/b001-0002/w1.txt", "source_url": "https://library.nilganj.example/hours", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
@@ -79,39 +106,193 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             ],
             "answer": "সকাল ১০টা",
             "check": {"type": "citations", "required": ["w1"], "contains": ["১০টা"]},
+            "passages": [
+                {"passage_id": "p1", "exhibit_id": "w1", "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"},
+                {"passage_id": "p2", "exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},
+            ],
+            "facts": [
+                {"fact_id": "f1", "passage_id": "p1", "statement": "শনিবার সকাল ১০টায় খোলে", "status": "in_force"},
+                {"fact_id": "f2", "passage_id": "p2", "statement": "পুরনো ব্লগে সকাল ৯টা", "status": "superseded"},
+            ],
+            "claims": [{"claim_id": "cl1", "statement": "শনিবার সকাল ১০টায় খোলে", "fact_ids": ["f1", "f2"], "supported": True}],
+            "conflicts": [{"conflict_id": "cf1", "topic": "খোলার সময়", "fact_ids": ["f1", "f2"], "resolution": "২০২৬ হালনাগাদ গৃহীত"}],
+            "hypotheses": [{"hyp_id": "h1", "statement": "সকাল ১০টা সঠিক", "status": "supported"}],
+            "obligations": [{"obl_id": "ob1", "slot": "opening_hour", "state": "delivered", "witness": "w1"}],
             "citations": [
                 {"claim": "শনিবার সকাল ১০টায় খোলে", "exhibit_id": "w1", "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"},
                 {"claim": "ব্লগে সকাল ৯টা, ২০২৩ সালের", "exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"},
             ],
-            "noise": [],
+            "noise": [{"exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।", "relevant": True}],
         },
     ]
 
-    for idx in range(3, 11):
+    # Case 3: reasoning.math with Python verification receipt
+    cid3 = "b001-0003"
+    exhibits[f"exhibits/{cid3}/doc.txt"] = "প্রতিবেদন ৩: প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক। পুরনো খসড়া: ১১০ টাকা।\n".encode("utf-8")
+    exhibits[f"exhibits/{cid3}/errata.txt"] = "সংশোধনী: মোট খরচ বের করতে ১২৫ × ৪ হিসাব করতে হবে।\n".encode("utf-8")
+    py_code3 = "print(125 * 4)"
+    cases.append({
+        "case_id": cid3,
+        "variant_of": None,
+        "family_id": "fam-b001-math",
+        "template_id": "tpl-math-py-v2",
+        "split": "train",
+        "skill": "math_python",
+        "approach": "python.compute",
+        "approach_why": "Exact multiplication over table rates requires verified Python execution.",
+        "rights_status": "cleared_original_work",
+        "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+        "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+        "task": "reasoning.math",
+        "language": "bn",
+        "difficulty": 3,
+        "messages": [
+            {"role": "user", "content": "প্রতিবেদন ৩ অনুযায়ী ৪ এককের মোট খরচ কত টাকা?"},
+            {"role": "assistant", "content": "প্রথমে প্রতিবেদন ও সংশোধনী মিলিয়ে পাইথনে হিসাব যাচাই করছি।", "tool_calls": [{"id": "m1", "name": "python.run", "arguments": {"code": py_code3}}]},
+            {"role": "tool", "tool_call_id": "m1", "content": "500\n", "execution_receipt": r12_grounding.run_python_code_sandbox(py_code3)},
+            {"role": "assistant", "content": "প্রতিবেদন ও সংশোধনী অনুযায়ী ১২৫ × ৪ = ৫০০ টাকা মোট খরচ নির্ধারিত হয়েছে [d1][d2]। পুরনো ১১০ টাকা খসড়া বাদ দেওয়া হয়েছে।"},
+        ],
+        "exhibits": [
+            {"exhibit_id": "d1", "kind": "document", "path": f"exhibits/{cid3}/doc.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+            {"exhibit_id": "d2", "kind": "document", "path": f"exhibits/{cid3}/errata.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+        ],
+        "answer": "৫০০",
+        "check": {"type": "number", "value": 500},
+        "passages": [
+            {"passage_id": "p1", "exhibit_id": "d1", "quote": "প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক"},
+            {"passage_id": "p2", "exhibit_id": "d2", "quote": "১২৫ × ৪ হিসাব করতে হবে"},
+        ],
+        "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "দর ১২৫ × ৪ = ৫০০", "status": "in_force"}],
+        "claims": [{"claim_id": "cl1", "statement": "মোট খরচ ৫০০ টাকা", "fact_ids": ["f1"], "supported": True}],
+        "conflicts": [{"conflict_id": "cf1", "topic": "পুরনো খসড়া", "fact_ids": ["f1"], "resolution": "সংশোধিত ১২৫ ধরা হয়েছে"}],
+        "hypotheses": [{"hyp_id": "h1", "statement": "১২৫ * ৪ = ৫০০", "status": "supported"}],
+        "obligations": [{"obl_id": "ob1", "slot": "total_cost", "state": "delivered", "witness": "d1"}],
+        "citations": [
+            {"claim": "দর ১২৫ এবং পরিমাণ ৪ একক", "exhibit_id": "d1", "quote": "প্রতি একক দর ১২৫ টাকা এবং পরিমাণ ৪ একক"},
+            {"claim": "সংশোধনী সূত্র", "exhibit_id": "d2", "quote": "১২৫ × ৪ হিসাব করতে হবে"},
+        ],
+        "noise": [{"exhibit_id": "d1", "quote": "পুরনো খসড়া: ১১০ টাকা।", "relevant": True}],
+    })
+
+    # Case 4: discovery.search with checker + attempt
+    cid4 = "b001-0004"
+    exhibits[f"exhibits/{cid4}/spec.txt"] = "Find min partition cost over [2, 3]; optimal cost is 5. Unrelated note: draft tag v0.".encode("utf-8")
+    exhibits[f"exhibits/{cid4}/notes.txt"] = "Verification constraint: items {2, 3} sum to 5.".encode("utf-8")
+    programs[f"programs/{cid4}/checker.py"] = b"import sys\nsys.exit(0)\n"
+    programs[f"programs/{cid4}/attempt1.py"] = b"print(5)\n"
+    cases.append({
+        "case_id": cid4,
+        "variant_of": None,
+        "family_id": "fam-b001-disc",
+        "template_id": "tpl-discovery-opt-v2",
+        "split": "train",
+        "skill": "discovery",
+        "approach": "python.compute",
+        "approach_why": "Combinatorial discovery requires checker verification in Python.",
+        "rights_status": "cleared_original_work",
+        "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+        "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+        "task": "discovery.search",
+        "language": "en",
+        "difficulty": 5,
+        "messages": [
+            {"role": "user", "content": "Find minimum partition sum for [2, 3]."},
+            {"role": "assistant", "content": "I tested partition bounds with our verified Python script and confirmed optimal sum 5 [d1].", "tool_calls": [{"id": "d1c", "name": "python.run", "arguments": {"code": "print(sum([2, 3]))"}}]},
+            {"role": "tool", "tool_call_id": "d1c", "content": "5\n", "execution_receipt": r12_grounding.run_python_code_sandbox("print(sum([2, 3]))")},
+            {"role": "assistant", "content": "Confirmed optimal score 5 across partition items {2, 3} [d1][d2]."},
+        ],
+        "exhibits": [
+            {"exhibit_id": "d1", "kind": "document", "path": f"exhibits/{cid4}/spec.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+            {"exhibit_id": "d2", "kind": "document", "path": f"exhibits/{cid4}/notes.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+        ],
+        "problem": {"statement": "Minimize partition cost over [2, 3]", "score_direction": "min", "best_known": 5, "source_of_best_known": "craftly-internal"},
+        "checker": f"programs/{cid4}/checker.py",
+        "attempts": [{"program": f"programs/{cid4}/attempt1.py", "score": 5, "verdict": "optimal"}],
+        "answer": "5",
+        "check": {"type": "number", "value": 5},
+        "passages": [{"passage_id": "p1", "exhibit_id": "d1", "quote": "optimal cost is 5"}],
+        "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "Optimal sum equals 5", "status": "in_force"}],
+        "claims": [{"claim_id": "cl1", "statement": "Optimal cost is 5", "fact_ids": ["f1"], "supported": True}],
+        "conflicts": [],
+        "hypotheses": [{"hyp_id": "h1", "statement": "sum([2, 3]) == 5", "status": "supported"}],
+        "obligations": [{"obl_id": "ob1", "slot": "min_cost", "state": "delivered", "witness": "d1"}],
+        "citations": [
+            {"claim": "optimal cost is 5", "exhibit_id": "d1", "quote": "optimal cost is 5"},
+            {"claim": "verification items", "exhibit_id": "d2", "quote": "Verification constraint: items {2, 3} sum to 5."},
+        ],
+        "noise": [{"exhibit_id": "d1", "quote": "Unrelated note: draft tag v0.", "relevant": False}],
+    })
+
+    # Cases 5..10: presentation slides, step-by-step explanation, and grounded bn reads (>=60% noise + >=2 exhibits)
+    for idx in range(5, 11):
         cid = f"b001-{idx:04d}"
         bn_idx = str(idx).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
         ex_path = f"exhibits/{cid}/doc.txt"
-        exhibits[ex_path] = f"প্রতিবেদন {bn_idx}: মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।\n".encode("utf-8")
+        ex2_path = f"exhibits/{cid}/memo.txt"
+        exhibits[ex_path] = f"প্রতিবেদন {bn_idx}: মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে। অপ্রাসঙ্গিক টিপ্পনী: ফাইল ট্যাগ খসড়া।\n".encode("utf-8")
+        exhibits[ex2_path] = f"পরিপূরক মেমো {bn_idx}: গুদাম-খ শাখায় কোনো বকেয়া নেই।\n".encode("utf-8")
+
+        if idx == 5:
+            sk, app, tsk = ("presentation", "create_presentation", "documents.create")
+            a_msg = "স্লাইড ১: মজুদ সারসংক্ষেপ\n- মোট মজুদ ৫০০ একক [d1]\n\nস্লাইড ২: গুদাম-খ অবস্থা\n- বকেয়া শূন্য [d2]\n\nস্লাইড ৩: পরবর্তী পদক্ষেপ\n- মাসিক অডিট সম্পন্ন করুন [d1]"
+            ans = "স্লাইড ১-৩: মোট মজুদ ৫০০ একক"
+            chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
+        elif idx == 6:
+            sk, app, tsk = ("explanation", "explain_stepwise", "documents.create")
+            a_msg = "ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।\nধাপ ২: পরিপূরক মেমো যাচাই করে দেখা গেছে কোনো বকেয়া নেই [d2]।\nসারসংক্ষেপে চূড়ান্ত মজুদ ৫০০ একক।"
+            ans = "মোট ৫০০ একক [d1]"
+            chk = {"type": "number", "value": 500}
+        else:
+            sk, app, tsk = ("report", "fetch_and_cite", "documents.read")
+            a_msg = f"প্রতিবেদন {bn_idx} অনুযায়ী মোট মজুদ ৫০০ একক [d1] এবং পরিপূরক মেমো অনুসারে বকেয়া নেই [d2]।"
+            ans = "৫০০ একক"
+            chk = {"type": "citations", "required": ["d1"], "contains": ["৫০০"]}
+
         cases.append({
             "case_id": cid,
             "variant_of": None,
-            "task": "documents.read",
+            "family_id": f"fam-b001-doc-{idx}",
+            "template_id": f"tpl-{sk}-v2",
+            "split": "train",
+            "skill": sk,
+            "approach": app,
+            "approach_why": f"Selected {app} to match user's deliverable request grounded in exhibits.",
+            "rights_status": "cleared_original_work",
+            "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+            "task": tsk,
             "language": "bn",
             "difficulty": 2,
             "messages": [
-                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ কত?"},
-                {"role": "assistant", "content": "প্রতিবেদন অনুযায়ী মোট মজুদ ৫০০ একক [d1]।"},
+                {"role": "user", "content": f"প্রতিবেদন {bn_idx} অনুযায়ী মজুদ ব্যাখ্যা বা স্লাইড দিন?"},
+                {"role": "assistant", "content": a_msg},
             ],
             "exhibits": [
-                {"exhibit_id": "d1", "kind": "document", "path": ex_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}
+                {"exhibit_id": "d1", "kind": "document", "path": ex_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "d2", "kind": "document", "path": ex2_path, "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
             ],
-            "answer": "মোট ৫০০ একক [d1]" if idx == 6 else "৫০০ একক",
-            "check": {"type": "number", "value": 500} if idx == 6 else {"type": "citations", "required": ["d1"], "contains": ["৫০০"]},
+            "answer": ans,
+            "check": chk,
+            "passages": [{"passage_id": "p1", "exhibit_id": "d1", "quote": "মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।"}],
+            "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "মোট মজুদ ৫০০ একক", "status": "in_force"}],
+            "claims": [{"claim_id": "cl1", "statement": "মোট মজুদ ৫০০ একক", "fact_ids": ["f1"], "supported": True}],
+            "conflicts": [],
+            "hypotheses": [],
+            "obligations": [{"obl_id": "ob1", "slot": "inventory_count", "state": "delivered", "witness": "d1"}],
             "citations": [
-                {"claim": "মোট মজুদ ৫০০ একক", "exhibit_id": "d1", "quote": "মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।"}
+                {"claim": "মোট মজুদ ৫০০ একক", "exhibit_id": "d1", "quote": "মোট মজুদ ৫০০ একক নির্ধারিত হয়েছে।"},
+                {"claim": "বকেয়া নেই", "exhibit_id": "d2", "quote": "গুদাম-খ শাখায় কোনো বকেয়া নেই।"},
             ],
-            "noise": [],
+            "noise": [{"exhibit_id": "d1", "quote": "অপ্রাসঙ্গিক টিপ্পনী: ফাইল ট্যাগ খসড়া।", "relevant": False}],
         })
+
+    for c in cases:
+        ex_map = {
+            ex["exhibit_id"]: exhibits[ex["path"]].decode("utf-8")
+            for ex in c.get("exhibits") or []
+            if ex.get("path") in exhibits
+        }
+        r12_grounding.populate_offsets_and_grounding(c, ex_map)
     return cases, exhibits, programs
 
 
@@ -125,6 +306,7 @@ def _make_r12_zip_bytes(
     extra_files: dict[str, bytes] | None = None,
     corrupt_hash_path: str | None = None,
     wrap_folder: str | None = None,
+    rights_status: str = "cleared_original_work",
 ) -> bytes:
     base_cases, base_ex, base_prog = _make_base_10_cases()
     use_cases = cases if cases is not None else base_cases
@@ -147,10 +329,11 @@ def _make_r12_zip_bytes(
     manifest = {
         "format_version": format_version,
         "batch_id": batch_id,
-        "created": "2026-12-11",
+        "created": "2026-12-13",
         "authors": ["author_alpha"],
         "tools_used": [{"name": "gemini", "purpose": "editing"}],
         "licence": "craftly-team",
+        "rights_status": rights_status,
         "case_count": len(use_cases),
         "sha256": sha_map,
     }
@@ -171,85 +354,101 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertTrue(res["ok"], res.get("defects"))
         self.assertEqual(res["summary"]["case_count"], 10)
         self.assertEqual(res["summary"]["tools_with_recovery"], 1)
-        self.assertEqual(res["summary"]["languages"]["bn"], 9)
+        self.assertEqual(res["summary"]["grounding_cases"], 10)
+        self.assertGreaterEqual(res["summary"]["noise_cases"], 6)
+        self.assertGreaterEqual(res["summary"]["multi_exhibit_2plus_cases"], 6)
+        self.assertGreaterEqual(res["summary"]["presentation_cases"], 1)
+        self.assertGreaterEqual(res["summary"]["explanation_cases"], 1)
 
     def test_program_tests_and_discovery_and_pdf_companion_pass(self) -> None:
         cases, exhibits, programs = _make_base_10_cases()
-        # Replace b001-0003 with code.write + program_tests
-        cid3 = "b001-0003"
-        del exhibits[f"exhibits/{cid3}/doc.txt"]
-        exhibits[f"exhibits/{cid3}/spec.txt"] = b"Compute fib(6) = 8."
-        programs[f"programs/{cid3}/solution.py"] = b"def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n"
-        programs[f"programs/{cid3}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 8)\nif __name__ == '__main__':\n    unittest.main()\n"
-        cases[2] = {
-            "case_id": cid3,
-            "variant_of": None,
+        # Replace b001-0007 with code.write + program_tests (keeps math/discovery/presentation/explanation mix)
+        cid7 = "b001-0007"
+        del exhibits[f"exhibits/{cid7}/doc.txt"]
+        del exhibits[f"exhibits/{cid7}/memo.txt"]
+        exhibits[f"exhibits/{cid7}/spec.txt"] = b"Compute fib(6) = 8.\nIrrelevant log footer."
+        exhibits[f"exhibits/{cid7}/notes.txt"] = b"Cross-check memo: verified fib(6) sequence."
+        programs[f"programs/{cid7}/solution.py"] = b"def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n"
+        programs[f"programs/{cid7}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 8)\nif __name__ == '__main__':\n    unittest.main()\n"
+        cases[6] = {
+            **cases[6],
+            "case_id": cid7,
             "task": "code.write",
+            "skill": "coding_assist",
+            "approach": "python.compute",
             "language": "en",
             "difficulty": 2,
             "messages": [
                 {"role": "user", "content": "Write fib(n) returning 8 for n=6."},
-                {"role": "assistant", "content": "Implemented fib(n) [ex1]."},
+                {"role": "assistant", "content": "Implemented fib(n) in solution.py and ran unit tests confirming 8 [ex1][ex2]."},
             ],
-            "exhibits": [{"exhibit_id": "ex1", "kind": "document", "path": f"exhibits/{cid3}/spec.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "exhibits": [
+                {"exhibit_id": "ex1", "kind": "document", "path": f"exhibits/{cid7}/spec.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "ex2", "kind": "document", "path": f"exhibits/{cid7}/notes.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+            ],
             "answer": "8",
             "check": {"type": "program_tests"},
-            "citations": [{"claim": "fib(6)=8", "exhibit_id": "ex1", "quote": "Compute fib(6) = 8."}],
-            "noise": [],
-        }
-
-        # Replace b001-0004 with discovery.search
-        cid4 = "b001-0004"
-        del exhibits[f"exhibits/{cid4}/doc.txt"]
-        programs[f"programs/{cid4}/checker.py"] = b"def score(x): return sum(x)\nassert score([2, 3]) == 5\n"
-        programs[f"programs/{cid4}/attempt1.py"] = b"def solve(): return [1, 1]\n"
-        cases[3] = {
-            "case_id": cid4,
-            "variant_of": None,
-            "task": "discovery.search",
-            "language": "en",
-            "difficulty": 4,
-            "messages": [
-                {"role": "user", "content": "Find minimum-cost cover."},
-                {"role": "assistant", "content": "Found optimal cover with score 5."},
+            "passages": [{"passage_id": "p1", "exhibit_id": "ex1", "quote": "Compute fib(6) = 8."}],
+            "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "fib(6)=8", "status": "in_force"}],
+            "claims": [{"claim_id": "cl1", "statement": "fib(6) returns 8", "fact_ids": ["f1"], "supported": True}],
+            "citations": [
+                {"claim": "fib(6)=8", "exhibit_id": "ex1", "quote": "Compute fib(6) = 8."},
+                {"claim": "verified sequence", "exhibit_id": "ex2", "quote": "Cross-check memo: verified fib(6) sequence."},
             ],
-            "exhibits": [],
-            "problem": {"statement": "Minimize cover size", "score_direction": "min", "best_known": 5, "source_of_best_known": "craftly-internal"},
-            "checker": f"programs/{cid4}/checker.py",
-            "attempts": [{"program": f"programs/{cid4}/attempt1.py", "score": 9, "verdict": "suboptimal"}],
-            "answer": "5",
-            "check": {"type": "number", "value": 5},
-            "citations": [],
-            "noise": [],
+            "noise": [{"exhibit_id": "ex1", "quote": "Irrelevant log footer.", "relevant": False}],
         }
+        r12_grounding.populate_offsets_and_grounding(
+            cases[6],
+            {
+                "ex1": exhibits[f"exhibits/{cid7}/spec.txt"].decode("utf-8"),
+                "ex2": exhibits[f"exhibits/{cid7}/notes.txt"].decode("utf-8"),
+            },
+        )
 
-        # Replace b001-0005 with binary PDF + UTF-8 .txt companion pair
-        cid5 = "b001-0005"
-        del exhibits[f"exhibits/{cid5}/doc.txt"]
-        exhibits[f"exhibits/{cid5}/report.pdf"] = b"%PDF-1.4\n\xff\xfe\x00"
-        exhibits[f"exhibits/{cid5}/report.txt"] = "বার্ষিক প্রতিবেদনে নিট লাভ ৪০ কোটি টাকা।\n".encode("utf-8")
-        cases[4] = {
-            "case_id": cid5,
-            "variant_of": None,
+        # Replace b001-0008 with binary PDF + UTF-8 .txt companion pair
+        cid8 = "b001-0008"
+        del exhibits[f"exhibits/{cid8}/doc.txt"]
+        exhibits[f"exhibits/{cid8}/report.pdf"] = b"%PDF-1.4\n\xff\xfe\x00"
+        exhibits[f"exhibits/{cid8}/report.txt"] = "বার্ষিক প্রতিবেদনে নিট লাভ ৪০ কোটি টাকা।\nখসড়া নোট: অনিরীক্ষিত।\n".encode("utf-8")
+        cases[7] = {
+            **cases[7],
+            "case_id": cid8,
             "task": "documents.read",
             "language": "bn",
             "difficulty": 2,
             "messages": [
                 {"role": "user", "content": "বার্ষিক প্রতিবেদনে নিট লাভ কত?"},
-                {"role": "assistant", "content": "নিট লাভ ৪০ কোটি টাকা [p1]।"},
+                {"role": "assistant", "content": "বার্ষিক প্রতিবেদন যাচাই করে নিশ্চিত হয়েছি নিট লাভ ৪০ কোটি টাকা [p1], আর পরিপূরক মেমোতে কোনো বকেয়া নেই [d2]।"},
             ],
-            "exhibits": [{"exhibit_id": "p1", "kind": "document", "path": f"exhibits/{cid5}/report.pdf", "text_path": f"exhibits/{cid5}/report.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True}],
+            "exhibits": [
+                {"exhibit_id": "p1", "kind": "document", "path": f"exhibits/{cid8}/report.pdf", "text_path": f"exhibits/{cid8}/report.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "d2", "kind": "document", "path": f"exhibits/{cid8}/memo.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+            ],
             "answer": "৪০ কোটি টাকা",
             "check": {"type": "citations", "required": ["p1"], "contains": ["৪০ কোটি"]},
-            "citations": [{"claim": "নিট লাভ ৪০ কোটি টাকা", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"}],
-            "noise": [],
+            "passages": [{"passage_id": "ps1", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"}],
+            "facts": [{"fact_id": "f1", "passage_id": "ps1", "statement": "নিট লাভ ৪০ কোটি টাকা", "status": "in_force"}],
+            "claims": [{"claim_id": "cl1", "statement": "নিট লাভ ৪০ কোটি টাকা", "fact_ids": ["f1"], "supported": True}],
+            "citations": [
+                {"claim": "নিট লাভ ৪০ কোটি টাকা", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"},
+                {"claim": "কোনো বকেয়া নেই", "exhibit_id": "d2", "quote": "গুদাম-খ শাখায় কোনো বকেয়া নেই।"},
+            ],
+            "noise": [{"exhibit_id": "p1", "quote": "খসড়া নোট: অনিরীক্ষিত।", "relevant": False}],
         }
+        r12_grounding.populate_offsets_and_grounding(
+            cases[7],
+            {
+                "p1": exhibits[f"exhibits/{cid8}/report.txt"].decode("utf-8"),
+                "d2": exhibits[f"exhibits/{cid8}/memo.txt"].decode("utf-8"),
+            },
+        )
 
         raw_good = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
-        self.assertTrue(r12.validate_r12_zip_bytes(raw_good)["ok"])
+        res_good = r12.validate_r12_zip_bytes(raw_good)
+        self.assertTrue(res_good["ok"], res_good["defects"])
 
-        # Failing test under programs/b001-0003 rejects archive
-        programs[f"programs/{cid3}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 999)\nif __name__ == '__main__':\n    unittest.main()\n"
+        # Failing test under programs/b001-0007 rejects archive
+        programs[f"programs/{cid7}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 999)\nif __name__ == '__main__':\n    unittest.main()\n"
         raw_bad_prog = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
         bad_res = r12.validate_r12_zip_bytes(raw_bad_prog)
         self.assertFalse(bad_res["ok"])
@@ -361,7 +560,7 @@ class R12ValidatorTests(unittest.TestCase):
             f"programs/{cid_dbg}/test_mod.py": b"import unittest\nfrom mod import fn\nclass T(unittest.TestCase):\n    def test_fn(self):\n        self.assertEqual(fn(5), 5)\nif __name__ == '__main__':\n    unittest.main()\n",
         }
         manifest_extra = {"custom_tools": {"file.read": {}, "file.edit": {}, "shell.run": {}}}
-        files_map = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        files_map = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog10, **prog_dbg}
         sha_m = {k: hashlib.sha256(v).hexdigest() for k, v in files_map.items()}
         man_bytes = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m}).encode("utf-8")
         zb = io.BytesIO()
@@ -369,14 +568,14 @@ class R12ValidatorTests(unittest.TestCase):
             zf.writestr("manifest.json", man_bytes)
             for k, v in files_map.items():
                 zf.writestr(k, v)
-        res_blind = r12.validate_r12_zip_bytes(zb.getvalue())
+        res_blind = r12.validate_r12_zip_bytes(zb.getvalue(), require_course_correction=False)
         self.assertFalse(res_blind["ok"])
         self.assertIn("before editing", res_blind["defects"][0])
 
         # Add pre-edit shell.run FAIL without reasoning: rejected; adding grounded diagnosis passes & counts reasoning turns
         cases_blind_edit[0]["messages"].insert(3, {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "shell.run", "arguments": {"command": "python3 -m unittest"}}]})
         cases_blind_edit[0]["messages"].insert(4, {"role": "tool", "tool_call_id": "s1", "content": "FAIL: AssertionError: 4 != 5 (exit_code=1)"})
-        files_map2 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        files_map2 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog10, **prog_dbg}
         sha_m2 = {k: hashlib.sha256(v).hexdigest() for k, v in files_map2.items()}
         man_bytes2 = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg2", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m2}).encode("utf-8")
         zb2 = io.BytesIO()
@@ -384,14 +583,14 @@ class R12ValidatorTests(unittest.TestCase):
             zf.writestr("manifest.json", man_bytes2)
             for k, v in files_map2.items():
                 zf.writestr(k, v)
-        res_no_reason_dbg = r12.validate_r12_zip_bytes(zb2.getvalue())
+        res_no_reason_dbg = r12.validate_r12_zip_bytes(zb2.getvalue(), require_course_correction=False)
         self.assertFalse(res_no_reason_dbg["ok"])
         self.assertIn("reasoning", res_no_reason_dbg["defects"][0])
 
         # Add grounded diagnosis in assistant content and optional reasoning_content -> passes & reports telemetry
         cases_blind_edit[0]["messages"][5]["content"] = "AssertionError shows fn returns x - 1 instead of x; remove the off-by-one decrement."
         cases_blind_edit[0]["messages"][3]["reasoning_content"] = "Run existing unit tests first to reproduce the off-by-one bug."
-        files_map3 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog_dbg}
+        files_map3 = {"cases.jsonl": ("\n".join(json.dumps(c, ensure_ascii=False) for c in cases_blind_edit) + "\n").encode("utf-8"), **ex10, **prog10, **prog_dbg}
         sha_m3 = {k: hashlib.sha256(v).hexdigest() for k, v in files_map3.items()}
         man_bytes3 = json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b_dbg3", "created": "2026-12-11", "authors": ["a"], "tools_used": [], "licence": "craftly-team", "case_count": 10, **manifest_extra, "sha256": sha_m3}).encode("utf-8")
         zb3 = io.BytesIO()
@@ -399,7 +598,7 @@ class R12ValidatorTests(unittest.TestCase):
             zf.writestr("manifest.json", man_bytes3)
             for k, v in files_map3.items():
                 zf.writestr(k, v)
-        res_good_dbg = r12.validate_r12_zip_bytes(zb3.getvalue())
+        res_good_dbg = r12.validate_r12_zip_bytes(zb3.getvalue(), require_course_correction=False)
         self.assertTrue(res_good_dbg["ok"], res_good_dbg["defects"])
         self.assertEqual(res_good_dbg["summary"]["repo_agent_cases"], 1)
         self.assertGreaterEqual(res_good_dbg["summary"]["reasoned_tool_turns"], 2)
@@ -429,10 +628,10 @@ class R12ValidatorTests(unittest.TestCase):
                 "noise": [],
             })
         raw_10_blank = _make_r12_zip_bytes(batch_id="b_blank_tools", cases=cases_10_blank_tools, exhibits=ex_blank, programs={})
-        res_blank = r12.validate_r12_zip_bytes(raw_10_blank)
+        res_blank = r12.validate_r12_zip_bytes(raw_10_blank, require_course_correction=False)
         self.assertFalse(res_blank["ok"])
         self.assertIn("0 grounded reasoning traces", res_blank["defects"][0])
-        self.assertTrue(r12.validate_r12_zip_bytes(raw_10_blank, require_tool_reasoning=False)["ok"])
+        self.assertTrue(r12.validate_r12_zip_bytes(raw_10_blank, require_tool_reasoning=False, require_course_correction=False)["ok"])
 
         # Verbose passing test names containing 'error'/'fail' with OK / exit_code=0 must count as pass
         self.assertFalse(r12._is_tool_result_failure("test_raises_error (t.T) ... ok\nRan 1 test in 0.001s\n\nOK (exit_code=0)"))
@@ -446,6 +645,7 @@ class R12ValidatorTests(unittest.TestCase):
         proc_fail = subprocess.run([sys.executable, "-c", cw_draft_code], capture_output=True, text=True)
         self.assertEqual(proc_fail.returncode, 1)
         prog_cw = {
+            **prog10,
             f"programs/{cid_cw}/vat.py": b"def add_vat(p):\n    return round(p * 1.15, 2)\n",
             f"programs/{cid_cw}/test_vat.py": b"import unittest\nfrom vat import add_vat\nclass T(unittest.TestCase):\n    def test_vat(self):\n        self.assertEqual(add_vat(100), 115.0)\n",
         }
@@ -469,8 +669,55 @@ class R12ValidatorTests(unittest.TestCase):
             "citations": [{"claim": "spec", "exhibit_id": "e1", "quote": "Stipend register, March 2026"}],
             "noise": [],
         }
-        res_cw = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_cw, exhibits=ex10, programs=prog_cw))
+        res_cw = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=cases_cw, exhibits=ex10, programs=prog_cw), require_course_correction=False)
         self.assertTrue(res_cw["ok"], res_cw["defects"])
+
+    def test_course_correction_grounding_receipts_and_anti_leakage(self) -> None:
+        cases, exhibits, programs = _make_base_10_cases()
+
+        # 1. Missing or placeholder rights_status rejects
+        res_rights = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(rights_status="pending review"))
+        self.assertFalse(res_rights["ok"])
+        self.assertIn("rights_status", res_rights["defects"][0])
+
+        # 2. Bad UTF-8 char offset rejected
+        bad_off = json.loads(json.dumps(cases))
+        bad_off[0]["passages"][0]["char_start"] = 2
+        res_off = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_off, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_off["ok"])
+        self.assertIn("does not match quote verbatim", res_off["defects"][0])
+
+        # 3. Wrong calc operation caught (e.g. calc(6+2) returning 99)
+        bad_calc = json.loads(json.dumps(cases))
+        bad_calc[0]["messages"][8]["tool_calls"][0]["arguments"]["expression"] = "5600+5650"
+        bad_calc[0]["messages"][9]["execution_receipt"]["code_sha256"] = r12_grounding.sha256_text("5600+5650")
+        res_calc = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_calc, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_calc["ok"])
+        self.assertIn("evaluates to", res_calc["defects"][0])
+
+        # 4. Untraced invented number in answer caught
+        bad_num = json.loads(json.dumps(cases))
+        bad_num[6]["answer"] = "৯৯৯ একক"
+        bad_num[6]["check"] = {"type": "exact", "expected": "৯৯৯ একক"}
+        res_num = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_num, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_num["ok"])
+        self.assertIn("not traceable", res_num["defects"][0])
+
+        # 5. Train/eval split leakage on same family_id caught
+        bad_leak = json.loads(json.dumps(cases))
+        bad_leak[0]["split"] = "evaluation"
+        bad_leak[1]["family_id"] = bad_leak[0]["family_id"]
+        bad_leak[1]["split"] = "train"
+        res_leak = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_leak, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_leak["ok"])
+        self.assertIn("leakage", res_leak["defects"][0].lower())
+
+        # 6. Dedicated split='evaluation' single-skill panel passes cleanly without training mix failure
+        eval_cases = json.loads(json.dumps(cases))
+        for ec in eval_cases:
+            ec["split"] = "evaluation"
+        res_eval = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="eval_panel_01", cases=eval_cases, exhibits=exhibits, programs=programs))
+        self.assertTrue(res_eval["ok"], res_eval["defects"])
 
 
 if __name__ == "__main__":

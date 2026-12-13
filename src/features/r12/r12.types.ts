@@ -18,6 +18,14 @@ export interface R12Summary {
   repo_grounded_cases?: number;
   frontier_32k_cases?: number;
   multi_exhibit_cases?: number;
+  multi_exhibit_2plus_cases?: number;
+  grounding_cases?: number;
+  receipt_verified_cases?: number;
+  presentation_cases?: number;
+  explanation_cases?: number;
+  assistant_chars?: number;
+  tool_chars?: number;
+  family_count?: number;
   max_exhibit_chars?: number;
   multi_file_repo_cases?: number;
   max_repo_files?: number;
@@ -50,6 +58,13 @@ export interface R12MutableCounters {
   repoGroundedCases: number;
   frontier32kCases: number;
   multiExhibitCases: number;
+  multiExhibit2PlusCases: number;
+  groundingCases: number;
+  receiptVerifiedCases: number;
+  presentationCases: number;
+  explanationCases: number;
+  assistantChars: number;
+  toolChars: number;
   maxExhibitChars: number;
   multiFileRepoCases: number;
   maxRepoFiles: number;

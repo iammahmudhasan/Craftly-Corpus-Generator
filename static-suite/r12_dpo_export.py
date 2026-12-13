@@ -162,7 +162,7 @@ def export_dpo_dataset(
     for zp in zip_paths:
         raw = zp.read_bytes()
         if validate_archives:
-            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=False, require_repo_grounding=False)
+            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=False, require_repo_grounding=False, require_course_correction=False)
             if not vres.get("ok"):
                 skipped_zips.append(zp.name)
                 continue
@@ -173,10 +173,18 @@ def export_dpo_dataset(
             if man.get("format_version") != "r12.1-zip/1":
                 continue
             batch_id = str(man.get("batch_id") or zp.name)
-            for line in zf.read("cases.jsonl").decode("utf-8").splitlines():
-                if not line.strip():
+            parsed_dpo_cases = [
+                json.loads(line)
+                for line in zf.read("cases.jsonl").decode("utf-8").splitlines()
+                if line.strip()
+            ]
+            id_to_family = {
+                str(obj.get("case_id") or "").strip(): str(obj.get("family_id") or "").strip()
+                for obj in parsed_dpo_cases
+            }
+            for c in parsed_dpo_cases:
+                if c.get("split") == "evaluation":
                     continue
-                c = json.loads(line)
                 msgs = c.get("messages") or []
                 if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", msgs, holdout_fps):
                     dropped_holdout_leaks += 1
@@ -197,7 +205,18 @@ def export_dpo_dataset(
                 if syn:
                     pairs_for_case.append(("synthetic_hard_negative", syn[0], syn[1]))
 
-                root_group = f"{batch_id}:{c.get('variant_of')}" if c.get("variant_of") else f"{batch_id}:{c['case_id']}"
+                fam = str(c.get("family_id") or "").strip()
+                var_parent = str(c.get("variant_of") or "").strip()
+                shared_fam = id_to_family.get(var_parent, "") if var_parent else ""
+                root_group = (
+                    f"family:{shared_fam}"
+                    if shared_fam
+                    else (
+                        f"{batch_id}:{var_parent}"
+                        if var_parent
+                        else (f"family:{fam}" if fam else f"{batch_id}:{c['case_id']}")
+                    )
+                )
                 split = _group_split(root_group, val_ratio, seed)
                 for p_src, f_mode, rej_text in pairs_for_case:
                     row = {

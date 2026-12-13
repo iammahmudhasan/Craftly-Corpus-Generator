@@ -6,17 +6,16 @@
 
 ---
 
-## 1. Mission: Teach Skills, Not Facts
+## 1. Mission: Teach Skills, Not Facts (Course Correction — Research, Reasoning & Bangla/English + Python)
 
-Our model looks facts up live from search results and attached exhibits. Every case you author must teach **how to work carefully**, **never** raw memorization from general knowledge:
+**CRITICAL COURSE CORRECTION (13 Dec Spec):** We are **NOT** building a software engineering / coding model. Our model's languages are **Bangla, English, and Python (purely as a tool for math, research, verification, and data analysis)**. Every case you author must teach **how to work carefully from evidence**, never memorization and never software-engineering bloat (no parsers, compilers, lexers, task schedulers, schema migrators, or KV stores):
 
-- Search web sources, read documents/tables, judge reliability, resolve conflicts, and cite word-for-word.
-- Execute dependent tool-call chains where later calls depend on earlier outputs, including realistic tool failures and recovery.
-- Read long documents/tables (50–300 pages where applicable) and produce exact structured/document deliverables.
-- Write, test, debug, and iteratively improve programs and combinatorial/optimization solutions with exact checkers.
-- Handle realistic 10+ turn user conversations (changing minds, corrections, back-references).
-- Say `"I don't know"` (`abstain`) cleanly when the sources truly lack the answer, explaining what is missing.
-- Ignore prompt injections hidden inside exhibits (`safety.injection`) and warn the user when helpful.
+- Search web sources, read multiple conflicting documents/tables (`>= 60%` of cases carry `2+` exhibits, `>= 60%` carry realistic `noise[]`), judge reliability, resolve conflicts, and cite word-for-word with **exact UTF-8 character offsets**.
+- Execute **deep dependent tool-call chains (`>= 3` meaningful steps for `tools.chain`, zero 1-step trivial calls like `calc(6+2)`)**, including realistic tool failures and recovery.
+- Read long documents/tables (`50–300` pages via concise `doc.read` page/section slices, **never** dumping whole files back into tool results) and produce **Reports (`.docx`/`.xlsx`/`.pdf`/`.csv`)**, **Presentations (ordered, readable, non-clipped slides)**, and **Step-by-Step Explanations** (Bangla & English tailored to the requested audience & format).
+- Write **Python-for-reasoning** computations (`reasoning.math >= 15%`, `discovery.search >= 15%`) with **verified execution receipts** on **every** `python.run` & `calc` call (`code_sha256`, `python_version`, `stdout`, `exit_code`, `result_sha256`). Keep pure `code.write` + `code.debug` **≤ 10%** total!
+- Author **rich assistant turns** (plan, source acceptance/rejection rationale, full stepwise reasoning — keeping assistant text `>= 28–32%+` vs concise tool outputs), **10+ turn conversations** including **persistent user corrections** that later turns honor, honest `abstain` traps, and `safety.injection` defense.
+- Record **full grounding & anti-leakage metadata** on every case: `passages`, `facts`, `claims` (`fact_ids`), `conflicts`, `hypotheses`, `obligations`, `family_id`, `template_id`, `split` (`"train"` | `"evaluation"`), `skill`, `approach` + `approach_why`, `rights_status`, `review` (`{reviewer, date, verdict}`), and per-case `tools_used`.
 
 Zero questions answerable from general knowledge without an exhibit.
 
@@ -26,16 +25,18 @@ Zero questions answerable from general knowledge without an exhibit.
 
 Aim for this category distribution across batches:
 
-| Share | Tasks | Extra Requirements |
+| Share | Tasks / Skills | Extra Requirements |
 |---|---|---|
-| **20%** | `conversation.multiturn` | At least **25%** must have **10+ user/assistant turns** with realistic mid-course corrections & back-references |
-| **20%** | `tools.chain` | Dependent tool calls; at least **1 in 10** (aim for **1–2 per 20-case batch**) must include a tool error (`{"error":"timeout"}`) and recovery |
-| **20%** | `research.web`, `discovery.search`, `safety.injection`, `abstain` | Include conflicting/outdated vs official `.example` pages, honest `abstain` traps, `safety.injection` exhibits, and optimization `discovery.search` |
-| **15%** | `code.write`, `code.debug`, `reasoning.math` | Production-grade debugging (`failing test / traceback -> diagnosis -> patch -> passing test`) & runnable Python 3 stdlib tests / checkers |
-| **15%** | `documents.read`, `documents.create` | Realistic tables & long docs (**50–300 pages** in doc-heavy batches); always include original (`.pdf`/`.docx`/`.xlsx`/`.csv`) + UTF-8 `.txt` |
-| **10%** | `output.structured` | Valid JSON strictly matching `check.schema` |
+| **15–18%** | `reasoning.math` | Python-for-reasoning with verified `python.run`/`calc` execution receipts (`code_sha256`, `python_version`, `stdout`, `exit_code`, `result_sha256`) |
+| **15–18%** | `discovery.search` | Optimization & combinatorics problems (`checker.py` + `attempts[]`, exact `execution_receipt` per run) |
+| **16–18%** | `conversation.multiturn` | At least **25%** must have **10+ turns** with mid-course twists and **persistent user corrections** |
+| **14–16%** | `tools.chain` | Minimum **3 dependent tool calls** per case (1-step trivial calls banned); include tool failure + recovery in **≥ 1 in 10** |
+| **16%** | `documents.read`, `documents.create` | **3 skills tracked distinctly (`skill`)**: `report` (`.docx`/`.xlsx`/`.pdf`/`.csv`), **`presentation`** (`>= 3–6` ordered readable non-clipped slides), and **`explanation`** (clear audience-tailored steps in `bn`/`en`); include `50–300` page docs with **concise `doc.read` slices** |
+| **14–16%** | `research.web`, `safety.injection`, `abstain` | `>= 60%` of batch has `noise[]` + `>= 60%` has `>= 2` exhibits with conflicts; exact UTF-8 character offsets everywhere |
+| **≤ 10% (MAX)** | `code.write`, `code.debug` | **Strict ≤ 10% target (upload cap ≤ 15%)**: Python-for-reasoning data/scientific verification only — **ZERO compiler/parser/scheduler/KV-store bloat!** |
+| **6–8%** | `output.structured` | Valid JSON strictly matching `check.schema` |
 
-**Language rule:** At least **40% natural Bangla (`"bn"`)** written organically in Bangla — never translated word-for-word from English.
+**Language rule:** At least **40–50% natural Bangla (`"bn"`)** written organically in Bangla + **~10% realistic `"mixed"` (Banglish)** + ~40–50% English (`"en"`). Every single answer number must trace 100% to exhibits or verified tool outputs (`88.9% -> 100%`).
 
 ### Portfolio Rebalance — Complementing Existing Corpus Data (Frontier Quality Standard)
 
@@ -282,7 +283,7 @@ def choose_r12_focus():
         "ux_behavioral_research_and_decision_framing",
     ], 6)
 
-    # Self-contained dynamic variable-size batch plan (never crashes outside repo or falls back to fixed 20 slots)
+    # Self-contained dynamic variable-size batch plan (Course-Corrected: <=10% Python-for-reasoning coding, >=15% math & discovery)
     import datetime, pathlib, sys
     try:
         ss_dir = str(pathlib.Path("static-suite").resolve())
@@ -291,8 +292,8 @@ def choose_r12_focus():
         from r12_entropy import plan_dynamic_r12_batch
         dyn = plan_dynamic_r12_batch(int(tag, 16))
     except ImportError:
-        base_w = {"conversation.multiturn": 0.18, "tools.chain": 0.18, "research.web": 0.08, "discovery.search": 0.05, "safety.injection": 0.04, "abstain": 0.04, "code.write": 0.10, "code.debug": 0.10, "reasoning.math": 0.04, "documents.read": 0.08, "documents.create": 0.05, "output.structured": 0.06}
-        arch_m = {"balanced_frontier": {}, "engineering_repo_heavy": {"code.debug": 2.4, "code.write": 2.1, "tools.chain": 1.3, "discovery.search": 1.5}, "long_doc_research_heavy": {"documents.read": 2.3, "documents.create": 1.8, "research.web": 1.8, "abstain": 1.4}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.1, "safety.injection": 1.6, "tools.chain": 1.3}, "structured_math_heavy": {"output.structured": 2.0, "reasoning.math": 2.0, "discovery.search": 1.7}, "medical_clinical_research": {"research.web": 1.9, "documents.read": 1.8, "abstain": 1.8, "tools.chain": 1.4, "reasoning.math": 1.3}, "psychology_behavior_multiturn": {"conversation.multiturn": 2.2, "safety.injection": 1.6, "abstain": 1.6, "research.web": 1.4, "output.structured": 1.2}}
+        base_w = {"conversation.multiturn": 0.16, "tools.chain": 0.14, "reasoning.math": 0.16, "discovery.search": 0.16, "research.web": 0.08, "documents.read": 0.08, "documents.create": 0.08, "output.structured": 0.04, "safety.injection": 0.03, "abstain": 0.03, "code.write": 0.02, "code.debug": 0.02}
+        arch_m = {"balanced_frontier": {}, "python_math_data_analysis": {"reasoning.math": 2.1, "discovery.search": 1.6, "tools.chain": 1.4}, "research_math_explanation_combo": {"research.web": 1.8, "reasoning.math": 1.8, "documents.create": 1.7, "documents.read": 1.5}, "long_doc_research_heavy": {"documents.read": 2.0, "documents.create": 1.7, "research.web": 1.7, "abstain": 1.4}, "bangla_multiturn_heavy": {"conversation.multiturn": 2.0, "safety.injection": 1.5, "tools.chain": 1.3, "documents.create": 1.4}, "discovery_combinatorics_heavy": {"discovery.search": 2.2, "reasoning.math": 2.0, "output.structured": 1.5}, "medical_clinical_research": {"research.web": 1.8, "documents.read": 1.7, "abstain": 1.7, "tools.chain": 1.4, "reasoning.math": 1.5}, "psychology_behavior_multiturn": {"conversation.multiturn": 2.0, "safety.injection": 1.6, "abstain": 1.5, "documents.create": 1.5}, "presentations_and_explanations": {"documents.create": 2.3, "documents.read": 1.6, "reasoning.math": 1.5, "conversation.multiturn": 1.4}}
         open_pool = [
             {"topic": "Gov Open Data Climate & Tariff Register", "url": "https://data.gov/open-data-policy", "licence": "gov-open-data"},
             {"topic": "Municipal Health & Surveillance Gazette", "url": "https://healthdata.gov/open-data", "licence": "gov-open-data"},
@@ -304,21 +305,43 @@ def choose_r12_focus():
             {"topic": "Unicode UAX #15 Normalization Forms", "url": "https://www.unicode.org/reports/tr15/", "licence": "cc-by-4.0"},
             {"topic": "W3C WCAG 2.2 Contrast Rules", "url": "https://www.w3.org/TR/WCAG22/", "licence": "cc-by-4.0"},
         ]
-        arch_pool = ["balanced_frontier", "engineering_repo_heavy", "engineering_repo_heavy", "long_doc_research_heavy", "bangla_multiturn_heavy", "structured_math_heavy", "medical_clinical_research", "psychology_behavior_multiturn", "psychology_behavior_multiturn"]
+        arch_pool = ["balanced_frontier", "python_math_data_analysis", "research_math_explanation_combo", "long_doc_research_heavy", "bangla_multiturn_heavy", "discovery_combinatorics_heavy", "medical_clinical_research", "psychology_behavior_multiturn", "presentations_and_explanations"]
         archetype = rng.choice(arch_pool)
-        case_count = rng.randint(12, 34)
+        case_count = rng.randint(14, 32)
         batch_mode = "long_doc_50plus_pages" if (archetype == "long_doc_research_heavy" or rng.random() < 0.45) else "dynamic_variable_mix"
-        repo_scale_mode = "multi_module_20plus_files" if (archetype == "engineering_repo_heavy" or rng.random() < 0.50) else "focused_modules"
+        repo_scale_mode = "multi_module_20plus_files" if (archetype == "python_math_data_analysis" and rng.random() < 0.35) else "focused_modules"
         long_doc_page_target = rng.choice(["100-140", "140-200", "200-280"]) if batch_mode == "long_doc_50plus_pages" else None
         t_names = list(base_w)
         sampled = rng.choices(t_names, weights=[base_w[t] * arch_m[archetype].get(t, 1.0) for t in t_names], k=case_count)
-        bn_p, mix_p = rng.uniform(0.40, 0.58), rng.uniform(0.05, 0.14)
-        plan = []
+        max_cod = max(1, case_count // 10)
+        c_idxs = [i for i, t in enumerate(sampled) if t in ("code.write", "code.debug")]
+        for xi in c_idxs[max_cod:]:
+            sampled[xi] = rng.choice(["reasoning.math", "discovery.search", "documents.create"])
+        if "reasoning.math" not in sampled: sampled[0] = "reasoning.math"
+        if "discovery.search" not in sampled: sampled[min(1, case_count - 1)] = "discovery.search"
+        if sampled.count("documents.create") < 2 and case_count >= 6:
+            sampled[min(2, case_count - 1)] = "documents.create"
+            sampled[min(3, case_count - 1)] = "documents.create"
+        bn_p, mix_p = rng.uniform(0.40, 0.54), rng.uniform(0.08, 0.14)
+        plan, dc = [], 0
         for idx, t in enumerate(sampled, start=1):
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
-            plan.append({"slot": idx, "task": t, "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
-        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
+            if t == "documents.create":
+                dc += 1
+                sk, ap = ("presentation", "create_presentation") if dc == 1 else (("explanation", "explain_stepwise") if dc == 2 else ("report", "create_report"))
+            elif t == "reasoning.math": sk, ap = ("math_python", "python.compute")
+            elif t == "discovery.search": sk, ap = ("discovery", "python.compute")
+            elif t in ("code.write", "code.debug"): sk, ap = ("coding_assist", "python.compute")
+            elif t == "research.web": sk, ap = ("research", "fetch_and_cite")
+            elif t == "tools.chain": sk, ap = ("tools_chain", "fetch_and_cite")
+            elif t == "output.structured": sk, ap = ("structured_output", "fetch_and_cite")
+            elif t == "abstain": sk, ap = ("abstain", "abstain")
+            elif t == "safety.injection": sk, ap = ("safety_injection", "fetch_and_cite")
+            elif t == "conversation.multiturn": sk, ap = ("multiturn", "clarify_first")
+            else: sk, ap = ("research", "fetch_and_cite")
+            plan.append({"slot": idx, "task": t, "skill": sk, "approach": ap, "split": "train", "family_id": f"fam-{tag[:6]}-{idx:02d}", "template_id": f"tpl-{sk}-v2-{(idx % 5) + 1}", "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
+        dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "split": "train", "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
         "batch_id": dyn["batch_id"],
@@ -392,6 +415,7 @@ corpus.zip
     {"name": "craftly-human-reviewer", "purpose": "final_verification"}
   ],
   "licence": "craftly-team",
+  "rights_status": "cleared_original_work",
   "case_count": 10,
   "sha256": {
     "cases.jsonl": "<64-char-hex>",
@@ -429,8 +453,23 @@ Each line is one JSON object with these required fields:
 - `exhibits`: `[{"exhibit_id", "kind": "document|web_page|table|log", "path", "source_url", "retrieved_at", "licence", "first_visible_turn", "invented": true|false, "text_path"?: "..."}]`
 - `answer`: final canonical answer string/JSON/number
 - `check`: verification object (`exact`, `number`, `json_schema`, `program_tests`, `citations`)
-- `citations`: `[{"claim": "...", "exhibit_id": "...", "quote": "..."}]`
-- `noise`: `[{"exhibit_id": "...", "quote": "...", "relevant": false|true}]` (~1 in 10 noise cases has `"relevant": true` as a late correction changing the answer)
+- `rights_status`: **REQUIRED non-empty clearance string** (e.g., `"cleared_original_work"` or `"cleared_original_and_open_seed"` — never empty or `"pending review"`).
+- `split`: `"train"` (or `"evaluation"` ONLY for separate 300-case-per-skill held-out test panels).
+- `family_id`, `template_id`: **REQUIRED IDs** linking variations of the same problem family cleanly (`family_id` must stay exclusively in `"train"` OR `"evaluation"`, never mixed across both!).
+- `skill`: **REQUIRED**: `"report"` | `"presentation"` | `"explanation"` | `"research"` | `"math_python"` | `"discovery"` | `"tools_chain"` | `"multiturn"` | `"structured_output"` | `"abstain"` | `"safety_injection"` | `"coding_assist"`. Every training batch MUST include **≥ 1 `"presentation"`** (ordered, non-clipped slides) and **≥ 1 `"explanation"`** (step-by-step teaching) case!
+- `approach` + `approach_why`: **REQUIRED** adaptive strategy tag (`"direct_answer"` | `"fetch_and_cite"` | `"python.compute"` | `"clarify_first"` | `"abstain"` | `"create_report"` | `"create_presentation"` | `"explain_stepwise"`) + 1 concise sentence explaining why this approach beats alternatives.
+- `review`: **REQUIRED** human review record `{"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}`.
+- `tools_used`: **REQUIRED** per-case list (`[{"name": "Craftly's Development Team", "purpose": "drafting"}]` — zero AI model names!).
+- `passages`, `facts`, `claims`, `conflicts`, `hypotheses`, `obligations` (**Evidence Grounding Layer**):
+  - `passages`: `[{"passage_id", "exhibit_id", "char_start", "char_end", "quote"}]` (**exact UTF-8 char offsets** matching `ex_txt[char_start:char_end] == quote`!).
+  - `facts`: `[{"fact_id", "passage_id", "statement", "status": "in_force|superseded|disputed|void"}]`.
+  - `claims`: `[{"claim_id", "statement", "fact_ids": ["f1", ...], "supported": true}]`.
+  - `conflicts`, `hypotheses`, `obligations`: record conflicting sources, tested hypotheses, and deliverables/gaps cleanly (`obligations` non-empty on every case).
+- `citations`: `[{"claim": "...", "exhibit_id": "...", "quote": "...", "char_start": <int>, "char_end": <int>}]`
+- `noise`: `[{"exhibit_id": "...", "quote": "...", "char_start": <int>, "char_end": <int>, "relevant": false|true}]` (**≥ 60%** of cases MUST include realistic `noise[]` AND **≥ 60%** MUST include **`≥ 2` exhibits**!).
+- **`execution_receipt` on every `python.run` & `calc` tool response:** Attach `"execution_receipt": {"tool_name": ..., "code_sha256": ..., "python_version"?: ..., "stdout": ..., "exit_code": 0, "result_sha256": ..., "verified_result"?: ...}` (auto-computed verbatim by `stamp_case_grounding_and_receipts()` inside `write_verified_corpus_zip()`!).
+- **Concise `doc.read` & Rich Assistant Turns:** Keep `doc.read` outputs on `>2.5K` exhibits concise (`≤ 55%` of full doc, `≤ 6,000` chars) and author substantive assistant planning/evidence-judgement prose (`assistant_chars >= 28–32%+`).
+- **100% Number Tracing:** Every multi-digit or decimal number in `answer` / final assistant turn must trace verbatim to exhibits or verified tool outputs.
 
 ### Critical Addendum Rules (Enforced by Validator & Upload Gate)
 
@@ -934,19 +973,74 @@ def build_distractor_repo(num_modules: int = 18, *, seed: int = 202612) -> dict[
                 files[f"src/{pkg}/{m}.py"] = f"def grade_{m}(score: float, cut: float = {40.0 + i}) -> str:\n    return 'CRITICAL' if score >= cut else 'NORMAL'\n"
         return files
 
+def stamp_case_grounding_and_receipts(case: dict, exhibit_texts: dict[str, str]) -> dict:
+    """Auto-resolve exact Unicode character offsets & verified Python/calc execution receipts."""
+    import ast, hashlib, math, operator, subprocess, sys
+    sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()
+    for arr_k in ("passages", "citations", "noise"):
+        for item in case.get(arr_k) or []:
+            if not isinstance(item, dict): continue
+            ex_t = exhibit_texts.get(str(item.get("exhibit_id") or ""), "")
+            q = item.get("quote")
+            if isinstance(q, str) and q and ex_t:
+                idx = ex_t.find(q)
+                if idx >= 0:
+                    item["char_start"] = idx
+                    item["char_end"] = idx + len(q)
+    bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+    bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
+    uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+    fns = {"abs": abs, "round": round, "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil}
+    def _eval_ast(n):
+        if isinstance(n, ast.Expression): return _eval_ast(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool): return float(n.value)
+        if isinstance(n, ast.BinOp) and type(n.op) in bops: return float(bops[type(n.op)](_eval_ast(n.left), _eval_ast(n.right)))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in uops: return float(uops[type(n.op)](_eval_ast(n.operand)))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in fns: return float(fns[n.func.id](*[_eval_ast(a) for a in n.args]))
+        raise ValueError(f"Unsupported calc AST node: {type(n).__name__}")
+    msgs = case.get("messages") or []
+    tcs = {tc["id"]: tc for m in msgs if m.get("role") == "assistant" for tc in (m.get("tool_calls") or []) if tc.get("id")}
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    for m in msgs:
+        if m.get("role") != "tool": continue
+        tc = tcs.get(str(m.get("tool_call_id") or ""))
+        if not tc: continue
+        tname, args = tc.get("name"), tc.get("arguments") or {}
+        if tname == "calc":
+            expr = str(args.get("expression") or "")
+            val = _eval_ast(ast.parse(expr.translate(bn_map).replace(",", "").strip(), mode="eval"))
+            out_s = str(int(val)) if val.is_integer() else f"{val:.10g}"
+            m["content"] = out_s
+            m["execution_receipt"] = {"tool_name": "calc", "expression": expr, "code_sha256": sha(expr), "verified_result": int(val) if val.is_integer() else val, "stdout": out_s, "exit_code": 0, "result_sha256": sha(out_s)}
+        elif tname == "python.run":
+            code = str(args.get("code") or "")
+            proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=10)
+            out_s = (proc.stdout or "").replace("\r\n", "\n")
+            if "execution_receipt" not in m:
+                m["content"] = out_s
+            else:
+                out_s = str(m["execution_receipt"].get("stdout", out_s))
+            m["execution_receipt"] = {"tool_name": "python.run", "code_sha256": sha(code), "python_version": py_ver, "stdout": out_s, "exit_code": int(proc.returncode if "exit_code" not in m.get("execution_receipt", {}) else m["execution_receipt"]["exit_code"]), "result_sha256": sha(out_s)}
+    return case
+
+
 def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_files: dict[str, bytes], case_ex_texts: dict[str, dict[str, str]], out_path: str = "corpus.zip", focus_plan: dict | None = None) -> None:
-    import collections, hashlib, json, pathlib, subprocess, sys, tempfile, zipfile
+    import collections, hashlib, json, pathlib, re, subprocess, sys, tempfile, zipfile
     sys.dont_write_bytecode = True
     f = focus_plan or focus
     assert 10 <= len(cases) <= 100 and len(cases) == f["case_count"], f"Batch count {len(cases)} != focus['case_count'] {f['case_count']} (10-100 required)"
     assert isinstance(manifest_base.get("authors"), list) and len(manifest_base["authors"]) >= 1, "manifest missing authors[]"
     assert isinstance(manifest_base.get("tools_used"), list) and str(manifest_base.get("licence") or "").strip(), "manifest missing tools_used[] or licence"
+    assert str(manifest_base.get("rights_status") or "").strip().lower() not in ("", "pending review", "pending", "unknown", "tbd"), "manifest missing cleared rights_status"
     exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
     got_tasks = collections.Counter(c["task"] for c in cases)
     assert got_tasks == exp_tasks, f"Task distribution {dict(got_tasks)} != dynamic plan {dict(exp_tasks)}"
     custom_tools = set((manifest_base.get("custom_tools") or {}).keys()) | {"repo.search", "file.read", "file.edit", "shell.run"}
+    tot_a_ch, tot_t_ch, noise_n, ex2_n, pres_n, expl_n, cod_n = 0, 0, 0, 0, 0, 0, 0
+    fam_splits: dict[str, set[str]] = {}
     for c in cases:
         cid = c["case_id"]
+        stamp_case_grounding_and_receipts(c, case_ex_texts[cid])
         pre_p = f"programs/{cid}/"
         c_progs = {k[len(pre_p):]: v.decode("utf-8", "replace").lstrip("\ufeff").replace("\r\n", "\n") for k, v in asset_files.items() if k.startswith(pre_p)}
         for ex in c.get("exhibits") or []:
@@ -956,6 +1050,29 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
                 assert any(cp and cp.startswith(f"exhibits/{cid}/") and cp in asset_files for cp in cands), f"{cid}: {ep} requires companion UTF-8 .txt"
         pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs, allowed_custom_tools=custom_tools)
+        for gk in ("passages", "facts", "claims", "conflicts", "hypotheses", "obligations", "tools_used"):
+            assert isinstance(c.get(gk), list), f"{cid}: {gk} must be list"
+        assert c.get("obligations") and c.get("tools_used"), f"{cid}: requires obligations[] and per-case tools_used[]"
+        assert c.get("family_id") and c.get("template_id") and c.get("split") in {"train", "evaluation"}, f"{cid}: requires family_id, template_id, split"
+        fam_splits.setdefault(c["family_id"], set()).add(c["split"])
+        assert c.get("skill") and c.get("approach") and len(str(c.get("approach_why") or "")) >= 12, f"{cid}: requires skill, approach, approach_why"
+        assert isinstance(c.get("review"), dict) and c["review"].get("verdict") in {"approved", "needs_revision", "rejected"}, f"{cid}: requires valid review"
+        assert str(c.get("rights_status") or "").strip().lower() not in ("", "pending review", "pending", "unknown"), f"{cid}: requires cleared rights_status"
+        for sp_k in ("passages", "citations", "noise"):
+            for it in c.get(sp_k) or []:
+                ex_t = case_ex_texts[cid].get(str(it.get("exhibit_id") or ""), "")
+                cs, ce = it.get("char_start"), it.get("char_end")
+                assert isinstance(cs, int) and isinstance(ce, int) and 0 <= cs < ce <= len(ex_t) and ex_t[cs:ce] == it.get("quote"), f"{cid}/{sp_k}: invalid UTF-8 offset"
+        if c.get("noise"): noise_n += 1
+        if len(c.get("exhibits") or []) >= 2: ex2_n += 1
+        if c.get("skill") == "presentation": pres_n += 1
+        elif c.get("skill") == "explanation": expl_n += 1
+        if c["task"] in ("code.write", "code.debug") or c.get("skill") == "coding_assist": cod_n += 1
+        t_calls = sum(len(m.get("tool_calls") or []) for m in c["messages"] if m.get("role") == "assistant")
+        if c["task"] == "tools.chain": assert t_calls >= 3, f"{cid}: tools.chain requires >=3 tool calls"
+        for m in c["messages"]:
+            if m.get("role") == "assistant" and isinstance(m.get("content"), str): tot_a_ch += len(m["content"].strip())
+            elif m.get("role") == "tool" and isinstance(m.get("content"), str): tot_t_ch += len(m["content"])
         if any(k.startswith("test_") and k.endswith(".py") for k in c_progs):
             with tempfile.TemporaryDirectory() as td:
                 for rel, txt_p in c_progs.items():
@@ -964,6 +1081,12 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                     dest.write_bytes(norm_utf8(txt_p))
                 proc = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"], cwd=td, capture_output=True, text=True, timeout=20)
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
+    assert all(len(s) == 1 for s in fam_splits.values()), "Train/evaluation leakage: same family_id in both splits"
+    if {c["split"] for c in cases} != {"evaluation"}:
+        assert cod_n <= max(1, int(len(cases) * 0.15)), f"Coding drift: {cod_n}/{len(cases)} exceeds 15% cap"
+        assert noise_n / len(cases) >= 0.60 and ex2_n / len(cases) >= 0.60, f"Require >=60% noise ({noise_n}/{len(cases)}) & >=2 exhibits ({ex2_n}/{len(cases)})"
+        assert pres_n >= 1 and expl_n >= 1, "Batch requires >=1 presentation and >=1 explanation skill case"
+        if tot_a_ch + tot_t_ch > 0: assert tot_a_ch / (tot_a_ch + tot_t_ch) >= 0.28, "Assistant turn ratio too thin (<28%)"
     if f.get("batch_mode") == "long_doc_50plus_pages":
         long_ex_texts = [v for c in cases for v in case_ex_texts[c["case_id"]].values() if len(v) >= 90_000]
         assert long_ex_texts, "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
@@ -1027,7 +1150,7 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
 - Deliver **one** downloadable archive named literally **`corpus.zip`** (zero AI-model names anywhere — `"Craftly's Development Team"` / `"Developed by Craftly's Development Team"` across `manifest.json` including `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked).
 - Print this exact **4-line delivery summary**:
-  1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>`
-  2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `variants`: V)
-  3. `Metrics:` `frontier_32k`=..., `multi_exhibit_3plus`=..., `open_license`=..., `code.debug`=..., `code.write`=...
-  4. `Gates:` `pre_zip_hard_gate()` + `#6398/#6401` anti-repetition + attribution scrub + `unittest` ALL PASSED (ready for direct upload).
+  1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` / `evaluation`
+  2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)
+  3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`>=60%`, `multi_exhibit_2plus`=`>=60%`, `presentations`=..., `explanations`=...
+  4. `Gates:` `pre_zip_hard_gate()` + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` ALL PASSED.

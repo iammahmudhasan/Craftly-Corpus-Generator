@@ -192,6 +192,7 @@ export async function runBoundedReconcile(
         return await screenR12Archive(rawBytes, maxItemBytes, {
           requireToolReasoning: false,
           requireRepoGrounding: false,
+          requireCourseCorrection: false,
         });
       }
       return await screenV21Archive(rawBytes, maxItemBytes, { buildRepairedZip: false });

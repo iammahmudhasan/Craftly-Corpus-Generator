@@ -153,6 +153,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
   if (caseExhibitChars > counters.maxExhibitChars) counters.maxExhibitChars = caseExhibitChars;
   if (caseExhibitChars >= 90_000 || caseMaxPages >= 100) counters.frontier32kCases += 1;
   if (c.exhibits.length >= 3) counters.multiExhibitCases += 1;
+  if (c.exhibits.length >= 2) counters.multiExhibit2PlusCases += 1;
 
   let caseProgFiles = 0;
   const progPrefixCount = `programs/${cid}/`;
