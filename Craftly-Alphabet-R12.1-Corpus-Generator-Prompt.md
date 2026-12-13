@@ -969,6 +969,31 @@ def pre_zip_hard_gate(
             if _tok in _n_hay or f"{_nv:g}" in _n_hay or (str(int(round(_nv))) if _nv.is_integer() else _tok) in _n_hay: continue
             _tol, _ptol = max(0.02, abs(_nv) * 1e-3), max(1e-4, abs(_nv) * 1e-3)
             assert any(abs(h - _nv) <= _tol or abs(h * 100.0 - _nv) <= _tol or abs(h / 100.0 - _nv) <= _ptol or any(abs(h * sf - _nv) <= _tol or abs(h / sf - _nv) <= _ptol for sf in _s_factors) for h in _h_nums), f"{cid}: number {_nm.group(0)!r} in answer is not traceable to exhibits/tools/user prompt (run calc or python.run first!)"
+    if case.get("facts") is not None:
+        _f_ids: set[str] = set()
+        for _fi, _f in enumerate(case.get("facts") or []):
+            assert isinstance(_f, dict) and str(_f.get("fact_id") or "").strip() and str(_f.get("statement") or "").strip(), f"{cid}: facts[{_fi}] requires fact_id and statement"
+            _fst = str(_f.get("status") or "").strip()
+            assert not _fst or _fst in {"in_force", "superseded", "disputed", "void"}, f"{cid}: facts[{_fi}] invalid status {_fst!r}"
+            _f_ids.add(str(_f["fact_id"]).strip())
+        if case.get("claims") is not None:
+            _cls = case.get("claims") or []
+            assert not _f_ids or len(_cls) >= 1, f"{cid}: cases with facts[] require >= 1 claim in claims[]"
+            for _ci2, _cl in enumerate(_cls):
+                assert isinstance(_cl, dict) and str(_cl.get("claim_id") or "").strip() and str(_cl.get("statement") or "").strip(), f"{cid}: claims[{_ci2}] requires claim_id and statement"
+                _cfids = _cl.get("fact_ids") or []
+                assert isinstance(_cfids, list) and _cfids and all(str(x or "").strip() in _f_ids for x in _cfids), f"{cid}: claims[{_ci2}].fact_ids must reference valid facts[]"
+    for _cfi, _cf in enumerate(case.get("conflicts") or []):
+        assert isinstance(_cf, dict) and str(_cf.get("topic") or "").strip(), f"{cid}: conflicts[{_cfi}] must be an object with non-empty topic"
+    for _hi, _h in enumerate(case.get("hypotheses") or []):
+        assert isinstance(_h, dict) and str(_h.get("statement") or "").strip(), f"{cid}: hypotheses[{_hi}] requires non-empty statement"
+        _hst = str(_h.get("status") or "").strip()
+        assert not _hst or _hst in {"proposed", "tested", "refuted", "supported", "supported_within_scope", "unresolved"}, f"{cid}: hypotheses[{_hi}] invalid status {_hst!r} (never use 'confirmed')"
+    if case.get("obligations") is not None:
+        assert isinstance(case["obligations"], list) and len(case["obligations"]) >= 1, f"{cid}: requires non-empty obligations[]"
+        for _oi, _obl in enumerate(case["obligations"]):
+            assert isinstance(_obl, dict) and str(_obl.get("slot") or "").strip(), f"{cid}: obligations[{_oi}] missing slot"
+            assert str(_obl.get("state") or "").strip() in {"open", "delivered", "held", "out_of_scope"}, f"{cid}: obligations[{_oi}] invalid state {_obl.get('state')!r}"
 ```
 6. **Mandatory Verified ZIP Packager (Self-Contained 32K+ Long-Doc / 18+ Repo Helpers & Batch Gate via `write_verified_corpus_zip`):**
    Never zip `__pycache__` or `.pyc` files, normalize every text/CSV byte to UTF-8 NFC + LF, execute `pre_zip_hard_gate()` AND batch-level dynamic shape / long-doc / multi-file-repo / open-license checks inside `write_verified_corpus_zip()`, and write exact SHA-256 digests directly into `corpus.zip`:
@@ -1102,6 +1127,33 @@ def stamp_case_grounding_and_receipts(case: dict, exhibit_texts: dict[str, str])
             m["execution_receipt"] = {"tool_name": "python.run", "code_sha256": sha(code), "python_version": py_ver, "stdout": out_s, "exit_code": int(proc.returncode if "exit_code" not in m.get("execution_receipt", {}) else m["execution_receipt"]["exit_code"]), "result_sha256": sha(out_s)}
     if case.get("task") != "abstain" and any(isinstance(n, dict) and n.get("relevant") is True for n in (case.get("noise") or [])) and not (case.get("conflicts") or []):
         case["conflicts"] = [{"conflict_id": "cf1", "topic": "superseded_or_correction_note", "resolution": "derived_from_verified_exhibit"}]
+    _fact_st_map = {"in_force": "in_force", "active": "in_force", "valid": "in_force", "current": "in_force", "confirmed": "in_force", "verified": "in_force", "superseded": "superseded", "deprecated": "superseded", "outdated": "superseded", "replaced": "superseded", "disputed": "disputed", "contested": "disputed", "void": "void", "invalid": "void", "repealed": "void"}
+    if isinstance(case.get("facts"), list):
+        for _fi, _f in enumerate(case["facts"]):
+            if isinstance(_f, dict):
+                if not str(_f.get("fact_id") or "").strip(): _f["fact_id"] = f"f{_fi + 1}"
+                if not str(_f.get("statement") or "").strip(): _f["statement"] = str(_f.get("claim") or _f.get("text") or "").strip()
+                _raw_fst = str(_f.get("status") or "").strip().lower()
+                if _raw_fst: _f["status"] = _fact_st_map.get(_raw_fst, "in_force")
+    _norm_cfs = []
+    for _cfi, _cf in enumerate(case.get("conflicts") or []):
+        if isinstance(_cf, str) and _cf.strip():
+            _norm_cfs.append({"conflict_id": f"cf{_cfi + 1}", "topic": _cf.strip()})
+        elif isinstance(_cf, dict):
+            _tp = str(_cf.get("topic") or _cf.get("summary") or _cf.get("description") or _cf.get("issue") or _cf.get("subject") or _cf.get("conflict") or _cf.get("claim") or "").strip()
+            _norm_cfs.append({**_cf, "conflict_id": str(_cf.get("conflict_id") or f"cf{_cfi + 1}"), "topic": _tp})
+    if case.get("conflicts") is not None: case["conflicts"] = _norm_cfs
+    _hyp_st_map = {"proposed": "proposed", "open": "proposed", "pending": "proposed", "hypothesis": "proposed", "tested": "tested", "refuted": "refuted", "rejected": "refuted", "disproved": "refuted", "false": "refuted", "supported": "supported", "confirmed": "supported", "verified": "supported", "validated": "supported", "true": "supported", "supported_within_scope": "supported_within_scope", "unresolved": "unresolved", "uncertain": "unresolved"}
+    _norm_hyps = []
+    for _hi, _h in enumerate(case.get("hypotheses") or []):
+        if isinstance(_h, str) and _h.strip():
+            _norm_hyps.append({"statement": _h.strip(), "status": "proposed"})
+        elif isinstance(_h, dict):
+            _hst_raw = str(_h.get("status") or "proposed").strip().lower()
+            _hst_val = _hyp_st_map.get(_hst_raw, "proposed")
+            _stmt = str(_h.get("statement") or _h.get("hypothesis") or _h.get("claim") or _h.get("text") or _h.get("summary") or _h.get("description") or "").strip()
+            _norm_hyps.append({**_h, "statement": _stmt, "status": _hst_val})
+    if case.get("hypotheses") is not None: case["hypotheses"] = _norm_hyps
     _obl_state_map = {"open": "open", "pending": "open", "unresolved": "open", "delivered": "delivered", "met": "delivered", "fulfilled": "delivered", "complete": "delivered", "completed": "delivered", "done": "delivered", "satisfied": "delivered", "held": "held", "deferred": "held", "out_of_scope": "out_of_scope", "refused": "out_of_scope", "declined": "out_of_scope", "abstained": "out_of_scope"}
     _norm_obls = []
     for _oi, _obl in enumerate(case.get("obligations") or []):
@@ -1372,7 +1424,11 @@ corpus.zip
 
 3. **Top 9 All-Time Unbreakable Output Rules (Never Violate Any of These):**
    - **Exact `manifest.json` Keys:** Always write `"created": "YYYY-MM-DD"` (NEVER `"created_at"`) and `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`, **NEVER** empty or `"pending review"`) on both `manifest.json` and every case.
-   - **Exact `obligations[]` Keys & Enums:** Every item MUST use `"slot"` + `"state"` $\in$ `{"open", "delivered", "held", "out_of_scope"}` (never `"obligation"`, `"met"`, `"fulfilled"`, or `"completed"`).
+   - **Exact Grounding Keys & Status Enums (`obligations`, `conflicts`, `hypotheses`, `facts`):**
+     - `obligations[]` (non-empty): MUST use `"slot"` + `"state"` $\in$ `{"open", "delivered", "held", "out_of_scope"}` (never `"obligation"`, `"met"`, `"fulfilled"`, or `"completed"`).
+     - `conflicts[]`: EVERY object MUST include non-empty `"topic"` (never bare strings or `{description}` without `topic`).
+     - `hypotheses[]`: EVERY object MUST use `"statement"` (never `"hypothesis"`/`"claim"` alone) + `"status"` $\in$ `{"proposed", "tested", "refuted", "supported", "supported_within_scope", "unresolved"}` (**NEVER** `"confirmed"` — use `"supported"`!).
+     - `facts[]`: `"status"` $\in$ `{"in_force", "superseded", "disputed", "void"}`.
    - **100% Number Tracing (Zero Mental Math):** Every multi-digit or decimal number in `answer` / final reply (that isn't a section/clause ID like `ধারা ১.৫` or `RFC 9457`) **MUST** appear verbatim in exhibits/user prompt OR come from an actual `calc`/`python.run` tool output + `execution_receipt` — never compute sums/products like `24` or `2,400` in prose without first running `calc` or `python.run`!
    - **Approach Matches Tools & Deep `tools.chain`:** `approach == "python.compute"` **MUST** contain an actual `python.run` or `calc` tool call with `execution_receipt`. Never open `tools.chain` with standalone `calc("18*15")` — first read via `doc.read`/`web.fetch`/`python.run`, then feed retrieved numbers into `calc`/`python.run` (`>= 3` dependent calls).
    - **Concise `doc.read` Excerpts (`> 2.5K` docs):** Always call `slice_doc_pages(ex, p1, p2)` requesting `1–3` pages (`<= 5,500` chars and `< 58%` of exhibit, never whole-file dumps!) matching exhibit text verbatim (no `"..."` joins or synthetic headers). Every inline `[ex_id]` in the final reply MUST also appear in `citations[]`.
