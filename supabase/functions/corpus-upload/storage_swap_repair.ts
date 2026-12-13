@@ -17,18 +17,25 @@ export async function repairSwappedAndAuditMissingStorage(
   supabaseAdmin: any,
   opts: { minSeq: number; maxSeq: number; dryRun: boolean }
 ) {
-  const { data: rowsRaw, error } = await supabaseAdmin
-    .from('corpus_uploads')
-    .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, file_size_bytes, sha256')
-    .is('trashed_at', null)
-    .gte('corpus_seq', opts.minSeq)
-    .lte('corpus_seq', opts.maxSeq)
-    .order('corpus_seq', { ascending: true });
+  const rows: TargetRow[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data: rowsRaw, error } = await supabaseAdmin
+      .from('corpus_uploads')
+      .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, file_size_bytes, sha256')
+      .is('trashed_at', null)
+      .gte('corpus_seq', opts.minSeq)
+      .lte('corpus_seq', opts.maxSeq)
+      .order('corpus_seq', { ascending: true })
+      .range(offset, offset + 999);
 
-  if (error) {
-    throw new Error(error.message || 'Failed querying corpus_uploads range');
+    if (error) {
+      throw new Error(error.message || 'Failed querying corpus_uploads range');
+    }
+    const batch = (rowsRaw || []) as TargetRow[];
+    rows.push(...batch);
+    if (batch.length < 1000) break;
   }
-  const rows = (rowsRaw || []) as TargetRow[];
+
   const rowBySha = new Map<string, TargetRow>();
   const ownerSet = new Set<string>();
   for (const r of rows) {
@@ -38,9 +45,9 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  // List storage objects across owners to find missing paths & swapped/orphan blobs
+  // List storage objects across owners to find missing paths & size-matched staging/swap blobs
   const objByName = new Map<string, { name: string; size: number | null }>();
-  const orphanNamesByOwner: string[] = [];
+  const stagingBySize = new Map<number, string[]>();
   for (const ownerId of ownerSet) {
     let offset = 0;
     while (true) {
@@ -52,9 +59,12 @@ export async function repairSwappedAndAuditMissingStorage(
         if (!it?.name || it.name === '.emptyFolderPlaceholder') continue;
         const fullName = `${ownerId}/${it.name}`;
         const sz = typeof it.metadata?.size === 'number' ? it.metadata.size : Number(it.metadata?.size);
-        objByName.set(fullName, { name: fullName, size: Number.isFinite(sz) ? sz : null });
-        if (it.name.startsWith('.staging_')) {
-          orphanNamesByOwner.push(fullName);
+        const normSz = Number.isFinite(sz) ? sz : null;
+        objByName.set(fullName, { name: fullName, size: normSz });
+        if (it.name.startsWith('.staging_') && normSz !== null) {
+          const list = stagingBySize.get(normSz) || [];
+          list.push(fullName);
+          stagingBySize.set(normSz, list);
         }
       }
       if (items.length < 1000) break;
@@ -63,11 +73,16 @@ export async function repairSwappedAndAuditMissingStorage(
   }
 
   const missingInStorage: Array<{ corpus_seq: number | null; batch_id: string; original_filename: string; storage_path: string; file_size_bytes: number }> = [];
-  const candidatePool = new Set<string>(orphanNamesByOwner);
+  const candidatePool = new Set<string>();
   const mismatchedRows: TargetRow[] = [];
 
   for (const r of rows) {
     const obj = objByName.get(r.storage_path);
+    for (const stPath of stagingBySize.get(r.file_size_bytes) || []) {
+      if (!obj || obj.size !== r.file_size_bytes) {
+        candidatePool.add(stPath);
+      }
+    }
     if (!obj) {
       missingInStorage.push({
         corpus_seq: r.corpus_seq,
@@ -84,17 +99,22 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  // Download only candidate swapped/orphan blobs, verify SHA-256 against rowBySha
+  // Download only candidate swapped/size-matched staging blobs, verify SHA-256 against rowBySha
   const blobByTargetId = new Map<string, { bytes: Uint8Array; sha: string; foundAt: string }>();
-  for (const candPath of candidatePool) {
-    const { data: blob, error: dlErr } = await supabaseAdmin.storage.from('corpus-archives').download(candPath);
-    if (dlErr || !blob) continue;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const sha = (await sha256Hex(bytes)).toLowerCase();
-    const matched = rowBySha.get(sha);
-    if (matched) {
-      blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
-    }
+  const candidates = Array.from(candidatePool);
+  for (let i = 0; i < candidates.length; i += 6) {
+    await Promise.all(
+      candidates.slice(i, i + 6).map(async (candPath) => {
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage.from('corpus-archives').download(candPath);
+        if (dlErr || !blob) return;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const sha = (await sha256Hex(bytes)).toLowerCase();
+        const matched = rowBySha.get(sha);
+        if (matched) {
+          blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
+        }
+      })
+    );
   }
 
   const repaired: Array<{ corpus_seq: number | null; batch_id: string; storage_path: string; restored_bytes: number; found_at: string }> = [];
