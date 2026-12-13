@@ -189,8 +189,13 @@ export function validateApproachAndPresentation(
       return `Case ${cid}: user explicitly asked for slides/presentation but output lacks >=3 slides`;
     }
   }
-  if (ASK_TABLE_RE.test(lastUserPrompt) && skill !== 'presentation' && !lastAssistantText.includes('|')) {
-    return `Case ${cid}: user explicitly requested a table format but assistant output has no table`;
+  if (ASK_TABLE_RE.test(lastUserPrompt) && skill !== 'presentation' && task !== 'abstain' && approach !== 'abstain') {
+    const tableCorpus =
+      `${lastAssistantText}\n${typeof c.answer === 'string' ? c.answer : ''}` +
+      (task === 'documents.create' && exhibitTexts ? `\n${Array.from(exhibitTexts.values()).join('\n')}` : '');
+    if (!tableCorpus.includes('|')) {
+      return `Case ${cid}: user explicitly requested a table format but assistant output has no table`;
+    }
   }
   if (ASK_BULLETS_RE.test(lastUserPrompt) && Array.from(lastAssistantText.matchAll(LIST_ITEM_RE)).length < 2) {
     return `Case ${cid}: user explicitly requested bullet points but output has <2 list items`;

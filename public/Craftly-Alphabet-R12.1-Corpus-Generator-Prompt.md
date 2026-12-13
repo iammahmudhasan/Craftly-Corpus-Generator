@@ -793,6 +793,19 @@ def pre_zip_hard_gate(
 
     last_asst = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "assistant" and str(m.get("content", "")).strip()), "")
     combined = f"{case['answer']}\n{last_asst}"
+    _last_user_p = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "user" and str(m.get("content", "")).strip()), "")
+    _case_sk, _case_ap = str(case.get("skill") or ""), str(case.get("approach") or "")
+    if re.search(r"\b(?:create|make|build|prepare|draft|design|write|generate|format|outline|produce|turn\s+(?:it|this)\s+into|present(?:\s+(?:it|this))?\s+as|give\s+me)\s+(?:a\s+|an\s+|the\s+|short\s+|concise\s+|clear\s+)?(?:presentation|slide\s*deck|slides)\b|\b(?:as\s+a\s+presentation|as\s+slides|in\s+slides|slide-by-slide|slide\s+deck\s+outline)\b|প্রেজেন্টেশন\s*(?:আকারে|বানা|তৈরি|লিখ|দাও|দিন|কর)|স্লাইড\s*(?:আকারে|বান|তৈরি|দাও|দিন|কর)", _last_user_p, re.I):
+        _all_asst_s = "\n".join(str(m.get("content") or "") for m in msgs if m.get("role") == "assistant")
+        _sl_cnt = len(case["slides"]) if isinstance(case.get("slides"), list) else len(re.findall(r"(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+", f"{combined}\n{_all_asst_s}\n" + "\n".join(exhibit_texts.values()), re.I))
+        assert _sl_cnt >= 3, f"{cid}: user explicitly asked for slides/presentation but output lacks >=3 slides"
+    if re.search(r"\b(?:markdown\s+table|comparison\s+table|as\s+a\s+table|in\s+a\s+table)\b|টেবিল\s*আকারে|সারণি\s*আকারে", _last_user_p, re.I) and _case_sk != "presentation" and task != "abstain" and _case_ap != "abstain":
+        _tbl_corp = f"{last_asst}\n{case['answer'] if isinstance(case['answer'], str) else ''}" + ("\n" + "\n".join(exhibit_texts.values()) if task == "documents.create" else "")
+        assert "|" in _tbl_corp, f"{cid}: user explicitly requested a table format but assistant output has no table"
+    if re.search(r"\b(?:bullet\s*points|bulleted\s+list)\b|বুলেট\s*পয়েন্টে|বুলেট\s*তালিকা", _last_user_p, re.I):
+        assert len(re.findall(r"(?:^|\n)\s*(?:[-*•]|[\d০-৯]+[.)])\s+\S", last_asst)) >= 2, f"{cid}: user explicitly requested bullet points but output has <2 list items"
+    if re.search(r"\b(?:in\s+one\s+sentence|single\s+sentence|one-sentence)\b|এক\s*বাক্যে", _last_user_p, re.I):
+        assert len(last_asst.strip()) <= 450, f"{cid}: user requested a single sentence response but output exceeds 450 chars"
     prose_last = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", last_asst)
     for grp in re.findall(r"\[([^\[\]\n]{3,80})\]", prose_last):
         parts = [p.strip() for p in grp.split(",") if p.strip()]
@@ -1289,6 +1302,58 @@ def stamp_case_grounding_and_receipts(
                 _p = _p_by_ex[_btok]
                 case["citations"].append({"claim": "Verified exhibit reference", "exhibit_id": _btok, "quote": _p["quote"], "char_start": _p["char_start"], "char_end": _p["char_end"]})
                 _c_ids.add(_btok)
+    if case.get("language") == "bn" and case.get("task") != "output.structured" and (case.get("check") or {}).get("type") != "json_schema":
+        _prot_lits: list[str] = []
+        _ck = case.get("check") or {}
+        for _pk in ("required_elements", "contains", "headings", "values", "cells"):
+            for _pv in (_ck.get(_pk) or []):
+                if isinstance(_pv, str) and _pv: _prot_lits.append(_pv)
+        for _r_it in (_ck.get("rubric") or case.get("rubric") or []):
+            if isinstance(_r_it, dict):
+                _prot_lits.extend(str(x) for x in (_r_it.get("must_contain") or []) if isinstance(x, str))
+        _asc2bn = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+        def _bengalify_prose(txt: str) -> str:
+            if not txt or not re.search(r"[0-9]", txt): return txt
+            _masks: list[str] = []
+            _tokens: list[str] = []
+            def _h(m_or_s):
+                v = m_or_s if isinstance(m_or_s, str) else m_or_s.group(0)
+                idx = len(_masks)
+                _masks.append(v)
+                tok = "\x00BM" + "".join(chr(65 + ((idx >> (4 * k)) & 15)) for k in range(4)) + "\x00"
+                _tokens.append(tok)
+                return tok
+            _w = txt
+            for _lit in sorted(set(_prot_lits), key=len, reverse=True):
+                if _lit and any("0" <= ch <= "9" for ch in _lit) and _lit in _w:
+                    _w = _w.replace(_lit, _h(_lit))
+            for _pat in (
+                r"```[\s\S]*?```|`[^`]*`",
+                r"https?://[^\s\"'<>]+",
+                r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+                r"\b[A-Za-z0-9._/-]+\.[A-Za-z]{1,6}(?::\d+)+\b",
+                r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b",
+                r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b",
+                r"\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]",
+                r"\b\d+(?:\.\d+){2,}\b",
+                r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|TLS|SSL|API|SQL|HS\s*Code|HS|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
+            ):
+                _w = re.sub(_pat, _h, _w, flags=re.I)
+            _w = _w.translate(_asc2bn)
+            for _tok, _orig in zip(_tokens, _masks):
+                _w = _w.replace(_tok, _orig)
+            return _w
+        for _bm in msgs:
+            if _bm.get("role") in ("user", "assistant") and isinstance(_bm.get("content"), str) and re.search(r"[\u0980-\u09FF]", _bm["content"]):
+                _bm["content"] = _bengalify_prose(_bm["content"])
+        if isinstance(case.get("answer"), str) and re.search(r"[\u0980-\u09FF]", case["answer"]):
+            case["answer"] = _bengalify_prose(case["answer"])
+        for _bsl in (case.get("slides") or []):
+            if isinstance(_bsl, dict):
+                if isinstance(_bsl.get("title"), str) and re.search(r"[\u0980-\u09FF]", _bsl["title"]):
+                    _bsl["title"] = _bengalify_prose(_bsl["title"])
+                if isinstance(_bsl.get("bullets"), list):
+                    _bsl["bullets"] = [(_bengalify_prose(_bb) if isinstance(_bb, str) and re.search(r"[\u0980-\u09FF]", _bb) else _bb) for _bb in _bsl["bullets"]]
     return case
 
 
@@ -1627,7 +1692,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
     },
     {
       "role": "assistant",
-      "content": "সংশোধিত প্রজ্ঞাপন [e2] অনুসারে মূল ফি `14500` এর বদলে ৫% সারচার্জসহ মোট বিল `15225` টাকা প্রযোজ্য হবে (পুরোনো হার `12000` [e1] বাতিল হয়েছে)।"
+      "content": "সংশোধিত প্রজ্ঞাপন [e2] অনুসারে মূল ফি ১৪৫০০ টাকার বদলে ৫% সারচার্জসহ মোট বিল ১৫২২৫ টাকা প্রযোজ্য হবে (পুরোনো হার ১২০০০ টাকা [e1] বাতিল হয়েছে)।"
     }
   ],
   "exhibits": [
@@ -1652,16 +1717,70 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 
 > **Note for `documents.create` Presentation (`skill: "presentation"`):** Include `"slides": [{"slide_no": 1, "title": "...", "bullets": [...]}, ...]` (`>= 3` ordered slides) OR `Slide 1:`..`Slide 3:` headers in the final reply, and include every `check.required_elements` string verbatim. For `discovery.search`, ensure `attempt3.py` (final attempt) exits cleanly with `0` and matches `programs/<cid>/checker.py`.
 
+##### Example 3: Comparison Table & Presentation (`documents.create` — Matches Explicit User Formatting 100%)
+
+```json
+{
+  "case_id": "ra1b2c-0002",
+  "variant_of": null,
+  "task": "documents.create",
+  "language": "en",
+  "difficulty": 3,
+  "rights_status": "cleared_original_work",
+  "split": "train",
+  "family_id": "fam-a1b2c3-02",
+  "template_id": "tpl-report-v2-2",
+  "skill": "report",
+  "approach": "create_report",
+  "approach_why": "User explicitly requested a comparison table of Q3 vs Q4 clinic wait times derived from verified exhibits.",
+  "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "messages": [
+    {"role": "system", "content": "Always match the exact format requested by the user using only verified exhibit numbers."},
+    {"role": "user", "content": "Compare Q3 and Q4 wait times from the clinic audit log in a table."},
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Reading the clinic audit excerpt e1 first, then computing exact wait time delta via calc before rendering the Markdown comparison table.",
+      "tool_calls": [
+        {"id": "tc1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1-1"}},
+        {"id": "tc2", "name": "calc", "arguments": {"expression": "48 - 32"}}
+      ]
+    },
+    {"role": "tool", "tool_call_id": "tc1", "content": "<exact slice from e1: Q3 median wait 48 min; Q4 median wait 32 min>"},
+    {"role": "tool", "tool_call_id": "tc2", "content": "16", "execution_receipt": {"tool_name": "calc", "code_sha256": "<auto>", "stdout": "16", "verified_result": 16, "result_sha256": "<auto>"}},
+    {
+      "role": "assistant",
+      "content": "| Quarter | Median Wait (min) | Change vs Q3 |\n| --- | --- | --- |\n| Q3 | 48 | — |\n| Q4 | 32 | -16 |\n\nVerified wait time decreased by 16 minutes in Q4 [e1]."
+    }
+  ],
+  "exhibits": [{"exhibit_id": "e1", "kind": "table", "path": "exhibits/ra1b2c-0002/e1.txt", "source_url": "https://clinic.example/audit", "retrieved_at": "2026-12-13T10:00:00Z", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}],
+  "answer": "| Quarter | Median Wait (min) | Change vs Q3 |\n| --- | --- | --- |\n| Q3 | 48 | — |\n| Q4 | 32 | -16 |",
+  "check": {"type": "citations", "required": ["e1"], "required_elements": ["Median Wait (min)", "-16"]},
+  "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 0, "char_end": 38, "quote": "Q3 median wait 48 min; Q4 median wait 32 min"}],
+  "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "Q3 median wait was 48 min and Q4 was 32 min.", "status": "in_force"}],
+  "claims": [{"claim_id": "cl1", "statement": "Median wait improved by 16 minutes.", "fact_ids": ["f1"], "supported": true}],
+  "conflicts": [],
+  "hypotheses": [{"statement": "Clinic wait time fell in Q4", "status": "supported"}],
+  "obligations": [{"obl_id": "ob1", "slot": "wait_time_comparison_table", "state": "delivered"}],
+  "citations": [{"claim": "Q3 48 min vs Q4 32 min", "exhibit_id": "e1", "quote": "Q3 median wait 48 min; Q4 median wait 32 min", "char_start": 0, "char_end": 38}],
+  "noise": []
+}
+```
+
 ---
 
 #### 8.4 Zero-Failure Upload Gate Matrix (1-to-1 Prevention Check)
 
 1. **`rights_status_missing`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case. Never use `"pending review"`.
 2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
-3. **`number in answer is not traceable`:** NEVER calculate sums/ratios/counts (`24`, `2,400`, `16.67`) in prose mentally — compute them first via `calc` or `python.run` so `execution_receipt` verifies every derived digit.
-4. **`approach` / `split` / Batch-mix gate fails:** Always keep mixed batches on `split: "train"`. Ensure `approach == "python.compute"` invokes `python.run`/`calc`; `tools.chain` chains `>= 3` dependent calls (never standalone first `calc`); batch maintains `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation` (`>= 3` slides), `>= 1 explanation` (`Step`/`ধাপ` headers), `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches.
-5. **`doc.read` / citation / script mismatches:** On `> 2.5K` docs, slice `1–3` pages (`<= 5,500` chars, `< 58%` of exhibit, no `"..."` joins). Keep inline `[e1]` synced with `citations[]`. Keep Bangla digits (`০–৯`) pure inside `"bn"` prose (wrap ASCII code/IDs in backticks).
-6. **`python.run` & `unittest` execution parity:** Put `import`-ed helper modules inside `programs/<cid>/` (never cross-case relative paths), record `stderr` when `exit_code != 0`, keep code Python `3.11+` compatible, and scrub any AI names so `"Developed by Craftly's Development Team"` appears cleanly everywhere.
+3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, percentages, OR unit conversions (`24`, `200`, `1,000`, `3,000` from `3 L`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output!
+4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
+5. **User Requested Output Format (`table` / `slides` / `bullets` / `one sentence`):**
+   - If the user asks `"as a table"`, `"in a table"`, `"comparison table"`, `"সারণি আকারে"`, `"টেবিল আকারে"` (and it is not `abstain` or `presentation`), output a real Markdown pipe table (`| col1 | col2 |\n| --- | --- |`) in BOTH the final assistant reply and `answer`!
+   - If the user asks for `slides`/`presentation`, include `>= 3` `slides[]` / `Slide 1:`..`Slide 3:`. If `bullet points`, include `>= 2` bullets.
+6. **`approach` / `split` / Batch-mix gate fails:** Keep mixed batches on `split: "train"`. Ensure `approach == "python.compute"` invokes `python.run`/`calc`; `tools.chain` chains `>= 3` dependent calls (never standalone first `calc`); batch keeps `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches, and ZERO `compiler`/`scheduler`/`tokenizer` toy topics.
+7. **`doc.read` / citation / Unicode offset parity:** On `> 2.5K` docs, call `slice_doc_pages()` (`1–3` pages, `<= 5,000` chars, `< 50%` of exhibit). Always generate through `write_verified_corpus_zip()` (auto-trims oversized `doc.read`, runs Unicode codepoint offsets, preserves `stderr`, checks `untraced_number`, and credits `"Developed by Craftly's Development Team"` everywhere).
 
 ---
 

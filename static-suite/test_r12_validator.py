@@ -1167,6 +1167,28 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](untraced_case, {"e1": long_ex_body})
 
+        # Verify _bengalify_prose converts bare mixed ASCII prose numbers in bn cases cleanly while protecting technical IDs & failing raw mixed pre_zip_hard_gate directly
+        bn_mix_heal = json.loads(json.dumps(syn_case))
+        bn_mix_heal["messages"][1]["content"] = "মোট ০২টি ধাপে 141 টাকা ও ১৫টি ইউনিট RFC 9457 অনুসারে অনুমোদিত [e1]।"
+        bn_mix_heal["answer"] = "141 টাকা"
+        ex_bn_heal = {"e1": "মোট ১৪১ টাকা ও ১৫টি ইউনিট অনুমোদিত। দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"}
+        ns["stamp_case_grounding_and_receipts"](bn_mix_heal, ex_bn_heal)
+        ns["pre_zip_hard_gate"](bn_mix_heal, ex_bn_heal)
+        self.assertIn("১৪১", bn_mix_heal["messages"][1]["content"])
+        self.assertIn("RFC 9457", bn_mix_heal["messages"][1]["content"])
+
+        # Verify missing user-requested table fails pre_zip_hard_gate unless abstaining
+        tbl_fail = json.loads(json.dumps(syn_case))
+        tbl_fail["language"] = "en"
+        tbl_fail["messages"] = [
+            {"role": "user", "content": "Compare the two rates in a table."},
+            {"role": "assistant", "content": "Rate A is 250 units [e1]."},
+        ]
+        tbl_fail["answer"] = "250 units"
+        tbl_fail["citations"] = [{"claim": "rate", "exhibit_id": "e1", "quote": "rate 250 units"}]
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](tbl_fail, {"e1": "Official rate 250 units approved."})
+
 
 
 if __name__ == "__main__":

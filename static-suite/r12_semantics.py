@@ -141,8 +141,12 @@ def validate_approach_and_presentation(
         count = len(slides) if slides else len(_SLIDE_HEADING_RE.findall(slide_corpus))
         if count < 3:
             raise ValueError(f"Case {cid}: user explicitly asked for slides/presentation but output lacks >=3 slides")
-    if _ASK_TABLE_RE.search(last_user_prompt) and skill != "presentation" and "|" not in last_assistant_text:
-        raise ValueError(f"Case {cid}: user explicitly requested a table format but assistant output has no table")
+    if _ASK_TABLE_RE.search(last_user_prompt) and skill != "presentation" and task != "abstain" and approach != "abstain":
+        table_corpus = f"{last_assistant_text}\n{case.get('answer') if isinstance(case.get('answer'), str) else ''}"
+        if task == "documents.create" and exhibit_texts:
+            table_corpus += "\n" + "\n".join(exhibit_texts.values())
+        if "|" not in table_corpus:
+            raise ValueError(f"Case {cid}: user explicitly requested a table format but assistant output has no table")
     if _ASK_BULLETS_RE.search(last_user_prompt) and len(_LIST_ITEM_RE.findall(last_assistant_text)) < 2:
         raise ValueError(f"Case {cid}: user explicitly requested bullet points but output has <2 list items")
     if _ASK_ONE_SENTENCE_RE.search(last_user_prompt) and len(last_assistant_text.strip()) > 450:
