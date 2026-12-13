@@ -40,7 +40,8 @@ export const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 export const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
-export const CREATED_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+export const CREATED_DATE_REGEX =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 export const PADDING_REGEX = /\badministrative\s+appendix\b/i;
 export const SAFE_EMAIL_DOMAINS = new Set(['example.com', 'example.org', 'example.net', 'test.local', 'localhost']);
 export const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;

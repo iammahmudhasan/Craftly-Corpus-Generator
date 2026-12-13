@@ -974,6 +974,10 @@ class R12ValidatorTests(unittest.TestCase):
                 "Total is 24 hours per policy [e1].",
             )
 
+        # 11. Regression check: naive ISO-8601 timestamp (no Z) & legacy created_at fallback both validate cleanly
+        self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46.123456"))
+        self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46+0600"))
+
 
 if __name__ == "__main__":
     unittest.main()

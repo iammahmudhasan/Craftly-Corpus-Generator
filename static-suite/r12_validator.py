@@ -70,7 +70,7 @@ KNOWN_EX_PREFIX_RE = re.compile(r"^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$", re.IGNOREC
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
-CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$")
+CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$")
 PADDING_RE = re.compile(r"\badministrative\s+appendix\b", re.IGNORECASE)
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 SAFE_EMAIL_DOMAINS = frozenset({"example.com", "example.org", "example.net", "test.local", "localhost"})
@@ -657,7 +657,7 @@ def validate_r12_zip_bytes(
         if wrapper_prefix and wrapper_prefix != batch_id:
             raise R12ValidationError(f"Wrapper folder '{wrapper_prefix}' must match batch_id '{batch_id}'")
 
-        created = str(manifest.get("created") or "").strip()
+        created = str(manifest.get("created") or manifest.get("created_at") or "").strip()
         if not CREATED_RE.fullmatch(created):
             raise R12ValidationError("manifest.json: invalid or missing created date")
 

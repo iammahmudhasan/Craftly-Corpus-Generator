@@ -81,7 +81,13 @@ export async function validateR12ManifestAndLayout(
     return errOut(`ZIP outer folder "${wrapperPrefix}" must match manifest.batch_id "${batchId}" (or omit wrapper folder)`);
   }
 
-  const created = typeof manifest.created === 'string' ? manifest.created.trim() : '';
+  const createdRaw =
+    typeof manifest.created === 'string' && manifest.created.trim()
+      ? manifest.created
+      : typeof manifest.created_at === 'string'
+        ? manifest.created_at
+        : '';
+  const created = createdRaw.trim();
   if (!CREATED_DATE_REGEX.test(created)) {
     return errOut('manifest.json: invalid or missing created date (use YYYY-MM-DD or ISO-8601)');
   }

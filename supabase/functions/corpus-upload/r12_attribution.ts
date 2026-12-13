@@ -226,6 +226,18 @@ export async function sanitizeR12AttributionMembers(
   isLikelyTextPath: (path: string) => boolean
 ): Promise<boolean> {
   let changed = false;
+  if (
+    (typeof manifest.created !== 'string' || !manifest.created.trim()) &&
+    typeof manifest.created_at === 'string' &&
+    manifest.created_at.trim()
+  ) {
+    manifest.created = manifest.created_at.trim();
+    delete manifest.created_at;
+    changed = true;
+  } else if ('created_at' in manifest && typeof manifest.created === 'string' && manifest.created.trim()) {
+    delete manifest.created_at;
+    changed = true;
+  }
   if (Array.isArray(manifest.authors)) {
     const nextAuthors: unknown[] = [];
     const seen = new Set<string>();

@@ -7939,6 +7939,23 @@ async function runTests() {
     assert.equal(rootPrompt.includes('inconsistent numerals in prose'), true);
     assert.equal(rootPrompt.includes('cap = min(max_chars'), true);
 
+    // Regression test: naive ISO-8601 created dates + created_at fallback normalization
+    const r12ConstBundle = path.join(tempRoot, 'r12ConstBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.constants.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: r12ConstBundle,
+    });
+    const r12ConstMod = await import(pathToFileURL(r12ConstBundle).href);
+    assert.equal(r12ConstMod.CREATED_DATE_REGEX.test('2026-12-13T14:49:46.123456'), true);
+    assert.equal(r12ConstMod.CREATED_DATE_REGEX.test('2026-12-13T14:49:46+0600'), true);
+    const createdAtManifest = { created_at: '2026-12-13T14:49:46.123456', authors: ['craftly-corpus-team'] };
+    assert.equal(r12AttrMod.sanitizeManifestAttribution(createdAtManifest), true);
+    assert.equal(createdAtManifest.created, '2026-12-13T14:49:46.123456');
+    assert.equal('created_at' in createdAtManifest, false);
+
     // Prompt R12.1 update detection & notification state verification
     const promptVersionBundle = path.join(tempRoot, 'promptVersionBundle.mjs');
     await esbuild({

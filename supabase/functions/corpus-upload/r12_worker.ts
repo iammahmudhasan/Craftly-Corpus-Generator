@@ -76,7 +76,7 @@ const KNOWN_EX_PREFIX_REGEX = /^(?:e\d+|w\d+|doc\d+|ex[-_]?\d+)$/i;
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
-const CREATED_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+const CREATED_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const PADDING_REGEX = /\badministrative\s+appendix\b/i;
 const SAFE_EMAIL_DOMAINS = new Set(['example.com', 'example.org', 'example.net', 'test.local', 'localhost']);
 const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
@@ -597,7 +597,13 @@ export async function screenR12Archive(
     throw new IntakeError(`ZIP outer folder "${wrapperPrefix}" must match manifest.batch_id "${batchId}"`);
   }
 
-  const created = typeof manifest.created === 'string' ? manifest.created.trim() : '';
+  const createdRaw =
+    typeof manifest.created === 'string' && manifest.created.trim()
+      ? manifest.created
+      : typeof manifest.created_at === 'string'
+        ? manifest.created_at
+        : '';
+  const created = createdRaw.trim();
   if (!CREATED_DATE_REGEX.test(created)) {
     throw new IntakeError('manifest.json: invalid or missing created date');
   }
