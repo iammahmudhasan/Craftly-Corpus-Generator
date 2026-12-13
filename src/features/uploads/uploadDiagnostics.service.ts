@@ -1,4 +1,5 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
+import { computeClientDiagnosticFingerprint } from './uploadDiagnostics.model';
 import type {
   GroupedFailurePayload,
   UploadDiagnosticRow,
@@ -12,6 +13,7 @@ const DIAGNOSTIC_SELECT =
 export async function sendUploadDiagnosticGroups(
   groups: GroupedFailurePayload[],
   accessToken: string,
+  userId: string,
   reportedKeys: Set<string>
 ): Promise<void> {
   if (groups.length === 0 || !supabaseUrl || !accessToken) return;
@@ -20,7 +22,7 @@ export async function sendUploadDiagnosticGroups(
   for (const group of groups.slice(0, 6)) {
     for (const k of group.itemKeys) reportedKeys.add(k);
     try {
-      await fetch(endpoint, {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -41,6 +43,29 @@ export async function sendUploadDiagnosticGroups(
           diagnostics: group.diagnostics,
         }),
       });
+      if (!res.ok) {
+        const fingerprint = await computeClientDiagnosticFingerprint(
+          group.stage,
+          group.errorCode,
+          group.errorMessage
+        );
+        await supabase.from('upload_diagnostics').insert({
+          fingerprint,
+          user_id: userId,
+          source: group.source,
+          stage: group.stage,
+          error_code: group.errorCode,
+          file_name: group.fileName,
+          file_size_bytes: group.fileSizeBytes,
+          file_sha256: group.fileSha256,
+          batch_id: group.batchId,
+          case_id: group.caseId,
+          error_message: group.errorMessage,
+          failed_count: group.failedCount,
+          sample_items: group.sampleItems,
+          diagnostics: group.diagnostics,
+        });
+      }
     } catch {
       // Telemetry must never fail or interrupt user upload UX
     }

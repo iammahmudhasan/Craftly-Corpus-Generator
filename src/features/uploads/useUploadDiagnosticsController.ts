@@ -55,7 +55,12 @@ export function useUploadFailureReporter(params: {
     void (async () => {
       const authRes = await ensureAccessToken();
       if (cancelled || 'error' in authRes) return;
-      await sendUploadDiagnosticGroups(groups, authRes.accessToken, reportedKeysRef.current);
+      await sendUploadDiagnosticGroups(
+        groups,
+        authRes.accessToken,
+        authRes.userId,
+        reportedKeysRef.current
+      );
     })();
 
     return () => {

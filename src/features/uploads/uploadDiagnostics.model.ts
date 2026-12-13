@@ -73,6 +73,26 @@ function normalizeReasonBucket(reason: string): string {
     .slice(0, 220);
 }
 
+/** Deterministic client fingerprint used when falling back to direct RLS table insert. */
+export async function computeClientDiagnosticFingerprint(
+  stage: string,
+  errorCode: string,
+  reason: string
+): Promise<string> {
+  const canonical = `${stage}|${errorCode}|${normalizeReasonBucket(reason)}`;
+  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle) {
+    const digest = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(canonical)
+    );
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .slice(0, 32);
+  }
+  return `${stage}-${errorCode}`.slice(0, 64);
+}
+
 /**
  * Group failed queue items by `(stage, errorCode, normalizedReason)` so a 20-file
  * validation rejection emits one deduplicated batch report instead of 20 spam rows.
