@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 VALID_SPLITS = frozenset({"train", "evaluation"})
@@ -58,13 +59,17 @@ EXPLANATION_STEP_RE = re.compile(
 )
 FENCE_AND_BRACKET_RE = re.compile(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]")
 LINE_ORDINAL_RE = re.compile(
-    r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)",
+    r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s|\*)",
     re.I,
+)
+BN_ORDINAL_DATE_RE = re.compile(
+    r"[\d০-৯]+(?:ই|শে|ঠা|রা|লা|তম|য়|ষ্ঠ|র্থ)(?=\s|$|[.,।?!:;)\"'\-—–])|(?:[১-৯][\d০-৯]*|[০-৯]+)ম(?=\s|$|[.,।?!:;)\"'\-—–])"
 )
 TECH_ID_PREFIX_RE = re.compile(
-    r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭",
+    r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–\-*])(?:ধারা|উপধারা|অনুচ্ছেদ|পরিচ্ছেদ|তফসিল|বিধি|প্রজ্ঞাপন|স্মারক|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড|সাল))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}/[\d০-৯]{1,2}/[\d০-৯]{2,4}(?![\d০-৯A-Za-z_])|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}:[\d০-৯]{2}(?::[\d০-৯]{2}(?:\s*(?:AM|PM|UTC|GMT|BST|টা))?|\s*(?:AM|PM|UTC|GMT|BST|টা))(?![\d০-৯A-Za-z_])|\b24/7\b|২৪/৭",
     re.I,
 )
+TEXT_PROGRAM_EXT_RE = re.compile(r"\.(?:py|js|jsx|ts|tsx|mjs|cjs|json|sql|sh|bash|yml|yaml|toml|md|txt|csv|html|css)$", re.I)
 UNIT_SCALE_CUES_RE = re.compile(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", re.I)
 COMPACT_SCALE_CUE_RE = re.compile(r"(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b")
 NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
@@ -500,18 +505,34 @@ def validate_case_receipts_doc_read_and_numbers(
     if task == "tools.chain" and chain_calls < 3:
         raise ValueError(f"Case {cid}: tools.chain requires >=3 meaningful tool calls (got {chain_calls})")
 
-    # Number tracing: multi-digit or decimal numbers in final answer must trace to exhibit/tool outputs or user prompt
+    # Number tracing: multi-digit or decimal numbers in final answer must trace to exhibit/tool/program outputs or user prompt
     if task not in ("abstain", "safety.injection") and (exhibit_texts or tool_text_corpus):
-        haystack = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(tool_text_corpus) + "\n" + "\n".join(user_text_corpus)).translate(BN_TO_ASCII).replace(",", "")
+        prog_text_corpus = [
+            raw_b.decode("utf-8", errors="replace")
+            for rel_p, raw_b in (prog_files or {}).items()
+            if TEXT_PROGRAM_EXT_RE.search(rel_p)
+        ]
+        haystack = (
+            "\n".join(exhibit_texts.values())
+            + "\n"
+            + "\n".join(prog_text_corpus)
+            + "\n"
+            + "\n".join(tool_text_corpus)
+            + "\n"
+            + "\n".join(user_text_corpus)
+        ).translate(BN_TO_ASCII).replace(",", "")
         hay_nums: list[float] = []
-        for hm in re.finditer(r"\d+(?:\.\d+)?", haystack):
+        for hm in re.finditer(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", haystack):
             try:
-                hay_nums.append(float(hm.group(0)))
+                hv = float(hm.group(0))
+                if math.isfinite(hv):
+                    hay_nums.append(hv)
             except ValueError:
                 pass
-        ans_blob = f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}"
+        ans_blob = unicodedata.normalize("NFC", f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}")
         cleaned = FENCE_AND_BRACKET_RE.sub(" ", ans_blob)
         cleaned = LINE_ORDINAL_RE.sub(" ", cleaned)
+        cleaned = BN_ORDINAL_DATE_RE.sub(" ", cleaned)
         cleaned = TECH_ID_PREFIX_RE.sub(" ", cleaned).translate(BN_TO_ASCII)
         for m in NUM_TOKEN_RE.finditer(cleaned):
             tok = m.group(0).replace(",", "")

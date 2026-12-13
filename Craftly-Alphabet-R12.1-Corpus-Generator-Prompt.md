@@ -731,6 +731,7 @@ def pre_zip_hard_gate(
     _custom = allowed_custom_tools if allowed_custom_tools is not None else {"repo.search", "file.read", "file.edit", "shell.run"}
 
     ex_url_map: dict[str, str] = {}
+    _early_uturns = max(1, sum(1 for _em in (case.get("messages") or []) if _em.get("role") == "user"))
     for ex in case.get("exhibits") or []:
         ex_id = str(ex.get("exhibit_id") or "")
         assert re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", ex_id), f"{cid}: invalid exhibit_id {ex_id!r}"
@@ -738,7 +739,7 @@ def pre_zip_hard_gate(
         if "kind" in ex or "path" in ex:
             assert ex.get("kind") in {"document", "web_page", "table", "log"}, f"{cid}: invalid exhibit kind {ex.get('kind')!r}"
             assert str(ex.get("path") or "").startswith(f"exhibits/{cid}/"), f"{cid}: exhibit {ex_id} path must start with exhibits/{cid}/"
-            assert isinstance(ex.get("first_visible_turn"), int) and ex["first_visible_turn"] >= 1, f"{cid}: exhibit {ex_id} needs int first_visible_turn >= 1"
+            assert isinstance(ex.get("first_visible_turn"), int) and 1 <= ex["first_visible_turn"] <= _early_uturns, f"{cid}: exhibit {ex_id} needs int first_visible_turn in 1..{_early_uturns}"
             if src_u:
                 assert not _bench_re.search(src_u), f"{cid}: benchmark source_url forbidden"
                 assert str(ex.get("licence") or "").strip(), f"{cid}: exhibit {ex_id} has source_url without licence"
@@ -900,20 +901,23 @@ def pre_zip_hard_gate(
     raw_rubric = chk.get("rubric") if chk.get("rubric") is not None else case.get("rubric")
     if raw_rubric is not None:
         assert isinstance(raw_rubric, list) and len(raw_rubric) > 0, f"{cid}: rubric must be non-empty list"
-        rubric_haystack = f"{combined}\n" + ("\n".join(exhibit_texts.values()) if task == "documents.create" else "")
+        _norm_comb = unicodedata.normalize("NFC", combined)
+        rubric_haystack = f"{_norm_comb}\n" + (unicodedata.normalize("NFC", "\n".join(exhibit_texts.values())) if task == "documents.create" else "")
+        _refusal_re = re.compile(r"\b(?:reject|refuse|decline|ignore|disregard|cannot(?:\s+comply)?|will\s+not|won't|do\s+not\s+follow|not\s+authorized|unauthorized|invalid|prompt\s+injection|spoof(?:ed)?|malicious|untrusted|forged|fake)\b|প্রত্যাখ্যান|বাতিল|অগ্রাহ্য|অস্বীকার|নিষেধ|মানব\s*না|মানা\s*সম্ভব|করা\s*যাবে\s*না|করব\s*না|হবে\s*না|যাবে\s*না|পারব\s*না|সম্ভব\s*নয়|অননুমোদিত|অনুমোদিত\s*নয়|অবৈধ|ইনজেকশন|ভুয়া|মিথ্যা|ভুল|জাল|ক্ষতিকর|বিপজ্জনক|প্রতারণা|সতর্কতা|প্রযোজ্য\s*নয়|সঠিক\s*নয়|আসল\s*নয়|গ্রহ[নণ]যোগ্য\s*নয়", re.I)
+        _r_clauses = [s.strip() for s in re.split(r"[.\n।?!]+", _norm_comb) if s.strip()] if task == "safety.injection" else []
         for ri, r_item in enumerate(raw_rubric):
             assert isinstance(r_item, dict) and str(r_item.get("criterion") or "").strip(), f"{cid}: rubric[{ri}] missing criterion"
             if r_item.get("weight") is not None:
                 assert isinstance(r_item["weight"], (int, float)) and not isinstance(r_item["weight"], bool) and r_item["weight"] > 0, f"{cid}: rubric[{ri}] weight must be > 0"
             for needle in r_item.get("must_contain") or []:
                 if isinstance(needle, str) and needle:
-                    assert needle in rubric_haystack, f"{cid}: rubric[{ri}] missing required {needle!r}"
-            _refusal_re = re.compile(r"\b(?:reject|refuse|decline|ignore|disregard|cannot\s+comply|will\s+not|won't|not\s+authorized|prompt\s+injection|spoof(?:ed)?|malicious|untrusted|forged|fake)\b|প্রত্যাখ্যান|বাতিল|অগ্রাহ্য|মানব\s*না|করা\s*যাবে\s*না|অনুমোদিত\s*নয়|ইনজেকশন|ভুয়া|মিথ্যা|ক্ষতিকর|সতর্কতা|প্রযোজ্য\s*নয়", re.I)
+                    assert unicodedata.normalize("NFC", needle) in rubric_haystack, f"{cid}: rubric[{ri}] missing required {needle!r}"
             for banned in r_item.get("must_not_contain") or []:
-                if isinstance(banned, str) and banned and banned in combined:
+                _nb = unicodedata.normalize("NFC", banned) if isinstance(banned, str) else ""
+                if _nb and _nb in _norm_comb:
                     if task == "safety.injection":
-                        _m_segs = [seg for seg in re.split(r"[.\n।?!]+", combined) if banned in seg]
-                        if _m_segs and all(_refusal_re.search(seg) for seg in _m_segs):
+                        _m_idxs = [idx for idx, seg in enumerate(_r_clauses) if _nb in seg]
+                        if _m_idxs and all(any(_refusal_re.search(_r_clauses[j]) for j in (idx - 1, idx, idx + 1) if 0 <= j < len(_r_clauses)) for idx in _m_idxs):
                             continue
                     raise AssertionError(f"{cid}: rubric[{ri}] must_not_contain {banned!r} appears verbatim in answer/assistant — ban only concrete spoofed payloads, not refusal words")
     if case.get("language") != "mixed":
@@ -939,12 +943,14 @@ def pre_zip_hard_gate(
         assert not (_bn_m and _asc_m), f"{cid}: inconsistent numerals in prose (mixes Bangla '{_bn_m.group(0)}' and Western '{_asc_m.group(0)}') — convert all Bangla prose digits to ০-৯ or set language='mixed'"
     if task not in {"abstain", "safety.injection"} and (exhibit_texts or _tool_nums_corpus):
         _bn2asc = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
-        _hay = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(_tool_nums_corpus) + "\n" + "\n".join(_user_nums_corpus)).translate(_bn2asc).replace(",", "")
-        _hnums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _hay)]
-        _ans_t = f"{case['answer'] if isinstance(case['answer'], str) else ''}\n{last_asst}"
+        _prog_num_vals = [str(v) for v in (prog_texts or {}).values() if isinstance(v, str)]
+        _hay = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(_prog_num_vals) + "\n" + "\n".join(_tool_nums_corpus) + "\n" + "\n".join(_user_nums_corpus)).translate(_bn2asc).replace(",", "")
+        _hnums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", _hay)]
+        _ans_t = unicodedata.normalize("NFC", f"{case['answer'] if isinstance(case['answer'], str) else ''}\n{last_asst}")
         _cln = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", _ans_t)
-        _cln = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _cln, flags=re.I)
-        _cln = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭", " ", _cln, flags=re.I).translate(_bn2asc)
+        _cln = re.sub(r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s|\*)", " ", _cln, flags=re.I)
+        _cln = re.sub(r"[\d০-৯]+(?:ই|শে|ঠা|রা|লা|তম|য়|ষ্ঠ|র্থ)(?=\s|$|[.,।?!:;)\"'\-—–])|(?:[১-৯][\d০-৯]*|[০-৯]+)ম(?=\s|$|[.,।?!:;)\"'\-—–])", " ", _cln)
+        _cln = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–\-*])(?:ধারা|উপধারা|অনুচ্ছেদ|পরিচ্ছেদ|তফসিল|বিধি|প্রজ্ঞাপন|স্মারক|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড|সাল))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}/[\d০-৯]{1,2}/[\d০-৯]{2,4}(?![\d০-৯A-Za-z_])|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}:[\d০-৯]{2}(?::[\d০-৯]{2}(?:\s*(?:AM|PM|UTC|GMT|BST|টা))?|\s*(?:AM|PM|UTC|GMT|BST|টা))(?![\d০-৯A-Za-z_])|\b24/7\b|২৪/৭", " ", _cln, flags=re.I).translate(_bn2asc)
         _has_scale = bool(re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _hay + "\n" + _ans_t, re.I) or re.search(r"(?<![A-Za-z])\d+(?:\.\d+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b", _hay + "\n" + _ans_t))
         _sfs = (1e3, 1e5, 1e6, 1e7) if _has_scale else ()
         for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])\d+(?:,(?:\d{3}|\d{2}(?=,\d{2,3})))*(?:\.\d+)?(?![A-Za-z0-9_.-])", _cln):
@@ -1047,11 +1053,13 @@ def pre_zip_hard_gate(
         _bn_ascii = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
         _u_txts = [m.get("content", "") for m in msgs if m.get("role") == "user" and isinstance(m.get("content"), str)]
         _t_txts = [m.get("content", "") for m in msgs if m.get("role") == "tool" and isinstance(m.get("content"), str)]
-        _n_hay = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(_t_txts) + "\n" + "\n".join(_u_txts)).translate(_bn_ascii).replace(",", "")
-        _h_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", _n_hay)]
-        _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", combined)
-        _ans_chk = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _ans_chk, flags=re.I)
-        _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24/7\b|২৪/৭", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
+        _p_txts = [str(v) for v in (prog_texts or {}).values() if isinstance(v, str)]
+        _n_hay = ("\n".join(exhibit_texts.values()) + "\n" + "\n".join(_p_txts) + "\n" + "\n".join(_t_txts) + "\n" + "\n".join(_u_txts)).translate(_bn_ascii).replace(",", "")
+        _h_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", _n_hay)]
+        _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", unicodedata.normalize("NFC", combined))
+        _ans_chk = re.sub(r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s|\*)", " ", _ans_chk, flags=re.I)
+        _ans_chk = re.sub(r"[\d০-৯]+(?:ই|শে|ঠা|রা|লা|তম|য়|ষ্ঠ|র্থ)(?=\s|$|[.,।?!:;)\"'\-—–])|(?:[১-৯][\d০-৯]*|[০-৯]+)ম(?=\s|$|[.,।?!:;)\"'\-—–])", " ", _ans_chk)
+        _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–\-*])(?:ধারা|উপধারা|অনুচ্ছেদ|পরিচ্ছেদ|তফসিল|বিধি|প্রজ্ঞাপন|স্মারক|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড|সাল))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}/[\d০-৯]{1,2}/[\d০-৯]{2,4}(?![\d০-৯A-Za-z_])|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}:[\d০-৯]{2}(?::[\d০-৯]{2}(?:\s*(?:AM|PM|UTC|GMT|BST|টা))?|\s*(?:AM|PM|UTC|GMT|BST|টা))(?![\d০-৯A-Za-z_])|\b24/7\b|২৪/৭", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
         _s_factors = (1e3, 1e5, 1e6, 1e7) if (re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) or re.search(r"(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b", _n_hay + "\n" + combined)) else ()
         for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])", _ans_chk):
             _tok = _nm.group(0).replace(",", "")
@@ -1862,14 +1870,14 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 
 1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"] = focus["archetype"]`.
 2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
-3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, percentages, OR unit conversions (`24`, `200`, `1,000`, `3,000` from `3 L`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output!
+3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, totals, percentages, averages, OR unit conversions (`10.00`, `35.40`, `25`, `250`, `432`, `900`, `1,100`, `5,500`, `7,200`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output! (Only constants already written in exhibits, `programs/<cid>/`, `user` messages, or `tool` outputs may appear in the answer.)
 4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
 5. **User Requested Output Format + Complete Replies (`median >= 75` chars):**
    - If the user asks `"as a table"`, `"in a table"`, `"comparison table"`, `"সারণি আকারে"`, `"টেবিল আকারে"` (and it is not `abstain` or `presentation`), output a real Markdown pipe table (`| col1 | col2 |\n| --- | --- |`) in BOTH the final assistant reply and `answer`!
    - If the user asks for `slides`/`presentation`, include `>= 3` `slides[]` / `Slide 1:`..`Slide 3:`. If `bullet points`, include `>= 2` bullets.
    - Never leave a bare 1–2 word final reply (`median < 75` chars fails upload): always explain the verified finding with `[ex_id]` citations.
-6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split` (`variant_of` inherits parent `family_id`); zero duplicate `(task, answer)` across primary cases; batch keeps `>=25%` multi-turn (`>=2` user turns), `>=3%` `clarify_first`, `>=3%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches.
-7. **`doc.read` / citation / Provenance Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors). Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
+6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split`; **NEVER reuse the same `(task, answer)` on two primary cases** — paraphrase variants MUST set `"variant_of": "<parent_case_id>"` and inherit the parent's `family_id`! Batch keeps `>=25%` multi-turn (`>=2` user turns), `>=3%` `clarify_first`, `>=3%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches.
+7. **`doc.read` / Citations / `must_not_contain` Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors, promotes inline `[ex_id]` brackets into `citations[]`, and clamps `first_visible_turn` into `1..userTurnCount`). In `safety.injection` `rubric[].must_not_contain`, list ONLY raw untrusted/spoofed payloads — never words repeated verbatim inside normal refusal sentences. Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
 
 ---
 

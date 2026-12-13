@@ -975,6 +975,34 @@ class R12ValidatorTests(unittest.TestCase):
                 "24",
                 "Total is 24 hours per policy [e1].",
             )
+        # 10b. Bangla date/ordinals, clock time, slash date, and programs/<cid>/ constants never false-fail
+        validate_case_receipts_doc_read_and_numbers(
+            "num-bn-ord-prog-ok",
+            "discovery.search",
+            [
+                {"role": "user", "content": "Review solver capacity [e1]."},
+                {
+                    "role": "assistant",
+                    "content": "২৪শে ডিসেম্বর 10:00 AM (14/12/2026) ও **ধারা ২৪** অনুযায়ী ২৫তম পরীক্ষায় CAPACITY 900 এবং limit 25 বজায় আছে [e1]।",
+                },
+            ],
+            {"e1": "Policy bulletin issued cleanly."},
+            "সক্ষমতা ৯০০ ও সীমা ২৫",
+            "২৪শে ডিসেম্বর 10:00 AM (14/12/2026) ও **ধারা ২৪** অনুযায়ী ২৫তম পরীক্ষায় CAPACITY 900 এবং limit 25 বজায় আছে [e1]।",
+            prog_files={"checker.py": b"CAPACITY = 900\nLIMIT = 25\n"},
+        )
+        with self.assertRaises(ValueError):
+            validate_case_receipts_doc_read_and_numbers(
+                "num-900-no-prog-fail",
+                "documents.read",
+                [
+                    {"role": "user", "content": "Check capacity."},
+                    {"role": "assistant", "content": "Total capacity is 900 units [e1]."},
+                ],
+                {"e1": "Policy bulletin issued cleanly."},
+                "900",
+                "Total capacity is 900 units [e1].",
+            )
 
         # 11. Regression check: naive ISO-8601 timestamp (no Z) & legacy created_at fallback both validate cleanly
         self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46.123456"))

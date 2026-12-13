@@ -278,7 +278,8 @@ export async function validateR12ArchiveBytes(
         c.messages as Record<string, unknown>[],
         exRes.exhibitTexts,
         c.answer,
-        lastAssistantText
+        lastAssistantText,
+        members
       );
       if (recRes.error) pushDefect(recRes.error);
       else {

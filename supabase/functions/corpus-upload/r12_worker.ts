@@ -1329,7 +1329,8 @@ export async function screenR12Archive(
         c.messages as Record<string, unknown>[],
         exhibitTexts,
         c.answer,
-        lastAssistantText
+        lastAssistantText,
+        members
       );
       if (recRes.error) throw new IntakeError(recRes.error);
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);

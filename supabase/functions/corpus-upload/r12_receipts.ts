@@ -1,8 +1,11 @@
 const FENCE_AND_BRACKET_RE = /```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]/g;
 const LINE_ORDINAL_RE =
-  /(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)/gi;
+  /(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s|\*)/gi;
+const BN_ORDINAL_DATE_RE =
+  /[\d০-৯]+(?:ই|শে|ঠা|রা|লা|তম|য়|ষ্ঠ|র্থ)(?=\s|$|[.,।?!:;)"'\-—–])|(?:[১-৯][\d০-৯]*|[০-৯]+)ম(?=\s|$|[.,।?!:;)"'\-—–])/g;
 const TECH_ID_PREFIX_RE =
-  /(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s([—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|\b24\/7\b|২৪\/৭/gi;
+  /(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s([—–\-*])(?:ধারা|উপধারা|অনুচ্ছেদ|পরিচ্ছেদ|তফসিল|বিধি|প্রজ্ঞাপন|স্মারক|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড|সাল))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}\/[\d০-৯]{1,2}\/[\d০-৯]{2,4}(?![\d০-৯A-Za-z_])|(?<![\d০-৯A-Za-z_])[\d০-৯]{1,2}:[\d০-৯]{2}(?::[\d০-৯]{2}(?:\s*(?:AM|PM|UTC|GMT|BST|টা))?|\s*(?:AM|PM|UTC|GMT|BST|টা))(?![\d০-৯A-Za-z_])|\b24\/7\b|২৪\/৭/gi;
+const TEXT_PROGRAM_EXT_RE = /\.(?:py|js|jsx|ts|tsx|mjs|cjs|json|sql|sh|bash|yml|yaml|toml|md|txt|csv|html|css)$/i;
 const UNIT_SCALE_CUES_RE = /\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন/i;
 const COMPACT_SCALE_CUE_RE = /(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b/;
 const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
@@ -168,7 +171,8 @@ export async function validateCaseReceiptsDocReadAndNumbers(
   messages: Record<string, unknown>[],
   exhibitTexts: Map<string, string>,
   answer: unknown,
-  lastAssistantText: string
+  lastAssistantText: string,
+  members?: Map<string, Uint8Array>
 ): Promise<{ error: string | null; assistantChars: number; toolChars: number; hasReceipt: boolean }> {
   const callsById = new Map<string, { name: string; arguments: Record<string, unknown> }>();
   let assistantChars = 0;
@@ -263,17 +267,29 @@ export async function validateCaseReceiptsDocReadAndNumbers(
   }
 
   if (task !== 'abstain' && task !== 'safety.injection' && (exhibitTexts.size > 0 || toolOutputs.length > 0)) {
+    const programTexts: string[] = [];
+    if (members && members.size > 0) {
+      const progPrefix = `programs/${cid}/`;
+      const progDecoder = new TextDecoder('utf-8', { fatal: false });
+      for (const [mPath, mBytes] of members.entries()) {
+        if (mPath.startsWith(progPrefix) && TEXT_PROGRAM_EXT_RE.test(mPath)) {
+          programTexts.push(progDecoder.decode(mBytes));
+        }
+      }
+    }
     const haystack = toAsciiDigits(
-      `${Array.from(exhibitTexts.values()).join('\n')}\n${toolOutputs.join('\n')}\n${userPrompts.join('\n')}`
+      `${Array.from(exhibitTexts.values()).join('\n')}\n${programTexts.join('\n')}\n${toolOutputs.join('\n')}\n${userPrompts.join('\n')}`
     ).replace(/,/g, '');
     const hayNums: number[] = [];
-    for (const hm of haystack.matchAll(/\d+(?:\.\d+)?/g)) {
+    for (const hm of haystack.matchAll(/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
       const hv = Number(hm[0]);
       if (Number.isFinite(hv)) hayNums.push(hv);
     }
     const ansText = `${typeof answer === 'string' ? answer : ''}\n${lastAssistantText}`
+      .normalize('NFC')
       .replace(FENCE_AND_BRACKET_RE, ' ')
       .replace(LINE_ORDINAL_RE, ' ')
+      .replace(BN_ORDINAL_DATE_RE, ' ')
       .replace(TECH_ID_PREFIX_RE, ' ');
     const asciiAns = toAsciiDigits(ansText);
     for (const m of asciiAns.matchAll(NUM_TOKEN_RE)) {
