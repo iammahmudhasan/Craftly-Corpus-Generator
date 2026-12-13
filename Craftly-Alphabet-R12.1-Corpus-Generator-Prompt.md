@@ -1267,21 +1267,66 @@ python3 static-suite/r12_legacy_backfill.py --input-dir path/to/old_zips --outpu
 
 Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.
 
-### 8. Exact Final Output AI Must Deliver to the User
+### 8. Exact Final Output AI Must Always Deliver (All-Time Zero-Failure Contract)
 
-Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
-- Deliver **one** downloadable archive named literally **`corpus.zip`** with this exact root layout (≤ 5 MB web upload; zero nested outer folder; zero AI-model names anywhere — **`"Developed by Craftly's Development Team"`** across `manifest.json`, `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked):
+Before finishing **any** corpus generation run, **ALWAYS** build the archive through `write_verified_corpus_zip()` (never zip manually!) and guarantee every output obeys this exact all-time contract so **zero files ever fail the upload gate**:
+
+1. **Deliverable File & Folder Structure (`corpus.zip` only, ≤ 5 MB web upload, no nested outer directory):**
 
 ```text
 corpus.zip
 ├── manifest.json     # format_version "r12.1-zip/1", cleared rights_status, sha256 map
-├── cases.jsonl       # 10–100 cases (grounding + UTF-8 offsets + execution_receipts + review)
+├── cases.jsonl       # 12–34 cases (dynamic choose_r12_focus() mix, 1 case JSON per line)
 ├── exhibits/         # exhibits/<case_id>/* (.pdf/.docx/.xlsx/.csv ALWAYS paired with .txt)
-└── programs/         # programs/<case_id>/* (runnable Python/unittest suites when used)
+└── programs/         # programs/<case_id>/* (runnable Python 3 + test_*.py when program_tests)
 ```
 
-- Print only this **exact 4-line delivery summary**:
-  1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` / `evaluation`
-  2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)
-  3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`>=60%`, `multi_exhibit_2plus`=`>=60%`, `presentations`=..., `explanations`=...
-  4. `Gates:` `pre_zip_hard_gate()` + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` ALL PASSED.
+2. **Canonical `manifest.json` & `cases.jsonl` Line Output Contract (Every Case Must Match):**
+
+```json
+{
+  "case_id": "<case_prefix>-0001",
+  "variant_of": null,
+  "task": "tools.chain",
+  "language": "bn",
+  "difficulty": 3,
+  "rights_status": "cleared_original_work",
+  "split": "train",
+  "family_id": "fam-<topic>-01",
+  "template_id": "tpl-<topic>-v1",
+  "skill": "tools_chain",
+  "approach": "python.compute",
+  "approach_why": "One clear sentence explaining why this approach fits.",
+  "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
+  "tools_used": [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}],
+  "messages": ["..."],
+  "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/<cid>/e1.txt", "source_url": null, "retrieved_at": null, "licence": "craftly-team", "first_visible_turn": 1, "invented": true}],
+  "answer": "...",
+  "check": {"type": "number", "value": 25000},
+  "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 0, "char_end": 12, "quote": "..."}],
+  "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "...", "status": "in_force"}],
+  "claims": [{"claim_id": "cl1", "statement": "...", "fact_ids": ["f1"], "supported": true}],
+  "conflicts": [],
+  "hypotheses": [{"statement": "...", "status": "supported"}],
+  "obligations": [{"obl_id": "ob1", "slot": "<short_key>", "state": "delivered"}],
+  "citations": [{"claim": "...", "exhibit_id": "e1", "quote": "...", "char_start": 0, "char_end": 12}],
+  "noise": []
+}
+```
+
+3. **Top 8 All-Time Unbreakable Output Rules (Never Violate Any of These):**
+   - **Cleared Rights Everywhere:** `manifest.json` and **every** case MUST set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"` — **NEVER** empty or `"pending review"`).
+   - **Exact `obligations[]` Keys & Enums:** Every item MUST use `"slot"` + `"state"` $\in$ `{"open", "delivered", "held", "out_of_scope"}` (never `"obligation"`, `"met"`, `"fulfilled"`, or `"completed"`).
+   - **100% Number Tracing:** Every multi-digit or decimal number in `answer` / final reply (that isn't a section/clause ID like `ধারা ১.৫` or `RFC 9457`) **MUST** appear in exhibits/user prompt OR come from an actual `calc`/`python.run` tool output + `execution_receipt` (never compute mentally in prose!).
+   - **`tools.chain` Order:** Never open `tools.chain` with standalone `calc("18*15")` — first read via `doc.read`/`web.fetch`/`python.run`, then feed retrieved numbers into `calc`/`python.run` (`>= 3` dependent calls).
+   - **Concise `doc.read` Excerpts (`> 2.5K` docs):** Always slice via `slice_doc_pages()` (`<= 58%` of doc and `<= 6,000` chars) matching exhibit text verbatim (no `"..."` joins or synthetic headers).
+   - **Batch Quotas Always Satisfied:** Use `choose_r12_focus()` directly (`reasoning.math >= 15%`, `discovery.search >= 15%`, coding `<= 10%`, `documents.create >= 2`, `>= 1` `"presentation"` with `>= 3` ordered slides, `>= 1` `"explanation"` with ordered `Step`/`ধাপ`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, `>= 4` approaches).
+   - **Language & Script Purity:** In `"bn"` cases write natural Bangla with Bangla digits `০–৯` only (never mix Western `0–9` in Bangla prose); keep `documents.create check.required_elements` verbatim inside exhibits/`slides[]`/reply; keep `citations[].quote` verbatim (single `[e1][e2]` brackets).
+   - **Zero AI Model Names Anywhere:** Always credit `"Developed by Craftly's Development Team"` across `manifest.json`, `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`.
+
+4. **Exact Chat Response Format After Generating `corpus.zip`:**
+   - Do **not** paste `cases.jsonl` / raw Python build code into chat unless explicitly asked — deliver the verified **`corpus.zip`** file and print **only this exact 4-line delivery summary**:
+   1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` / `evaluation`
+   2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)
+   3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`>=60%`, `multi_exhibit_2plus`=`>=60%`, `presentations`=..., `explanations`=...
+   4. `Gates:` `pre_zip_hard_gate()` + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` ALL PASSED.
