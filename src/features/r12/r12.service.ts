@@ -102,6 +102,10 @@ export async function validateR12ArchiveBytes(
   const caseMetas: CaseMetaSummary[] = [];
   const semanticSignals: CaseSemanticSignals[] = [];
   const uniqueFamilies = new Set<string>();
+  const collectedDefects: string[] = [];
+  const pushDefect = (msg: string) => {
+    if (collectedDefects.length < 5 && !collectedDefects.includes(msg)) collectedDefects.push(msg);
+  };
 
   for (const c of parsedCases) {
     const cid = String(c.case_id).trim();
@@ -234,7 +238,10 @@ export async function validateR12ArchiveBytes(
       toolResults,
       counters,
     });
-    if (exRes.error) return fail(exRes.error);
+    if (exRes.error) {
+      pushDefect(exRes.error);
+      continue;
+    }
 
     const chkRes = await validateCaseChecksCitationsAndHash({
       cid,
@@ -247,7 +254,7 @@ export async function validateR12ArchiveBytes(
       proseSegments,
       lastAssistantText,
     });
-    if (chkRes.error) return fail(chkRes.error);
+    if (chkRes.error) pushDefect(chkRes.error);
     if (chkRes.isProgramTest) counters.programTestCases += 1;
     if (chkRes.hasRubric) rubricCases += 1;
     if (chkRes.hasNoise) counters.noiseCases += 1;
@@ -256,7 +263,15 @@ export async function validateR12ArchiveBytes(
 
     if (requireCourseCorrection) {
       const gmRes = validateCaseGroundingAndMeta(cid, c, exRes.exhibitTexts, lastAssistantText);
-      if (gmRes.error || !gmRes.meta) return fail(gmRes.error || `Case ${cid}: invalid grounding metadata`);
+      if (gmRes.error || !gmRes.meta) {
+        pushDefect(gmRes.error || `Case ${cid}: invalid grounding metadata`);
+      } else {
+        if (gmRes.meta.hasGrounding) counters.groundingCases += 1;
+        if (gmRes.meta.skill === 'presentation') counters.presentationCases += 1;
+        else if (gmRes.meta.skill === 'explanation') counters.explanationCases += 1;
+        uniqueFamilies.add(gmRes.meta.familyId);
+        caseMetas.push(gmRes.meta);
+      }
       const recRes = await validateCaseReceiptsDocReadAndNumbers(
         cid,
         task,
@@ -265,20 +280,17 @@ export async function validateR12ArchiveBytes(
         c.answer,
         lastAssistantText
       );
-      if (recRes.error) return fail(recRes.error);
+      if (recRes.error) pushDefect(recRes.error);
+      else {
+        if (recRes.hasReceipt) counters.receiptVerifiedCases += 1;
+        counters.assistantChars += recRes.assistantChars;
+        counters.toolChars += recRes.toolChars;
+      }
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
-      if (chainErr) return fail(chainErr);
+      if (chainErr) pushDefect(chainErr);
       const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText, exRes.exhibitTexts);
-      if (appPresErr) return fail(appPresErr);
+      if (appPresErr) pushDefect(appPresErr);
       semanticSignals.push(inspectCaseSemanticSignals(c, exRes.exhibitTexts, lastAssistantText));
-      if (gmRes.meta.hasGrounding) counters.groundingCases += 1;
-      if (recRes.hasReceipt) counters.receiptVerifiedCases += 1;
-      if (gmRes.meta.skill === 'presentation') counters.presentationCases += 1;
-      else if (gmRes.meta.skill === 'explanation') counters.explanationCases += 1;
-      counters.assistantChars += recRes.assistantChars;
-      counters.toolChars += recRes.toolChars;
-      uniqueFamilies.add(gmRes.meta.familyId);
-      caseMetas.push(gmRes.meta);
     }
     for (const ex of (c.exhibits as Record<string, unknown>[]) || []) {
       if (
@@ -293,18 +305,29 @@ export async function validateR12ArchiveBytes(
   }
 
   const openSeedErr = checkAntiRepetitionOpenSeedMonoculture(openWebUrls);
-  if (openSeedErr) return fail(openSeedErr);
+  if (openSeedErr) pushDefect(openSeedErr);
 
-  if (requireCourseCorrection) {
+  if (requireCourseCorrection && collectedDefects.length === 0) {
     const batchMixErr = validateBatchCourseMix(parsedCases, caseMetas, {
       noiseCases: counters.noiseCases,
       multiExhibit2Plus: counters.multiExhibit2PlusCases,
       assistantChars: counters.assistantChars,
       toolChars: counters.toolChars,
     });
-    if (batchMixErr) return fail(batchMixErr);
+    if (batchMixErr) pushDefect(batchMixErr);
     const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals);
-    if (batchSemErr) return fail(batchSemErr);
+    if (batchSemErr) pushDefect(batchSemErr);
+  }
+
+  if (collectedDefects.length > 0) {
+    return {
+      valid: false,
+      defects: collectedDefects,
+      batchId,
+      caseIds: [],
+      caseRawHashes: [],
+      summary: null,
+    };
   }
 
   if (requireToolReasoning) {

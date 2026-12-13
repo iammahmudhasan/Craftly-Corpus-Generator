@@ -1,4 +1,9 @@
 import { sha256Hex } from './static_worker.ts';
+import {
+  collectCaseExhibitTexts,
+  normalizeCaseSchemaInPlace,
+  normalizeTextEncoding,
+} from './r12_normalize.ts';
 
 export const CRAFTLY_ATTRIBUTION_REPLACEMENT = "Developed by Craftly's Development Team";
 export const CRAFTLY_TEAM_NAME = "Craftly's Development Team";
@@ -198,22 +203,34 @@ function sanitizeJsonValue(value: unknown): { value: unknown; changed: boolean }
   return { value, changed: false };
 }
 
-function sanitizeJsonlText(rawText: string): { text: string; changed: boolean } {
-  let anyChanged = false;
-  const outLines = rawText.split('\n').map((line) => {
+function sanitizeJsonlText(
+  rawText: string,
+  members: Map<string, Uint8Array>,
+  decoder: TextDecoder
+): { text: string; changed: boolean } {
+  const encRes = normalizeTextEncoding(rawText);
+  let anyChanged = encRes.changed;
+  const outLines = encRes.text.split('\n').map((line) => {
     if (!line.trim()) return line;
     try {
       const res = sanitizeJsonValue(JSON.parse(line));
-      if (!res.changed) return line;
+      let nextVal = res.value;
+      let lineChanged = res.changed;
+      if (nextVal && typeof nextVal === 'object' && !Array.isArray(nextVal)) {
+        const obj = nextVal as Record<string, unknown>;
+        const exTexts = collectCaseExhibitTexts(obj, members, decoder);
+        if (normalizeCaseSchemaInPlace(obj, exTexts)) lineChanged = true;
+      }
+      if (!lineChanged) return line;
       anyChanged = true;
-      return JSON.stringify(res.value);
+      return JSON.stringify(nextVal);
     } catch {
       const txtRes = sanitizeAttributionText(line);
       if (txtRes.changed) anyChanged = true;
       return txtRes.text;
     }
   });
-  return { text: anyChanged ? outLines.join('\n').normalize('NFC') : rawText, changed: anyChanged };
+  return { text: anyChanged ? outLines.join('\n') : rawText, changed: anyChanged };
 }
 
 /**
@@ -285,21 +302,36 @@ export async function sanitizeR12AttributionMembers(
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   for (const [entryPath, data] of Array.from(members.entries())) {
-    if (entryPath === 'manifest.json') continue;
-    if (entryPath !== 'cases.jsonl' && !isLikelyTextPath(entryPath)) continue;
+    if (entryPath === 'manifest.json' || entryPath === 'cases.jsonl') continue;
+    if (!isLikelyTextPath(entryPath)) continue;
     let decoded: string;
     try {
       decoded = decoder.decode(data);
     } catch {
       continue;
     }
-    const res =
-      entryPath === 'cases.jsonl' ? sanitizeJsonlText(decoded) : sanitizeAttributionText(decoded);
-    if (res.changed) {
-      const nextBytes = encoder.encode(res.text);
+    const normRes = normalizeTextEncoding(decoded);
+    const attrRes = sanitizeAttributionText(normRes.text);
+    if (normRes.changed || attrRes.changed) {
+      const nextBytes = encoder.encode(attrRes.text);
       members.set(entryPath, nextBytes);
       rawHashMap[entryPath] = await sha256Hex(nextBytes);
       changed = true;
+    }
+  }
+  const casesBytes = members.get('cases.jsonl');
+  if (casesBytes) {
+    try {
+      const decodedCases = decoder.decode(casesBytes);
+      const res = sanitizeJsonlText(decodedCases, members, decoder);
+      if (res.changed) {
+        const nextBytes = encoder.encode(res.text);
+        members.set('cases.jsonl', nextBytes);
+        rawHashMap['cases.jsonl'] = await sha256Hex(nextBytes);
+        changed = true;
+      }
+    } catch {
+      // Malformed UTF-8 will be rejected cleanly downstream
     }
   }
 

@@ -13,8 +13,8 @@ export {
   CRAFTLY_ATTRIBUTION_REPLACEMENT,
   sanitizeAttributionJsonValue,
   sanitizeAttributionText,
-  sanitizeR12AttributionArchiveBytes,
 } from './r12.attribution';
+export { sanitizeR12AttributionArchiveBytes } from './r12.attributionZip';
 export { repairR12CrlfArchiveBytes } from './r12.repair';
 export { validateR12ArchiveBytes } from './r12.service';
 export type { R12Summary, R12ValidationResult } from './r12.types';

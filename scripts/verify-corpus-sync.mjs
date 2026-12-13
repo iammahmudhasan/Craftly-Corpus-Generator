@@ -7959,6 +7959,67 @@ async function runTests() {
     assert.equal(createdAtManifest.created, '2026-12-13T14:49:46.123456');
     assert.equal('created_at' in createdAtManifest, false);
 
+    // Regression test: lossless canonical normalizer auto-heals synonyms/CRLF/offsets BEFORE strict validation,
+    // while multi-defect collector reports distinct defects across cases in a single upload pass.
+    const healEntries = await attrZipInspectMod.extractNormalizedZipEntries(validR12Zip, 10 * 1024 * 1024);
+    const healManifest = JSON.parse(Buffer.from(healEntries.get('manifest.json')).toString('utf8'));
+    delete healManifest.created;
+    healManifest.created_at = '2026-12-13T14:49:46.123456';
+    const healCases = Buffer.from(healEntries.get('cases.jsonl'))
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line, idx) => {
+        const obj = JSON.parse(line);
+        if (idx === 0) {
+          obj.hypotheses = [{ hypothesis: 'Verified rate stays constant', status: 'confirmed' }];
+          obj.conflicts = [{ description: 'Draft memo vs signed circular' }];
+          obj.obligations = [{ deliverable: 'stipend_total', status: 'met' }];
+          if (Array.isArray(obj.citations) && obj.citations[0]) {
+            delete obj.citations[0].char_start;
+            delete obj.citations[0].char_end;
+          }
+        }
+        return JSON.stringify(obj);
+      });
+    const crlfCasesBytes = Buffer.from(healCases.join('\r\n') + '\r\n', 'utf8');
+    healManifest.sha256['cases.jsonl'] = sha256BufferHex(crlfCasesBytes);
+    const healRawZip = buildMultiZip([
+      ...Array.from(healEntries.entries()).filter(([k]) => k !== 'manifest.json' && k !== 'cases.jsonl'),
+      ['cases.jsonl', crlfCasesBytes],
+      ['manifest.json', JSON.stringify(healManifest, null, 2) + '\n'],
+    ]);
+    const healedSnap = await snapServiceMod.snapshotZipFileToMemory(
+      new File([healRawZip], 'auto_healed.zip', { type: 'application/zip' })
+    );
+    assert.equal(healedSnap.r12Defect, null, `Expected lossless canonical normalizer to heal synonyms/CRLF/created_at/offsets, got: ${healedSnap.r12Defect}`);
+
+    const multiFailEntries = await attrZipInspectMod.extractNormalizedZipEntries(validR12Zip, 10 * 1024 * 1024);
+    const multiFailManifest = JSON.parse(Buffer.from(multiFailEntries.get('manifest.json')).toString('utf8'));
+    const multiFailCases = Buffer.from(multiFailEntries.get('cases.jsonl'))
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line, idx) => {
+        const obj = JSON.parse(line);
+        if (idx === 0) obj.approach = 'python.compute';
+        if (idx === 1 && Array.isArray(obj.messages) && obj.messages.length > 0) {
+          const lastMsg = obj.messages[obj.messages.length - 1];
+          if (lastMsg.role === 'assistant') lastMsg.content += ' 998877';
+        }
+        return JSON.stringify(obj);
+      });
+    const multiFailCasesBytes = Buffer.from(multiFailCases.join('\n') + '\n', 'utf8');
+    multiFailManifest.sha256['cases.jsonl'] = sha256BufferHex(multiFailCasesBytes);
+    const multiFailRawZip = buildMultiZip([
+      ...Array.from(multiFailEntries.entries()).filter(([k]) => k !== 'manifest.json' && k !== 'cases.jsonl'),
+      ['cases.jsonl', multiFailCasesBytes],
+      ['manifest.json', JSON.stringify(multiFailManifest, null, 2) + '\n'],
+    ]);
+    const multiFailRes = await r12ClientMod.validateR12ArchiveBytes(multiFailRawZip);
+    assert.equal(multiFailRes.valid, false);
+    assert.equal(multiFailRes.defects.length >= 2, true, `Expected >=2 collected defects in one pass, got: ${JSON.stringify(multiFailRes.defects)}`);
+
     // Prompt R12.1 update detection & notification state verification
     const promptVersionBundle = path.join(tempRoot, 'promptVersionBundle.mjs');
     await esbuild({

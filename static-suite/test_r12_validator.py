@@ -978,6 +978,53 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46.123456"))
         self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46+0600"))
 
+        # 12. Prompt-vs-validator parity: extract & run prompt's embedded Python helpers directly
+        import re as _re
+
+        prompt_path = Path(__file__).resolve().parent.parent / "Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
+        prompt_md = prompt_path.read_text(encoding="utf-8")
+        py_blocks = _re.findall(r"^```python\r?\n([\s\S]*?)^```\s*$", prompt_md, _re.M)
+        ns: dict = {}
+        for blk in py_blocks:
+            if any(fn in blk for fn in ("def choose_r12_focus", "def slice_doc_pages", "def stamp_case_grounding_and_receipts")):
+                exec(blk, ns)
+        dossier = ns["build_long_dossier"]("Parity Check", 140)
+        self.assertGreaterEqual(len(dossier), 90_000)
+        excerpt = ns["slice_doc_pages"](dossier, 2, 100)
+        self.assertIn(excerpt, dossier)
+        self.assertLessEqual(len(excerpt), 5500)
+        syn_case = {
+            "case_id": "parity-0001",
+            "task": "documents.read",
+            "language": "bn",
+            "difficulty": 3,
+            "messages": [
+                {"role": "user", "content": "দৈনিক উৎপাদন কত?"},
+                {"role": "assistant", "content": "দৈনিক উৎপাদন ২৫০ একক [e1]।"},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}],
+            "answer": "২৫০ একক",
+            "check": {"type": "citations", "required": ["e1"]},
+            "passages": [],
+            "facts": [{"fact_id": "f1", "statement": "দৈনিক উৎপাদন ২৫০ একক।", "status": "active"}],
+            "claims": [{"claim_id": "cl1", "statement": "উৎপাদন ২৫০ একক।", "fact_ids": ["f1"]}],
+            "conflicts": [{"description": "পুরনো খসড়া বনাম নতুন সার্কুলার"}],
+            "hypotheses": [{"hypothesis": "মান সঠিক", "status": "confirmed"}],
+            "obligations": [{"deliverable": "output_rate", "status": "met"}],
+            "citations": [{"claim": "২৫০", "exhibit_id": "e1", "quote": "২৫০ একক"}],
+            "noise": [],
+        }
+        ns["stamp_case_grounding_and_receipts"](syn_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+        ns["pre_zip_hard_gate"](syn_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+        self.assertEqual(syn_case["hypotheses"][0]["status"], "supported")
+        self.assertEqual(syn_case["conflicts"][0]["topic"], "পুরনো খসড়া বনাম নতুন সার্কুলার")
+        self.assertEqual(syn_case["obligations"][0]["slot"], "output_rate")
+        self.assertEqual(syn_case["obligations"][0]["state"], "delivered")
+        bad_mix_case = json.loads(json.dumps(syn_case))
+        bad_mix_case["messages"][1]["content"] = "দৈনিক ৮টি ধাপে 15 একক [e1]।"
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](bad_mix_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,16 +37,28 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
   try {
     const buffer = await file.arrayBuffer();
     let bytes = new Uint8Array(buffer);
-    const initialExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
+    let currentExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
+    // Run lossless canonical normalization (AI attribution, CRLF/BOM/NFC, schema synonyms, UTF-8 offsets) BEFORE strict validation
+    const canonicalized = await sanitizeR12AttributionArchiveBytes(bytes, currentExtracted).catch(() => null);
+    if (canonicalized && canonicalized.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
+      bytes = canonicalized;
+      currentExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
+    } else if (currentExtracted) {
+      const crlfRepaired = await repairR12CrlfArchiveBytes(bytes).catch(() => null);
+      if (crlfRepaired && crlfRepaired.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
+        bytes = crlfRepaired;
+        currentExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
+      }
+    }
     let [sha256, fingerprint, r12Result] = await Promise.all([
       computeBytesSha256Hex(bytes).catch(() => null),
-      inspectZipContentBytes(bytes, initialExtracted).catch(() => ({
+      inspectZipContentBytes(bytes, currentExtracted).catch(() => ({
         contentSha256: null,
         v21BatchId: null,
         v21CaseIds: [] as string[],
         v21CaseRawHashes: [] as string[],
       })),
-      validateR12ArchiveBytes(bytes, { preExtracted: initialExtracted }).catch((err) => ({
+      validateR12ArchiveBytes(bytes, { preExtracted: currentExtracted }).catch((err) => ({
         valid: false,
         defects: [err instanceof Error ? err.message : 'r12.1-zip/1 validation error'],
         batchId: null,
@@ -55,36 +67,6 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
         summary: null,
       })),
     ]);
-    let currentExtracted = initialExtracted;
-    if (!r12Result.valid && /CRLF line endings found/i.test(r12Result.defects[0] || '')) {
-      const repaired = await repairR12CrlfArchiveBytes(bytes).catch(() => null);
-      if (repaired && repaired.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
-        const repExtracted = await extractNormalizedZipEntries(repaired, 64 << 20).catch(() => null);
-        const rechecked = await validateR12ArchiveBytes(repaired, { preExtracted: repExtracted }).catch(() => null);
-        if (rechecked?.valid) {
-          bytes = repaired;
-          currentExtracted = repExtracted;
-          r12Result = rechecked;
-          [sha256, fingerprint] = await Promise.all([
-            computeBytesSha256Hex(bytes).catch(() => null),
-            inspectZipContentBytes(bytes, repExtracted).catch(() => fingerprint),
-          ]);
-        }
-      }
-    }
-    const sanitized = await sanitizeR12AttributionArchiveBytes(bytes, currentExtracted).catch(() => null);
-    if (sanitized && sanitized.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
-      const sanExtracted = await extractNormalizedZipEntries(sanitized, 64 << 20).catch(() => null);
-      const rechecked = await validateR12ArchiveBytes(sanitized, { preExtracted: sanExtracted }).catch(() => null);
-      if (rechecked?.valid) {
-        bytes = sanitized;
-        r12Result = rechecked;
-        [sha256, fingerprint] = await Promise.all([
-          computeBytesSha256Hex(bytes).catch(() => null),
-          inspectZipContentBytes(bytes, sanExtracted).catch(() => fingerprint),
-        ]);
-      }
-    }
     const normalizedType = normalizeZipMimeType(file.type);
     const memoryFile =
       typeof File === 'function'
@@ -100,7 +82,9 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
       v21BatchId: r12Result.batchId ?? fingerprint.v21BatchId,
       v21CaseIds: r12Result.caseIds.length > 0 ? r12Result.caseIds : fingerprint.v21CaseIds,
       v21CaseRawHashes: r12Result.caseRawHashes.length > 0 ? r12Result.caseRawHashes : fingerprint.v21CaseRawHashes,
-      r12Defect: r12Result.valid ? null : (r12Result.defects[0] || 'Invalid r12.1-zip/1 corpus archive'),
+      r12Defect: r12Result.valid
+        ? null
+        : (r12Result.defects.slice(0, 4).join(' | ') || 'Invalid r12.1-zip/1 corpus archive'),
       r12Summary: r12Result.summary,
       readError: null,
     };
