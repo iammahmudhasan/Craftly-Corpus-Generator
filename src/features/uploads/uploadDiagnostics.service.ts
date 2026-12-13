@@ -9,63 +9,87 @@ import type {
 const DIAGNOSTIC_SELECT =
   'id, fingerprint, user_id, contributor_name, contributor_email, source, stage, error_code, file_name, file_size_bytes, file_sha256, batch_id, case_id, error_message, failed_count, occurrence_count, sample_items, diagnostics, status, resolution_note, resolved_by, resolved_at, first_seen_at, last_seen_at, created_at, updated_at';
 
-/** Fire-and-forget grouped failure report sent to the Edge Function collector. */
+/**
+ * Fast-path fire-and-forget grouped failure reporter.
+ * Uses direct Postgres RPC first (~40ms, atomic dedupe, zero Edge cold start),
+ * falling back to Edge Function / RLS insert only if needed.
+ */
 export async function sendUploadDiagnosticGroups(
   groups: GroupedFailurePayload[],
   accessToken: string,
   userId: string,
   reportedKeys: Set<string>
 ): Promise<void> {
-  if (groups.length === 0 || !supabaseUrl || !accessToken) return;
+  if (groups.length === 0 || !supabaseUrl || !userId) return;
   const endpoint = `${supabaseUrl.replace(/\/+$/, '')}/functions/v1/corpus-upload?action=upload_diagnostics_report`;
 
   for (const group of groups.slice(0, 6)) {
     for (const k of group.itemKeys) reportedKeys.add(k);
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          source: group.source,
-          stage: group.stage,
-          error_code: group.errorCode,
-          file_name: group.fileName,
-          file_size_bytes: group.fileSizeBytes,
-          file_sha256: group.fileSha256,
-          batch_id: group.batchId,
-          case_id: group.caseId,
-          error_message: group.errorMessage,
-          failed_count: group.failedCount,
-          sample_items: group.sampleItems,
-          diagnostics: group.diagnostics,
-        }),
+      const fingerprint = await computeClientDiagnosticFingerprint(
+        group.stage,
+        group.errorCode,
+        group.errorMessage
+      );
+      const { error: rpcErr } = await supabase.rpc('report_own_upload_diagnostic', {
+        p_fingerprint: fingerprint,
+        p_source: group.source,
+        p_stage: group.stage,
+        p_error_code: group.errorCode,
+        p_file_name: group.fileName,
+        p_file_size_bytes: group.fileSizeBytes,
+        p_file_sha256: group.fileSha256,
+        p_batch_id: group.batchId,
+        p_case_id: group.caseId,
+        p_error_message: group.errorMessage,
+        p_failed_count: group.failedCount,
+        p_sample_items: group.sampleItems,
+        p_diagnostics: group.diagnostics,
       });
-      if (!res.ok) {
-        const fingerprint = await computeClientDiagnosticFingerprint(
-          group.stage,
-          group.errorCode,
-          group.errorMessage
-        );
-        await supabase.from('upload_diagnostics').insert({
-          fingerprint,
-          user_id: userId,
-          source: group.source,
-          stage: group.stage,
-          error_code: group.errorCode,
-          file_name: group.fileName,
-          file_size_bytes: group.fileSizeBytes,
-          file_sha256: group.fileSha256,
-          batch_id: group.batchId,
-          case_id: group.caseId,
-          error_message: group.errorMessage,
-          failed_count: group.failedCount,
-          sample_items: group.sampleItems,
-          diagnostics: group.diagnostics,
+
+      if (!rpcErr) continue;
+
+      if (accessToken) {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            source: group.source,
+            stage: group.stage,
+            error_code: group.errorCode,
+            file_name: group.fileName,
+            file_size_bytes: group.fileSizeBytes,
+            file_sha256: group.fileSha256,
+            batch_id: group.batchId,
+            case_id: group.caseId,
+            error_message: group.errorMessage,
+            failed_count: group.failedCount,
+            sample_items: group.sampleItems,
+            diagnostics: group.diagnostics,
+          }),
         });
+        if (res.ok) continue;
       }
+
+      await supabase.from('upload_diagnostics').insert({
+        fingerprint,
+        user_id: userId,
+        source: group.source,
+        stage: group.stage,
+        error_code: group.errorCode,
+        file_name: group.fileName,
+        file_size_bytes: group.fileSizeBytes,
+        file_sha256: group.fileSha256,
+        batch_id: group.batchId,
+        case_id: group.caseId,
+        error_message: group.errorMessage,
+        failed_count: group.failedCount,
+        sample_items: group.sampleItems,
+        diagnostics: group.diagnostics,
+      });
     } catch {
       // Telemetry must never fail or interrupt user upload UX
     }

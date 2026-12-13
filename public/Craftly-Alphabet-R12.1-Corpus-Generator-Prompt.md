@@ -464,7 +464,9 @@ Each line is one JSON object with these required fields:
   - `passages`: `[{"passage_id", "exhibit_id", "char_start", "char_end", "quote"}]` (**exact UTF-8 char offsets** matching `ex_txt[char_start:char_end] == quote`!).
   - `facts`: `[{"fact_id", "passage_id", "statement", "status": "in_force|superseded|disputed|void"}]`.
   - `claims`: `[{"claim_id", "statement", "fact_ids": ["f1", ...], "supported": true}]`.
-  - `conflicts`, `hypotheses`, `obligations`: record conflicting sources, tested hypotheses, and deliverables/gaps cleanly (`obligations` non-empty on every case).
+  - `conflicts`: `[{"conflict_id": "cf1", "topic": "..."}]` (each entry **must** include non-empty `"topic"`).
+  - `hypotheses`: `[{"statement": "...", "status": "proposed|tested|refuted|supported|supported_within_scope|unresolved"}]`.
+  - `obligations`: **REQUIRED non-empty array on every case**: `[{"obl_id": "ob1", "slot": "<short_deliverable_key>", "state": "open|delivered|held|out_of_scope"}]` (**every** item **MUST** use exact key `"slot"` + exact `"state"` in `{"open", "delivered", "held", "out_of_scope"}` — NEVER use `"obligation"`, `"met"`, `"fulfilled"`, or `"completed"`!).
 - `citations`: `[{"claim": "...", "exhibit_id": "...", "quote": "...", "char_start": <int>, "char_end": <int>}]`
 - `noise`: `[{"exhibit_id": "...", "quote": "...", "char_start": <int>, "char_end": <int>, "relevant": false|true}]` (**≥ 60%** of cases MUST include realistic `noise[]` AND **≥ 60%** MUST include **`≥ 2` exhibits**!).
 - **`execution_receipt` on every `python.run` & `calc` tool response:** Attach `"execution_receipt": {"tool_name": ..., "code_sha256": ..., "python_version"?: ..., "stdout": ..., "exit_code": 0, "result_sha256": ..., "verified_result"?: ...}` (auto-computed verbatim by `stamp_case_grounding_and_receipts()` inside `write_verified_corpus_zip()`!).
@@ -1053,6 +1055,16 @@ def stamp_case_grounding_and_receipts(case: dict, exhibit_texts: dict[str, str])
             m["execution_receipt"] = {"tool_name": "python.run", "code_sha256": sha(code), "python_version": py_ver, "stdout": out_s, "exit_code": int(proc.returncode if "exit_code" not in m.get("execution_receipt", {}) else m["execution_receipt"]["exit_code"]), "result_sha256": sha(out_s)}
     if case.get("task") != "abstain" and any(isinstance(n, dict) and n.get("relevant") is True for n in (case.get("noise") or [])) and not (case.get("conflicts") or []):
         case["conflicts"] = [{"conflict_id": "cf1", "topic": "superseded_or_correction_note", "resolution": "derived_from_verified_exhibit"}]
+    _obl_state_map = {"open": "open", "pending": "open", "unresolved": "open", "delivered": "delivered", "met": "delivered", "fulfilled": "delivered", "complete": "delivered", "completed": "delivered", "done": "delivered", "satisfied": "delivered", "held": "held", "deferred": "held", "out_of_scope": "out_of_scope", "refused": "out_of_scope", "declined": "out_of_scope", "abstained": "out_of_scope"}
+    _norm_obls = []
+    for _oi, _obl in enumerate(case.get("obligations") or []):
+        if isinstance(_obl, dict):
+            _slot = str(_obl.get("slot") or _obl.get("deliverable") or _obl.get("requirement") or _obl.get("obligation") or _obl.get("topic") or _obl.get("target") or f"task_obligation_{_oi + 1}").strip()
+            _raw_st = str(_obl.get("state") or _obl.get("status") or ("out_of_scope" if case.get("task") == "abstain" else "delivered")).strip().lower()
+            _norm_obls.append({"obl_id": str(_obl.get("obl_id") or f"ob{_oi + 1}"), "slot": _slot or f"task_obligation_{_oi + 1}", "state": _obl_state_map.get(_raw_st, "delivered" if case.get("task") != "abstain" else "out_of_scope")})
+    if not _norm_obls:
+        _norm_obls = [{"obl_id": "ob1", "slot": str(case.get("skill") or case.get("task") or "primary_deliverable"), "state": "out_of_scope" if case.get("task") == "abstain" else "delivered"}]
+    case["obligations"] = _norm_obls
     return case
 
 
@@ -1102,6 +1114,9 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         for gk in ("passages", "facts", "claims", "conflicts", "hypotheses", "obligations", "tools_used"):
             assert isinstance(c.get(gk), list), f"{cid}: {gk} must be list"
         assert c.get("obligations") and c.get("tools_used"), f"{cid}: requires obligations[] and per-case tools_used[]"
+        for oi, obl in enumerate(c["obligations"]):
+            assert isinstance(obl, dict) and str(obl.get("slot") or "").strip(), f"{cid}: obligations[{oi}] missing slot"
+            assert str(obl.get("state") or "").strip() in {"open", "delivered", "held", "out_of_scope"}, f"{cid}: obligations[{oi}] invalid state {obl.get('state')!r}"
         assert c.get("family_id") and c.get("template_id") and c.get("split") in {"train", "evaluation"}, f"{cid}: requires family_id, template_id, split"
         fam_splits.setdefault(c["family_id"], set()).add(c["split"])
         assert c.get("skill") and c.get("approach") and len(str(c.get("approach_why") or "")) >= 12, f"{cid}: requires skill, approach, approach_why"

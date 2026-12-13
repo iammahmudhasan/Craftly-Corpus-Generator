@@ -22,22 +22,11 @@ import type {
  */
 export function useUploadFailureReporter(params: {
   queue: QueueItem[];
-  isUploading: boolean;
-  isCheckingDuplicates: boolean;
-  prepProgress: { done: number; total: number } | null;
   clearEpoch: number;
   userId: string | null;
   ensureAccessToken: () => Promise<{ userId: string; accessToken: string } | { error: string }>;
 }) {
-  const {
-    queue,
-    isUploading,
-    isCheckingDuplicates,
-    prepProgress,
-    clearEpoch,
-    userId,
-    ensureAccessToken,
-  } = params;
+  const { queue, clearEpoch, userId, ensureAccessToken } = params;
   const reportedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -47,34 +36,31 @@ export function useUploadFailureReporter(params: {
   }, [clearEpoch]);
 
   useEffect(() => {
-    if (!userId || isUploading || isCheckingDuplicates || prepProgress !== null) return;
+    if (!userId) return;
     const groups = groupFailedQueueItems(queue, reportedKeysRef.current, String(clearEpoch));
     if (groups.length === 0) return;
 
     let cancelled = false;
-    void (async () => {
-      const authRes = await ensureAccessToken();
-      if (cancelled || 'error' in authRes) return;
-      await sendUploadDiagnosticGroups(
-        groups,
-        authRes.accessToken,
-        authRes.userId,
-        reportedKeysRef.current
-      );
-    })();
+    // Debounce 350ms so simultaneous failures collapse into 1 grouped report immediately,
+    // without blocking on slow duplicate checks or remaining upload items.
+    const timer = setTimeout(() => {
+      void (async () => {
+        const authRes = await ensureAccessToken();
+        if (cancelled || 'error' in authRes) return;
+        await sendUploadDiagnosticGroups(
+          groups,
+          authRes.accessToken,
+          authRes.userId,
+          reportedKeysRef.current
+        );
+      })();
+    }, 350);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [
-    queue,
-    isUploading,
-    isCheckingDuplicates,
-    prepProgress,
-    clearEpoch,
-    userId,
-    ensureAccessToken,
-  ]);
+  }, [queue, clearEpoch, userId, ensureAccessToken]);
 }
 
 /** Controller hook powering the Admin Live Upload Failure Diagnostics panel. */

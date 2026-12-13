@@ -305,9 +305,6 @@ export function useUploadQueue(params: {
 
   useUploadFailureReporter({
     queue,
-    isUploading,
-    isCheckingDuplicates,
-    prepProgress,
     clearEpoch: clearEpochRef.current,
     userId: user?.id ?? null,
     ensureAccessToken: config.ensureAccessToken,
