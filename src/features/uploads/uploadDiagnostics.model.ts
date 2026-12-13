@@ -99,6 +99,8 @@ export async function computeClientDiagnosticFingerprint(
  * Group failed queue items by `(stage, errorCode, normalizedReason)` so a 20-file
  * validation rejection emits one deduplicated batch report instead of 20 spam rows.
  */
+const IGNORED_NOISE_REASONS = new Set(['Invalid format (.zip only)']);
+
 export function groupFailedQueueItems(
   items: QueueItem[],
   reportedKeys: Set<string>,
@@ -109,6 +111,7 @@ export function groupFailedQueueItems(
   for (const item of items) {
     if (item.status !== 'failed') continue;
     const rawReason = redactUploadDiagnosticText(item.reason || 'Upload failed');
+    if (IGNORED_NOISE_REASONS.has(rawReason)) continue;
     const itemKey = `${epochKey}:${item.id}:${rawReason.slice(0, 140)}`;
     if (reportedKeys.has(itemKey)) continue;
 

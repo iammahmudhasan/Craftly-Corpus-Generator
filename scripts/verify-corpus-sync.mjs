@@ -7822,6 +7822,7 @@ async function runTests() {
         { id: 'q1', file: { name: 'corpus-1.zip', size: 1024 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b1' },
         { id: 'q2', file: { name: 'corpus-2.zip', size: 2048 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b2' },
         { id: 'q3', file: { name: 'corpus-3.zip', size: 3072 }, status: 'failed', reason: 'manifest.json: rights_status must be filled', v21BatchId: 'b3' },
+        { id: 'q-pptx', file: { name: 'slides.pptx', size: 51200 }, status: 'failed', reason: 'Invalid format (.zip only)' },
         { id: 'q4', file: { name: 'corpus-ok.zip', size: 1024 }, status: 'uploaded' },
       ],
       seenKeys,
