@@ -198,6 +198,20 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 ns["pre_zip_hard_gate"](bad_case, {"e1": "মোট ৪৫ লক্ষ টাকা"})
 
+        w2_focus = ns["choose_wave2_focus"]("wave2_bangla_3turn", case_count=20)
+        self.assertEqual(w2_focus["target_mix_tag"], "wave2_bangla_3turn")
+        self.assertEqual(w2_focus["case_count"], 20)
+        self.assertEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["language"] == "bn"), 20)
+        self.assertGreaterEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["approach"] == "clarify_first"), 4)
+        self.assertGreaterEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["requires_long_4096_positions"]), 7)
+        for marker in ("322,471", "70,315", "wave2_bangla_3turn", "wave2_unfamiliar_tools", "human-authoring-workbench"):
+            self.assertIn(marker, raw_txt)
+
+        from r12_entropy import plan_wave2_batch
+        w2_lib = plan_wave2_batch(seed=42, mode="wave2_bangla_3turn", case_count=20)
+        self.assertEqual(w2_lib["target_floors"]["clarify_count"], 4)
+        self.assertEqual(w2_lib["target_floors"]["long_4096_count"], 7)
+
         with self.assertRaises(AssertionError):
             ns["pre_zip_hard_gate"](
                 {

@@ -182,21 +182,21 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
 
     min_math_disc = math.ceil(case_count * 0.15) if case_count >= 10 else 1
     min_multiturn = math.ceil(case_count * 0.25) if case_count >= 14 else 1
-    min_abstain = max(1, int(case_count * 0.03 + 0.5)) if case_count >= 14 else 1
+    min_abstain = max(1, int(case_count * 0.08 + 0.5)) if case_count >= 14 else 1
     _top_up_task("documents.create", 2 if case_count >= 6 else 1)
     _top_up_task("reasoning.math", min_math_disc)
     _top_up_task("discovery.search", min_math_disc)
     _top_up_task("conversation.multiturn", min_multiturn)
     _top_up_task("abstain", min_abstain)
 
-    # Bias natural Bangla/Banglish >= 40% globally while keeping ~10% mixed
-    bn_prob = rng.uniform(0.40, 0.54)
-    mixed_prob = rng.uniform(0.08, 0.14)
+    # Bias natural Bangla >= 50% (closing R12.3 35% floor) while keeping ~8-12% mixed
+    bn_prob = rng.uniform(0.50, 0.62)
+    mixed_prob = rng.uniform(0.08, 0.12)
 
     plan = []
     seen_doc_create = 0
     seen_clarify = 0
-    min_clarify = max(1, int(case_count * 0.03 + 0.5))
+    min_clarify = max(1, int(case_count * 0.08 + 0.5))
     for idx, task in enumerate(sampled_tasks, start=1):
         if task == "discovery.search":
             diff = 5
@@ -234,7 +234,7 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
             "task": task,
             "skill": skill,
             "approach": approach,
-            "min_user_turns": 2 if (task == "conversation.multiturn" or approach == "clarify_first") else 1,
+            "min_user_turns": 3 if (task == "conversation.multiturn" or approach == "clarify_first") else 1,
             "split": clean_split,
             "family_id": f"fam-{tag[:6]}-g{fam_bucket:02d}",
             "template_id": f"tpl-{skill}-v2-{(idx % 5) + 1}",
@@ -258,6 +258,90 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
         "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)),
         "noise_min_ratio": 0.60,
         "multi_exhibit_min_ratio": 0.60,
+        "shuffled_case_plan": plan,
+    }
+
+
+def plan_wave2_batch(
+    seed: int | None = None,
+    *,
+    mode: str = "wave2_bangla_3turn",
+    case_count: int = 20,
+    split: str = "train",
+) -> dict:
+    """Plan a Wave 2 R12.3 batch calibrated to close Bangla (35%), 3-turn Multi-turn (15%), Long 4K+ (5%), Clarification (1%), and Decline (2%) floors."""
+    tag = f"{seed & 0xFFFFFFFF:08x}" if seed is not None else secrets.token_hex(4)
+    rng = random.Random(int(tag, 16))
+    clean_tag = str(mode or "wave2_bangla_3turn").strip().lower()
+    n = max(10, min(100, int(case_count)))
+    clean_split = "evaluation" if split == "evaluation" else "train"
+
+    wave2_skills = [
+        ("arithmetic", 0.38, "reasoning.math", "math_python", "python.compute"),
+        ("everyday", 0.22, "conversation.multiturn", "explanation", "explain_stepwise"),
+        ("changing_facts", 0.14, "documents.read", "research", "fetch_and_cite"),
+        ("programs", 0.10, "tools.chain", "tools_chain", "python.compute"),
+        ("safety", 0.08, "safety.injection", "safety_injection", "fetch_and_cite"),
+        ("long_context", 0.05, "documents.read", "research", "fetch_and_cite"),
+        ("discovery", 0.03, "discovery.search", "discovery", "python.compute"),
+    ]
+    n_clarify = max(2, int(n * 0.20 + 0.5))
+    n_decline = max(3, int(n * 0.38 + 0.5))
+    n_long4k = max(2, int(n * 0.35 + 0.5))
+
+    slot_roles = ["clarify"] * n_clarify + ["decline"] * n_decline + ["core"] * max(0, n - n_clarify - n_decline)
+    slot_roles = slot_roles[:n]
+    rng.shuffle(slot_roles)
+    long_indices = set(rng.sample(range(n), k=min(n, n_long4k)))
+
+    plan = []
+    for idx in range(1, n + 1):
+        role = slot_roles[idx - 1]
+        is_long = (idx - 1) in long_indices
+        lang = "bn" if (clean_tag.startswith("wave2_bangla") or clean_tag.startswith("wave2_human_bangla") or idx % 5 != 0) else "en"
+        if role == "clarify":
+            w_skill, task, skill, approach = ("clarification", "conversation.multiturn", "multiturn", "clarify_first")
+        elif role == "decline":
+            is_safety = idx % 5 == 0
+            w_skill = "safety" if is_safety else "decline_abstain"
+            task = "safety.injection" if is_safety else "abstain"
+            skill = "safety_injection" if is_safety else "abstain"
+            approach = "abstain" if not is_safety else "fetch_and_cite"
+        else:
+            picked = rng.choices(wave2_skills, weights=[x[1] for x in wave2_skills])[0]
+            w_skill, task, skill, approach = picked[0], picked[2], picked[3], picked[4]
+        fam_bucket = ((idx - 1) // 3) + 1
+        plan.append({
+            "slot": idx,
+            "task": task,
+            "skill": skill,
+            "wave2_focus_skill": "long_context_4k" if is_long else w_skill,
+            "approach": approach,
+            "min_user_turns": 3 if (lang == "bn" or role in ("clarify", "decline")) else 2,
+            "target_supervised_tokens": 430,
+            "requires_long_4096_positions": is_long,
+            "requires_search_then_named_read": clean_tag.startswith("wave2_unfamiliar_tools") or w_skill in ("changing_facts", "long_context"),
+            "split": clean_split,
+            "family_id": f"fam-{tag[:6]}-w{fam_bucket:02d}",
+            "template_id": f"tpl-w2-{w_skill}-{(idx % 4) + 1}",
+            "difficulty": 4 if is_long or task == "discovery.search" else rng.choice([2, 3, 4]),
+            "language": lang,
+        })
+
+    return {
+        "batch_id": f"r12-{datetime.date.today():%Y%m%d}-w2-{tag}",
+        "case_prefix": f"rw{tag[:4]}",
+        "target_mix_tag": clean_tag,
+        "split": clean_split,
+        "case_count": n,
+        "target_floors": {
+            "bangla_share_min": 0.80 if clean_tag.startswith("wave2_bangla") else 0.50,
+            "three_user_turn_ratio": 0.75,
+            "clarify_count": n_clarify,
+            "decline_count": n_decline,
+            "long_4096_count": n_long4k,
+            "supervised_tokens_per_session": 430,
+        },
         "shuffled_case_plan": plan,
     }
 

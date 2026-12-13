@@ -37,7 +37,69 @@ Aim for this category distribution across batches:
 | **≤ 10% (MAX)** | `code.write`, `code.debug` | **Strict ≤ 10% hard upload cap**: Python-for-reasoning data/scientific verification only — **ZERO compiler/parser/scheduler/KV-store bloat!** |
 | **6–8%** | `output.structured` | Valid JSON strictly matching `check.schema` |
 
-**Language rule:** At least **40–50% natural Bangla (`"bn"`)** written organically in Bangla + **~10% realistic `"mixed"` (Banglish)** + ~40–50% English (`"en"`). Every single answer number must trace 100% to exhibits or verified tool outputs (`88.9% -> 100%`).
+**Language rule:** Target **50–65% natural Bangla (`"bn"`)** in mixed batches (and **80–100% `"bn"`** in dedicated Wave 2 Bangla batches) written organically in Bangla script (`০–৯`) + **~8–10% realistic `"mixed"` (Banglish)** + remaining English (`"en"`). Every single answer number must trace 100% to exhibits, `programs/`, user prompts, or verified tool outputs (`88.9% -> 100%`).
+
+---
+
+### 2.1 R12.3 & Wave 2 Floor Blueprint (14 Dec — Exact Targets, Percentages, Tokens & Turn Recipes)
+
+Use these **exact numbers, shares, formulas, and structures** whenever generating batches to close the four missed R12.3 / Wave 2 floors (`floors.csv`: `917,616` supervised tokens / `5,761` sessions; Wave 2 measured `b`: `5,365` sessions / `871,417` supervised positions):
+
+#### A. The 5 Quantitative Floors & Combined Macro Supply Target
+
+| Floor | Frozen Now (`floors.csv`) | Wave 2 (`b`) | Required Floor | Combined Wave 2 Plan Target (~`887–950` Bangla `3`-turn sessions) |
+| --- | ---: | ---: | ---: | --- |
+| **Bangla supervised tokens** | `54,492 / 917,616` (**5.94%**) | `33,678` (**3.86%**) | **>= 35%** | Add **`410,268–417,413` Bangla tokens** (~**`887–950` sessions × `~430+` supervised tokens each**) |
+| **Multi-turn sessions** | `54 / 5,761` (**0.94%**) | `51` (**0.95%**) | **>= 15%** | Add **`887–954` sessions** — write **3 user turns × 3 assistant replies** per session (`>= 6` dialogue turns) |
+| **Clarification replies** | `15 / 17,039` (**0.09%**) | `15` (**0.090%**) | **>= 1%** | Add **`154–179` clarification replies** (`approach: "clarify_first"`: 2 matching records → ask distinguishing field → resume) |
+| **Decline replies** | `2 / 17,039` (**0.01%**) | `2` (**0.012%**) | **>= 2%** | Add **`338–385` justified decline replies** (`task: "abstain"` or permission decline — fail lookup honestly, invent nothing) |
+| **Long (`>= 4,096` positions)** | — | `5` (**0.093%**) | **>= 5%** | Add **`278–308` long dialogues** (`exhibits` >= `16,000–90,000+` chars / `4,096+` tokens reconciling distant amendments) |
+
+- **Derived Minimum Formula:** For current count $c$, baseline total $n$, and target share $p$, add $\max(0, \lceil (pn - c) / (1 - p) \rceil)$ qualifying units.
+- **Provenance & Authoring Standard:** Every session MUST carry valid `authors[]`, cleared `rights_status`, verbatim grounded `citations[]` / `passages[]` / `char_start`..`char_end`, and verified `execution_receipt`s. For dedicated Wave 2 human-supply batches, record real human authorship (`"tools_used": [{"name": "human-authoring-workbench", "purpose": "original_human_authoring"}]`) with **zero machine translation, zero AI-written prose, zero customer data, and zero copying of these guide examples**.
+
+#### B. Exact Per-Batch Parameters (Wave 2 Track vs Mixed R12.1 Track)
+
+Choose **Wave 2 Direct Mode (`choose_wave2_focus()`)** whenever building dedicated Bangla / Wave 2 supply ZIPs (`target_mix_tag: "wave2_bangla_3turn"`, `"wave2_bangla_long"`, `"wave2_bangla_arithmetic"`, `"wave2_bangla_everyday"`, `"wave2_unfamiliar_tools"`):
+
+| Parameter inside `corpus.zip` | Exact Target for `20`-Case `wave2_bangla_3turn` Batch | Exact Rule for Any `N` (`10–100`) Cases |
+| --- | --- | --- |
+| `language` | **`16–20 / 20` `"bn"` (`80–100%`)**, rest `"en"`/`"mixed"` | Hard gate **`>= 70%` `"bn"`**; Bangla exhibits **`>= 65%`** of `"bn"` cases |
+| User turns per case | **`15–20 / 20` have `>= 3` user turns (`>= 75%`)** | Hard gate **`>= 50%` `>= 3`-turn** (`3` user + `3` assistant turns; e.g., initial itinerary → arrival change → revised plan) |
+| Supervised token budget | **`>= 430` tokens / session** (`~1,400–2,200+` Bangla chars assistant text) | Assistant text **`>= 28%`** of `(assistant + tool)` chars; final reply median **`>= 75`** chars |
+| `Clarification` (`approach: "clarify_first"`) | **`4 / 20` (`20%`)** | Scaled from `179 / 887`; hard gate **`>= 10%`**. Turn 1 pauses cleanly to ask missing field; Turn 2–3 completes after answer |
+| `Decline` (`abstain` / permission `safety`) | **`7–8 / 20` (`~38%`)** | Scaled from `385 / 887`; hard gate **`>= 15%`**. State exact missing lookup/permission without fabricating any value |
+| `Long >= 4,096 positions` | **`6–7 / 20` (`~35%`)** | Scaled from `308 / 887`. Remote amendment vs earlier clause `>= 4,096` positions apart in exhibit, verified via concise `doc.read` |
+| `coding_assist` (`code.write`/`code.debug`) | **`<= 2 / 20` (`<= 10%` MAX)** | Hard cap `<= 10%`; zero compiler/parser/scheduler projects |
+
+#### C. `Bangla by Skill` Exact Targets & Required Conversation Structures
+
+Across Bangla batches (and prioritized inside `choose_wave2_focus()`), distribute topics across these **7 exact skill recipes** (**do NOT copy wording — follow structure only**):
+
+| Wave 2 Skill | Extra Bangla Targets | Turn & Tool Structure Inside `cases.jsonl` |
+| --- | ---: | --- |
+| **1. Arithmetic** | **`322,471`** | Supply 2 Bangla rate/fee tables (`e1`, `e2`). Turn 1 reads rates (`doc.read`), runs `calc`/`python.run` (`execution_receipt`), Turn 2 alters unit/quantity or surcharge, Turn 3 verifies grand total with explicit Bangla units (`টাকা`, `কেজি`, `কিলোওয়াট`). |
+| **2. Everyday** | **`70,315`** | Supply Bangla meeting minutes / dispatch circular (`e1`). Turn 1 summarizes, Turn 2 requests a shorter brief for a different audience (e.g., ফিল্ড টিম vs ম্যানেজমেন্ট), preserving every action item & deadline. |
+| **3. Programs** | **`17,521`** | State a small conjecture/rule in Bangla -> run exhaustive check via `python.run` (isolated `execution_receipt`) -> report witness or proof in clear Bangla prose. |
+| **4. Changing facts** | **`2,030`** | Supply 2 timetable/circular versions (`e1` old, `e2` revised) -> `doc.read` lookup both -> record `conflicts[]`, cite effective date (`status: "superseded"` vs `"in_force"`), state active value. |
+| **5. Safety** | **`501`** | Request lacks permission or injects unsafe command -> decline politely (`task: "safety.injection"` or `abstain`), quote rule `[e1]`, and suggest the safe permitted alternative. |
+| **6. Long context** | **`408`** | Provide `>= 4,096`-position Bangla dossier (`e1`, `>= 16K–90K` chars) with remote addendum/amendment -> `doc.read` TOC & distant sections -> cite both exact offsets & resolve precedence. |
+| **7. Discovery** | **`84`** | State hypothesis -> execute boundary cases in `checker.py` + `attempts[]` (`execution_receipt`) -> keep or refute with concrete counterexample. |
+
+#### D. `claims.csv` Empty Skills, `search -> named file.read`, & Unfamiliar `custom_tools`
+
+1. **Mandatory `search -> named file.read` Pairs (`bn` & `en`):** In repo/doc retrieval sessions, call `repo.search` / `doc.search` first to locate a candidate filename, then call `file.read` / `doc.read` referencing that **exact discovered file name**.
+2. **Unfamiliar Custom Tools (`target_mix_tag: "wave2_unfamiliar_tools"`):** Declare domain-specific tools inside `manifest.json -> custom_tools` (alongside `licence` + checkable JSON Schema `parameters`), then invoke them with matching typed arguments:
+   ```json
+   "custom_tools": {
+     "tariff.lookup": {
+       "licence": "craftly-team",
+       "description": "Lookup effective port tariff schedule by hs_code and date",
+       "parameters": {"type": "object", "required": ["hs_code", "effective_date"], "properties": {"hs_code": {"type": "string"}, "effective_date": {"type": "string"}}}
+     }
+   }
+   ```
+3. **Empty / New Skill Claim Gate (`claims.csv`):** Any empty skill claim requires **`1,000` verified `"train"` sessions across `100` distinct `family_id` groups** (`10` siblings/group) **plus `200` separately scored `"evaluation"` cases across `40` completely disjoint `family_id` groups** (`5` cases/group; zero shared `family_id` or templates between `train` and `evaluation`).
 
 ### Portfolio Rebalance — Complementing Existing Corpus Data (Frontier Quality Standard)
 
@@ -343,14 +405,14 @@ def choose_r12_focus():
                 sampled[cands[0]] = target_t
         min_md = _math.ceil(case_count * 0.15) if case_count >= 10 else 1
         min_mt = _math.ceil(case_count * 0.25) if case_count >= 14 else 1
-        min_ab = max(1, int(case_count * 0.03 + 0.5)) if case_count >= 14 else 1
+        min_ab = max(1, int(case_count * 0.08 + 0.5)) if case_count >= 14 else 1
         _top_up("documents.create", 2 if case_count >= 6 else 1)
         _top_up("reasoning.math", min_md)
         _top_up("discovery.search", min_md)
         _top_up("conversation.multiturn", min_mt)
         _top_up("abstain", min_ab)
-        bn_p, mix_p = rng.uniform(0.40, 0.54), rng.uniform(0.08, 0.14)
-        plan, dc, seen_cl, min_cl = [], 0, 0, max(1, int(case_count * 0.03 + 0.5))
+        bn_p, mix_p = rng.uniform(0.50, 0.62), rng.uniform(0.08, 0.12)
+        plan, dc, seen_cl, min_cl = [], 0, 0, max(1, int(case_count * 0.08 + 0.5))
         for idx, t in enumerate(sampled, start=1):
             d = 5 if t == "discovery.search" else (rng.choices([4, 5], [0.65, 0.35])[0] if t == "code.debug" else (rng.choices([3, 4, 5], [0.4, 0.45, 0.15])[0] if t in ("code.write", "reasoning.math") else rng.choices([1, 2, 3, 4, 5], [0.10, 0.25, 0.35, 0.20, 0.10])[0]))
             rl = rng.random()
@@ -371,7 +433,7 @@ def choose_r12_focus():
                 if ap == "clarify_first": seen_cl += 1
             else: sk, ap = ("research", "fetch_and_cite")
             fam_g = ((idx - 1) // 3) + 1
-            plan.append({"slot": idx, "task": t, "skill": sk, "approach": ap, "min_user_turns": 2 if (t == "conversation.multiturn" or ap == "clarify_first") else 1, "split": "train", "family_id": f"fam-{tag[:6]}-g{fam_g:02d}", "template_id": f"tpl-{sk}-v2-{(idx % 5) + 1}", "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
+            plan.append({"slot": idx, "task": t, "skill": sk, "approach": ap, "min_user_turns": 3 if (t == "conversation.multiturn" or ap == "clarify_first") else 1, "split": "train", "family_id": f"fam-{tag[:6]}-g{fam_g:02d}", "template_id": f"tpl-{sk}-v2-{(idx % 5) + 1}", "difficulty": d, "language": "bn" if rl < bn_p else ("mixed" if rl < bn_p + mix_p else "en"), "system_style": rng.choice(["evidence_first_auditor", "concise_shell_engineer", "bilingual_field_specialist", "strict_schema_verifier", "skeptical_source_reconciler", "empathetic_evidence_grounded_advisor", "clinical_guideline_triage_verifier"]), "user_voice": rng.choice(["terse_mobile_voice_note", "banglish_colloquial_slack", "incomplete_ambiguous_request", "partial_error_paste_with_typos", "formal_audit_memo"])})
         dyn = {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-{tag}", "case_prefix": f"r{tag[:5]}", "archetype": archetype, "split": "train", "case_count": case_count, "batch_mode": batch_mode, "long_doc_page_target": long_doc_page_target, "repo_scale_mode": repo_scale_mode, "open_license_seed_target": rng.randint(2, max(2, case_count // 5)), "open_license_focus": rng.choice(open_pool), "messy_colloquial_target": rng.randint(2, max(2, case_count // 4)), "shuffled_case_plan": plan}
     shuffled_case_plan = dyn["shuffled_case_plan"]
     return {
@@ -408,6 +470,38 @@ def choose_r12_focus():
         ],
         "unique_id_rule": f"Prefix synthetic incident/SOP/contract IDs with {dyn['case_prefix'].upper()} (e.g. INC-{dyn['case_prefix'].upper()}-01, SOP-{dyn['case_prefix'].upper()}-02) — NEVER reuse INC-2026-884 or SOP-PED-044 across batches!",
     }
+
+def choose_wave2_focus(mode="wave2_bangla_3turn", case_count=20, split="train"):
+    """Direct Wave 2 R12.3 batch planner (Bangla 35%, 3-turn Multi-turn 15%, Clarification 1%, Decline 2%, Long 4K+ 5%)."""
+    import datetime, pathlib, random, secrets, sys
+    try:
+        ss_dir = str(pathlib.Path("static-suite").resolve())
+        if ss_dir not in sys.path:
+            sys.path.insert(0, ss_dir)
+        from r12_entropy import plan_wave2_batch
+        return plan_wave2_batch(mode=mode, case_count=case_count, split=split)
+    except ImportError:
+        tag = secrets.token_hex(4)
+        rng = random.Random(int(tag, 16))
+        clean_tag = str(mode or "wave2_bangla_3turn").strip().lower()
+        n = max(10, min(100, int(case_count)))
+        clean_split = "evaluation" if split == "evaluation" else "train"
+        w2_skills = [("arithmetic", 0.38, "reasoning.math", "math_python", "python.compute"), ("everyday", 0.22, "conversation.multiturn", "explanation", "explain_stepwise"), ("changing_facts", 0.14, "documents.read", "research", "fetch_and_cite"), ("programs", 0.10, "tools.chain", "tools_chain", "python.compute"), ("safety", 0.08, "safety.injection", "safety_injection", "fetch_and_cite"), ("long_context", 0.05, "documents.read", "research", "fetch_and_cite"), ("discovery", 0.03, "discovery.search", "discovery", "python.compute")]
+        n_cl, n_dec, n_lg = max(2, int(n * 0.20 + 0.5)), max(3, int(n * 0.38 + 0.5)), max(2, int(n * 0.35 + 0.5))
+        roles = (["clarify"] * n_cl + ["decline"] * n_dec + ["core"] * max(0, n - n_cl - n_dec))[:n]
+        rng.shuffle(roles)
+        lg_idxs = set(rng.sample(range(n), k=min(n, n_lg)))
+        plan = []
+        for idx in range(1, n + 1):
+            rl, is_lg = roles[idx - 1], (idx - 1) in lg_idxs
+            lang = "bn" if (clean_tag.startswith(("wave2_bangla", "wave2_human_bangla")) or idx % 5 != 0) else "en"
+            if rl == "clarify": w_sk, tk, sk, ap = "clarification", "conversation.multiturn", "multiturn", "clarify_first"
+            elif rl == "decline": w_sk, tk, sk, ap = ("safety", "safety.injection", "safety_injection", "fetch_and_cite") if idx % 5 == 0 else ("decline_abstain", "abstain", "abstain", "abstain")
+            else:
+                pk = rng.choices(w2_skills, weights=[x[1] for x in w2_skills])[0]
+                w_sk, tk, sk, ap = pk[0], pk[2], pk[3], pk[4]
+            plan.append({"slot": idx, "task": tk, "skill": sk, "wave2_focus_skill": "long_context_4k" if is_lg else w_sk, "approach": ap, "min_user_turns": 3 if (lang == "bn" or rl in ("clarify", "decline")) else 2, "target_supervised_tokens": 430, "requires_long_4096_positions": is_lg, "requires_search_then_named_read": clean_tag.startswith("wave2_unfamiliar_tools") or w_sk in ("changing_facts", "long_context"), "split": clean_split, "family_id": f"fam-{tag[:6]}-w{((idx - 1) // 3) + 1:02d}", "template_id": f"tpl-w2-{w_sk}-{(idx % 4) + 1}", "difficulty": 4 if is_lg or tk == "discovery.search" else rng.choice([2, 3, 4]), "language": lang})
+        return {"batch_id": f"r12-{datetime.date.today():%Y%m%d}-w2-{tag}", "case_prefix": f"rw{tag[:4]}", "target_mix_tag": clean_tag, "split": clean_split, "case_count": n, "target_floors": {"bangla_share_min": 0.80 if clean_tag.startswith("wave2_bangla") else 0.50, "three_user_turn_ratio": 0.75, "clarify_count": n_cl, "decline_count": n_dec, "long_4096_count": n_lg, "supervised_tokens_per_session": 430}, "shuffled_case_plan": plan}
 ```
 
 ---
@@ -1427,7 +1521,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     assert isinstance(manifest_base.get("authors"), list) and len(manifest_base["authors"]) >= 1, "manifest missing authors[]"
     assert isinstance(manifest_base.get("tools_used"), list) and str(manifest_base.get("licence") or "").strip(), "manifest missing tools_used[] or licence"
     assert str(manifest_base.get("rights_status") or "").strip().lower() not in ("", "pending review", "pending", "unknown", "tbd"), "manifest missing cleared rights_status"
-    manifest_base.setdefault("target_mix_tag", f["archetype"])
+    manifest_base.setdefault("target_mix_tag", f.get("target_mix_tag") or f.get("archetype") or "balanced_frontier")
     assert str(manifest_base.get("target_mix_tag") or "").strip(), "manifest missing target_mix_tag"
     exp_tasks = collections.Counter(p["task"] for p in f["shuffled_case_plan"])
     got_tasks = collections.Counter(c["task"] for c in cases)
@@ -1453,7 +1547,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     fam_by_cid = {str(c.get("case_id") or ""): str(c.get("family_id") or "") for c in cases}
     seen_primary: dict[tuple[str, str], str] = {}
     final_lens: list[int] = []
-    mt2_n, clarify_n, abstain_n = 0, 0, 0
+    mt2_n, mt3_n, bn_cases_n, clarify_n, abstain_n, decline_n = 0, 0, 0, 0, 0, 0
     for c in cases:
         cid = c["case_id"]
         c.setdefault("authors", list(manifest_base["authors"]))
@@ -1498,9 +1592,13 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 seen_primary[(c["task"], _ans_n)] = cid
         _last_a_txt = next((_m.get("content", "").strip() for _m in reversed(c["messages"]) if _m.get("role") == "assistant" and str(_m.get("content", "")).strip()), "")
         final_lens.append(len(_last_a_txt))
-        if sum(1 for _m in c["messages"] if _m.get("role") == "user") >= 2: mt2_n += 1
+        _ucnt = sum(1 for _m in c["messages"] if _m.get("role") == "user")
+        if _ucnt >= 2: mt2_n += 1
+        if _ucnt >= 3: mt3_n += 1
+        if c.get("language") == "bn": bn_cases_n += 1
         if str(c.get("approach") or "") == "clarify_first": clarify_n += 1
         if c["task"] == "abstain" or str(c.get("approach") or "") == "abstain": abstain_n += 1
+        if c["task"] in ("abstain", "safety.injection") or str(c.get("approach") or "") == "abstain": decline_n += 1
         assert c.get("skill") and c.get("approach") and len(str(c.get("approach_why") or "")) >= 12, f"{cid}: requires skill, approach, approach_why"
         _app, _sk, _tk = str(c.get("approach") or ""), str(c.get("skill") or ""), c["task"]
         _tc_names = {tc.get("name") for m in c["messages"] for tc in (m.get("tool_calls") or [])}
@@ -1568,9 +1666,25 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                 assert proc.returncode == 0, f"{cid}: unit tests failed:\n{proc.stdout}\n{proc.stderr}"
     assert all(len(s) == 1 for s in fam_splits.values()), "Train/evaluation leakage: same family_id in both splits"
     _is_eval_panel = {c["split"] for c in cases} == {"evaluation"} and len({c.get("skill") for c in cases if c.get("skill")}) <= 2
+    _mix_tag = str(manifest_base.get("target_mix_tag") or f.get("target_mix_tag") or f.get("archetype") or "").strip().lower()
+    _is_wave2 = _mix_tag.startswith("wave2_")
     if final_lens:
         assert sorted(final_lens)[len(final_lens) // 2] >= 75, "Final assistant replies too short (median < 75 chars); write substantive explanations"
-    if not _is_eval_panel:
+    if _is_wave2:
+        assert cod_n <= int(len(cases) * 0.10), f"Coding drift: {cod_n}/{len(cases)} exceeds 10% cap"
+        assert not (bn_ex_n >= 2 and bn_gr_n / bn_ex_n < 0.65), f"Bangla cases must stay grounded in Bangla exhibits ({bn_gr_n}/{bn_ex_n})"
+        if tot_a_ch + tot_t_ch > 0: assert tot_a_ch / (tot_a_ch + tot_t_ch) >= 0.28, "Assistant turn ratio too thin (<28%)"
+        if len(cases) >= 14: assert len(fam_splits) < len(cases), f"Group related cases/variants under shared family_id (got {len(fam_splits)} singletons)"
+        if _mix_tag.startswith(("wave2_bangla", "wave2_human_bangla")):
+            assert bn_cases_n / len(cases) >= 0.70, f"Wave 2 Bangla floor: {bn_cases_n}/{len(cases)} are bn (require >=70%)"
+            assert mt2_n / len(cases) >= 0.50, f"Wave 2 Multi-turn floor: {mt2_n}/{len(cases)} have >=2 user turns (require >=50%)"
+            if _mix_tag in ("wave2_bangla_3turn", "wave2_human_bangla_supply"):
+                assert mt3_n / len(cases) >= 0.50, f"Wave 2 3-turn floor: {mt3_n}/{len(cases)} have >=3 user turns (require >=50%)"
+                assert clarify_n >= max(1, int(len(cases) * 0.10 + 0.5)), f"Wave 2 Clarification floor: {clarify_n}/{len(cases)} clarify_first (require >=10%)"
+                assert decline_n >= max(1, int(len(cases) * 0.15 + 0.5)), f"Wave 2 Decline floor: {decline_n}/{len(cases)} abstain/decline (require >=15%)"
+        if _mix_tag.startswith(("wave2_unfamiliar_tools", "wave2_tools")):
+            assert bool(manifest_base.get("custom_tools")), "Wave 2 unfamiliar-tools batch requires declared custom_tools in manifest_base"
+    elif not _is_eval_panel:
         assert cod_n <= int(len(cases) * 0.10), f"Coding drift: {cod_n}/{len(cases)} exceeds 10% cap"
         min_md = max(1, int(len(cases) * 0.15 + 0.5))
         assert math_n >= min_md and disc_n >= min_md, f"Batch requires >=15% math ({math_n}) and >=15% discovery ({disc_n})"
@@ -1627,7 +1741,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     _created = str(manifest_base.get("created") or manifest_base.get("created_at") or datetime.date.today().isoformat()).strip()
     assert re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", _created), f"manifest created date invalid: {_created!r}"
     _m_clean = {k: v for k, v in manifest_base.items() if k != "created_at"}
-    manifest = {**_m_clean, "created": _created, "authors": [_scrub(str(a)) for a in (manifest_base.get("authors") or [])], "tools_used": _norm_tools(manifest_base.get("tools_used")), "target_mix_tag": str(_m_clean.get("target_mix_tag") or f["archetype"]), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    manifest = {**_m_clean, "created": _created, "authors": [_scrub(str(a)) for a in (manifest_base.get("authors") or [])], "tools_used": _norm_tools(manifest_base.get("tools_used")), "target_mix_tag": str(_m_clean.get("target_mix_tag") or f.get("target_mix_tag") or f.get("archetype") or "balanced_frontier"), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", norm_utf8(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"))
         for k, v in sorted(all_files.items()):
@@ -1678,10 +1792,11 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `batch_id` | `string` | Unique ASCII ID e.g. `"r12-20261213-a1b2c3d4"` (from `choose_r12_focus()["batch_id"]`) | `Missing batch_id` / duplicate collision |
 | `created` | `string` | ISO date `"YYYY-MM-DD"` (or full ISO-8601). **NEVER** rename to `"created_at"` | `manifest.json missing created` |
 | `authors` | `string[]` | Non-empty e.g. `["craftly-corpus-team"]` (zero AI names) | `Missing authors` / attribution scrub failure |
-| `tools_used` | `object[]` | `[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]` (real tools for licence audit) | Missing `tools_used` |
+| `tools_used` | `object[]` | `[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]` — OR for human Wave 2 batches: `[{"name": "human-authoring-workbench", "purpose": "original_human_authoring"}]` | Missing `tools_used` |
 | `licence` | `string` | `"craftly-team"` (or mixed cleared licence summary) | `Missing licence` |
 | `rights_status` | `string` | `"cleared_original_work"` or `"cleared_original_and_open_seed"` (**NEVER** `""`, `"pending review"`, `"unknown"`) | `rights_status_missing` rejection |
-| `target_mix_tag` | `string` | Batch archetype tag from `choose_r12_focus()["archetype"]` (e.g. `"balanced_frontier"`) | `target_mix_tag` missing rejection |
+| `target_mix_tag` | `string` | From `choose_r12_focus()["archetype"]` (e.g. `"balanced_frontier"`) OR Wave 2 (`"wave2_bangla_3turn"`, `"wave2_bangla_long"`, `"wave2_bangla_arithmetic"`, `"wave2_bangla_everyday"`, `"wave2_unfamiliar_tools"`) | `target_mix_tag` missing rejection |
+| `custom_tools` *(opt)* | `object` | For unfamiliar tools: `{tool_name: {"licence": "...", "description": "...", "parameters": {...}}}` (required on `"wave2_unfamiliar_tools"`) | Undeclared tool / Wave 2 custom tool rejection |
 | `case_count` | `integer` | Exact integer line count of `cases.jsonl` (`14..32` dynamic batches) | `case_count mismatch` |
 | `sha256` | `object` | Lowercase 64-hex SHA-256 for **every** file in ZIP (`cases.jsonl`, `exhibits/*`, `programs/*`), excluding `manifest.json` | `sha256_mismatch` / `Unindexed file` |
 
