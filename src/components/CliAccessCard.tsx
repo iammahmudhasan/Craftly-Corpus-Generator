@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertCircle,
   BookOpen,
+  Bug,
   Check,
   Copy,
   Globe,
@@ -68,10 +69,13 @@ export const CliAccessCard: React.FC = () => {
     setShowRestApiGuide,
     showReferenceGuide,
     setShowReferenceGuide,
+    showBugReportGuide,
+    setShowBugReportGuide,
     errorMessage,
     setErrorMessage,
     restApiSteps,
     referenceSteps,
+    bugReportSteps,
     guideSteps,
     modalSnippet,
     trainingWalkthroughSnippets,
@@ -328,6 +332,24 @@ export const CliAccessCard: React.FC = () => {
           </p>
           <CliGuideSteps
             items={referenceSteps}
+            copiedTarget={copiedTarget}
+            onCopySnippet={handleCopySnippet}
+          />
+        </CliCollapsibleSection>
+
+        <CliCollapsibleSection
+          title="CLI Bug Report Notebook (Submit & Track Issues)"
+          icon={<Bug className="w-3.5 h-3.5 text-black shrink-0" />}
+          isOpen={showBugReportGuide}
+          onToggle={() => setShowBugReportGuide((prev) => !prev)}
+        >
+          <p className="text-xs text-zinc-600 leading-relaxed">
+            Anyone using the Corpus CLI can report errors directly to{' '}
+            <code className="font-mono text-black">Workspace → Feedback → Bug Report</code>{' '}
+            with redacted crash context, list open reports, and mark them resolved after fixing.
+          </p>
+          <CliGuideSteps
+            items={bugReportSteps}
             copiedTarget={copiedTarget}
             onCopySnippet={handleCopySnippet}
           />

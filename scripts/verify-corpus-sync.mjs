@@ -7168,6 +7168,24 @@ async function runTests() {
     assert.equal(resolvedBug.bug_report.status, 'resolved');
     assert.equal(resolvedBug.bug_report.admin_note, 'Fixed retry logic');
 
+    const cliConstBundle = path.join(tempRoot, 'cliConstantsBugGuide.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/cli/cli.constants.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      outfile: cliConstBundle,
+    });
+    const cliConstMod = await import(pathToFileURL(cliConstBundle).href);
+    const bugSteps = cliConstMod.buildBugReportGuideSteps(
+      'https://example.supabase.co/functions/v1/corpus-api',
+      'https://example.supabase.co/functions/v1/corpus-upload'
+    );
+    assert.equal(bugSteps.length, 4);
+    assert.equal(bugSteps.some((s) => s.code.includes('--report-bug --attach-last-error')), true);
+    assert.equal(bugSteps.some((s) => s.code.includes('--bugs --status open')), true);
+    assert.equal(bugSteps.some((s) => s.code.includes('--resolve-bug')), true);
+
     console.log(
       JSON.stringify(
         {

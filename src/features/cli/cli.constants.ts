@@ -153,3 +153,44 @@ export function buildQuickStartGuideSteps(apiBaseUrl: string): CliGuideStep[] {
     },
   ];
 }
+
+/** Build step-by-step instructions for reporting and resolving Corpus CLI bugs. */
+export function buildBugReportGuideSteps(
+  apiBaseUrl: string,
+  uploadBaseUrl: string
+): CliGuideStep[] {
+  return [
+    {
+      id: 'bug-1',
+      num: '1',
+      title: 'Step 1: Export Endpoint & CLI Key (Same Key Used for Sync/Upload)',
+      description:
+        'Ensure your terminal or .env has CRAFTLY_CORPUS_URL and CRAFTLY_CLI_KEY before filing a bug report.',
+      code: `export CRAFTLY_CORPUS_URL="${apiBaseUrl}"\nexport CRAFTLY_CLI_KEY="<YOUR_CLI_KEY>"`,
+    },
+    {
+      id: 'bug-2',
+      num: '2',
+      title: 'Step 2: Auto-Attach the Last Failed CLI Error (--attach-last-error)',
+      description:
+        'Whenever any Corpus CLI command fails, a redacted crash snapshot (command, error message, Node/OS version — zero tokens/secrets) is saved automatically. Run this command right after a failure:',
+      code: `node scripts/craftly-corpus.mjs --report-bug --attach-last-error \\\n  --title "Short summary of what failed" \\\n  --description "Optional extra context or archive filename"`,
+    },
+    {
+      id: 'bug-3',
+      num: '3',
+      title: 'Step 3: File a Manual CLI Bug Report (CLI or curl -> Workspace Feedback)',
+      description:
+        'Describe any issue directly with priority (low | medium | high | critical). Submitted reports appear immediately in Workspace -> Feedback -> Bug Report with the [CLI] badge.',
+      code: `# Via Corpus CLI:\nnode scripts/craftly-corpus.mjs --report-bug \\\n  --title "Sync interrupted at batch #6500" \\\n  --description "Steps to reproduce and expected behavior" \\\n  --priority high\n\n# Or via REST API (curl):\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"title":"CLI issue","description":"What happened","priority":"high"}' \\\n  "${uploadBaseUrl}?action=cli_bug_report"`,
+    },
+    {
+      id: 'bug-4',
+      num: '4',
+      title: 'Step 4: Inspect Open Bugs & Mark Resolved After Fixing (--bugs / --resolve-bug)',
+      description:
+        'Review reported CLI issues from terminal or the Feedback board (CLI filter), fix the root cause, and mark them resolved with notes.',
+      code: `# List open CLI bug reports:\nnode scripts/craftly-corpus.mjs --bugs --status open --limit 25\n\n# Mark resolved after fixing (Admin/CEO):\nnode scripts/craftly-corpus.mjs --resolve-bug <BUG_UUID> \\\n  --notes "Fixed root cause and verified on main"`,
+    },
+  ];
+}

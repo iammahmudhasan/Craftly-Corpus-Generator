@@ -4,6 +4,7 @@ import { supabaseUrl } from '../../lib/supabase';
 import { buildTrainingGuideSnippets } from '../../lib/agentGuides';
 import type { CliApiKey } from '../../types/database';
 import {
+  buildBugReportGuideSteps,
   buildQuickStartGuideSteps,
   buildReferenceSteps,
   buildRestApiSteps,
@@ -46,6 +47,7 @@ export function useCliAccessController({
   const [showModalGuide, setShowModalGuide] = useState(false);
   const [showRestApiGuide, setShowRestApiGuide] = useState(false);
   const [showReferenceGuide, setShowReferenceGuide] = useState(false);
+  const [showBugReportGuide, setShowBugReportGuide] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const baseSupabaseOrigin = (
@@ -56,6 +58,7 @@ export function useCliAccessController({
 
   const restApiSteps = buildRestApiSteps(apiBaseUrl);
   const referenceSteps = buildReferenceSteps(apiBaseUrl, uploadBaseUrl);
+  const bugReportSteps = buildBugReportGuideSteps(apiBaseUrl, uploadBaseUrl);
   const guideSteps = buildQuickStartGuideSteps(apiBaseUrl);
   const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
   const modalSnippet = trainingWalkthroughSnippets.notebookPython;
@@ -264,10 +267,13 @@ export function useCliAccessController({
     setShowRestApiGuide,
     showReferenceGuide,
     setShowReferenceGuide,
+    showBugReportGuide,
+    setShowBugReportGuide,
     errorMessage,
     setErrorMessage,
     restApiSteps,
     referenceSteps,
+    bugReportSteps,
     guideSteps,
     modalSnippet,
     trainingWalkthroughSnippets,
