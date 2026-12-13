@@ -4,7 +4,8 @@ const LINE_ORDINAL_RE =
 const TECH_ID_PREFIX_RE =
   /(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s([—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*/gi;
 const UNIT_SCALE_CUES_RE = /\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন/i;
-const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,[\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
+const COMPACT_SCALE_CUE_RE = /(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b/;
+const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
 export function toAsciiDigits(raw: string): string {
@@ -286,7 +287,11 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       }
       const tol = Math.max(0.02, Math.abs(numV) * 1e-3);
       const pctTol = Math.max(1e-4, Math.abs(numV) * 1e-3);
-      const hasScaleCue = UNIT_SCALE_CUES_RE.test(haystack) || UNIT_SCALE_CUES_RE.test(ansText);
+      const hasScaleCue =
+        UNIT_SCALE_CUES_RE.test(haystack) ||
+        UNIT_SCALE_CUES_RE.test(ansText) ||
+        COMPACT_SCALE_CUE_RE.test(haystack) ||
+        COMPACT_SCALE_CUE_RE.test(ansText);
       const scaleFactors = hasScaleCue ? [1e3, 1e5, 1e6, 1e7] : [];
       const matched =
         Number.isFinite(numV) &&

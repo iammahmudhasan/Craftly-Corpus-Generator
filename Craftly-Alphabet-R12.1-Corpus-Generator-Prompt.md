@@ -934,8 +934,8 @@ def pre_zip_hard_gate(
         _ans_chk = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]", " ", combined)
         _ans_chk = re.sub(r"(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s)", " ", _ans_chk, flags=re.I)
         _ans_chk = re.sub(r"(?:\b(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)|(?:^|[\s(\[—–-])(?:ধারা|অনুচ্ছেদ|পৃষ্ঠা|অধ্যায়|সারণি|তালিকা|ভার্সন|নম্বর|ধাপ|স্লাইড))\s*[:=#/-]?\s*[\d০-৯]+(?:\.[\d০-৯]+)*", " ", _ans_chk, flags=re.I).translate(_bn_ascii)
-        _s_factors = (1e3, 1e5, 1e6, 1e7) if re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) else ()
-        for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])\d+(?:,\d+)*(?:\.\d+)?(?![A-Za-z0-9_.-])", _ans_chk):
+        _s_factors = (1e3, 1e5, 1e6, 1e7) if (re.search(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", _n_hay + "\n" + combined, re.I) or re.search(r"(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b", _n_hay + "\n" + combined)) else ()
+        for _nm in re.finditer(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])", _ans_chk):
             _tok = _nm.group(0).replace(",", "")
             _nv = float(_tok)
             if "." not in _tok and _nv < 10: continue

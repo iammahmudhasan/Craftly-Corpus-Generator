@@ -65,7 +65,8 @@ TECH_ID_PREFIX_RE = re.compile(
     re.I,
 )
 UNIT_SCALE_CUES_RE = re.compile(r"\b(?:thousand|million|billion|lakh|lac|crore|k|mn|bn|cr)\b|হাজার|লাখ|লক্ষ|কোটি|বিলিয়ন", re.I)
-NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:[,][\d০-৯]+)*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
+COMPACT_SCALE_CUE_RE = re.compile(r"(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:[KMBT]|[Cc]r|[Mm]n|[Bb]n|[Ll]akh)\b")
+NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])")
 BN_TO_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 
 _BIN_OPS = {
@@ -493,7 +494,13 @@ def validate_case_receipts_doc_read_and_numbers(
                 continue
             tol = max(0.02, abs(num_v) * 1e-3)
             pct_tol = max(1e-4, abs(num_v) * 1e-3)
-            scale_factors = (1e3, 1e5, 1e6, 1e7) if (UNIT_SCALE_CUES_RE.search(haystack) or UNIT_SCALE_CUES_RE.search(ans_blob)) else ()
+            has_scale_cue = bool(
+                UNIT_SCALE_CUES_RE.search(haystack)
+                or UNIT_SCALE_CUES_RE.search(ans_blob)
+                or COMPACT_SCALE_CUE_RE.search(haystack)
+                or COMPACT_SCALE_CUE_RE.search(ans_blob)
+            )
+            scale_factors = (1e3, 1e5, 1e6, 1e7) if has_scale_cue else ()
             if not any(
                 abs(hv - num_v) <= tol
                 or abs(hv * 100.0 - num_v) <= tol

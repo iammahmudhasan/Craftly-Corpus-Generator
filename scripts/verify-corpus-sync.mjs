@@ -7883,6 +7883,46 @@ async function runTests() {
       true
     );
 
+    const r12ReceiptsBundle = path.join(tempRoot, 'r12ReceiptsBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.receipts.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: r12ReceiptsBundle,
+    });
+    const r12ReceiptsMod = await import(pathToFileURL(r12ReceiptsBundle).href);
+    const numOk = await r12ReceiptsMod.validateCaseReceiptsDocReadAndNumbers(
+      'num-comma-scale-ok',
+      'reasoning.math',
+      [
+        { role: 'user', content: 'Report total revenue and scores 4,2.' },
+        {
+          role: 'assistant',
+          content: 'Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].',
+        },
+      ],
+      new Map([['e1', 'Revenue target 10M with sub-budget 36.5 lakh verified; pair scores: 4, 2.']]),
+      '10,000,000; 4,2; 36,50,000',
+      'Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].'
+    );
+    assert.equal(numOk.error, null, `Expected 10M / 4,2 / 36,50,000 to pass, got: ${numOk.error}`);
+    const numMetersFail = await r12ReceiptsMod.validateCaseReceiptsDocReadAndNumbers(
+      'num-meters-fail',
+      'reasoning.math',
+      [
+        { role: 'user', content: 'Report total revenue and scores 4,2.' },
+        {
+          role: 'assistant',
+          content: 'Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].',
+        },
+      ],
+      new Map([['e1', 'Corridor width is 10 m and group total is 36,50,000; pair scores: 4, 2.']]),
+      '10,000,000; 4,2; 36,50,000',
+      'Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].'
+    );
+    assert.ok(numMetersFail.error?.includes('10,000,000'), `Expected lowercase '10 m' NOT to scale 10M: ${numMetersFail.error}`);
+
     console.log(
       JSON.stringify(
         {

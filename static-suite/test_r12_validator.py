@@ -897,6 +897,34 @@ class R12ValidatorTests(unittest.TestCase):
         # 9. Regression check: tools.chain calc("18*15") passes when prior tool returned formatted/unit or Bangla digits,
         # while truly standalone step-1 calc("18*15") fails deterministically.
         from r12_semantics import validate_dependent_tool_chain
+        from r12_grounding import validate_case_receipts_doc_read_and_numbers
+
+        comma_msgs = [
+            {"role": "user", "content": "Report total revenue and scores 4,2."},
+            {
+                "role": "assistant",
+                "content": "Annual ceiling is 10,000,000 across splits 4,2 (group 36,50,000 verified) [e1].",
+            },
+        ]
+        validate_case_receipts_doc_read_and_numbers(
+            "num-comma-scale-ok",
+            "reasoning.math",
+            comma_msgs,
+            {"e1": "Revenue target 10M with sub-budget 36.5 lakh verified; pair scores: 4, 2."},
+            "10,000,000; 4,2; 36,50,000",
+            comma_msgs[1]["content"],
+        )
+        # Lowercase '10 m' (meters) must NOT act as 10M (10,000,000) scale cue
+        with self.assertRaises(ValueError):
+            validate_case_receipts_doc_read_and_numbers(
+                "num-meters-fail",
+                "reasoning.math",
+                comma_msgs,
+                {"e1": "Corridor width is 10 m and group total is 36,50,000; pair scores: 4, 2."},
+                "10,000,000; 4,2; 36,50,000",
+                comma_msgs[1]["content"],
+            )
+
         formatted_chain_msgs = [
             {"role": "user", "content": "Compute batch total."},
             {"role": "assistant", "content": "Read rate table.", "tool_calls": [{"id": "t1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
