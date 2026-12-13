@@ -9,6 +9,9 @@ import unicodedata
 import zipfile
 
 CRAFTLY_ATTRIBUTION_REPLACEMENT = "Developed by Craftly's Development Team"
+CRAFTLY_TEAM_NAME = "Craftly's Development Team"
+
+_URL_SPAN_RE = re.compile(r"https?://[^\s\"'<>()]+", re.IGNORECASE)
 
 _TEXT_EXTS = {
     ".txt", ".md", ".csv", ".tsv", ".json", ".jsonl", ".html", ".htm",
@@ -17,14 +20,14 @@ _TEXT_EXTS = {
 }
 
 _AI_MODEL_TOKENS = (
-    r"(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)\s+)?"
-    r"(?:gemini(?:\s+(?:2\.5\s+pro|2\.5\s+flash|2\.0|1\.5|pro|flash|ultra|neon|nano))?"
-    r"|claude(?:\s+(?:opus|sonnet|haiku|3\.5|3\.7|4(?:\.\d+)?))?"
-    r"|opus(?:\s+[\d.]+)?"
-    r"|sonnet(?:\s+[\d.]+)?"
-    r"|haiku(?:\s+[\d.]+)?"
-    r"|chatgpt|gpt-[\w.-]+|openai|anthropic|astra|grok"
-    r"|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+)?"
+    r"(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\s-]+)?"
+    r"(?:gemini(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.-]+))?"
+    r"|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*"
+    r"|opus(?:[\s-]+[\w.-]+)?"
+    r"|sonnet(?:[\s-]+[\w.-]+)?"
+    r"|haiku(?:[\s-]+[\w.-]+)?"
+    r"|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-[\w.-]+|openai|anthropic|astra(?:[\s-]+(?:ai|model|[\d.]+))?|grok(?:[\s-]*\d[\w.-]*)?"
+    r"|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+[\w.-]*)?|qwen[-\s]*\d[\w.-]*|perplexity(?:\s+ai)?"
     r"|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)"
 )
 
@@ -34,31 +37,78 @@ _AI_PHRASE_RE = re.compile(
 )
 
 _AI_META_LINE_RE = re.compile(
-    rf"(^\s*(?:#|//|\*|[-•]|<!--)?\s*(?:author|authors|by|written[_\s-]?by|generated[_\s-]?by|developed[_\s-]?by|attribution|model|ai_model)\s*[:=]\s*)(?:{_AI_MODEL_TOKENS})\b[^\n]*",
+    rf"(^\s*(?:#|//|\*|[-•]|<!--)?\s*(?:author|authors|by|written[_\s-]?by|generated[_\s-]?by|developed[_\s-]?by|attribution|model|ai_model|generator|tool)\s*[:=]\s*)(?:{_AI_MODEL_TOKENS})\b[^\n]*",
     re.IGNORECASE | re.MULTILINE,
 )
 
 _AI_SELF_REF_RE = re.compile(
-    r"\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|claude|chatgpt|astra|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?",
+    r"\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?",
     re.IGNORECASE,
 )
 
 _BANGLA_AI_RE = re.compile(
-    r"(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাটজিপিটি|অ্যাস্ট্রা|ওপাস|Gemini|Claude|Opus|Sonnet|Astra|ChatGPT|GPT-[\w.-]+)[^\n।?!\"]*",
+    r"(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!\"]*",
+    re.IGNORECASE,
+)
+
+_AI_STANDALONE_MENTION_RE = re.compile(
+    r"\b(?:google\s+gemini(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?"
+    r"|gemini(?:[\s-]+(?:2\.5(?:[\s-]+(?:pro|flash))?|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?"
+    r"|anthropic(?:\s+claude(?:[\s-]+(?:opus|sonnet|haiku|[\d.]+))*)?"
+    r"|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*"
+    r"|opus(?:[\s-]+\d[\d.]*|\b)"
+    r"|sonnet(?:[\s-]+\d[\d.]*|\b)"
+    r"|haiku(?:[\s-]+\d[\d.]*|\b)"
+    r"|chat\s*gpt(?:[\s-]*[\w.-]+)?"
+    r"|gpt-(?:\d[\w.-]*|4o[\w.-]*|5[\w.-]*|o[134][\w.-]*)"
+    r"|openai|astra(?:\s+(?:ai|model|[\d.]+))?"
+    r"|grok(?:[\s-]*\d[\w.-]*)?"
+    r"|deepseek(?:[-\s]*[vr]\d+[\w.-]*)?"
+    r"|llama[-\s]*[234][\w.-]*"
+    r"|qwen[-\s]*\d[\w.-]*"
+    r"|perplexity(?:\s+ai)?"
+    r")\b|জেমিনি(?:\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\d.]+))?|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু|[\d.]+))?|চ্যাট\s*জিপিটি|ওপেন\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা",
     re.IGNORECASE,
 )
 
 _STANDALONE_AI_AUTHOR_RE = re.compile(
-    r"^\s*(?:gemini(?:\s+[\w.-]+)*|claude(?:\s+[\w.-]+)*|opus(?:\s+[\w.-]+)*|sonnet(?:\s+[\w.-]+)*|chatgpt|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*)\s*$",
+    r"^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:gemini(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$",
     re.IGNORECASE,
 )
 
+_PROTECTED_MANIFEST_KEYS = {
+    "format_version",
+    "batch_id",
+    "created",
+    "case_count",
+    "sha256",
+    "file_sha256",
+    "custom_tools",
+    "declared_tools",
+    "tools",
+}
 
-def sanitize_attribution_text(text: str) -> tuple[str, bool]:
-    out = _AI_PHRASE_RE.sub(CRAFTLY_ATTRIBUTION_REPLACEMENT, text)
+
+def _scrub_segment(segment: str) -> str:
+    out = _AI_PHRASE_RE.sub(CRAFTLY_ATTRIBUTION_REPLACEMENT, segment)
     out = _AI_META_LINE_RE.sub(rf"\1{CRAFTLY_ATTRIBUTION_REPLACEMENT}", out)
     out = _AI_SELF_REF_RE.sub(f"{CRAFTLY_ATTRIBUTION_REPLACEMENT}.", out)
     out = _BANGLA_AI_RE.sub(CRAFTLY_ATTRIBUTION_REPLACEMENT, out)
+    out = _AI_STANDALONE_MENTION_RE.sub(CRAFTLY_TEAM_NAME, out)
+    return out
+
+
+def sanitize_attribution_text(text: str) -> tuple[str, bool]:
+    parts: list[str] = []
+    last = 0
+    for m in _URL_SPAN_RE.finditer(text):
+        if m.start() > last:
+            parts.append(_scrub_segment(text[last:m.start()]))
+        parts.append(m.group(0))
+        last = m.end()
+    if last < len(text):
+        parts.append(_scrub_segment(text[last:]))
+    out = "".join(parts)
     if out == text:
         return text, False
     return unicodedata.normalize("NFC", out), True
@@ -145,20 +195,74 @@ def sanitize_r12_attribution_bytes(raw_bytes: bytes) -> bytes | None:
     changed = False
     if isinstance(manifest.get("authors"), list):
         new_authors = []
+        seen_authors: set[str] = set()
         for a in manifest["authors"]:
             if not isinstance(a, str):
                 new_authors.append(a)
                 continue
             if _STANDALONE_AI_AUTHOR_RE.match(a):
+                next_val = CRAFTLY_ATTRIBUTION_REPLACEMENT
                 changed = True
-                new_authors.append(CRAFTLY_ATTRIBUTION_REPLACEMENT)
             else:
-                nt, ch = sanitize_attribution_text(a)
+                next_val, ch = sanitize_attribution_text(a)
                 if ch:
                     changed = True
-                new_authors.append(nt)
+            if next_val not in seen_authors:
+                seen_authors.add(next_val)
+                new_authors.append(next_val)
+            else:
+                changed = True
         if changed:
             manifest["authors"] = new_authors
+
+    if isinstance(manifest.get("tools_used"), list):
+        new_tools = []
+        seen_tools: set[str] = set()
+        for entry in manifest["tools_used"]:
+            if isinstance(entry, str):
+                next_name = CRAFTLY_TEAM_NAME if _STANDALONE_AI_AUTHOR_RE.match(entry) else sanitize_attribution_text(entry)[0]
+                if next_name != entry:
+                    changed = True
+                if next_name not in seen_tools:
+                    seen_tools.add(next_name)
+                    new_tools.append(next_name)
+                else:
+                    changed = True
+                continue
+            if isinstance(entry, dict):
+                obj = dict(entry)
+                if isinstance(obj.get("name"), str):
+                    next_name = (
+                        CRAFTLY_TEAM_NAME
+                        if _STANDALONE_AI_AUTHOR_RE.match(obj["name"])
+                        else sanitize_attribution_text(obj["name"])[0]
+                    )
+                    if next_name != obj["name"]:
+                        obj["name"] = next_name
+                        changed = True
+                if isinstance(obj.get("purpose"), str):
+                    np, ch = sanitize_attribution_text(obj["purpose"])
+                    if ch:
+                        obj["purpose"] = np
+                        changed = True
+                sig = json.dumps(obj, sort_keys=True, ensure_ascii=False)
+                if sig not in seen_tools:
+                    seen_tools.add(sig)
+                    new_tools.append(obj)
+                else:
+                    changed = True
+                continue
+            new_tools.append(entry)
+        if changed:
+            manifest["tools_used"] = new_tools
+
+    for k, v in list(manifest.items()):
+        if k in _PROTECTED_MANIFEST_KEYS or k in ("authors", "tools_used"):
+            continue
+        nv, ch = _sanitize_json_value(v)
+        if ch:
+            manifest[k] = nv
+            changed = True
 
     updated = dict(members)
     for path, data in members.items():

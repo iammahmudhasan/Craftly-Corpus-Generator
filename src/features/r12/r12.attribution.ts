@@ -5,22 +5,27 @@ import { isLikelyTextPath, sha256HexBytes } from './r12.textModel';
 import { unwrapR12ArchiveMembers } from './r12.toolModel';
 
 export const CRAFTLY_ATTRIBUTION_REPLACEMENT = "Developed by Craftly's Development Team";
+export const CRAFTLY_TEAM_NAME = "Craftly's Development Team";
+
+const URL_SPAN_RE = /https?:\/\/[^\s"'<>()]+/gi;
 
 const AI_MODEL_TOKENS =
-  '(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)\\s+)?' +
-  '(?:gemini(?:\\s+(?:2\\.5\\s+pro|2\\.5\\s+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano))?' +
-  '|claude(?:\\s+(?:opus|sonnet|haiku|3\\.5|3\\.7|4(?:\\.\\d+)?))?' +
-  '|opus(?:\\s+[\\d.]+)?' +
-  '|sonnet(?:\\s+[\\d.]+)?' +
-  '|haiku(?:\\s+[\\d.]+)?' +
-  '|chatgpt' +
+  '(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\\s-]+)?' +
+  '(?:gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.-]+))?' +
+  '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\w.-]+))*' +
+  '|opus(?:[\\s-]+[\\w.-]+)?' +
+  '|sonnet(?:[\\s-]+[\\w.-]+)?' +
+  '|haiku(?:[\\s-]+[\\w.-]+)?' +
+  '|chat\\s*gpt(?:[\\s-]*[\\w.-]+)?' +
   '|gpt-[\\w.-]+' +
   '|openai' +
   '|anthropic' +
-  '|astra' +
-  '|grok' +
+  '|astra(?:[\\s-]+(?:ai|model|[\\d.]+))?' +
+  '|grok(?:[\\s-]*\\d[\\w.-]*)?' +
   '|llama[-\\s]*[\\d.]*' +
-  '|deepseek(?:[-\\s]*[vr]\\d+)?' +
+  '|deepseek(?:[-\\s]*[vr]\\d+[\\w.-]*)?' +
+  '|qwen[-\\s]*[\\d.]+[\\w.-]*' +
+  '|perplexity(?:\\s+ai)?' +
   '|(?:an?\\s+)?ai(?:\\s+(?:assistant|model|language\\s+model))?)';
 
 const AI_ATTRIBUTION_PHRASE_RE = new RegExp(
@@ -29,31 +34,182 @@ const AI_ATTRIBUTION_PHRASE_RE = new RegExp(
 );
 
 const AI_META_LINE_RE = new RegExp(
-  `(^\\s*(?:#|\\/\\/|\\*|[-•]|<!--)?\\s*(?:author|authors|by|written[_\\s-]?by|generated[_\\s-]?by|developed[_\\s-]?by|attribution|model|ai_model)\\s*[:=]\\s*)(?:${AI_MODEL_TOKENS})\\b[^\\n]*`,
+  `(^\\s*(?:#|\\/\\/|\\*|[-•]|<!--)?\\s*(?:author|authors|by|written[_\\s-]?by|generated[_\\s-]?by|developed[_\\s-]?by|attribution|model|ai_model|generator|tool)\\s*[:=]\\s*)(?:${AI_MODEL_TOKENS})\\b[^\\n]*`,
   'gim'
 );
 
 const AI_SELF_REFERENCE_RE =
-  /\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|claude|chatgpt|astra|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
+  /\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
 
 const BANGLA_AI_ATTRIBUTION_RE =
-  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাটজিপিটি|অ্যাস্ট্রা|ওপাস|Gemini|Claude|Opus|Sonnet|Astra|ChatGPT|GPT-[\w.-]+)[^\n।?!"]*/gi;
+  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!"]*/gi;
+
+const AI_STANDALONE_MENTION_RE = new RegExp(
+  `\\b(?:google\\s+gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
+    `|gemini(?:[\\s-]+(?:2\\.5(?:[\\s-]+(?:pro|flash))?|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
+    `|anthropic(?:\\s+claude(?:[\\s-]+(?:opus|sonnet|haiku|[\\d.]+))*)?` +
+    `|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\d.]+))*` +
+    `|opus(?:[\\s-]+\\d[\\d.]*|\\b)` +
+    `|sonnet(?:[\\s-]+\\d[\\d.]*|\\b)` +
+    `|haiku(?:[\\s-]+\\d[\\d.]*|\\b)` +
+    `|chat\\s*gpt(?:[\\s-]*[\\w.-]+)?` +
+    `|gpt-(?:\\d[\\w.-]*|4o[\\w.-]*|5[\\w.-]*|o[134][\\w.-]*)` +
+    `|openai|astra(?:\\s+(?:ai|model|[\\d.]+))?` +
+    `|grok(?:[\\s-]*\\d[\\w.-]*)?` +
+    `|deepseek(?:[-\\s]*[vr]\\d+[\\w.-]*)?` +
+    `|llama[-\\s]*[234][\\w.-]*` +
+    `|qwen[-\\s]*\\d[\\w.-]*` +
+    `|perplexity(?:\\s+ai)?` +
+    `)\\b|জেমিনি(?:\\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\\d.]+))?|ক্লড(?:\\s+(?:ওপাস|সনেট|হাইকু|[\\d.]+))?|চ্যাট\\s*জিপিটি|ওপেন\\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা`,
+  'gi'
+);
 
 const STANDALONE_AI_AUTHOR_RE =
-  /^\s*(?:gemini(?:\s+[\w.-]+)*|claude(?:\s+[\w.-]+)*|opus(?:\s+[\w.-]+)*|sonnet(?:\s+[\w.-]+)*|chatgpt|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*)\s*$/i;
+  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:gemini(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
+
+function replaceOutsideUrls(
+  text: string,
+  replacer: (segment: string) => string
+): string {
+  let out = '';
+  let lastIndex = 0;
+  URL_SPAN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = URL_SPAN_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      out += replacer(text.slice(lastIndex, match.index));
+    }
+    out += match[0];
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    out += replacer(text.slice(lastIndex));
+  }
+  return out;
+}
 
 /**
- * Replaces AI model attributions and self-references with "Developed by Craftly's Development Team".
+ * Replaces AI model attributions, vendor/model names, and self-references with Craftly attribution.
  */
 export function sanitizeAttributionText(input: string): { text: string; changed: boolean } {
-  let out = input.replace(AI_ATTRIBUTION_PHRASE_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
-  out = out.replace(AI_META_LINE_RE, `$1${CRAFTLY_ATTRIBUTION_REPLACEMENT}`);
-  out = out.replace(AI_SELF_REFERENCE_RE, `${CRAFTLY_ATTRIBUTION_REPLACEMENT}.`);
-  out = out.replace(BANGLA_AI_ATTRIBUTION_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
-  if (out === input) {
+  const cleaned = replaceOutsideUrls(input, (segment) => {
+    let out = segment.replace(AI_ATTRIBUTION_PHRASE_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
+    out = out.replace(AI_META_LINE_RE, `$1${CRAFTLY_ATTRIBUTION_REPLACEMENT}`);
+    out = out.replace(AI_SELF_REFERENCE_RE, `${CRAFTLY_ATTRIBUTION_REPLACEMENT}.`);
+    out = out.replace(BANGLA_AI_ATTRIBUTION_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
+    out = out.replace(AI_STANDALONE_MENTION_RE, CRAFTLY_TEAM_NAME);
+    return out;
+  });
+  if (cleaned === input) {
     return { text: input, changed: false };
   }
-  return { text: out.normalize('NFC'), changed: true };
+  return { text: cleaned.normalize('NFC'), changed: true };
+}
+
+const PROTECTED_MANIFEST_KEYS = new Set([
+  'format_version',
+  'batch_id',
+  'created',
+  'case_count',
+  'sha256',
+  'file_sha256',
+  'custom_tools',
+  'declared_tools',
+  'tools',
+]);
+
+/**
+ * Scrubs AI model/vendor names from manifest authors, tools_used, and free-text manifest metadata.
+ */
+export function sanitizeManifestAttribution(manifest: Record<string, unknown>): boolean {
+  let changed = false;
+
+  if (Array.isArray(manifest.authors)) {
+    const nextAuthors: unknown[] = [];
+    const seen = new Set<string>();
+    for (const a of manifest.authors) {
+      if (typeof a !== 'string') {
+        nextAuthors.push(a);
+        continue;
+      }
+      let nextVal = a;
+      if (STANDALONE_AI_AUTHOR_RE.test(a)) {
+        nextVal = CRAFTLY_ATTRIBUTION_REPLACEMENT;
+        changed = true;
+      } else {
+        const res = sanitizeAttributionText(a);
+        if (res.changed) changed = true;
+        nextVal = res.text;
+      }
+      if (!seen.has(nextVal)) {
+        seen.add(nextVal);
+        nextAuthors.push(nextVal);
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) manifest.authors = nextAuthors;
+  }
+
+  if (Array.isArray(manifest.tools_used)) {
+    const nextTools: unknown[] = [];
+    const seenTools = new Set<string>();
+    for (const entry of manifest.tools_used) {
+      if (typeof entry === 'string') {
+        const nextName = STANDALONE_AI_AUTHOR_RE.test(entry)
+          ? CRAFTLY_TEAM_NAME
+          : sanitizeAttributionText(entry).text;
+        if (nextName !== entry) changed = true;
+        if (!seenTools.has(nextName)) {
+          seenTools.add(nextName);
+          nextTools.push(nextName);
+        } else {
+          changed = true;
+        }
+        continue;
+      }
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const obj = { ...(entry as Record<string, unknown>) };
+        if (typeof obj.name === 'string') {
+          const nextName = STANDALONE_AI_AUTHOR_RE.test(obj.name)
+            ? CRAFTLY_TEAM_NAME
+            : sanitizeAttributionText(obj.name).text;
+          if (nextName !== obj.name) {
+            obj.name = nextName;
+            changed = true;
+          }
+        }
+        if (typeof obj.purpose === 'string') {
+          const pRes = sanitizeAttributionText(obj.purpose);
+          if (pRes.changed) {
+            obj.purpose = pRes.text;
+            changed = true;
+          }
+        }
+        const sig = JSON.stringify(obj);
+        if (!seenTools.has(sig)) {
+          seenTools.add(sig);
+          nextTools.push(obj);
+        } else {
+          changed = true;
+        }
+        continue;
+      }
+      nextTools.push(entry);
+    }
+    if (changed) manifest.tools_used = nextTools;
+  }
+
+  for (const [key, val] of Object.entries(manifest)) {
+    if (PROTECTED_MANIFEST_KEYS.has(key) || key === 'authors' || key === 'tools_used') continue;
+    const res = sanitizeAttributionJsonValue(val);
+    if (res.changed) {
+      manifest[key] = res.value;
+      changed = true;
+    }
+  }
+
+  return changed;
 }
 
 /**
@@ -154,20 +310,7 @@ export async function sanitizeR12AttributionArchiveBytes(
     if ((await sha256HexBytes(data)) !== expected.toLowerCase()) return null;
   }
 
-  let changed = false;
-  if (Array.isArray(manifest.authors)) {
-    const nextAuthors = manifest.authors.map((a) => {
-      if (typeof a !== 'string') return a;
-      if (STANDALONE_AI_AUTHOR_RE.test(a)) {
-        changed = true;
-        return CRAFTLY_ATTRIBUTION_REPLACEMENT;
-      }
-      const res = sanitizeAttributionText(a);
-      if (res.changed) changed = true;
-      return res.text;
-    });
-    if (changed) manifest.authors = nextAuthors;
-  }
+  let changed = sanitizeManifestAttribution(manifest);
 
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
