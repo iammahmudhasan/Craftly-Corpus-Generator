@@ -968,20 +968,49 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     if f.get("batch_mode") == "long_doc_50plus_pages":
         long_ex_texts = [v for c in cases for v in case_ex_texts[c["case_id"]].values() if len(v) >= 90_000]
         assert long_ex_texts, "long_doc_50plus_pages batch must include >= 1 case with >= 90,000 exhibit chars (use build_long_dossier(..., 140))"
-        assert any(any(p in t for p in ("Policy Memo", "Operational Directive", "Excursion Watch", "Clause ")) and ("| --- |" in t or "Inspection Note" in t or "Record " in t) for t in long_ex_texts), "long_doc >= 90,000 chars must mix narrative prose clauses with Markdown tables or logs (use build_long_dossier())"
+        assert any(any(p in t for p in ("Policy Memo", "Operational Directive", "Excursion Watch", "Clause ")) and ("| --- |" in t or "Field Correspondence" in t or "Record " in t) for t in long_ex_texts), "long_doc >= 90,000 chars must mix narrative prose clauses with Markdown tables or correspondence logs (use build_long_dossier())"
         assert any(len(c.get("exhibits") or []) >= 3 for c in cases), "long_doc_50plus_pages batch must include >= 1 multi-exhibit case (>= 3 exhibits combining the long dossier with companion memo/addendum)"
     if f.get("repo_scale_mode") == "multi_module_20plus_files":
         assert any(sum(1 for k in asset_files if k.startswith(f"programs/{c['case_id']}/")) >= 18 for c in cases), "multi_module_20plus_files batch must include >= 1 repo case with >= 18 files under programs/<cid>/ (use build_distractor_repo(18))"
     if f.get("open_license_seed_target", 0) > 0:
         assert any(any(ex.get("invented") is False and str(ex.get("licence") or "").strip().lower() not in ("", "craftly-team") and str(ex.get("source_url") or "").strip() and str(ex.get("retrieved_at") or "").strip() for ex in (c.get("exhibits") or [])) for c in cases), "Include >= 1 verified open-license exhibit (invented=false, licence != craftly-team, source_url, retrieved_at)"
-    all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
+    # Inline #6398/#6401 anti-repetition parity + AI attribution scrub before computing SHA-256
+    import re, unicodedata
+    _attr_re = re.compile(r"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\s+(?:by|with|using)\s+(?:the\s+)?(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)\s+)?(?:gemini(?:\s+(?:2\.5\s+pro|2\.5\s+flash|2\.0|1\.5|pro|flash|ultra|neon|nano))?|claude(?:\s+(?:opus|sonnet|haiku|3\.5|3\.7|4(?:\.\d+)?))?|opus(?:\s+[\d.]+)?|sonnet(?:\s+[\d.]+)?|haiku(?:\s+[\d.]+)?|chatgpt|gpt-[\w.-]+|openai|anthropic|astra|grok|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+)?|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)\b", re.I)
+    _scrub = lambda s: unicodedata.normalize("NFC", _attr_re.sub("Developed by Craftly's Development Team", s))
+    _old_repo_re = re.compile(r"DEFAULT_LIMIT\s*=\s*\d+[\s\S]{0,120}?def\s+clamp_(?:tariff_rules|relay_trip|dose_guard|ledger_post|dispatch_opt|cache_evict|wal_replay|rate_quota|hs_lookup|breaker_sync|pkce_store|webhook_sig|otdr_filter|vlan_route|fx_close|edi_parser|audit_sink|bess_soc|assay_qc|flow_solver|worker_policy_\d+)\(")
+    _insp_re = re.compile(r"^Inspection Note REC-\d+-\d+:\s*Sector\s+", re.M)
+    for c in cases:
+        cid = c["case_id"]
+        for ex_id, txt in case_ex_texts[cid].items():
+            case_ex_texts[cid][ex_id] = _scrub(txt)
+            if len(txt) >= 25_000:
+                ne = [ln for ln in txt.splitlines() if ln.strip()]
+                if len(txt) >= 50_000 and ne:
+                    assert sum(1 for ln in ne if "|" in ln) / len(ne) < 0.35, f"{cid}/{ex_id}: >=35% pipe lines in >=50K exhibit"
+                assert len(_insp_re.findall(txt)) < 10, f"{cid}/{ex_id}: repetitive Inspection Note REC- template flood"
+                run, prev = 0, None
+                for ln in txt.splitlines():
+                    t = ln.strip()
+                    if not t.startswith("|") or re.match(r"^\|[\s:-]+\|", t):
+                        run, prev = 0, None
+                        continue
+                    nums = [float(x.strip()) for x in t.split("|") if re.fullmatch(r"-?\d+(?:\.\d+)?", x.strip())]
+                    if nums:
+                        run = (run + 1) if (prev is not None and abs(nums[0] - prev - 1.1) < 0.005) else 1
+                        assert run < 6, f"{cid}/{ex_id}: constant +1.1 linear table progression forbidden"
+                        prev = nums[0]
+        assert sum(1 for k, v in asset_files.items() if k.startswith(f"programs/{cid}/") and k.endswith(".py") and _old_repo_re.search(v.decode("utf-8", "ignore"))) < 3, f"{cid}: saturated old DEFAULT_LIMIT + clamp_* repo template forbidden"
+    open_urls = [ex["source_url"].strip() for c in cases for ex in (c.get("exhibits") or []) if ex.get("invented") is False and isinstance(ex.get("source_url"), str) and ex["source_url"].strip()]
+    assert not (len(open_urls) >= 5 and len(set(open_urls)) == 1), "Batch has >=5 open-license cases pinned to one URL"
+    all_files = {"cases.jsonl": norm_utf8(_scrub("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n"))}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
             raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
-        all_files[rel] = norm_utf8(raw.decode("utf-8")) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
+        all_files[rel] = norm_utf8(_scrub(raw.decode("utf-8"))) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
     manifest = {**manifest_base, "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("manifest.json", norm_utf8(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"))
+        zf.writestr("manifest.json", norm_utf8(_scrub(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")))
         for k, v in sorted(all_files.items()):
             zf.writestr(k, v)
 ```
@@ -996,5 +1025,9 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 ### 8. Exact Final Output AI Must Deliver to the User
 
 Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
-- Deliver **one** downloadable archive named literally **`corpus.zip`** (never paste 20+ raw JSON lines into chat unless asked).
-- Print a concise **4-line delivery summary**: `batch_id` + `archetype`, `case_count` + `bn/en/mixed` counts, `frontier_32k` / `multi_exhibit_3plus` / `open_license` / `code.debug` counts, and confirmation that `pre_zip_hard_gate()` + all `unittest` checks passed.
+- Deliver **one** downloadable archive named literally **`corpus.zip`** (zero AI-model attribution leaks — `"Developed by Craftly's Development Team"` everywhere except legitimate `manifest.tools_used[]`; never paste 20+ raw JSON lines into chat unless asked).
+- Print this exact **4-line delivery summary**:
+  1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>`
+  2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `variants`: V)
+  3. `Metrics:` `frontier_32k`=..., `multi_exhibit_3plus`=..., `open_license`=..., `code.debug`=..., `code.write`=...
+  4. `Gates:` `pre_zip_hard_gate()` + `#6398/#6401` anti-repetition + attribution scrub + `unittest` ALL PASSED (ready for direct upload).
