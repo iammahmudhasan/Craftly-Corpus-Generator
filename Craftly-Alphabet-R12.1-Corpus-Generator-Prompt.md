@@ -534,7 +534,7 @@ Follow this exact contract for whichever `task` slot `choose_r12_focus()` assign
 | `research.web` | `>= 2` `web_page` exhibits (`.example` + `invented: true`, or verified open licence) | `web.search` → JSON list of `{title,url,snippet}`; `web.fetch` → verbatim `exhibit` text (or `{"error": ...}`) | `citations` (`required` + `contains`) or `number` + `>= 1` verbatim `citations[]` + optional `rubric` | Never invent unmatching `web.fetch` URLs or cite `[w2]` without putting `w2` in `citations[]`. |
 | `documents.read` | `>= 1` `document`/`table` (and `>= 3` exhibits pairing a `>= 90K`-char long dossier with legacy memo & erratum when `long_doc_50plus_pages`; `.pdf`/`.docx`/`.xlsx`/`.csv` MUST also have `.txt`) | `doc.read` via `slice_doc_pages()` (`>= 1` long doc `>= 90K` chars when `long_doc_50plus_pages`) | `citations` or `number` + `>= 1` verbatim `citations[]` | Never wrap `doc.read` in headers/`"..."`; never omit companion `.txt`. |
 | `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf`/`.csv` + companion `.txt`); if `skill == "presentation"`, include `>= 3` slides (`slides[]` or `Slide 1..N` in deliverable/reply) | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST match verbatim in deliverable/`slides[]`/reply | Never put ungrounded labels (`"Compliance Summary table"`) not found verbatim; never deliver `< 3` slides for `presentation`. |
-| `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 2` dependent `tool_calls` (with error+retry in `>= 1/3` cases) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never omit `tool_calls`; never leave pre-tool `content` blank. |
+| `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 3` dependent `tool_calls` (retrieve via `doc.read`/`web.fetch` **before** calling `calc`, never open with standalone `calc("18*15")` before prior tool outputs supply at least one operand) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never start with standalone `calc("18*15")`; never omit `tool_calls` or leave pre-tool `content` blank. |
 | `code.debug` | `>= 1` failure log exhibit + runnable `programs/<cid>/` + `test_*.py` (`>= 18` files when `multi_module_20plus_files`) | `shell.run` (fail `exit!=0`) **BEFORE** `file.edit`, then `shell.run` (pass `exit=0`) **AFTER** final edit; `file.edit` paths & replacements must match `programs/<cid>/` | `check: {"type": "program_tests"}` (difficulty `>= 4`); all `test_*.py` must pass `unittest discover` | Never edit BEFORE failing test; never stop without re-running passing test; never put shell commands in `python.run`. |
 | `code.write` | Optional spec exhibit + runnable `programs/<cid>/` + `test_*.py` | `python.run` / `shell.run` verifying implementation + unit tests | `check: {"type": "program_tests"}` (difficulty `>= 3`) | Never fake `python.run` output; never omit `test_*.py`. |
 | `discovery.search` | Optional spec exhibit + `programs/<cid>/checker.py` + `attempt*.py` | `python.run` checking attempts with real output + progressive improvements | `program_tests` + `problem` (`min`/`max`, `best_known`, `source_of_best_known`) + `checker` + non-empty `attempts[]` (`difficulty: 5`) | Never omit `problem`, `checker`, or `attempts[]` files; never write `cwd="programs/..."`. |
@@ -1145,8 +1145,19 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         if c["task"] == "tools.chain":
             t_calls_list = [tc for m in c["messages"] if m.get("role") == "assistant" for tc in (m.get("tool_calls") or [])]
             assert len(t_calls_list) >= 3, f"{cid}: tools.chain requires >=3 dependent tool calls"
-            _prior_t = " ".join(str(m.get("content") or "") for m in c["messages"] if m.get("role") == "tool")
-            assert not any(tc.get("name") == "calc" and re.fullmatch(r"\s*\d{1,3}\s*[+\-*/]\s*\d{1,3}\s*", str((tc.get("arguments") or {}).get("expression") or "")) and not any(d in _prior_t for d in re.findall(r"\d+", str((tc.get("arguments") or {}).get("expression") or ""))) for tc in t_calls_list), f"{cid}: trivial standalone calc forbidden in tools.chain"
+            _res_by_id = {str(m.get("tool_call_id") or "").strip(): str(m.get("content") or "") for m in c["messages"] if m.get("role") == "tool"}
+            _bn_tr = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+            _seq_toks: set[str] = set()
+            for _tc in t_calls_list:
+                if _tc.get("name") == "calc":
+                    _expr = str((_tc.get("arguments") or {}).get("expression") or "")
+                    if re.fullmatch(r"\s*[\d০-৯]{1,3}\s*[+\-*/]\s*[\d০-৯]{1,3}\s*", _expr):
+                        _nums = [tok for _d in re.findall(r"[\d০-৯]+", _expr) for tok in (_d, _d.translate(_bn_tr))]
+                        assert any(_n in _seq_toks for _n in _nums), f"{cid}: tools.chain trivial standalone calc('{_expr}') is not allowed before prior tool outputs supply at least one operand"
+                _rout = _res_by_id.get(str(_tc.get("id") or "").strip(), "")
+                for _m_tok in re.finditer(r"https?://[^\s\"'<>()]+|[A-Za-z0-9_.-]{3,}|[\d০-৯]+", _rout):
+                    _seq_toks.add(_m_tok.group(0).lower())
+                    _seq_toks.add(_m_tok.group(0).translate(_bn_tr).lower())
         seen_a_c, pre_a_c, saw_u_corr, post_a_c = False, "", False, ""
         for m in c["messages"]:
             mc = m.get("content", "").strip() if isinstance(m.get("content"), str) else ""

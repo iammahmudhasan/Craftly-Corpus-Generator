@@ -894,6 +894,33 @@ class R12ValidatorTests(unittest.TestCase):
         res_edge = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=edge_ok, exhibits=edge_ex, programs=programs))
         self.assertTrue(res_edge["ok"], res_edge["defects"])
 
+        # 9. Regression check: tools.chain calc("18*15") passes when prior tool returned formatted/unit or Bangla digits,
+        # while truly standalone step-1 calc("18*15") fails deterministically.
+        from r12_semantics import validate_dependent_tool_chain
+        formatted_chain_msgs = [
+            {"role": "user", "content": "Compute batch total."},
+            {"role": "assistant", "content": "Read rate table.", "tool_calls": [{"id": "t1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+            {"role": "tool", "tool_call_id": "t1", "content": "Rate=18.5kg\nShift=১৫hrs"},
+            {"role": "assistant", "content": "Retry check on sheet 2.", "tool_calls": [{"id": "t2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "2"}}]},
+            {"role": "tool", "tool_call_id": "t2", "content": "Confirmed batch factor 18"},
+            {"role": "assistant", "content": "Multiply retrieved figures.", "tool_calls": [{"id": "t3", "name": "calc", "arguments": {"expression": "18*15"}}]},
+            {"role": "tool", "tool_call_id": "t3", "content": "270"},
+            {"role": "assistant", "content": "Total is 270."},
+        ]
+        validate_dependent_tool_chain("r4b373-unit", "tools.chain", formatted_chain_msgs)
+        standalone_chain_msgs = [
+            {"role": "user", "content": "Compute batch total."},
+            {"role": "assistant", "content": "Calculate product first.", "tool_calls": [{"id": "t1", "name": "calc", "arguments": {"expression": "18*15"}}]},
+            {"role": "tool", "tool_call_id": "t1", "content": "270"},
+            {"role": "assistant", "content": "Read e1.", "tool_calls": [{"id": "t2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]},
+            {"role": "tool", "tool_call_id": "t2", "content": "270 verified"},
+            {"role": "assistant", "content": "Read e2.", "tool_calls": [{"id": "t3", "name": "doc.read", "arguments": {"exhibit_id": "e2", "pages": "1"}}]},
+            {"role": "tool", "tool_call_id": "t3", "content": "Done"},
+            {"role": "assistant", "content": "Total is 270."},
+        ]
+        with self.assertRaises(ValueError):
+            validate_dependent_tool_chain("r4b373-bad", "tools.chain", standalone_chain_msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

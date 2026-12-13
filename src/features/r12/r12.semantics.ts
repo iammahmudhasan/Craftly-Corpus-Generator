@@ -15,10 +15,19 @@ const SLIDE_HEADING_RE =
   /(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/gi;
 const LIST_ITEM_RE = /(?:^|\n)\s*(?:[-*•]|[\d০-৯]+[.)])\s+\S/g;
 
+function normalizeBanglaDigits(raw: string): string {
+  return raw.replace(/[০-৯]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6));
+}
+
 function extractLinkTokens(text: string): Set<string> {
   const tokens = new Set<string>();
   for (const m of text.matchAll(/https?:\/\/[^\s"'<>()]+|[A-Za-z0-9_.-]{3,}|\d{2,}/g)) {
     tokens.add(m[0].toLowerCase());
+  }
+  for (const m of text.matchAll(/[\d০-৯]+/g)) {
+    const rawNum = m[0];
+    tokens.add(rawNum);
+    tokens.add(normalizeBanglaDigits(rawNum));
   }
   return tokens;
 }
@@ -79,7 +88,10 @@ export function validateDependentToolChain(
     if (ev.name === 'calc') {
       const expr = String(calls[i].args.expression || '');
       if (TRIVIAL_CALC_RE.test(expr)) {
-        const nums = Array.from(expr.matchAll(/[\d০-৯]+/g)).map((m) => m[0]);
+        const nums = Array.from(expr.matchAll(/[\d০-৯]+/g)).flatMap((m) => [
+          m[0],
+          normalizeBanglaDigits(m[0]),
+        ]);
         if (!nums.some((n) => priorTokens.has(n))) {
           return `Case ${cid}: tools.chain trivial standalone calc("${expr}") is not allowed`;
         }

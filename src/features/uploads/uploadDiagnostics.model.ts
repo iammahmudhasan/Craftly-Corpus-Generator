@@ -44,6 +44,7 @@ export function classifyFailureStage(reason: string): UploadDiagnosticStage {
 export function classifyFailureCode(reason: string): string {
   const lower = String(reason || '').toLowerCase();
   if (lower.includes('obligations[')) return 'obligations_invalid';
+  if (lower.includes('trivial standalone calc')) return 'trivial_tool_calc';
   if (lower.includes('rights_status')) return 'rights_status_missing';
   if (lower.includes('not traceable to exhibits')) return 'untraced_number';
   if (lower.includes('requires >=3 ordered slides') || lower.includes('lacks >=3 slides')) return 'missing_slides';

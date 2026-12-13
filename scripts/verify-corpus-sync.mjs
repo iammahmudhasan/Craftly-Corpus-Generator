@@ -7846,6 +7846,42 @@ async function runTests() {
     assert.equal(clipMd.includes('abcdefghijklmnop'), false);
     assert.equal(clipMd.includes('Upload Failure Diagnosis'), true);
 
+    const r12SemBundle = path.join(tempRoot, 'r12SemBundle.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.semantics.ts')],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      outfile: r12SemBundle,
+    });
+    const r12SemMod = await import(pathToFileURL(r12SemBundle).href);
+    assert.equal(
+      r12SemMod.validateDependentToolChain('r4b373-ts', 'tools.chain', [
+        { role: 'user', content: 'Compute' },
+        { role: 'assistant', content: 'Read rate sheet.', tool_calls: [{ id: 'c1', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: 'Rate=18.5kg; Units=১৫' },
+        { role: 'assistant', content: 'Read factor table.', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '2' } }] },
+        { role: 'tool', tool_call_id: 'c2', content: 'Shift confirmed 18' },
+        { role: 'assistant', content: 'Multiply via calc.', tool_calls: [{ id: 'c3', name: 'calc', arguments: { expression: '18*15' } }] },
+        { role: 'tool', tool_call_id: 'c3', content: '270' },
+        { role: 'assistant', content: 'Total is 270.' },
+      ]),
+      null
+    );
+    assert.equal(
+      r12SemMod.validateDependentToolChain('r4b373-ts-bad', 'tools.chain', [
+        { role: 'user', content: 'Compute' },
+        { role: 'assistant', content: 'Run calc first.', tool_calls: [{ id: 'c1', name: 'calc', arguments: { expression: '18*15' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: '270' },
+        { role: 'assistant', content: 'Read e1.', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
+        { role: 'tool', tool_call_id: 'c2', content: '270' },
+        { role: 'assistant', content: 'Read e2.', tool_calls: [{ id: 'c3', name: 'doc.read', arguments: { exhibit_id: 'e2', pages: '1' } }] },
+        { role: 'tool', tool_call_id: 'c3', content: 'ok' },
+        { role: 'assistant', content: 'Done.' },
+      ])?.includes('trivial standalone calc("18*15")'),
+      true
+    );
+
     console.log(
       JSON.stringify(
         {

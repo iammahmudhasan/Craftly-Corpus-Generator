@@ -30,8 +30,16 @@ _BN_CHAR_RE = re.compile(r"[\u0980-\u09FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 
 
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
 def _extract_link_tokens(text: str) -> set[str]:
-    return {m.group(0).lower() for m in _LINK_TOK_RE.finditer(text)}
+    tokens = {m.group(0).lower() for m in _LINK_TOK_RE.finditer(text)}
+    for m in re.finditer(r"[\d০-৯]+", text):
+        raw_num = m.group(0)
+        tokens.add(raw_num)
+        tokens.add(raw_num.translate(_BN_DIGITS))
+    return tokens
 
 
 def validate_dependent_tool_chain(cid: str, task: str, messages: list[dict]) -> None:
@@ -69,7 +77,7 @@ def validate_dependent_tool_chain(cid: str, task: str, messages: list[dict]) -> 
         if c["name"] == "calc":
             expr = str(c["args"].get("expression") or "")
             if _TRIVIAL_CALC_RE.match(expr):
-                nums = re.findall(r"[\d০-৯]+", expr)
+                nums = [tok for n in re.findall(r"[\d০-৯]+", expr) for tok in (n, n.translate(_BN_DIGITS))]
                 if not any(n in prior_tokens for n in nums):
                     raise ValueError(f"Case {cid}: tools.chain trivial standalone calc('{expr}') is not allowed")
         if i > 0:
