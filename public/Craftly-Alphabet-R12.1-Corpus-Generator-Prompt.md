@@ -411,7 +411,7 @@ corpus.zip
   "created": "2026-12-11",
   "authors": ["author-pseudonym"],
   "tools_used": [
-    {"name": "Craftly's Development Team", "purpose": "drafting"},
+    {"name": "Developed by Craftly's Development Team", "purpose": "drafting"},
     {"name": "craftly-human-reviewer", "purpose": "final_verification"}
   ],
   "licence": "craftly-team",
@@ -436,7 +436,7 @@ corpus.zip
   }
 ```
 
-- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record Craftly pipeline/reviewer entries in `tools_used` (never list AI model/vendor names like Gemini/Claude/ChatGPT anywhere in `manifest.json`). Every answer must be human-checked before upload.
+- Everything authored by the team is owned by Craftly (`"licence": "craftly-team"`). Record **`"Developed by Craftly's Development Team"`** (and Craftly reviewer entries) in `manifest.json -> tools_used` — **never** list AI model/vendor names like Gemini, GMNI, Claude, ChatGPT, GPT, Opus, or Astra anywhere in `manifest.json`. Every answer must be human-checked before upload.
 
 ---
 
@@ -459,7 +459,7 @@ Each line is one JSON object with these required fields:
 - `skill`: **REQUIRED**: `"report"` | `"presentation"` | `"explanation"` | `"research"` | `"math_python"` | `"discovery"` | `"tools_chain"` | `"multiturn"` | `"structured_output"` | `"abstain"` | `"safety_injection"` | `"coding_assist"`. Every training batch MUST include **≥ 1 `"presentation"`** (ordered, non-clipped slides) and **≥ 1 `"explanation"`** (step-by-step teaching) case!
 - `approach` + `approach_why`: **REQUIRED** adaptive strategy tag (`"direct_answer"` | `"fetch_and_cite"` | `"python.compute"` | `"clarify_first"` | `"abstain"` | `"create_report"` | `"create_presentation"` | `"explain_stepwise"`) + 1 concise sentence explaining why this approach beats alternatives.
 - `review`: **REQUIRED** human review record `{"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}`.
-- `tools_used`: **REQUIRED** per-case list (`[{"name": "Craftly's Development Team", "purpose": "drafting"}]` — zero AI model names!).
+- `tools_used`: **REQUIRED** per-case list (`[{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]` — zero AI model names!).
 - `passages`, `facts`, `claims`, `conflicts`, `hypotheses`, `obligations` (**Evidence Grounding Layer**):
   - `passages`: `[{"passage_id", "exhibit_id", "char_start", "char_end", "quote"}]` (**exact UTF-8 char offsets** matching `ex_txt[char_start:char_end] == quote`!).
   - `facts`: `[{"fact_id", "passage_id", "statement", "status": "in_force|superseded|disputed|void"}]`.
@@ -519,7 +519,7 @@ Each line is one JSON object with these required fields:
 9. **Runnable Python Programs & Exact Checks (`program_tests`, `reasoning.math`):** Place runnable Python 3 standard-library files and tests (`test_*.py`) under `programs/<case_id>/` and execute every `python.run` snippet verbatim via `run_python_sandbox()`. In `reasoning.math`, routinely verify multi-step arithmetic/statistics with `python.run` (`fractions.Fraction` / `decimal.Decimal` where exactness matters), and follow Step 4 above for self-correcting `python.run` drafts.
 
 10. **Clean Attribution & Anti-Repetition Gate (`#6398 / #6401` Blockers):**
-    - **No AI attribution leaks (including `manifest.json`):** Never write `"Gemini"`, `"Claude"`, `"ChatGPT"`, `"GPT-..."`, `"Opus"`, `"Astra"`, `"OpenAI"`, `"Anthropic"`, `"জেমিনি"`, `"ক্লড"`, `"চ্যাটজিপিটি"`, or `"As an AI language model..."` **anywhere** — not in `manifest.json` (`tools_used[]`, `authors[]`, or any field), `cases.jsonl`, exhibits, or programs. All attribution/tool credits must use **`Craftly's Development Team`** / **`Developed by Craftly's Development Team`** (also automatically enforced & normalized across `manifest.json` + all files on upload with SHA-256 recomputation).
+    - **No AI attribution leaks (including `manifest.json` & per-case `tools_used[]`):** Never write `"Gemini"`, `"GMNI"`, `"Claude"`, `"ChatGPT"`, `"GPT-..."`, `"Opus"`, `"Astra"`, `"OpenAI"`, `"Anthropic"`, `"জেমিনি"`, `"ক্লড"`, `"চ্যাটজিপিটি"`, or `"As an AI language model..."` **anywhere** — not in `manifest.json` (`tools_used[]`, `authors[]`, or any field), per-case `tools_used[]`, `cases.jsonl`, exhibits, or programs. All AI/attribution/tool-list credits must say **`Developed by Craftly's Development Team`** (also automatically enforced & normalized across `manifest.json`, per-case `tools_used[]`, and all files on upload with SHA-256 recomputation).
     - **Prose-rich long docs (`>= 65%` prose, `< 18%` tables):** Never emit `>= 35%` pipe-delimited lines in `>= 50K`-char long docs, constant `+1.1` arithmetic table steps across 6+ rows, or `>= 10` flooded `Inspection Note REC-...` template lines — upload validators reject them.
     - **No cloned repo or open-URL monoculture:** Never use the retired `DEFAULT_LIMIT = ...; def clamp_<old_mod>()` boilerplate across `programs/<cid>/`, and never pin `>= 5` open-license cases in one batch to a single identical URL.
 
@@ -1098,9 +1098,11 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert any(any(ex.get("invented") is False and str(ex.get("licence") or "").strip().lower() not in ("", "craftly-team") and str(ex.get("source_url") or "").strip() and str(ex.get("retrieved_at") or "").strip() for ex in (c.get("exhibits") or [])) for c in cases), "Include >= 1 verified open-license exhibit (invented=false, licence != craftly-team, source_url, retrieved_at)"
     # Inline #6398/#6401 anti-repetition parity + full AI attribution scrub before computing SHA-256
     import re, unicodedata
-    _attr_phrase_re = re.compile(r"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\s+(?:by|with|using)\s+(?:the\s+)?(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\s-]+)?(?:gemini(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.-]+))?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*|opus(?:[\s-]+[\w.-]+)?|sonnet(?:[\s-]+[\w.-]+)?|haiku(?:[\s-]+[\w.-]+)?|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-[\w.-]+|openai|anthropic|astra|grok|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+)?|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)\b", re.I)
-    _attr_bare_re = re.compile(r"\b(?:google\s+gemini(?:[\s-]+[\w.-]+)?|gemini(?:[\s-]+(?:2\.5(?:[\s-]+(?:pro|flash))?|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?|anthropic(?:\s+claude[\w\s.-]*)?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|[\d.]+))*|opus(?:[\s-]+\d[\d.]*|\b)|sonnet(?:[\s-]+\d[\d.]*|\b)|haiku(?:[\s-]+\d[\d.]*|\b)|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-(?:\d[\w.-]*|4o[\w.-]*|5[\w.-]*|o[134][\w.-]*)|openai|astra|grok(?:[\s-]*\d[\w.-]*)?|deepseek(?:[-\s]*[vr]\d[\w.-]*)?|llama[-\s]*[234][\w.-]*)\b|জেমিনি(?:\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\d.]+))?|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু|[\d.]+))?|চ্যাট\s*জিপিটি|ওপেন\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা", re.I)
+    _attr_phrase_re = re.compile(r"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\s+(?:by|with|using)\s+(?:the\s+)?(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\s-]+)?(?:(?:gemini|gmni)(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.-]+))?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*|opus(?:[\s-]+[\w.-]+)?|sonnet(?:[\s-]+[\w.-]+)?|haiku(?:[\s-]+[\w.-]+)?|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-[\w.-]+|openai|anthropic|astra|grok|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+)?|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)\b", re.I)
+    _attr_bare_re = re.compile(r"\b(?:google\s+(?:gemini|gmni)(?:[\s-]+[\w.-]+)?|(?:gemini|gmni)(?:[\s-]+(?:2\.5(?:[\s-]+(?:pro|flash))?|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?|anthropic(?:\s+claude[\w\s.-]*)?|claude(?:[\s-]+(?:opus|sonnet|haiku|code|[\d.]+))*|opus(?:[\s-]+\d[\d.]*|\b)|sonnet(?:[\s-]+\d[\d.]*|\b)|haiku(?:[\s-]+\d[\d.]*|\b)|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-(?:\d[\w.-]*|4o[\w.-]*|5[\w.-]*|o[134][\w.-]*)|openai|astra|grok(?:[\s-]*\d[\w.-]*)?|deepseek(?:[-\s]*[vr]\d[\w.-]*)?|llama[-\s]*[234][\w.-]*)\b|জেমিনি(?:\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\d.]+))?|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু|[\d.]+))?|চ্যাট\s*জিপিটি|ওপেন\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা", re.I)
     _scrub = lambda s: unicodedata.normalize("NFC", _attr_bare_re.sub("Craftly's Development Team", _attr_phrase_re.sub("Developed by Craftly's Development Team", s)))
+    _scrub_tool_str = lambda s: unicodedata.normalize("NFC", _attr_bare_re.sub("Developed by Craftly's Development Team", _attr_phrase_re.sub("Developed by Craftly's Development Team", s)))
+    _scrub_tools = lambda tlist: [(_scrub_tool_str(x) if isinstance(x, str) else ({**x, "name": _scrub_tool_str(x["name"])} if isinstance(x, dict) and isinstance(x.get("name"), str) else x)) for x in (tlist or [])]
     _old_repo_re = re.compile(r"DEFAULT_LIMIT\s*=\s*\d+[\s\S]{0,120}?def\s+clamp_(?:tariff_rules|relay_trip|dose_guard|ledger_post|dispatch_opt|cache_evict|wal_replay|rate_quota|hs_lookup|breaker_sync|pkce_store|webhook_sig|otdr_filter|vlan_route|fx_close|edi_parser|audit_sink|bess_soc|assay_qc|flow_solver|worker_policy_\d+)\(")
     _insp_re = re.compile(r"^Inspection Note REC-\d+-\d+:\s*Sector\s+", re.M)
     for c in cases:
@@ -1126,12 +1128,12 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         assert sum(1 for k, v in asset_files.items() if k.startswith(f"programs/{cid}/") and k.endswith(".py") and _old_repo_re.search(v.decode("utf-8", "ignore"))) < 3, f"{cid}: saturated old DEFAULT_LIMIT + clamp_* repo template forbidden"
     open_urls = [ex["source_url"].strip() for c in cases for ex in (c.get("exhibits") or []) if ex.get("invented") is False and isinstance(ex.get("source_url"), str) and ex["source_url"].strip()]
     assert not (len(open_urls) >= 5 and len(set(open_urls)) == 1), "Batch has >=5 open-license cases pinned to one URL"
-    all_files = {"cases.jsonl": norm_utf8(_scrub("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n"))}
+    all_files = {"cases.jsonl": norm_utf8(_scrub("\n".join(json.dumps({**c, "tools_used": _scrub_tools(c.get("tools_used"))}, ensure_ascii=False) for c in cases) + "\n"))}
     for rel, raw in asset_files.items():
         if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
             raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
         all_files[rel] = norm_utf8(_scrub(raw.decode("utf-8"))) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
-    manifest = {**manifest_base, "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    manifest = {**manifest_base, "tools_used": _scrub_tools(manifest_base.get("tools_used")), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", norm_utf8(_scrub(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")))
         for k, v in sorted(all_files.items()):
@@ -1148,7 +1150,7 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 ### 8. Exact Final Output AI Must Deliver to the User
 
 Once `write_verified_corpus_zip()` (and `r12_validator.py`, when in repo) passes with zero errors:
-- Deliver **one** downloadable archive named literally **`corpus.zip`** (zero AI-model names anywhere — `"Craftly's Development Team"` / `"Developed by Craftly's Development Team"` across `manifest.json` including `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked).
+- Deliver **one** downloadable archive named literally **`corpus.zip`** (zero AI-model names anywhere — **`"Developed by Craftly's Development Team"`** across `manifest.json` including `tools_used[]`, per-case `tools_used[]`, `cases.jsonl`, `exhibits/`, and `programs/`; never paste 20+ raw JSON lines into chat unless asked).
 - Print this exact **4-line delivery summary**:
   1. `Batch:` `<batch_id>` | `Archetype:` `<archetype>` | `Split:` `train` / `evaluation`
   2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `coding`: `<=10%`, `math`: `>=15%`, `discovery`: `>=15%`)

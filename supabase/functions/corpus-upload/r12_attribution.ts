@@ -8,6 +8,7 @@ const URL_SPAN_RE = /https?:\/\/[^\s"'<>()]+/gi;
 const AI_MODEL_TOKENS =
   '(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\\s-]+)?' +
   '(?:gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.-]+))?' +
+  '|gmni(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.-]+))?' +
   '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\w.-]+))*' +
   '|opus(?:[\\s-]+[\\w.-]+)?' +
   '|sonnet(?:[\\s-]+[\\w.-]+)?' +
@@ -35,14 +36,14 @@ const AI_META_LINE_RE = new RegExp(
 );
 
 const AI_SELF_REFERENCE_RE =
-  /\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
+  /\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|gmni|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
 
 const BANGLA_AI_ATTRIBUTION_RE =
-  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!"]*/gi;
+  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|GMNI|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!"]*/gi;
 
 const AI_STANDALONE_MENTION_RE = new RegExp(
-  `\\b(?:google\\s+gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
-    `|gemini(?:[\\s-]+(?:2\\.5(?:[\\s-]+(?:pro|flash))?|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
+  `\\b(?:google\\s+(?:gemini|gmni)(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
+    `|(?:gemini|gmni)(?:[\\s-]+(?:2\\.5(?:[\\s-]+(?:pro|flash))?|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
     `|anthropic(?:\\s+claude(?:[\\s-]+(?:opus|sonnet|haiku|[\\d.]+))*)?` +
     `|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\d.]+))*` +
     `|opus(?:[\\s-]+\\d[\\d.]*|\\b)` +
@@ -61,7 +62,7 @@ const AI_STANDALONE_MENTION_RE = new RegExp(
 );
 
 const STANDALONE_AI_AUTHOR_RE =
-  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:gemini(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
+  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
 
 function replaceOutsideUrls(
   text: string,
@@ -84,19 +85,72 @@ function replaceOutsideUrls(
   return out;
 }
 
-export function sanitizeAttributionText(input: string): { text: string; changed: boolean } {
+export function sanitizeAttributionText(
+  input: string,
+  standaloneReplacement: string = CRAFTLY_TEAM_NAME
+): { text: string; changed: boolean } {
   const cleaned = replaceOutsideUrls(input, (segment) => {
     let out = segment.replace(AI_ATTRIBUTION_PHRASE_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
     out = out.replace(AI_META_LINE_RE, `$1${CRAFTLY_ATTRIBUTION_REPLACEMENT}`);
     out = out.replace(AI_SELF_REFERENCE_RE, `${CRAFTLY_ATTRIBUTION_REPLACEMENT}.`);
     out = out.replace(BANGLA_AI_ATTRIBUTION_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
-    out = out.replace(AI_STANDALONE_MENTION_RE, CRAFTLY_TEAM_NAME);
+    out = out.replace(AI_STANDALONE_MENTION_RE, standaloneReplacement);
     return out;
   });
   if (cleaned === input) {
     return { text: input, changed: false };
   }
   return { text: cleaned.normalize('NFC'), changed: true };
+}
+
+function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed: boolean } {
+  let anyChanged = false;
+  const nextTools: unknown[] = [];
+  const seenTools = new Set<string>();
+  for (const entry of rawTools) {
+    if (typeof entry === 'string') {
+      const nextName = STANDALONE_AI_AUTHOR_RE.test(entry)
+        ? CRAFTLY_ATTRIBUTION_REPLACEMENT
+        : sanitizeAttributionText(entry, CRAFTLY_ATTRIBUTION_REPLACEMENT).text;
+      if (nextName !== entry) anyChanged = true;
+      if (!seenTools.has(nextName)) {
+        seenTools.add(nextName);
+        nextTools.push(nextName);
+      } else {
+        anyChanged = true;
+      }
+      continue;
+    }
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const obj = { ...(entry as Record<string, unknown>) };
+      if (typeof obj.name === 'string') {
+        const nextName = STANDALONE_AI_AUTHOR_RE.test(obj.name)
+          ? CRAFTLY_ATTRIBUTION_REPLACEMENT
+          : sanitizeAttributionText(obj.name, CRAFTLY_ATTRIBUTION_REPLACEMENT).text;
+        if (nextName !== obj.name) {
+          obj.name = nextName;
+          anyChanged = true;
+        }
+      }
+      if (typeof obj.purpose === 'string') {
+        const pRes = sanitizeAttributionText(obj.purpose);
+        if (pRes.changed) {
+          obj.purpose = pRes.text;
+          anyChanged = true;
+        }
+      }
+      const sig = JSON.stringify(obj);
+      if (!seenTools.has(sig)) {
+        seenTools.add(sig);
+        nextTools.push(obj);
+      } else {
+        anyChanged = true;
+      }
+      continue;
+    }
+    nextTools.push(entry);
+  }
+  return { tools: anyChanged ? nextTools : rawTools, changed: anyChanged };
 }
 
 const PROTECTED_MANIFEST_KEYS = new Set([
@@ -129,7 +183,13 @@ function sanitizeJsonValue(value: unknown): { value: unknown; changed: boolean }
     let anyChanged = false;
     const next: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const res = sanitizeJsonValue(v);
+      const res =
+        k === 'tools_used' && Array.isArray(v)
+          ? (() => {
+              const tRes = sanitizeToolsUsedList(v);
+              return { value: tRes.tools, changed: tRes.changed };
+            })()
+          : sanitizeJsonValue(v);
       if (res.changed) anyChanged = true;
       next[k] = res.value;
     }
@@ -194,52 +254,11 @@ export async function sanitizeR12AttributionMembers(
   }
 
   if (Array.isArray(manifest.tools_used)) {
-    const nextTools: unknown[] = [];
-    const seenTools = new Set<string>();
-    for (const entry of manifest.tools_used) {
-      if (typeof entry === 'string') {
-        const nextName = STANDALONE_AI_AUTHOR_RE.test(entry)
-          ? CRAFTLY_TEAM_NAME
-          : sanitizeAttributionText(entry).text;
-        if (nextName !== entry) changed = true;
-        if (!seenTools.has(nextName)) {
-          seenTools.add(nextName);
-          nextTools.push(nextName);
-        } else {
-          changed = true;
-        }
-        continue;
-      }
-      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-        const obj = { ...(entry as Record<string, unknown>) };
-        if (typeof obj.name === 'string') {
-          const nextName = STANDALONE_AI_AUTHOR_RE.test(obj.name)
-            ? CRAFTLY_TEAM_NAME
-            : sanitizeAttributionText(obj.name).text;
-          if (nextName !== obj.name) {
-            obj.name = nextName;
-            changed = true;
-          }
-        }
-        if (typeof obj.purpose === 'string') {
-          const pRes = sanitizeAttributionText(obj.purpose);
-          if (pRes.changed) {
-            obj.purpose = pRes.text;
-            changed = true;
-          }
-        }
-        const sig = JSON.stringify(obj);
-        if (!seenTools.has(sig)) {
-          seenTools.add(sig);
-          nextTools.push(obj);
-        } else {
-          changed = true;
-        }
-        continue;
-      }
-      nextTools.push(entry);
+    const toolsRes = sanitizeToolsUsedList(manifest.tools_used);
+    if (toolsRes.changed) {
+      manifest.tools_used = toolsRes.tools;
+      changed = true;
     }
-    if (changed) manifest.tools_used = nextTools;
   }
 
   for (const [key, val] of Object.entries(manifest)) {
