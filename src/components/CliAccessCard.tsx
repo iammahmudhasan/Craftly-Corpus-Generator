@@ -26,6 +26,12 @@ import {
   type CliKeyAction,
 } from '../features/cli';
 
+const CLI_NETWORK_DEPS = {
+  fetchWithNetworkRetry,
+  formatNetworkAwareError,
+  runQueryWithRetry,
+} as const;
+
 async function postCliKeysAction<T extends Record<string, unknown>>(
   uploadBaseUrl: string,
   action: CliKeyAction,
@@ -77,11 +83,7 @@ export const CliAccessCard: React.FC = () => {
     handleCopyToken,
     handleCopySnippet,
   } = useCliAccessController({
-    networkDeps: {
-      fetchWithNetworkRetry,
-      formatNetworkAwareError,
-      runQueryWithRetry,
-    },
+    networkDeps: CLI_NETWORK_DEPS,
     postAction: postCliKeysAction,
   });
 

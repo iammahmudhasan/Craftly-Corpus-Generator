@@ -31,7 +31,7 @@ export async function fetchEdgeContributorsDirectory(
         Authorization: `Bearer ${accessToken}`,
       },
     },
-    { retries: 2, retryDelaysMs: [300, 900], timeoutMs: 10000 }
+    { retries: 1, retryDelaysMs: [500], timeoutMs: 20_000 }
   );
 
   if (res.status === 401) {
@@ -47,7 +47,7 @@ export async function fetchEdgeContributorsDirectory(
             Authorization: `Bearer ${freshToken}`,
           },
         },
-        { retries: 1, retryDelaysMs: [350], timeoutMs: 10000 }
+        { retries: 1, retryDelaysMs: [500], timeoutMs: 20_000 }
       );
     }
   }

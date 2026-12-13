@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { supabaseUrl } from '../../lib/supabase';
 import { buildTrainingGuideSnippets } from '../../lib/agentGuides';
@@ -27,6 +27,7 @@ export function useCliAccessController({
   postAction,
 }: UseCliAccessControllerParams) {
   const { user, profile, isProfileLoading } = useAuth();
+  const userId = user?.id ?? null;
   const isAdmin =
     !(isProfileLoading && !profile) &&
     String(profile?.role || '').trim().toLowerCase() === 'admin';
@@ -59,31 +60,47 @@ export function useCliAccessController({
   const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
   const modalSnippet = trainingWalkthroughSnippets.notebookPython;
 
+  const networkDepsRef = useRef(networkDeps);
+  networkDepsRef.current = networkDeps;
+  const postActionRef = useRef(postAction);
+  postActionRef.current = postAction;
+  const fetchInFlightRef = useRef<Promise<void> | null>(null);
+
   const fetchKeys = useCallback(async () => {
-    if (!user || !isAdmin) return;
-    setLoadingKeys(true);
-    setErrorMessage(null);
-    try {
-      const result = await fetchAdminCliKeys({
-        userId: user.id,
-        uploadBaseUrl,
-        networkDeps,
-      });
-      setKeys(result.keys);
-    } catch (caught) {
-      const wrapped = caught as { err?: unknown; edgeFetchError?: unknown };
-      const rootErr = wrapped?.err ?? caught;
-      console.error('Error fetching CLI keys:', rootErr);
-      setErrorMessage(
-        networkDeps.formatNetworkAwareError(
-          wrapped?.edgeFetchError ?? rootErr,
-          'Failed to load CLI keys.'
-        )
-      );
-    } finally {
-      setLoadingKeys(false);
+    if (!userId || !isAdmin) return;
+    if (fetchInFlightRef.current) {
+      return fetchInFlightRef.current;
     }
-  }, [isAdmin, networkDeps, uploadBaseUrl, user]);
+
+    const run = (async () => {
+      setLoadingKeys(true);
+      setErrorMessage(null);
+      try {
+        const result = await fetchAdminCliKeys({
+          userId,
+          uploadBaseUrl,
+          networkDeps: networkDepsRef.current,
+        });
+        setKeys(result.keys);
+      } catch (caught) {
+        const wrapped = caught as { err?: unknown; edgeFetchError?: unknown };
+        const rootErr = wrapped?.err ?? caught;
+        console.error('Error fetching CLI keys:', rootErr);
+        setErrorMessage(
+          networkDepsRef.current.formatNetworkAwareError(
+            wrapped?.edgeFetchError ?? rootErr,
+            'Failed to load CLI keys.'
+          )
+        );
+      } finally {
+        fetchInFlightRef.current = null;
+        setLoadingKeys(false);
+      }
+    })();
+
+    fetchInFlightRef.current = run;
+    return run;
+  }, [isAdmin, uploadBaseUrl, userId]);
 
   useEffect(() => {
     void fetchKeys();
@@ -108,7 +125,7 @@ export function useCliAccessController({
     try {
       const name = keyLabel.trim() || 'CLI Agent Key';
       // Non-idempotent POST: do not blindly retry creation to avoid duplicate keys on dropped responses
-      const payload = await postAction<{ token?: string }>(
+      const payload = await postActionRef.current<{ token?: string }>(
         uploadBaseUrl,
         'cli_keys_create',
         { name },
@@ -124,7 +141,7 @@ export function useCliAccessController({
     } catch (err) {
       console.error('Error generating CLI key:', err);
       setErrorMessage(
-        networkDeps.formatNetworkAwareError(err, 'Failed to generate CLI key.')
+        networkDepsRef.current.formatNetworkAwareError(err, 'Failed to generate CLI key.')
       );
     } finally {
       setIsGenerating(false);
@@ -138,11 +155,11 @@ export function useCliAccessController({
     setCopyingKeyId(keyItem.id);
     setErrorMessage(null);
     try {
-      const payload = await postAction<{ token?: string }>(
+      const payload = await postActionRef.current<{ token?: string }>(
         uploadBaseUrl,
         'cli_keys_copy',
         { keyId: keyItem.id },
-        { retries: 2, fallbackError: 'Failed to retrieve key' }
+        { retries: 1, fallbackError: 'Failed to retrieve key' }
       );
       if (!payload.token) {
         throw new Error('Failed to retrieve key.');
@@ -156,7 +173,7 @@ export function useCliAccessController({
     } catch (err) {
       console.error('Error copying CLI key:', err);
       setErrorMessage(
-        networkDeps.formatNetworkAwareError(err, 'Failed to copy CLI key.')
+        networkDepsRef.current.formatNetworkAwareError(err, 'Failed to copy CLI key.')
       );
     } finally {
       setCopyingKeyId(null);
@@ -168,11 +185,11 @@ export function useCliAccessController({
     setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      await postAction<Record<string, unknown>>(
+      await postActionRef.current<Record<string, unknown>>(
         uploadBaseUrl,
         'cli_keys_revoke',
         { keyId: keyItem.id },
-        { retries: 2, fallbackError: 'Failed to revoke CLI key' }
+        { retries: 1, fallbackError: 'Failed to revoke CLI key' }
       );
 
       setKeys((prev) =>
@@ -181,7 +198,7 @@ export function useCliAccessController({
     } catch (err) {
       console.error('Error revoking CLI key:', err);
       setErrorMessage(
-        networkDeps.formatNetworkAwareError(err, 'Failed to revoke CLI key.')
+        networkDepsRef.current.formatNetworkAwareError(err, 'Failed to revoke CLI key.')
       );
     } finally {
       setActionId(null);
@@ -193,18 +210,18 @@ export function useCliAccessController({
     setActionId(keyItem.id);
     setErrorMessage(null);
     try {
-      await postAction<Record<string, unknown>>(
+      await postActionRef.current<Record<string, unknown>>(
         uploadBaseUrl,
         'cli_keys_delete',
         { keyId: keyItem.id },
-        { retries: 2, fallbackError: 'Failed to delete CLI key' }
+        { retries: 1, fallbackError: 'Failed to delete CLI key' }
       );
 
       setKeys((prev) => prev.filter((k) => k.id !== keyItem.id));
     } catch (err) {
       console.error('Error deleting CLI key:', err);
       setErrorMessage(
-        networkDeps.formatNetworkAwareError(err, 'Failed to delete CLI key.')
+        networkDepsRef.current.formatNetworkAwareError(err, 'Failed to delete CLI key.')
       );
     } finally {
       setActionId(null);

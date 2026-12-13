@@ -1,5 +1,4 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
-import { isRetryableDatabaseTimeoutError } from '../../lib/networkRetry';
 import type { CliApiKey } from '../../types/database';
 import type {
   CliKeyAction,
@@ -33,7 +32,7 @@ export async function postCliKeysAction<T extends Record<string, unknown>>(
       },
       body: JSON.stringify(body),
     },
-    { retries: options.retries ?? 2 }
+    { retries: options.retries ?? 1, retryDelaysMs: [500], timeoutMs: 20_000 }
   );
   const payload = (await res.json().catch(() => ({}))) as CliKeyActionResult<T>;
   if (!res.ok) {
@@ -58,31 +57,25 @@ export async function fetchAdminCliKeys(params: {
     const accessToken = sessionData?.session?.access_token;
     if (accessToken) {
       try {
-        const payload = await networkDeps.runQueryWithRetry(
-          async () => {
-            const res = await networkDeps.fetchWithNetworkRetry(
-              `${uploadBaseUrl}?action=cli_keys`,
-              {
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                },
-              },
-              { retries: 2 }
-            );
-            const body = (await res.json().catch(() => ({}))) as {
-              keys?: CliApiKey[];
-              error?: string;
-            };
-            if (!res.ok) {
-              const errMsg =
-                body.error || `Failed to load CLI keys (HTTP ${res.status}).`;
-              throw new Error(errMsg);
-            }
-            return body;
+        const res = await networkDeps.fetchWithNetworkRetry(
+          `${uploadBaseUrl}?action=cli_keys`,
+          {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
           },
-          { retries: 2, retryDelaysMs: [600, 1400] }
+          { retries: 1, retryDelaysMs: [500], timeoutMs: 20_000 }
         );
-        return { keys: Array.isArray(payload.keys) ? payload.keys : [] };
+        const body = (await res.json().catch(() => ({}))) as {
+          keys?: CliApiKey[];
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(
+            body.error || `Failed to load CLI keys (HTTP ${res.status}).`
+          );
+        }
+        return { keys: Array.isArray(body.keys) ? body.keys : [] };
       } catch (edgeErr) {
         edgeFetchError = edgeErr;
         console.warn(
@@ -103,14 +96,11 @@ export async function fetchAdminCliKeys(params: {
           )
           .order('created_at', { ascending: false });
         if (error) {
-          if (!isRetryableDatabaseTimeoutError(error)) {
-            throw error;
-          }
           throw error;
         }
         return rowsData;
       },
-      { retries: 2, retryDelaysMs: [600, 1400] }
+      { retries: 1, retryDelaysMs: [600] }
     );
 
     const rows = ((data || []) as CliApiKey[]).map((k) => ({
