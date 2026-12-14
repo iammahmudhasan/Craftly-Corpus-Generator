@@ -15,6 +15,23 @@ Before writing any case, lock in **what the final deliverable MUST look like**:
 3. **Per-Case Output Accuracy:** Every case needs `rights_status` (`cleared_original_work`), `review`, `approach` + `approach_why`, `obligations` (`slot` + `state` in `open|delivered|held|out_of_scope`), `execution_receipt` on all `calc`/`python.run` calls (**zero mental math**), pure Bangla digits `০–৯` in `"bn"` prose, `[ex_id]` from `check.required` repeated in the **FINAL** assistant turn, requested output format (table/slides/bullets) in **both** final reply and `answer`, and final assistant reasoning `median >= 75` chars.
 4. **Chat Output:** Deliver **`corpus.zip`** and reply **ONLY** with the 4-line summary in **Section 8.5** — never paste raw `cases.jsonl` or builder code into chat unless explicitly asked. See **Section 8** (`8.0`–`8.5`) for exact schemas and failure fixes.
 
+### 0.1 Exact Output Blueprint (Bad ❌ vs Good ✅ — How Every Answer & Reply MUST Look)
+
+Think of **three concrete output targets** every time you generate a batch:
+
+1. **Mental-Math Ban (`0` untraced numbers):**
+   - **❌ Rejected:** Exhibit says `Base = 85,000; tax = 10%` and you write `"মোট বিল ৯৩,৫০০ টাকা [e1]"` without calling `calc`/`python.run` (`93,500`, `2,800`, `47`, `30`, `60`, `22` fail upload if not printed by a tool or copied verbatim from an exhibit/user prompt!).
+   - **✅ Passes 100%:** Call `calc("85000 * 1.10")` or `python.run` FIRST (`stdout` prints EVERY intermediate + final number -> `execution_receipt` stamped), **THEN** write `"মোট বিল ৯৩,৫০০ টাকা (৮৫,০০০ + ১০% কর = ৯৩,৫০০) [e1]"` with complete reasoning (`>= 75` chars)!
+2. **Every Batch Structure (`14–32` cases inside root `corpus.zip`):**
+   - `>= 32%` of cases MUST have `>= 2` `"role": "user"` turns (e.g., at least `7` multi-turn cases out of `20`!).
+   - Group `2–4` related cases under the same `"family_id": "fam-<tag6>-g01"`, `g02`, ... (NEVER 1 unique `family_id` per case!), and NEVER reuse `(task, answer)` across two primary (`variant_of: null`) cases.
+3. **Every Case's Final Reply & Grounding Metadata:**
+   - `"bn"` prose uses ONLY Bangla numerals `০–৯` (`output.structured` keeps ASCII numbers ONLY inside its JSON `answer`, while its `messages[]` prose still uses `০–৯`!).
+   - `skill == "explanation"` -> MUST include `>= 2` step markers (`Step 1:` / `ধাপ ১:` / `1.` / `১.`) + `>= 160` chars clear walkthrough.
+   - `skill == "presentation"` -> `>= 3` ordered `slides[]` or `Slide 1:`..`Slide 3:` (`<= 8` bullets/slide).
+   - User asked `"as a table"` / `"সারণি আকারে"` -> real Markdown pipe table (`| ... |`) in BOTH `answer` and final assistant reply.
+   - `check.required: ["e1", "e2"]` -> repeat `[e1][e2]` separately in the **FINAL** assistant turn + exact verbatim substring quotes (never `...` inside `quote`) in `citations[]` / `passages[]`.
+
 ---
 
 ## 1. Mission: Teach Skills, Not Facts (Course Correction — Research, Reasoning & Bangla/English + Python)
@@ -2107,3 +2124,11 @@ Do **not** paste raw `cases.jsonl` or builder code into chat unless explicitly a
 2. `Cases:` `<case_count>` (`bn`: X, `en`: Y, `mixed`: Z, `3+_turns`: A, `clarify`: B, `decline`: C, `long_4k+`: D, `coding`: `<=10%`)
 3. `Metrics:` `grounding`=100%, `receipts`=verified, `noise`=`...`, `multi_exhibit_2plus`=`...`, `presentations`=..., `explanations`=...
 4. `Gates:` `pre_zip_hard_gate()` + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + `unittest` + `r12_validator.py` ALL PASSED.
+
+Example final chat response (follow this exact concise shape):
+```text
+Batch: r12-20261215-a3f9c012 | Mix: balanced_frontier | Split: train
+Cases: 20 (bn: 11, en: 7, mixed: 2, 3+_turns: 7, clarify: 2, decline: 2, long_4k+: 4, coding: 5%)
+Metrics: grounding=100%, receipts=verified, noise=65%, multi_exhibit_2plus=70%, presentations=1, explanations=2
+Gates: pre_zip_hard_gate() + number-tracing + grounding/offsets + execution receipts + anti-repetition + attribution scrub + unittest + r12_validator.py ALL PASSED.
+```
