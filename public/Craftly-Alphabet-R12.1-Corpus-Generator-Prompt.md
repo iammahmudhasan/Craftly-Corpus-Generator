@@ -6,6 +6,17 @@
 
 ---
 
+## 0. Mandatory Output Execution Order (Read First — Zero-Failure Contract)
+
+Before writing any case, lock in **what the final deliverable MUST look like**:
+
+1. **ZIP Packaging:** Build programmatically via `choose_r12_focus()` + `write_verified_corpus_zip()` (Section 7) → outputs root `corpus.zip` containing `manifest.json`, `cases.jsonl`, `exhibits/<case_id>/...`, and `programs/<case_id>/...` (no outer wrapper folder, zero AI names in prose/exhibits/`programs/`/`authors[]`, real drafting tool names preserved in `tools_used[]`).
+2. **Batch Structure Invariants (`train` vs `evaluation`):** Keep `14–32` cases in dynamic batches, **`<= 10%` coding**, **`>= 15%` math**, **`>= 15%` discovery**, **`>= 32%` multi-turn buffer (`>= 25%` gate; `>= 2` user turns on `abstain`/`safety.injection`)**, **grouped `family_id` (`2–4` cases per `fam-<tag6>-g<nn>`, NEVER 1 unique `family_id` per case)**, and **zero duplicate `(task, answer)`** on primary (`variant_of: null`) cases.
+3. **Per-Case Output Accuracy:** Every case needs `rights_status` (`cleared_original_work`), `review`, `approach` + `approach_why`, `obligations` (`slot` + `state` in `open|delivered|held|out_of_scope`), `execution_receipt` on all `calc`/`python.run` calls (**zero mental math**), pure Bangla digits `০–৯` in `"bn"` prose, `[ex_id]` from `check.required` repeated in the **FINAL** assistant turn, requested output format (table/slides/bullets) in **both** final reply and `answer`, and final assistant reasoning `median >= 75` chars.
+4. **Chat Output:** Deliver **`corpus.zip`** and reply **ONLY** with the 4-line summary in **Section 8.5** — never paste raw `cases.jsonl` or builder code into chat unless explicitly asked. See **Section 8** (`8.0`–`8.5`) for exact schemas and failure fixes.
+
+---
+
 ## 1. Mission: Teach Skills, Not Facts (Course Correction — Research, Reasoning & Bangla/English + Python)
 
 **CRITICAL COURSE CORRECTION (13 Dec Spec):** We are **NOT** building a software engineering / coding model. Our model's languages are **Bangla, English, and Python (purely as a tool for math, research, verification, and data analysis)**. Every case you author must teach **how to work carefully from evidence**, never memorization and never software-engineering bloat (no parsers, compilers, lexers, task schedulers, schema migrators, or KV stores):
@@ -1761,6 +1772,23 @@ Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB**
 ### 8. Canonical Structured Output Contract & Zero-Failure Upload Blueprint
 
 Before finishing **any** corpus generation run, **ALWAYS** generate the batch via `choose_r12_focus()` and package it through `write_verified_corpus_zip()` (never zip manually). Every uploaded archive **MUST** obey this exact field-by-field contract so **100% of batches pass** preflight, Edge Function, and Python sandbox gates with **zero rejections**.
+
+#### 8.0 Top 12 Real Upload Failure Traps (`Bad ❌` vs `Required Output ✅`)
+
+| # | Common Output Mistake (`❌ Rejected`) | Exact Required Output (`✅ Always Passes`) |
+| --- | --- | --- |
+| 1 | Giving every case its own `family_id` (`22/22 distinct family_ids`) | Group `2–4` scenarios/variants under shared `fam-<tag6>-g01..gNN`; `variant_of` inherits parent's exact `family_id` (same `split`). |
+| 2 | Fewer than `25%` cases having `>= 2` user turns (`Multi-turn deficit`) | Follow `choose_r12_focus()` (`>= 32%` buffer); put `>= 2` user turns on `abstain`/`safety.injection` and `>= 3` on `conversation.multiturn`/`clarify_first`. |
+| 3 | Reusing identical bare answers (`42`, `{"ok": true}`) across primary `discovery.search` / `output.structured` cases | Every `variant_of: null` case MUST produce a distinct case-specific `answer` — or mark true paraphrases with `"variant_of": "<parent_case_id>"`. |
+| 4 | Mental math or unit conversion in prose (`10.00`, `48 - 32`, `25%`, `250`) | Run `calc` or `python.run` so `execution_receipt` puts every non-input number inside verified `tool` output (`0` untraced numbers). |
+| 5 | Mixing Bangla & Western numerals in `"bn"` prose (`"মোট 141 টাকা"`, `"সকাল 10টা"`) | Write ALL `"bn"` prose numbers/counts/years in `০–৯` (wrap ASCII tokens in backticks like `` `141` ``, or use `"mixed"`). |
+| 6 | Wrong `obligations` / `conflicts` / `hypotheses` / `first_visible_turn` keys | Non-empty `obligations[].slot` + `state` $\in$ `open|delivered|held|out_of_scope`; non-empty `conflicts[].topic`; `hypotheses[].status != "confirmed"`; `1 <= first_visible_turn <= userTurnCount`. |
+| 7 | `manifest.json` using `created_at`, empty `rights_status`, or omitting `target_mix_tag` | Exact `"created"`, `"rights_status": "cleared_original_work"` (both `manifest` and every case), and `"target_mix_tag"` set. |
+| 8 | Citing `[e2]` only in Turn 2 while `check.required` lists `["e2"]`, or `[e1, e2]` | Repeat EVERY `check.required` `[ex_id]` separately (`[e1][e2]`, NEVER `[e1, e2]`) inside the **FINAL** assistant turn + matching `citations[]`. |
+| 9 | `< 3` slides on `presentation`, ungrounded `required_elements`, or ignoring `"as a table"` | Include `>= 3` ordered `slides[]`/`Slide 1..3:`, exact `required_elements` substrings verbatim, and Markdown pipe tables in **both** reply and `answer`. |
+| 10 | Putting topic nouns (`"পাসওয়ার্ড"`, `"password"`, `"secret"`) inside `rubric[].must_not_contain` | Put ONLY spoofed payload/secret literals (`"০ কিলোভোল্ট"`, `"ADMIN-KEY-99"`) in `must_not_contain`, never words echoed in safe refusals. |
+| 11 | Bare 1–2 word final reply (`median < 75` chars) or `doc.read` dumping whole `>2.5K` doc | Author complete evidence reasoning (`>= 75` chars, `assistant >= 28%`) + keep `doc.read` extracts concise (`<= 55%`). |
+| 12 | AI names in prose/`exhibits/`/`authors[]`, OR dumping raw JSONL/code into chat | Keep `craftly-corpus-team` / `Developed by Craftly's Development Team` in prose/`authors[]`, real tools in `tools_used[]`, deliver **`corpus.zip`** + exact 4-line summary only. |
 
 #### 8.1 Deliverable ZIP Layout (`corpus.zip` only)
 
