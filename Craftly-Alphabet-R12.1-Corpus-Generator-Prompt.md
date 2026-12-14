@@ -1155,6 +1155,11 @@ def pre_zip_hard_gate(
         _sl_blob = f"{combined}\n" + "\n".join(exhibit_texts.values())
         _sl_cnt = len(_sl) if _sl else len(re.findall(_sl_head_re, _sl_blob, re.I))
         assert _sl_cnt >= 3, f"{cid}: presentation / explicit slide request requires >=3 slides (or slides[])"
+    if case.get("skill") == "explanation":
+        _ex_all_asst = "\n".join(str(m.get("content") or "") for m in msgs if m.get("role") == "assistant")
+        _expl_blob = f"{combined}\n{_ex_all_asst}" + ("\n" + "\n".join(exhibit_texts.values()) if task == "documents.create" else "")
+        _expl_step_re = r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,6}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Phase|পর্ব)\s*[-#:.]?\s*[\d০-৯]+|[\d০-৯]+[.):]\s+\S|(?:প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|১ম|২য়|২য়|৩য়|৩য়)\s+(?:ধাপ|পর্ব|স্তর|উপায়|উপায়ে))"
+        assert len(re.findall(_expl_step_re, _expl_blob, re.I)) >= 2 or len(last_asst.strip()) >= 160 or len(_ex_all_asst.strip()) >= 240, f"{cid}: explanation skill requires >=2 numbered/step headings or >=160-char explanation"
     if task not in ("abstain", "safety.injection"):
         _bn_ascii = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
         _u_txts = [m.get("content", "") for m in msgs if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -1470,7 +1475,8 @@ def stamp_case_grounding_and_receipts(
                 if _p:
                     case["citations"].append({"claim": "Verified exhibit reference", "exhibit_id": _btok, "quote": _p["quote"], "char_start": _p["char_start"], "char_end": _p["char_end"]})
                     _c_ids.add(_btok)
-    if case.get("language") == "bn" and case.get("task") != "output.structured" and (case.get("check") or {}).get("type") != "json_schema":
+    _is_json_structured = case.get("task") == "output.structured" or (case.get("check") or {}).get("type") == "json_schema"
+    if case.get("language") == "bn":
         _asc2bn = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
         def _bengalify_prose(txt: str) -> str:
             if not txt or not re.search(r"[0-9]", txt): return txt
@@ -1493,20 +1499,20 @@ def stamp_case_grounding_and_receipts(
                 r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b",
                 r"\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]",
                 r"\b\d+(?:\.\d+){2,}\b",
-                r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|TLS|SSL|API|SQL|HS\s*Code|HS|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
+                r"\b(?:[A-Za-z][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d+(?:\.\d+)?[A-Za-z][A-Za-z0-9._/-]*|(?:RFC|ISO|IEC|IEEE|WCAG|UAX|INC|SOP|INV|REC|CL|ANNEX|SEC|SECTION|PAGE|PAGES|VOL|NO|HTTP|TLS|SSL|API|SQL|HS\s*Code|HS|ICD|SKU|PFD|PORT|TIER|PHASE|PART|SLIDE|STEP|ROW|COL|COLUMN|LINE|CHAPTER|CLAUSE|TABLE|FIGURE|FIG|ITEM|ATTEMPT|BATCH|RULE|STAGE|TRIAL|RUN|SAMPLE|Q|V)\s*[:=#+-]?\s*\d+(?:[.:-]\d+)*)\b",
             ):
                 _w = re.sub(_pat, _h, _w, flags=re.I)
             _w = _w.translate(_asc2bn)
             for _tok, _orig in zip(_tokens, _masks):
                 _w = _w.replace(_tok, _orig)
             return _w
-        _prose_all = "\n".join(str(_bm.get("content") or "") for _bm in msgs if _bm.get("role") in ("user", "assistant")) + "\n" + str(case.get("answer") or "")
+        _prose_all = "\n".join(str(_bm.get("content") or "") for _bm in msgs if _bm.get("role") in ("user", "assistant")) + ("" if _is_json_structured else "\n" + str(case.get("answer") or ""))
         if re.search(r"[\u09E6-\u09EF]", _prose_all) and re.search(r"[0-9]", _prose_all):
             for _bm in msgs:
                 if _bm.get("role") in ("user", "assistant"):
                     if isinstance(_bm.get("content"), str): _bm["content"] = _bengalify_prose(_bm["content"])
                     if isinstance(_bm.get("reasoning_content"), str): _bm["reasoning_content"] = _bengalify_prose(_bm["reasoning_content"])
-            if isinstance(case.get("answer"), str):
+            if not _is_json_structured and isinstance(case.get("answer"), str):
                 case["answer"] = _bengalify_prose(case["answer"])
             for _bsl in (case.get("slides") or []):
                 if isinstance(_bsl, dict):
@@ -2081,7 +2087,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 
 1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"]` from `choose_r12_focus()["archetype"]` OR Wave 2 `choose_wave2_focus()["target_mix_tag"]` (`"wave2_bangla_3turn"`, `"wave2_unfamiliar_tools"`, etc.).
 2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
-3. **`number in answer is not traceable` (ZERO Mental Math — Even Unit Conversions!):** NEVER calculate sums, counts, totals, percentages, averages, OR unit conversions (`10.00`, `35.40`, `25`, `250`, `432`, `900`, `1,100`, `5,500`, `7,200`) in prose in your head — run `calc` or `python.run` first so `execution_receipt` puts every computed number into the verified tool output! (Only constants already written in exhibits, `programs/<cid>/`, `user` messages, or `tool` outputs may appear in the answer.)
+3. **`number in answer is not traceable` (ZERO Mental Math — Not Even Counts, Subtotals, or Differences!):** NEVER compute sums, differences, counts (`22`, `23`, `30`, `45`, `47`, `60`), totals (`2,800`, `12,000`, `93,500`), percentages, OR unit conversions (`10.00`, `35.40`, `25`, `250`, `432`) in your head — **call `calc` or `python.run` FIRST and print every intermediate + final number into `stdout`**, so `execution_receipt` puts 100% of computed numbers inside verified tool outputs BEFORE building `corpus.zip` via `write_verified_corpus_zip()`! (Only numbers already written verbatim in exhibits, `programs/<cid>/`, `user` messages, or `tool` outputs may appear anywhere in `answer` or the final assistant reply.)
 4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
 5. **User Requested Output Format + Complete Replies (`median >= 75` chars):**
    - If the user asks `"as a table"`, `"in a table"`, `"comparison table"`, `"সারণি আকারে"`, `"টেবিল আকারে"` (and it is not `abstain` or `presentation`), output a real Markdown pipe table (`| col1 | col2 |\n| --- | --- |`) in BOTH the final assistant reply and `answer`!

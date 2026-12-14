@@ -190,7 +190,8 @@ export function normalizeBnMixedDigitsInCase(
 ): boolean {
   const chk = c.check && typeof c.check === 'object' && !Array.isArray(c.check) ? (c.check as Record<string, unknown>) : null;
   const lang = typeof c.language === 'string' ? c.language : '';
-  if ((lang !== 'bn' && lang !== 'en') || c.task === 'output.structured' || chk?.type === 'json_schema') return false;
+  if (lang !== 'bn' && lang !== 'en') return false;
+  const isJsonStructured = c.task === 'output.structured' || chk?.type === 'json_schema';
   const msgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
   const segs: string[] = [];
   for (const m of msgs) {
@@ -198,7 +199,7 @@ export function normalizeBnMixedDigitsInCase(
     if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') segs.push(m.content);
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
   }
-  if (typeof c.answer === 'string') segs.push(c.answer);
+  if (!isJsonStructured && typeof c.answer === 'string') segs.push(c.answer);
   if (!checkConsistentDigits(segs, lang, String(c.case_id || ''))) return false;
 
   if (lang === 'en') {
@@ -230,7 +231,7 @@ export function normalizeBnMixedDigitsInCase(
       }
     }
   }
-  if (typeof c.answer === 'string') {
+  if (!isJsonStructured && typeof c.answer === 'string') {
     const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {
       c.answer = nextAns;

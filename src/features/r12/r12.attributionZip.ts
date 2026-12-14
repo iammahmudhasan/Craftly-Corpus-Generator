@@ -28,13 +28,14 @@ function normalizeBatchFamiliesInPlace(objs: Array<Record<string, unknown> | nul
     if (fam) fams.push(fam);
     if (sp) splits.add(sp);
   }
+  const caseCount = objs.filter(Boolean).length;
   const SINGLETON_PREFIX_RE = /^(fam[-_][A-Za-z0-9]{2,12})(?:[-_].+)?$/;
   if (
-    objs.length >= 14 &&
+    caseCount >= 14 &&
     splits.size === 1 &&
     splits.has('train') &&
-    new Set(fams).size === objs.length &&
-    fams.length === objs.length
+    new Set(fams).size === caseCount &&
+    fams.length === caseCount
   ) {
     const primaryIndices = objs
       .map((o, idx) => ({ o, idx }))

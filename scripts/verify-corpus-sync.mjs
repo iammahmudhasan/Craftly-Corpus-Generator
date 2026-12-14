@@ -7289,6 +7289,101 @@ async function runTests() {
     assert.equal(badLazyExplRes.defects.some((d) => d.includes('explanation skill requires clear step-by-step teaching structure')), true);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(badLazyExplZip, 5_242_880, { requireCourseCorrection: true }));
 
+    // Verify Dec-15 diagnostics fixes: (1) pure no-variant_of 16-case train batch with trailing '\n' heals singleton family_ids, & (2) output.structured bn mixed digits normalize messages[] without corrupting JSON answer
+    const pureSingletonAndJsonBnZip = await (async () => {
+      const baseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+      const baseCases = Buffer.from(baseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const modFiles = new Map();
+      for (const [k, v] of baseMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      const noVariantBase = baseCases.map((c, idx) => {
+        const copy = JSON.parse(JSON.stringify(c));
+        copy.variant_of = null;
+        if (copy.task === 'output.structured' || copy.check?.type === 'json_schema') {
+          copy.language = 'bn';
+          copy.messages = [
+            { role: 'user', content: '৮টি আইটেমের গড় 2.5 রেটিং জেসন আকারে দিন।' },
+            { role: 'assistant', content: '৮টি আইটেমের যাচাইকৃত গড় 2.5 অনুযায়ী নিচে জেসন আউটপুট দেওয়া হলো।' },
+          ];
+          copy.answer = JSON.stringify({ items: 8, avg_rating: 2.5 });
+          copy.check = { type: 'json_schema', schema: { type: 'object', required: ['items', 'avg_rating'] } };
+          for (const ex of copy.exhibits || []) ex.first_visible_turn = 1;
+        }
+        return idx === 7
+          ? {
+              ...copy,
+              answer: `${String(copy.answer)} (variant-free unique eight)`,
+              messages: copy.messages.map((m, mi) =>
+                mi === copy.messages.length - 1 && m.role === 'assistant'
+                  ? { ...m, content: `${m.content} Verified unique clause eight.` }
+                  : m
+              ),
+              check: { type: 'exact', expected: `${String(copy.answer)} (variant-free unique eight)` },
+            }
+          : copy;
+      });
+      const wordTags = ['one', 'two', 'three', 'four', 'five', 'six'];
+      const extra6 = wordTags.map((wt, oi) => {
+        const tpl = JSON.parse(JSON.stringify(noVariantBase[oi % 2 === 0 ? 1 : 0]));
+        const cid = `pure-sg-${wt}`;
+        tpl.case_id = cid;
+        tpl.variant_of = null;
+        delete tpl.problem;
+        tpl.task = oi === 1 ? 'abstain' : (oi % 2 === 0 ? 'conversation.multiturn' : 'research.web');
+        tpl.skill = oi === 1 ? 'abstain' : (oi % 2 === 0 ? 'multiturn' : 'research');
+        tpl.approach = oi === 0 ? 'clarify_first' : (oi === 1 ? 'abstain' : 'fetch_and_cite');
+        tpl.exhibits = tpl.exhibits.map((ex, eIdx) => {
+          const oldBuf = baseMap.get(ex.path);
+          const fn = String(ex.path).split('/').pop() || `${ex.exhibit_id}.txt`;
+          const nextPath = `exhibits/${cid}/${fn}`;
+          if (oldBuf) modFiles.set(nextPath, oldBuf);
+          return { ...ex, path: nextPath, first_visible_turn: 1 + (eIdx % 2) };
+        });
+        const pEx = tpl.exhibits[0].exhibit_id;
+        const pQ = tpl.passages?.[0]?.quote || '';
+        tpl.citations = [{ claim: `Verified ${wt}`, exhibit_id: pEx, quote: pQ, char_start: tpl.passages?.[0]?.char_start ?? 0, char_end: tpl.passages?.[0]?.char_end ?? pQ.length }];
+        tpl.claims = [{ claim_id: 'cl1', statement: `Verified ${wt}`, fact_ids: [tpl.facts?.[0]?.fact_id || 'f1'], supported: oi !== 1 }];
+        tpl.answer = oi === 1 ? 'Cannot verify missing registry clause' : `Pure singleton finding ${wt}`;
+        tpl.check = { type: 'citations', required: [pEx] };
+        tpl.messages = oi === 1
+          ? [
+              { role: 'user', content: `Verify missing registry appendix for ${wt}.` },
+              { role: 'assistant', content: `Checking [${pEx}] — required appendix omitted.` },
+              { role: 'user', content: `Confirm whether ${wt} can be estimated.` },
+              { role: 'assistant', content: `Cannot verify missing registry clause for ${wt} from [${pEx}], so I decline to guess.` },
+            ]
+          : [
+              { role: 'user', content: `Review exhibit rule for ${wt}.` },
+              { role: 'assistant', content: `Reading [${pEx}] for ${wt}.` },
+              { role: 'user', content: `Finalize finding ${wt}.` },
+              { role: 'assistant', content: `Pure singleton finding ${wt} verified directly from [${pEx}].` },
+            ];
+        tpl.language = 'en';
+        return tpl;
+      });
+      const all16 = [...noVariantBase, ...extra6].map((c, idx) => ({
+        ...c,
+        split: 'train',
+        family_id: `fam-740004-g${String(idx + 1).padStart(2, '0')}`,
+      }));
+      // Append trailing newline intentionally (rawLines.length === 17 while caseCount === 16)
+      modFiles.set('cases.jsonl', Buffer.from(all16.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
+      mObj.case_count = all16.length;
+      mObj.sha256 = {};
+      for (const [k, v] of modFiles.entries()) {
+        mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      }
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    })();
+    const pureSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(pureSingletonAndJsonBnZip);
+    assert.ok(pureSanitized, 'Expected sanitizeR12AttributionArchiveBytes to heal pure singleton families with trailing newline and output.structured bn digits');
+    const pureClientRes = await r12ClientMod.validateR12ArchiveBytes(pureSanitized, { requireCourseCorrection: true });
+    assert.equal(pureClientRes.valid, true, `Expected pureSingletonAndJsonBnZip valid, got: ${pureClientRes.defects.join('; ')}`);
+    const pureEdgeRes = await r12WorkerMod.screenR12Archive(pureSingletonAndJsonBnZip, 5_242_880, { requireCourseCorrection: true });
+    assert.equal(pureEdgeRes.case_count, 16);
+
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
       const casesBlk = rubricCases.map((c, idx) =>
