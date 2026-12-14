@@ -1301,6 +1301,37 @@ class R12ValidatorTests(unittest.TestCase):
                 {"assistant_chars": 1500, "tool_chars": 500, "target_mix_tag": "wave2_unfamiliar_tools", "declared_tools": set()},
             )
 
+    def test_explanation_bold_steps_and_lazy_rejection(self) -> None:
+        cases, exhibits, programs = _make_base_10_cases()
+        bold_cases = json.loads(json.dumps(cases))
+        expl = next(c for c in bold_cases if c.get("skill") == "explanation")
+        req_ids = (expl.get("check") or {}).get("required") or []
+        cite_str = "".join(f"[{eid}]" for eid in req_ids)
+        expl["messages"][-1] = {
+            "role": "assistant",
+            "content": f"- **Step 1:** Check rule {cite_str}.\n- **ধাপ ২:** Summarize result.\nDone.",
+        }
+        expl["answer"] = f"Stepwise explanation ready {cite_str}".strip()
+        expl["check"] = {"type": "citations", "required": req_ids}
+        res_ok = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bold_cases, exhibits=exhibits, programs=programs))
+        self.assertTrue(res_ok["ok"], res_ok["defects"])
+
+        lazy_cases = json.loads(json.dumps(cases))
+        lazy = next(c for c in lazy_cases if c.get("skill") == "explanation")
+        lazy_req_ids = (lazy.get("check") or {}).get("required") or []
+        lazy_cite_str = "".join(f"[{eid}]" for eid in lazy_req_ids)
+        lazy["messages"] = [
+            {"role": "user", "content": "Explain briefly."},
+            {"role": "assistant", "content": f"Brief note without steps {lazy_cite_str}."},
+        ]
+        for ex in lazy.get("exhibits") or []:
+            ex["first_visible_turn"] = 1
+        lazy["answer"] = f"Brief note {lazy_cite_str}".strip()
+        lazy["check"] = {"type": "citations", "required": lazy_req_ids}
+        res_bad = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=lazy_cases, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_bad["ok"])
+        self.assertIn("step-by-step teaching structure", res_bad["defects"][0])
+
 
 
 if __name__ == "__main__":

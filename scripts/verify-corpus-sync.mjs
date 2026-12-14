@@ -7211,6 +7211,84 @@ async function runTests() {
     const evalCases = Buffer.from(evalEntries.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     assert.equal(new Set(evalCases.map((c) => c.family_id)).size >= 14, true);
 
+    // Verify Dec-14 explanation step-heading + span normalization (ellipsis / curly quotes / NFD Bangla) across client + server
+    const explSpanZip = await (async () => {
+      const baseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+      const parsed = Buffer.from(baseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const explCase = parsed.find((c) => c.skill === 'explanation');
+      assert.ok(explCase, 'Expected explanation fixture case');
+      const lastIdx = explCase.messages.length - 1;
+      const explReqIds = Array.isArray(explCase.check?.required) ? explCase.check.required : [];
+      const citeStr = explReqIds.map((id) => `[${id}]`).join('');
+      explCase.messages[lastIdx] = {
+        role: 'assistant',
+        content: `- **Step 1:** Read notice ${citeStr}.\n- **ধাপ ২:** Compute adjustment.\nDone.`,
+      };
+      explCase.answer = `Stepwise check complete ${citeStr}`.trim();
+      explCase.check = { type: 'citations', required: explReqIds };
+      const c0 = parsed[0];
+      const modFiles = new Map();
+      for (const [k, v] of baseMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      const exPath = c0.exhibits[0].path;
+      const origExText = Buffer.from(baseMap.get(exPath)).toString('utf8');
+      const nfdNote = 'নিয়ম—“Stipend”';
+      const nextExText = `${origExText}\n${nfdNote.normalize('NFC')}`;
+      modFiles.set(exPath, Buffer.from(nextExText, 'utf8'));
+      const nfdQuote = `...নি\u09AF\u09BCম—"Stipend"...`;
+      c0.passages.push({
+        passage_id: 'p_nfd',
+        exhibit_id: c0.exhibits[0].exhibit_id,
+        char_start: 89,
+        char_end: 153,
+        quote: nfdQuote,
+      });
+      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
+      mObj.sha256 = {};
+      for (const [k, v] of modFiles.entries()) {
+        mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      }
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    })();
+    const explSpanSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(explSpanZip);
+    assert.ok(explSpanSanitized, 'Expected sanitizeR12AttributionArchiveBytes to heal ellipsis/curly/NFD passage offset');
+    const explClientRes = await r12ClientMod.validateR12ArchiveBytes(explSpanSanitized, { requireCourseCorrection: true });
+    assert.equal(explClientRes.valid, true, `Expected explSpanZip valid, got: ${explClientRes.defects.join('; ')}`);
+    const explEdgeRes = await r12WorkerMod.screenR12Archive(explSpanZip, 5_242_880, { requireCourseCorrection: true });
+    assert.equal(explEdgeRes.case_count, 10);
+
+    const badLazyExplZip = await (async () => {
+      const baseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+      const parsed = Buffer.from(baseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const explCase = parsed.find((c) => c.skill === 'explanation');
+      const lazyReqIds = Array.isArray(explCase.check?.required) ? explCase.check.required : [];
+      const lazyCiteStr = lazyReqIds.map((id) => `[${id}]`).join('');
+      explCase.messages = [
+        { role: 'user', content: 'Explain this briefly.' },
+        { role: 'assistant', content: `Summary confirmed without steps ${lazyCiteStr}.` },
+      ];
+      for (const ex of explCase.exhibits || []) ex.first_visible_turn = 1;
+      explCase.answer = `Summary confirmed ${lazyCiteStr}`.trim();
+      explCase.check = { type: 'citations', required: lazyReqIds };
+      const modFiles = new Map();
+      for (const [k, v] of baseMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
+      mObj.sha256 = {};
+      for (const [k, v] of modFiles.entries()) {
+        mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      }
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    })();
+    const badLazyExplRes = await r12ClientMod.validateR12ArchiveBytes(badLazyExplZip, { requireCourseCorrection: true });
+    assert.equal(badLazyExplRes.valid, false);
+    assert.equal(badLazyExplRes.defects.some((d) => d.includes('explanation skill requires clear step-by-step teaching structure')), true);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badLazyExplZip, 5_242_880, { requireCourseCorrection: true }));
+
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
       const casesBlk = rubricCases.map((c, idx) =>

@@ -1,3 +1,4 @@
+import { findCodepointSpan, sliceCodepoints } from './r12.spanLookup';
 import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
@@ -8,50 +9,6 @@ export function normalizeTextEncoding(raw: string): { text: string; changed: boo
   if (out.startsWith('\uFEFF')) out = out.slice(1);
   if (out.includes('\r')) out = out.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   return { text: out, changed: out !== raw };
-}
-
-function sliceCodepoints(text: string, chars: string[] | null, start: number, end: number): string {
-  return chars ? chars.slice(start, end).join('') : text.slice(start, end);
-}
-
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function findCodepointSpan(
-  exText: string,
-  exChars: string[] | null,
-  rawQuote: string
-): { quote: string; start: number; end: number } | null {
-  const candidates = rawQuote === rawQuote.trim() ? [rawQuote] : [rawQuote, rawQuote.trim()];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const utf16Idx = exText.indexOf(candidate);
-    if (utf16Idx < 0) continue;
-    const cpStart = exChars ? Array.from(exText.slice(0, utf16Idx)).length : utf16Idx;
-    const cpLen = exChars ? Array.from(candidate).length : candidate.length;
-    return { quote: candidate, start: cpStart, end: cpStart + cpLen };
-  }
-  const trimmed = rawQuote.trim();
-  const parts = trimmed.split(/\s+/).filter(Boolean);
-  if (trimmed.length >= 8 && parts.length >= 2) {
-    const wsRe = new RegExp(parts.map(escapeRegExp).join('\\s+'), 'g');
-    let firstMatch: RegExpExecArray | null = null;
-    let count = 0;
-    let m: RegExpExecArray | null;
-    while ((m = wsRe.exec(exText)) !== null) {
-      count += 1;
-      if (count === 1) firstMatch = m;
-      if (count > 1) break;
-    }
-    if (count === 1 && firstMatch) {
-      const matched = firstMatch[0];
-      const cpStart = exChars ? Array.from(exText.slice(0, firstMatch.index)).length : firstMatch.index;
-      const cpLen = exChars ? Array.from(matched).length : matched.length;
-      return { quote: matched, start: cpStart, end: cpStart + cpLen };
-    }
-  }
-  return null;
 }
 
 /**

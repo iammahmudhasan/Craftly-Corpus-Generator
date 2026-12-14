@@ -5,7 +5,7 @@ const SOFTWARE_DRIFT_RE =
   /\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b/i;
 const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•]\s+)?(?:\[\s*|\*{1,2})?(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/gi;
 const EXPLANATION_STEP_RE =
-  /(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)/gi;
+  /(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,6}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Phase|পর্ব)\s*[-#:.]?\s*[\d০-৯]+|[\d০-৯]+[.):]\s+\S|(?:প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|১ম|২য়|২য়|৩য়|৩য়)\s+(?:ধাপ|পর্ব|স্তর|উপায়|উপায়ে))/gi;
 
 const VALID_SPLITS = new Set(['train', 'evaluation']);
 const VALID_SKILLS = new Set([
@@ -237,7 +237,15 @@ export function validateCaseGroundingAndMeta(
     }
   }
   if (skill === 'explanation') {
-    if (Array.from(combined.matchAll(EXPLANATION_STEP_RE)).length < 2 && lastAssistantText.trim().length < 160) {
+    const explanationCorpus =
+      c.task === 'documents.create'
+        ? `${combined}\n${allAsstText}\n${Array.from(exhibitTexts.values()).join('\n')}`
+        : `${combined}\n${allAsstText}`;
+    if (
+      Array.from(explanationCorpus.matchAll(EXPLANATION_STEP_RE)).length < 2 &&
+      lastAssistantText.trim().length < 160 &&
+      allAsstText.trim().length < 240
+    ) {
       return { error: `Case ${cid}: explanation skill requires clear step-by-step teaching structure` };
     }
   }

@@ -54,7 +54,7 @@ SLIDE_HEADING_RE = re.compile(
     re.I,
 )
 EXPLANATION_STEP_RE = re.compile(
-    r"(?:^|\n)\s*(?:(?:#{1,3}\s*)?(?:Step|ধাপ)\s*[-#:]?\s*[\d০-৯]+|[\d০-৯]+[.)]\s+\S)",
+    r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,6}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Phase|পর্ব)\s*[-#:.]?\s*[\d০-৯]+|[\d০-৯]+[.):]\s+\S|(?:প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|১ম|২য়|২য়|৩য়|৩য়)\s+(?:ধাপ|পর্ব|স্তর|উপায়|উপায়ে))",
     re.I,
 )
 FENCE_AND_BRACKET_RE = re.compile(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]")
@@ -380,7 +380,12 @@ def validate_case_course_metadata(
                     raise ValueError(f"Case {cid}: slides[{si}] exceeds 8 bullets (risk of clipped slide)")
 
     if skill == "explanation":
-        if len(EXPLANATION_STEP_RE.findall(combined)) < 2 and len(last_assistant_text.strip()) < 160:
+        expl_corpus = (
+            f"{combined}\n{all_asst}\n" + "\n".join((exhibit_texts or {}).values())
+            if case.get("task") == "documents.create"
+            else f"{combined}\n{all_asst}"
+        )
+        if len(EXPLANATION_STEP_RE.findall(expl_corpus)) < 2 and len(last_assistant_text.strip()) < 160 and len(all_asst.strip()) < 240:
             raise ValueError(f"Case {cid}: explanation skill requires clear step-by-step teaching structure")
 
     task = str(case.get("task") or "")
