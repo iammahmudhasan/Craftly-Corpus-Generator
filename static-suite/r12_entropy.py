@@ -181,7 +181,7 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
             sampled_tasks[candidates[0]] = target_task
 
     min_math_disc = math.ceil(case_count * 0.15) if case_count >= 10 else 1
-    min_multiturn = math.ceil(case_count * 0.25) if case_count >= 14 else 1
+    min_multiturn = math.ceil(case_count * 0.32) if case_count >= 14 else 1
     min_abstain = max(1, int(case_count * 0.08 + 0.5)) if case_count >= 14 else 1
     _top_up_task("documents.create", 2 if case_count >= 6 else 1)
     _top_up_task("reasoning.math", min_math_disc)
@@ -234,7 +234,11 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
             "task": task,
             "skill": skill,
             "approach": approach,
-            "min_user_turns": 3 if (task == "conversation.multiturn" or approach == "clarify_first") else 1,
+            "min_user_turns": (
+                3
+                if (task == "conversation.multiturn" or approach == "clarify_first")
+                else (2 if task in ("abstain", "safety.injection") else 1)
+            ),
             "split": clean_split,
             "family_id": f"fam-{tag[:6]}-g{fam_bucket:02d}",
             "template_id": f"tpl-{skill}-v2-{(idx % 5) + 1}",

@@ -212,13 +212,13 @@ function normalizeBatchFamiliesInPlace(objs: Array<Record<string, unknown> | nul
     if (fam) fams.push(fam);
     if (sp) splits.add(sp);
   }
-  const LEGACY_SINGLETON_RE = /^(fam-[A-Za-z0-9]{4,10})-(\d+)$/;
+  const SINGLETON_PREFIX_RE = /^(fam[-_][A-Za-z0-9]{2,12})(?:[-_].+)?$/;
   if (
     objs.length >= 14 &&
     splits.size === 1 &&
+    splits.has('train') &&
     new Set(fams).size === objs.length &&
-    fams.length === objs.length &&
-    fams.every((f) => LEGACY_SINGLETON_RE.test(f))
+    fams.length === objs.length
   ) {
     const primaryIndices = objs
       .map((o, idx) => ({ o, idx }))
@@ -226,11 +226,11 @@ function normalizeBatchFamiliesInPlace(objs: Array<Record<string, unknown> | nul
     primaryIndices.sort((a, b) =>
       String(a.o?.skill || a.o?.task || '').localeCompare(String(b.o?.skill || b.o?.task || ''))
     );
+    const firstFamMatch = String(fams[0] || '').match(SINGLETON_PREFIX_RE);
+    const batchPrefix = firstFamMatch ? firstFamMatch[1] : 'fam-batch';
     primaryIndices.forEach(({ o, idx }, pos) => {
       if (!o) return;
-      const m = String(o.family_id || '').match(LEGACY_SINGLETON_RE);
-      const prefix = m ? m[1] : 'fam-batch';
-      const nextFam = `${prefix}-g${String(Math.floor(pos / 3) + 1).padStart(2, '0')}`;
+      const nextFam = `${batchPrefix}-g${String(Math.floor(pos / 3) + 1).padStart(2, '0')}`;
       if (o.family_id !== nextFam) {
         o.family_id = nextFam;
         rowChanged[idx] = true;

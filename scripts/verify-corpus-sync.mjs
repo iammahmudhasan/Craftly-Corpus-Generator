@@ -7132,6 +7132,85 @@ async function runTests() {
     const diagEdgeRes = await r12WorkerMod.screenR12Archive(diagFixZip, 5_242_880, { requireCourseCorrection: true });
     assert.equal(diagEdgeRes.case_count, 10);
 
+    // Verify Dec-14 auto-grouping heals singleton train family_ids (e.g. fam-18c38d-g01..g16) while leaving evaluation untouched
+    const buildSingleton16Zip = async (splitName) => {
+      const baseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+      const baseCases = Buffer.from(baseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const base2 = baseCases[1];
+      const base1 = baseCases[0];
+      const modFiles = new Map();
+      for (const [k, v] of baseMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      const wordTags = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
+      const clonedCases = [
+        ...baseCases,
+        ...[11, 12, 13, 14, 15, 16].map((idx, offset) => {
+          const tpl = idx % 2 === 0 ? JSON.parse(JSON.stringify(base2)) : JSON.parse(JSON.stringify(base1));
+          const wordTag = wordTags[offset];
+          const cid = `rsg-${wordTag}`;
+          tpl.case_id = cid;
+          delete tpl.variant_of;
+          delete tpl.problem;
+          tpl.task = idx === 13 ? 'abstain' : (idx % 2 === 0 ? 'conversation.multiturn' : 'research.web');
+          tpl.skill = idx === 13 ? 'abstain' : (idx % 2 === 0 ? 'multiturn' : 'research');
+          tpl.approach = idx === 11 ? 'clarify_first' : (idx === 13 ? 'abstain' : 'fetch_and_cite');
+          tpl.exhibits = tpl.exhibits.map((ex, eIdx) => {
+            const oldBuf = baseMap.get(ex.path);
+            const filename = String(ex.path).split('/').pop() || `${ex.exhibit_id}.txt`;
+            const nextPath = `exhibits/${cid}/${filename}`;
+            if (oldBuf) modFiles.set(nextPath, oldBuf);
+            return { ...ex, path: nextPath, first_visible_turn: 1 + (eIdx % 2) };
+          });
+          const primaryExId = tpl.exhibits[0].exhibit_id;
+          const primaryQuote = tpl.passages?.[0]?.quote || '';
+          tpl.citations = [{ claim: `Clause ${wordTag} verified`, exhibit_id: primaryExId, quote: primaryQuote, char_start: tpl.passages?.[0]?.char_start ?? 0, char_end: tpl.passages?.[0]?.char_end ?? primaryQuote.length }];
+          tpl.claims = [{ claim_id: 'cl1', statement: `Clause ${wordTag} verified`, fact_ids: [tpl.facts?.[0]?.fact_id || 'f1'], supported: idx !== 13 }];
+          tpl.answer = idx === 13 ? 'Cannot verify missing registry appendix' : `Verified clause ${wordTag} provenance`;
+          tpl.check = { type: 'citations', required: [primaryExId] };
+          tpl.messages = idx === 13
+            ? [
+                { role: 'user', content: `Verify missing appendix clause for ${wordTag}.` },
+                { role: 'assistant', content: `Checking [${primaryExId}] — the attached excerpt ("${primaryQuote}") omits the required registry appendix.` },
+                { role: 'user', content: `Please confirm whether ${wordTag} appendix is available.` },
+                { role: 'assistant', content: `I cannot verify the missing registry appendix for ${wordTag} from [${primaryExId}], so I decline to estimate it.` },
+              ]
+            : [
+                { role: 'user', content: `Lookup rule for ${wordTag} in the attached note.` },
+                { role: 'assistant', content: `Reviewing primary exhibit [${primaryExId}] ("${primaryQuote}") before final verification.` },
+                { role: 'user', content: `Confirm full verified finding for ${wordTag}.` },
+                { role: 'assistant', content: `Verified clause ${wordTag} provenance directly from [${primaryExId}]: "${primaryQuote}".` },
+              ];
+          tpl.language = 'en';
+          return tpl;
+        }),
+      ].map((c, idx) => ({
+        ...c,
+        split: splitName,
+        family_id: `fam-18c38d-g${String(idx + 1).padStart(2, '0')}`,
+      }));
+      modFiles.set('cases.jsonl', Buffer.from(clonedCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
+      mObj.case_count = clonedCases.length;
+      mObj.sha256 = {};
+      for (const [k, v] of modFiles.entries()) {
+        mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      }
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    };
+    const singletonTrainZip = await buildSingleton16Zip('train');
+    const singletonTrainSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(singletonTrainZip);
+    assert.ok(singletonTrainSanitized, 'Expected sanitizeR12AttributionArchiveBytes to auto-group singleton train families');
+    const singletonTrainRes = await r12ClientMod.validateR12ArchiveBytes(singletonTrainSanitized, { requireCourseCorrection: true });
+    assert.equal(singletonTrainRes.valid, true, `Expected grouped train zip valid, got: ${singletonTrainRes.defects.join('; ')}`);
+    const singletonEdgeRes = await r12WorkerMod.screenR12Archive(singletonTrainZip, 5_242_880, { requireCourseCorrection: true });
+    assert.equal(singletonEdgeRes.case_count, 16);
+    const singletonEvalZip = await buildSingleton16Zip('evaluation');
+    const singletonEvalSanitized = await r12ClientMod.sanitizeR12AttributionArchiveBytes(singletonEvalZip);
+    const evalEntries = await attrZipInspectMod.extractNormalizedZipEntries(singletonEvalSanitized || singletonEvalZip, 10 * 1024 * 1024);
+    const evalCases = Buffer.from(evalEntries.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(new Set(evalCases.map((c) => c.family_id)).size >= 14, true);
+
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
       const casesBlk = rubricCases.map((c, idx) =>
