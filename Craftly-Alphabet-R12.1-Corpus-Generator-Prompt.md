@@ -22,8 +22,9 @@ Think of **three concrete output targets** every time you generate a batch:
 1. **Mental-Math Ban (`0` untraced numbers):**
    - **❌ Rejected:** Exhibit says `Base = 85,000; tax = 10%` and you write `"মোট বিল ৯৩,৫০০ টাকা [e1]"` without calling `calc`/`python.run` (`93,500`, `2,800`, `47`, `30`, `60`, `22` fail upload if not printed by a tool or copied verbatim from an exhibit/user prompt!).
    - **✅ Passes 100%:** Call `calc("85000 * 1.10")` or `python.run` FIRST (`stdout` prints EVERY intermediate + final number -> `execution_receipt` stamped), **THEN** write `"মোট বিল ৯৩,৫০০ টাকা (৮৫,০০০ + ১০% কর = ৯৩,৫০০) [e1]"` with complete reasoning (`>= 75` chars)!
-2. **Every Batch Structure (`14–32` cases inside root `corpus.zip`):**
-   - `>= 32%` of cases MUST have `>= 2` `"role": "user"` turns (e.g., at least `7` multi-turn cases out of `20`!).
+2. **Every Batch Structure (`14–32` cases inside root `corpus.zip`) — Multi-Turn & Compression Rules:**
+   - `>= 32%` of cases MUST have **`>= 2` `"role": "user"` messages** (e.g., at least `7` out of `20` cases, or `9+` out of `27`!). **CRITICAL:** `"role": "tool"` messages and multiple `tool_calls` do **NOT** count toward multi-turn — ONLY genuine `"role": "user"` turns count! Every `conversation.multiturn`, `clarify_first`, `abstain`, and `safety.injection` case must contain `>= 2` (or `>= 3`) actual `user` messages (never 1 `user` turn!).
+   - Long exhibits (`>= 30 KB`) MUST compress **`< 5.0×`** — **NEVER** generate long files via Python loops repeating the same sentence templates (`10–11×` filler fails upload!); use real openly licensed long texts (govt gazettes/reports, EN/BN Wikipedia, CC BY papers) OR call the built-in diverse `build_long_dossier(..., 140)` (`~4.0×`).
    - Group `2–4` related cases under the same `"family_id": "fam-<tag6>-g01"`, `g02`, ... (NEVER 1 unique `family_id` per case!), and NEVER reuse `(task, answer)` across two primary (`variant_of: null`) cases.
 3. **Every Case's Final Reply & Grounding Metadata:**
    - `"bn"` prose uses ONLY Bangla numerals `০–৯` (`output.structured` keeps ASCII numbers ONLY inside its JSON `answer`, while its `messages[]` prose still uses `০–৯`!).
@@ -925,6 +926,9 @@ def pre_zip_hard_gate(
 
     msgs = case.get("messages") or []
     assert isinstance(msgs, list) and len(msgs) >= 2, f"{cid}: messages must be non-empty"
+    _u_count_check = sum(1 for _um in msgs if _um.get("role") == "user")
+    if task == "conversation.multiturn" or str(case.get("approach") or "") == "clarify_first":
+        assert _u_count_check >= 2, f"{cid}: {task}/{case.get('approach')} MUST include >= 2 role='user' turns (tool calls do NOT count as user turns)"
     for mi, m in enumerate(msgs):
         assert m.get("role") in {"system", "user", "assistant", "tool"}, f"{cid}: invalid role at {mi}"
         assert isinstance(m.get("content"), str), f"{cid}: msg {mi} content must be string"
@@ -1874,7 +1878,8 @@ Before finishing **any** corpus generation run, **ALWAYS** generate the batch vi
 | # | Common Output Mistake (`❌ Rejected`) | Exact Required Output (`✅ Always Passes`) |
 | --- | --- | --- |
 | 1 | Giving every case its own `family_id` (`22/22 distinct family_ids`) | Group `2–4` scenarios/variants under shared `fam-<tag6>-g01..gNN`; `variant_of` inherits parent's exact `family_id` (same `split`). |
-| 2 | Fewer than `25%` cases having `>= 2` user turns (`Multi-turn deficit`) | Follow `choose_r12_focus()` (`>= 32%` buffer); put `>= 2` user turns on `abstain`/`safety.injection` and `>= 3` on `conversation.multiturn`/`clarify_first`. |
+| 2 | Fewer than `25%` cases having `>= 2` `role="user"` turns (`Multi-turn deficit` — e.g. tool calls confused for user turns) | **ONLY `role: "user"` turns count!** Put `>= 2–3` genuine `user` messages on ALL `conversation.multiturn`, `clarify_first`, `abstain`, & `safety.injection` cases (`>= 32%` of batch; `pre_zip_hard_gate()` enforces this per case). |
+| 2b | Long `>= 30 KB` exhibit built from repeated-sentence templates (`compresses 8x–12x`) | Use real openly licensed long texts (Bangladesh gazettes/acts, Wikipedia, CC BY papers) OR updated `build_long_dossier(..., 140)` (`~4.0x`, always `< 5.0x` in `zlib`). Regenerate in a fresh chat with latest Prompt R12.1. |
 | 3 | Reusing identical bare answers (`42`, `{"ok": true}`) across primary `discovery.search` / `output.structured` cases | Every `variant_of: null` case MUST produce a distinct case-specific `answer` — or mark true paraphrases with `"variant_of": "<parent_case_id>"`. |
 | 4 | Mental math or unit conversion in prose (`10.00`, `48 - 32`, `25%`, `250`) | Run `calc` or `python.run` so `execution_receipt` puts every non-input number inside verified `tool` output (`0` untraced numbers). |
 | 5 | Mixing Bangla & Western numerals in `"bn"` prose (`"মোট 141 টাকা"`, `"সকাল 10টা"`) | Write ALL `"bn"` prose numbers/counts/years in `০–৯` (wrap ASCII tokens in backticks like `` `141` ``, or use `"mixed"`). |

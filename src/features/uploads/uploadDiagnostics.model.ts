@@ -45,6 +45,10 @@ export function classifyFailureCode(reason: string): string {
   const lower = String(reason || '').toLowerCase();
   if (lower.includes('obligations[')) return 'obligations_invalid';
   if (lower.includes('trivial standalone calc')) return 'trivial_tool_calc';
+  if (lower.includes('compresses ') && lower.includes('>=5x')) return 'synthetic_filler_compression';
+  if (lower.includes('multi-turn deficit')) return 'multi_turn_deficit';
+  if (lower.includes('documents.create') && lower.includes('deliverable')) return 'deliverable_citation';
+  if (lower.includes('must name real drafting tool')) return 'placeholder_tool_name';
   if (lower.includes('rights_status')) return 'rights_status_missing';
   if (lower.includes('not traceable to exhibits')) return 'untraced_number';
   if (lower.includes('requires >=3 ordered slides') || lower.includes('lacks >=3 slides')) return 'missing_slides';
@@ -66,9 +70,13 @@ export function extractCaseIdFromReason(reason: string): string | null {
 
 function normalizeReasonBucket(reason: string): string {
   return redactUploadDiagnosticText(reason)
+    .split('|')[0]
     .toLowerCase()
-    .replace(/\bcase\s+r[a-z0-9-]+-\d{4}\b/g, 'case <case_id>')
-    .replace(/\br[a-f0-9]{4,8}-\d{4}\b/g, '<case_id>')
+    .replace(/\bcase\s+[a-z0-9._-]+-\d{4}(?:\/[a-z0-9._-]+)?\b/gi, 'case <case_id>')
+    .replace(/\b[a-f0-9]{4,8}-\d{4}\b/gi, '<case_id>')
+    .replace(/\b\d+(?:\.\d+)?x\b/g, '<N>x')
+    .replace(/\b\d+\s*\/\s*\d+\b/g, '<n>/<total>')
+    .replace(/\bmin\s+\d+\b/g, 'min <n>')
     .replace(/"[^"\n]{1,64}"/g, '"<val>"')
     .replace(/\s+/g, ' ')
     .trim()

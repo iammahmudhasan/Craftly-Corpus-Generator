@@ -48,11 +48,15 @@ export function extractCaseIdFromMessage(message: string): string | null {
  */
 export function normalizeDiagnosticErrorForFingerprint(raw: unknown): string {
   return redactDiagnosticText(raw)
+    .split('|')[0]
     .toLowerCase()
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<uuid>')
     .replace(/\b[0-9a-f]{16,64}\b/g, '<hex>')
-    .replace(/\bcase\s+r[a-z0-9-]+-\d{4}\b/g, 'case <case_id>')
-    .replace(/\br[a-f0-9]{4,8}-\d{4}\b/g, '<case_id>')
+    .replace(/\bcase\s+[a-z0-9._-]+-\d{4}(?:\/[a-z0-9._-]+)?\b/gi, 'case <case_id>')
+    .replace(/\br[a-f0-9]{4,8}-\d{4}\b/gi, '<case_id>')
+    .replace(/\b\d+(?:\.\d+)?x\b/g, '<N>x')
+    .replace(/\b\d+\s*\/\s*\d+\b/g, '<n>/<total>')
+    .replace(/\bmin\s+\d+\b/g, 'min <n>')
     .replace(/#\d{3,8}\b/g, '#<seq>')
     .replace(/"[^"\n]{1,64}"/g, '"<val>"')
     .replace(/\(\d+\s*\/\s*\d+\)/g, '(<n>/<total>)')

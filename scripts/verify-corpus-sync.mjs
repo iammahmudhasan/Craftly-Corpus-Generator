@@ -8454,6 +8454,21 @@ async function runTests() {
     assert.equal(clipMd.includes('abcdefghijklmnop'), false);
     assert.equal(clipMd.includes('Upload Failure Diagnosis'), true);
 
+    // Verify compression ratio & multi-turn deficit errors collapse cleanly into 1 diagnostic group each
+    const groupedMultiAndComp = uploadDiagModelMod.groupFailedQueueItems(
+      [
+        { id: 'c1', file: { name: 'a.zip', size: 1024 }, status: 'failed', reason: 'Case ra9097-0008/e1: long exhibit compresses 11.3x (>=5x indicates machine-padded filler; use genuine non-repetitive prose)' },
+        { id: 'c2', file: { name: 'b.zip', size: 1024 }, status: 'failed', reason: 'Case r1369d-0007/e1: long exhibit compresses 10.6x (>=5x indicates machine-padded filler; use genuine non-repetitive prose) | Case r1369d-0025/e1: long exhibit compresses 7.8x (>=5x indicates machine-padded filler; use genuine non-repetitive prose)' },
+        { id: 'm1', file: { name: 'c.zip', size: 1024 }, status: 'failed', reason: 'Multi-turn deficit: 4/27 cases have >=2 user turns (require >=25%, min 7)' },
+        { id: 'm2', file: { name: 'd.zip', size: 1024 }, status: 'failed', reason: 'Multi-turn deficit: 5/32 cases have >=2 user turns (require >=25%, min 8)' },
+      ],
+      new Set(),
+      '2'
+    );
+    assert.equal(groupedMultiAndComp.length, 2);
+    assert.equal(groupedMultiAndComp.find((g) => g.errorCode === 'synthetic_filler_compression')?.failedCount, 2);
+    assert.equal(groupedMultiAndComp.find((g) => g.errorCode === 'multi_turn_deficit')?.failedCount, 2);
+
     const r12SemBundle = path.join(tempRoot, 'r12SemBundle.mjs');
     await esbuild({
       entryPoints: [path.resolve('src/features/r12/r12.semantics.ts')],
