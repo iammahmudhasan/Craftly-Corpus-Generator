@@ -215,8 +215,11 @@ def audit_r12_directory(
                 if c.get("family_id"):
                     family_splits[str(c["family_id"])].add(sp)
                 for m in msgs:
-                    if m.get("role") == "assistant" and isinstance(m.get("content"), str):
-                        assistant_chars += len(m["content"].strip())
+                    if m.get("role") == "assistant":
+                        if isinstance(m.get("content"), str):
+                            assistant_chars += len(m["content"].strip())
+                        if isinstance(m.get("reasoning_content"), str):
+                            assistant_chars += len(m["reasoning_content"].strip())
                     elif m.get("role") == "tool" and isinstance(m.get("content"), str):
                         tool_chars += len(m["content"])
                 has_open_seed = False

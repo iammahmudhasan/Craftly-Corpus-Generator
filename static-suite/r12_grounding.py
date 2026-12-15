@@ -429,6 +429,9 @@ def validate_case_receipts_doc_read_and_numbers(
         elif role == "assistant":
             if isinstance(content, str):
                 assistant_chars += len(content.strip())
+            rc = m.get("reasoning_content")
+            if isinstance(rc, str):
+                assistant_chars += len(rc.strip())
             for tc in m.get("tool_calls") or []:
                 calls_by_id[str(tc.get("id") or "")] = tc
                 chain_calls += 1

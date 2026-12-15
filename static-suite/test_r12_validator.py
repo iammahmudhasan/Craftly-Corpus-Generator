@@ -1332,6 +1332,39 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_bad["ok"])
         self.assertIn("step-by-step teaching structure", res_bad["defects"][0])
 
+    def test_assistant_ratio_counts_reasoning_content_and_rejects_thin_batches(self) -> None:
+        base_cases, base_ex, base_progs = _make_base_10_cases()
+
+        def _build_ratio_cases(rc_len: int):
+            c_copy = json.loads(json.dumps(base_cases))
+            e_copy = dict(base_ex)
+            for ci, c in enumerate(c_copy):
+                tc_by_id = {}
+                for m in c.get("messages") or []:
+                    if m.get("role") == "assistant" and m.get("tool_calls"):
+                        m["content"] = ""
+                        m["reasoning_content"] = ("Inspect exhibit clause carefully. " * 30)[:rc_len] if rc_len > 0 else ""
+                        for tc in m.get("tool_calls") or []:
+                            tc_by_id[tc.get("id")] = tc
+                    elif m.get("role") == "tool":
+                        tc = tc_by_id.get(m.get("tool_call_id"))
+                        if tc and tc.get("name") == "doc.read":
+                            ex_id = str((tc.get("arguments") or {}).get("exhibit_id") or "").strip()
+                            ex_obj = next((e for e in (c.get("exhibits") or []) if e.get("exhibit_id") == ex_id), None)
+                            if ex_obj and ex_obj.get("path") in e_copy:
+                                pad = "\n".join(f"Ref clause {ci}-{ex_id}-{k}: log record." for k in range(42))
+                                orig_txt = e_copy[ex_obj["path"]].decode("utf-8")
+                                nxt = (orig_txt + "\n" + pad)[:2380]
+                                e_copy[ex_obj["path"]] = nxt.encode("utf-8")
+                                m["content"] = nxt
+            return _make_r12_zip_bytes(cases=c_copy, exhibits=e_copy, programs=base_progs)
+
+        res_ok = r12.validate_r12_zip_bytes(_build_ratio_cases(700))
+        self.assertTrue(res_ok["ok"], res_ok["defects"])
+        res_thin = r12.validate_r12_zip_bytes(_build_ratio_cases(32))
+        self.assertFalse(res_thin["ok"])
+        self.assertIn("Assistant turn ratio too thin", res_thin["defects"][0])
+
 
 
 if __name__ == "__main__":

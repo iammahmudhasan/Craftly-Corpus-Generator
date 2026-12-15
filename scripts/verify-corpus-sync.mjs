@@ -7384,6 +7384,58 @@ async function runTests() {
     const pureEdgeRes = await r12WorkerMod.screenR12Archive(pureSingletonAndJsonBnZip, 5_242_880, { requireCourseCorrection: true });
     assert.equal(pureEdgeRes.case_count, 16);
 
+    // Verify assistant_chars counts assistant reasoning_content alongside content across client + server
+    const buildRatioZip = async (reasoningChars) => {
+      const baseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+      const parsed = Buffer.from(baseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const modFiles = new Map();
+      for (const [k, v] of baseMap.entries()) {
+        if (k !== 'manifest.json') modFiles.set(k, v);
+      }
+      // Expand doc.read exhibits on all cases having doc.read (<= 2400 chars) so tool outputs dominate when reasoning_content is empty
+      for (let ci = 0; ci < parsed.length; ci += 1) {
+        const c = parsed[ci];
+        const tcById = new Map();
+        for (const m of c.messages || []) {
+          if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+            m.content = '';
+            m.reasoning_content =
+              reasoningChars > 0 ? 'Analyze exact clause carefully. '.repeat(Math.ceil(reasoningChars / 32)).slice(0, reasoningChars) : '';
+            for (const tc of m.tool_calls) tcById.set(tc.id, tc);
+          } else if (m.role === 'tool') {
+            const tc = tcById.get(m.tool_call_id);
+            if (tc?.name === 'doc.read') {
+              const exId = String(tc.arguments?.exhibit_id || '').trim();
+              const exObj = (c.exhibits || []).find((e) => e.exhibit_id === exId);
+              if (exObj) {
+                const padBlock = Array.from({ length: 42 }, (_, k) => `Ref clause ${ci}-${exId}-${k}: audit record note.`).join('\n');
+                const oldBuf = modFiles.get(exObj.path);
+                const origTxt = oldBuf ? Buffer.from(oldBuf).toString('utf8') : '';
+                const nextTxt = `${origTxt}\n${padBlock}`.slice(0, 2380);
+                modFiles.set(exObj.path, Buffer.from(nextTxt, 'utf8'));
+                m.content = nextTxt;
+              }
+            }
+          }
+        }
+      }
+      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
+      mObj.sha256 = {};
+      for (const [k, v] of modFiles.entries()) {
+        mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      }
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
+    };
+    const ratioWithRcZip = await buildRatioZip(700);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(ratioWithRcZip, { requireCourseCorrection: true })).valid, true);
+    assert.equal((await r12WorkerMod.screenR12Archive(ratioWithRcZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
+    const ratioThinZip = await buildRatioZip(32);
+    const ratioThinRes = await r12ClientMod.validateR12ArchiveBytes(ratioThinZip, { requireCourseCorrection: true });
+    assert.equal(ratioThinRes.valid, false);
+    assert.equal(ratioThinRes.defects.some((d) => d.includes('Assistant turn ratio too thin')), true);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(ratioThinZip, 5_242_880, { requireCourseCorrection: true }));
+
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
       const casesBlk = rubricCases.map((c, idx) =>

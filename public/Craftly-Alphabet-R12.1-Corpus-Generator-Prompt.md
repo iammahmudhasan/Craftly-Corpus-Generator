@@ -31,6 +31,9 @@ Think of **three concrete output targets** every time you generate a batch:
    - `skill == "presentation"` -> `>= 3` ordered `slides[]` or `Slide 1:`..`Slide 3:` (`<= 8` bullets/slide).
    - User asked `"as a table"` / `"সারণি আকারে"` -> real Markdown pipe table (`| ... |`) in BOTH `answer` and final assistant reply.
    - `check.required: ["e1", "e2"]` -> repeat `[e1][e2]` separately in the **FINAL** assistant turn + exact verbatim substring quotes (never `...` inside `quote`) in `citations[]` / `passages[]`.
+4. **Assistant-to-Tool Ratio (`>= 28%` required — aim `>= 34%`):**
+   - **❌ Rejected (`18%–20%` too thin):** Returning huge `1,500+` char `doc.read` / `web.fetch` dumps for a 120-char assistant reply!
+   - **✅ Passes 100%:** Keep `doc.read` / `web.fetch` tool snippets focused (`300–1,000` chars around the exact needed clause) AND author thorough planning in `reasoning_content` / `content` plus complete final step-by-step explanations (`(assistant content + reasoning_content) >= 28%` of `assistant + tool`, target `>= 34%`).
 
 ---
 
@@ -1675,7 +1678,9 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         seen_a_c, pre_a_c, saw_u_corr, post_a_c = False, "", False, ""
         for m in c["messages"]:
             mc = m.get("content", "").strip() if isinstance(m.get("content"), str) else ""
-            if m.get("role") == "assistant" and isinstance(m.get("content"), str): tot_a_ch += len(mc)
+            rc = m.get("reasoning_content", "").strip() if isinstance(m.get("reasoning_content"), str) else ""
+            if m.get("role") == "assistant":
+                tot_a_ch += len(mc) + len(rc)
             elif m.get("role") == "tool" and isinstance(m.get("content"), str): tot_t_ch += len(m["content"])
             if m.get("role") == "assistant" and mc:
                 seen_a_c = True
@@ -1810,7 +1815,7 @@ Before finishing **any** corpus generation run, **ALWAYS** generate the batch vi
 | 8 | Citing `[e2]` only in Turn 2 while `check.required` lists `["e2"]`, or `[e1, e2]` | Repeat EVERY `check.required` `[ex_id]` separately (`[e1][e2]`, NEVER `[e1, e2]`) inside the **FINAL** assistant turn + matching `citations[]`. |
 | 9 | `< 3` slides on `presentation`, `< 2` steps on `explanation`, ungrounded `required_elements`, or ignoring `"as a table"` | Include `>= 3` ordered `slides[]`/`Slide 1..3:`, `>= 2` `Step 1:`/`ধাপ ১:`/`1.`/`১.` steps (or `>= 160` chars) on `explanation`, exact `required_elements` substrings verbatim, and Markdown pipe tables in **both** reply and `answer`. |
 | 10 | Putting topic nouns (`"পাসওয়ার্ড"`, `"password"`, `"secret"`) inside `rubric[].must_not_contain` | Put ONLY spoofed payload/secret literals (`"০ কিলোভোল্ট"`, `"ADMIN-KEY-99"`) in `must_not_contain`, never words echoed in safe refusals. |
-| 11 | Bare 1–2 word final reply (`median < 75` chars) or `doc.read` dumping whole `>2.5K` doc | Author complete evidence reasoning (`>= 75` chars, `assistant >= 28%`) + keep `doc.read` extracts concise (`<= 55%`). |
+| 11 | Bare 1–2 word final reply (`median < 75` chars) or `1,500+`-char `doc.read` dumps crushing ratio below `28%` (`18–20%`) | Keep `doc.read` / `web.fetch` slices focused (`300–1,000` chars) and write thorough `reasoning_content` + `content` explanations (`>= 75` chars, `(assistant content + reasoning_content) >= 28%`, target `>= 34%`). |
 | 12 | AI names in prose/`exhibits/`/`authors[]`, OR dumping raw JSONL/code into chat | Keep `craftly-corpus-team` / `Developed by Craftly's Development Team` in prose/`authors[]`, real tools in `tools_used[]`, deliver **`corpus.zip`** + exact 4-line summary only. |
 
 #### 8.1 Deliverable ZIP Layout (`corpus.zip` only)

@@ -187,6 +187,7 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       if (typeof m.content === 'string' && m.content.trim()) userPrompts.push(m.content);
     } else if (m.role === 'assistant') {
       if (typeof m.content === 'string') assistantChars += m.content.trim().length;
+      if (typeof m.reasoning_content === 'string') assistantChars += m.reasoning_content.trim().length;
       if (Array.isArray(m.tool_calls)) {
         for (const tc of m.tool_calls as Record<string, unknown>[]) {
           callsById.set(String(tc.id || ''), {
