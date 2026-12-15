@@ -1,6 +1,6 @@
 import type { CaseMetaSummary } from './r12.grounding';
 
-const STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc']);
+const STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc', 'search', 'read']);
 
 /** Returns trimmed character length of the final non-empty assistant turn. */
 export function finalAssistantLength(c: Record<string, unknown>): number {
@@ -36,8 +36,8 @@ function hasCustomOrSearchReadTool(c: Record<string, unknown>, declaredTools?: S
     }
   }
   if (called.some((n) => declaredTools?.has(n) || !STANDARD_TOOLS.has(n))) return true;
-  const searchIdx = called.findIndex((n) => n === 'repo.search' || n === 'doc.search' || n === 'web.search');
-  const readIdx = called.findIndex((n, idx) => idx > searchIdx && (n === 'file.read' || n === 'doc.read'));
+  const searchIdx = called.findIndex((n) => n === 'repo.search' || n === 'doc.search' || n === 'web.search' || n === 'search');
+  const readIdx = called.findIndex((n, idx) => idx > searchIdx && (n === 'file.read' || n === 'doc.read' || n === 'read'));
   return searchIdx >= 0 && readIdx > searchIdx;
 }
 

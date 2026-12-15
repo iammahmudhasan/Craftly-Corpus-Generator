@@ -1415,6 +1415,82 @@ class R12ValidatorTests(unittest.TestCase):
         res_nf = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=nf_cases, exhibits=base_ex, programs=base_progs))
         self.assertTrue(res_nf["ok"], res_nf["defects"])
 
+    def test_phase2_shared_library_astra_abc_and_witness_sandbox(self) -> None:
+        base_cases, base_ex, base_progs = _make_base_10_cases()
+        lib_txt = "নদী বন্দর শুল্ক বিধি (ঢাকা): ২০২৫ সাল থেকে কার্যকর ফি ৪৫০ টাকা।"
+        lib_bytes = lib_txt.encode("utf-8")
+        checker_src = b'import json, sys\np = json.load(sys.stdin)\nprint(json.dumps({"feasible": True, "score": sum(p["items"])}))\n'
+        checker_sha = hashlib.sha256(checker_src).hexdigest()
+        lib_index = json.dumps({
+            "documents": [{
+                "doc_id": "lib_dhaka_2025",
+                "version": "2025.1",
+                "path": "library/dhaka_2025.txt",
+                "sha256": hashlib.sha256(lib_bytes).hexdigest(),
+                "issued_at": "2025-01-10",
+                "first_public_at": "2025-01-15",
+                "effective_from": "2025-01-15",
+                "effective_to": None,
+                "supersedes": "lib_dhaka_2021",
+                "scope": "Dhaka",
+                "author": "Bangladesh Inland Water Authority",
+                "source_url": "https://biwta.gov.bd/tariffs/dhaka-2025",
+                "licence": "gov-open-data",
+            }]
+        }, ensure_ascii=False, indent=2).encode("utf-8")
+
+        extra_ex = dict(base_ex)
+        extra_ex["library/index.json"] = lib_index
+        extra_ex["library/dhaka_2025.txt"] = lib_bytes
+
+        p2_cases = json.loads(json.dumps(base_cases))
+        p2_cases[0]["capture_date"] = "2025-12-01"
+        p2_cases[0]["question_published_at"] = "2026-02-15"
+        p2_cases[0]["seen_anywhere"] = False
+        p2_cases[0]["effective_scope"] = "Dhaka"
+        p2_cases[0]["library_refs"] = ["lib_dhaka_2025"]
+        p2_cases[0]["exhibits"].append({"exhibit_id": "lib1", "doc_id": "lib_dhaka_2025", "kind": "document", "first_visible_turn": 1, "invented": False})
+        p2_cases[0]["passages"].append({"passage_id": "p_lib", "exhibit_id": "lib1", "quote": lib_txt, "char_start": 0, "char_end": len(lib_txt), "byte_start": 0, "byte_end": len(lib_bytes)})
+        p2_cases[0]["citations"].append({"claim": "Dhaka tariff is 450", "exhibit_id": "lib1", "quote": lib_txt, "char_start": 0, "char_end": len(lib_txt), "byte_start": 0, "byte_end": len(lib_bytes)})
+        p2_cases[0]["messages"] = [
+            *p2_cases[0]["messages"][:-1],
+            {"role": "assistant", "content": "Searching shared library index first.", "tool_calls": [{"id": "ls1", "name": "search", "arguments": {"query": "Dhaka tariff"}}]},
+            {"role": "tool", "tool_call_id": "ls1", "content": json.dumps([{"doc_id": "lib_dhaka_2025", "scope": "Dhaka"}])},
+            {"role": "assistant", "content": "Reading Dhaka library doc verbatim.", "tool_calls": [{"id": "lr1", "name": "read", "arguments": {"doc_id": "lib_dhaka_2025", "span": "0-80"}}]},
+            {"role": "tool", "tool_call_id": "lr1", "content": lib_txt},
+            {"role": "assistant", "content": "March stipends total 16,250 [e1] (superseding February draft [e2]); Dhaka library tariff is 450 [lib1]."},
+        ]
+
+        disc = next(c for c in p2_cases if c.get("task") == "discovery.search")
+        cid_d = disc["case_id"]
+        extra_progs = dict(base_progs)
+        extra_progs[f"programs/{cid_d}/checker.py"] = checker_src
+        disc["checker_hash"] = checker_sha
+        disc["witness"] = {"items": [2, 3]}
+        disc["problem"] = {"statement": "Minimize partition cost at n=2", "score_direction": "min", "n": 2}
+        disc["attempts"] = [
+            {"proposal": "invalid cardinality", "score": None, "feasible": False, "invalid": True, "verdict": "invalid", "proposal_mode": "direct", "drop_reason": "cardinality != 2"}
+            if ai == 0 else
+            {"program": f"programs/{cid_d}/attempt1.py", "score": 5 + (9 - ai), "verdict": "optimal" if ai == 9 else "suboptimal", "proposal_mode": "neutral_expansion" if ai % 2 == 0 else "direct"}
+            for ai in range(10)
+        ]
+        extra_ex["scorer_only.jsonl"] = (json.dumps({"case_id": cid_d, "best_known": 5, "source_of_best_known": "OEIS benchmark"}) + "\n").encode("utf-8")
+
+        res_ok = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=p2_cases, exhibits=extra_ex, programs=extra_progs))
+        self.assertTrue(res_ok["ok"], res_ok["defects"])
+
+        bad_mem = json.loads(json.dumps(p2_cases))
+        bad_mem[0]["question_published_at"] = "2025-11-01"
+        res_bad_mem = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_mem, exhibits=extra_ex, programs=extra_progs))
+        self.assertFalse(res_bad_mem["ok"])
+        self.assertIn("strictly after capture_date", res_bad_mem["defects"][0])
+
+        bad_wit = json.loads(json.dumps(p2_cases))
+        next(c for c in bad_wit if c.get("task") == "discovery.search")["witness"] = {"items": [10, 20]}
+        res_bad_wit = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=bad_wit, exhibits=extra_ex, programs=extra_progs))
+        self.assertFalse(res_bad_wit["ok"])
+        self.assertIn("witness checker score", res_bad_wit["defects"][0])
+
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ import {
   SAFE_ID_REGEX,
 } from './r12.constants';
 import { validateCaseExhibitsAndDiscovery } from './r12.exhibits';
+import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12.library';
 import { validateR12ManifestAndLayout } from './r12.manifest';
 import { checkPii } from './r12.textModel';
 import { validateRepoEditDebugLoop, validateStandardToolCall } from './r12.toolModel';
@@ -64,6 +65,8 @@ export async function validateR12ArchiveBytes(
   const rootCheck = await validateR12ManifestAndLayout(extracted, { requireCourseCorrection });
   if (rootCheck.error) return fail(rootCheck.error);
   const { batchId, targetMixTag, declaredTools, members, caseIds, parsedCases } = rootCheck;
+  const libCheck = await validateLibraryArchiveStore(members);
+  if (libCheck.error) return fail(libCheck.error);
 
   const counters: R12MutableCounters = {
     tasks: {},
@@ -237,9 +240,22 @@ export async function validateR12ArchiveBytes(
       toolCallsById,
       toolResults,
       counters,
+      libraryStore: libCheck.store,
     });
     if (exRes.error) {
       pushDefect(exRes.error);
+      continue;
+    }
+    const astraErr = await validateCaseAstraAndLibrary({
+      cid,
+      task,
+      caseRecord: c,
+      members,
+      exhibitTexts: exRes.exhibitTexts,
+      libraryStore: libCheck.store,
+    });
+    if (astraErr) {
+      pushDefect(astraErr);
       continue;
     }
 

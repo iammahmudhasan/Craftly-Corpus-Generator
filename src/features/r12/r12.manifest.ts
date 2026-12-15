@@ -216,7 +216,15 @@ export async function validateR12ManifestAndLayout(
   }
 
   for (const entryPath of members.keys()) {
-    if (entryPath === 'manifest.json' || entryPath === 'cases.jsonl') continue;
+    if (
+      entryPath === 'manifest.json' ||
+      entryPath === 'cases.jsonl' ||
+      entryPath === 'scorer_only.jsonl' ||
+      entryPath.startsWith('library/') ||
+      entryPath.startsWith('scorer/')
+    ) {
+      continue;
+    }
     const parts = entryPath.split('/');
     if (parts.length < 3 || (parts[0] !== 'exhibits' && parts[0] !== 'programs') || !caseIdSet.has(parts[1])) {
       return errOut(`Unexpected file outside r12.1-zip/1 layout: ${entryPath}`);

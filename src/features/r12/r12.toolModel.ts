@@ -66,14 +66,21 @@ export function validateStandardToolCall(
     return `Case ${cid}: tool "${name}" arguments must be a JSON object`;
   }
   const a = args as Record<string, unknown>;
-  if (name === 'web.search' && (typeof a.query !== 'string' || !a.query.trim())) {
-    return `Case ${cid}: web.search requires string "query"`;
+  if ((name === 'web.search' || name === 'search') && (typeof a.query !== 'string' || !a.query.trim())) {
+    return `Case ${cid}: ${name} requires string "query"`;
   }
   if (name === 'web.fetch' && (typeof a.url !== 'string' || !a.url.trim())) {
     return `Case ${cid}: web.fetch requires string "url"`;
   }
   if (name === 'doc.read' && (typeof a.exhibit_id !== 'string' || !a.exhibit_id.trim())) {
     return `Case ${cid}: doc.read requires string "exhibit_id"`;
+  }
+  if (
+    name === 'read' &&
+    (typeof a.doc_id !== 'string' || !a.doc_id.trim()) &&
+    (typeof a.exhibit_id !== 'string' || !a.exhibit_id.trim())
+  ) {
+    return `Case ${cid}: read requires string "doc_id" or "exhibit_id"`;
   }
   if (name === 'python.run') {
     if (typeof a.code !== 'string' || !a.code.trim()) {

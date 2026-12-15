@@ -597,7 +597,7 @@ def _count_user_turns(case: dict) -> int:
 
 
 def _has_custom_or_search_read_tool(case: dict, declared_tools: set[str] | None) -> bool:
-    std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc"}
+    std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc", "search", "read"}
     called: list[str] = []
     for m in case.get("messages") or []:
         if isinstance(m, dict) and m.get("role") == "assistant":
@@ -606,8 +606,8 @@ def _has_custom_or_search_read_tool(case: dict, declared_tools: set[str] | None)
                     called.append(str(tc["name"]).strip())
     if any((declared_tools and n in declared_tools) or n not in std_tools for n in called):
         return True
-    s_idxs = [i for i, n in enumerate(called) if n in ("repo.search", "doc.search", "web.search")]
-    r_idxs = [i for i, n in enumerate(called) if n in ("file.read", "doc.read")]
+    s_idxs = [i for i, n in enumerate(called) if n in ("repo.search", "doc.search", "web.search", "search")]
+    r_idxs = [i for i, n in enumerate(called) if n in ("file.read", "doc.read", "read")]
     return bool(s_idxs and r_idxs and any(r > s_idxs[0] for r in r_idxs))
 
 

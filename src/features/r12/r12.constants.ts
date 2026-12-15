@@ -1,7 +1,7 @@
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
 export const R12_MAX_CASES = 100;
-export const R12_STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc']);
+export const R12_STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc', 'search', 'read']);
 
 export const R12_VALID_TASKS = new Set([
   'research.web',

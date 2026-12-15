@@ -7575,6 +7575,131 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(needsFixNormZip, { requireCourseCorrection: true })).valid, true);
     assert.equal((await r12WorkerMod.screenR12Archive(needsFixRawZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
 
+    // Verify Dec-15 Phase 2 architecture: shared library/, search/read, byte offsets, Astra A/B/C, & uncapped scale
+    const libDocText = 'নদী বন্দর শুল্ক বিধি (ঢাকা অঞ্চল): ২০২৫ সাল থেকে কার্যকর ফি ৪৫০ টাকা।\nCoastal Tariff Note: standard harbor surcharge applied cleanly.';
+    const libDoc2Text = 'নদী বন্দর শুল্ক বিধি (চট্টগ্রাম অঞ্চল): ২০২৩ ও ২০২৬ উভয় সময়ে চট্টগ্রাম ফি ৩৮০ টাকা বহাল আছে।';
+    const checkerPySrc = 'import json, sys\np = json.load(sys.stdin)\nprint(json.dumps({"feasible": True, "score": sum(p["items"])}))\n';
+    const checkerSha = sha256BufferHex(Buffer.from(checkerPySrc, 'utf8'));
+    const packPhase2Zip = (mutCases, mutDocs, omitIndex = false) => {
+      const mFiles = new Map();
+      for (const [k, v] of dec15BaseMap.entries()) {
+        if (k !== 'manifest.json') mFiles.set(k, v);
+      }
+      const libIndex = [
+        {
+          doc_id: 'lib_dhaka_2025',
+          version: '2025.1',
+          path: 'library/dhaka_tariff_2025.txt',
+          sha256: sha256BufferHex(Buffer.from(libDocText, 'utf8')),
+          issued_at: '2025-01-10',
+          first_public_at: '2025-01-15',
+          effective_from: '2025-01-15',
+          effective_to: null,
+          supersedes: 'lib_dhaka_2021',
+          scope: 'Dhaka',
+          author: 'Bangladesh Inland Water Authority',
+          source_url: 'https://biwta.gov.bd/tariffs/dhaka-2025',
+          licence: 'gov-open-data',
+        },
+        {
+          doc_id: 'lib_ctg_2023',
+          version: '2023.2',
+          path: 'library/ctg_tariff_2023.txt',
+          sha256: sha256BufferHex(Buffer.from(libDoc2Text, 'utf8')),
+          issued_at: '2023-06-01',
+          first_public_at: '2023-06-05',
+          effective_from: '2023-06-05',
+          effective_to: null,
+          supersedes: null,
+          scope: 'Chattogram',
+          author: 'Chattogram Port Authority',
+          source_url: 'https://cpa.gov.bd/tariffs/ctg-2023',
+          licence: 'gov-open-data',
+        },
+      ];
+      if (mutDocs) mutDocs(libIndex);
+      if (!omitIndex) mFiles.set('library/index.json', Buffer.from(JSON.stringify({ documents: libIndex }, null, 2), 'utf8'));
+      mFiles.set('library/dhaka_tariff_2025.txt', Buffer.from(libDocText, 'utf8'));
+      mFiles.set('library/ctg_tariff_2023.txt', Buffer.from(libDoc2Text, 'utf8'));
+      const p2Cases = JSON.parse(JSON.stringify(dec15BaseCases));
+      // Case 0: library retrieval + Memory A + Conflict B + exact byte offset
+      p2Cases[0].capture_date = '2025-12-01';
+      p2Cases[0].question_published_at = '2026-02-15';
+      p2Cases[0].seen_anywhere = false;
+      p2Cases[0].effective_scope = 'Dhaka';
+      p2Cases[0].library_refs = ['lib_dhaka_2025', 'lib_ctg_2023'];
+      const qQuote = 'নদী বন্দর শুল্ক বিধি (ঢাকা অঞ্চল): ২০২৫ সাল থেকে কার্যকর ফি ৪৫০ টাকা।';
+      const qBytesEnd = Buffer.byteLength(qQuote, 'utf8');
+      p2Cases[0].passages.push({
+        passage_id: 'p_lib1',
+        exhibit_id: 'lib1',
+        quote: qQuote,
+        char_start: 0,
+        char_end: qQuote.length,
+        byte_start: 0,
+        byte_end: qBytesEnd,
+      });
+      p2Cases[0].exhibits.push({
+        exhibit_id: 'lib1',
+        doc_id: 'lib_dhaka_2025',
+        kind: 'document',
+        first_visible_turn: 1,
+        invented: false,
+      });
+      p2Cases[0].messages = [
+        ...p2Cases[0].messages.slice(0, -1),
+        { role: 'assistant', content: 'Searching library for old Chattogram vs Dhaka port fee first.', tool_calls: [{ id: 'ls1', name: 'search', arguments: { query: 'port tariff fee' } }] },
+        { role: 'tool', tool_call_id: 'ls1', content: JSON.stringify([{ doc_id: 'lib_ctg_2023', scope: 'Chattogram' }, { doc_id: 'lib_dhaka_2025', scope: 'Dhaka' }]) },
+        { role: 'assistant', content: 'First hit is Chattogram; reading Dhaka 2025 document specifically.', tool_calls: [{ id: 'lr1', name: 'read', arguments: { doc_id: 'lib_dhaka_2025', span: '0-80' } }] },
+        { role: 'tool', tool_call_id: 'lr1', content: qQuote },
+        { role: 'assistant', content: `${p2Cases[0].messages[p2Cases[0].messages.length - 1].content} Dhaka library tariff is 450 BDT [lib1].` },
+      ];
+      p2Cases[0].citations.push({ claim: 'Dhaka tariff is 450', exhibit_id: 'lib1', quote: qQuote, char_start: 0, char_end: qQuote.length, byte_start: 0, byte_end: qBytesEnd });
+      p2Cases[0].tools_used = [{ name: 'gemini-2.5-pro', purpose: 'drafting' }];
+      // Case 3: Discovery C (scorer_only.jsonl + checker_hash + n + witness + 10 attempts w/ invalid + neutral_expansion)
+      const disc = p2Cases[3];
+      mFiles.set(`programs/${disc.case_id}/checker.py`, Buffer.from(checkerPySrc, 'utf8'));
+      disc.checker = `programs/${disc.case_id}/checker.py`;
+      disc.checker_hash = checkerSha;
+      disc.witness = { items: [2, 3] };
+      disc.problem = { statement: 'Minimize partition sum at n=2', score_direction: 'min', n: 2 };
+      delete disc.problem.best_known;
+      delete disc.problem.source_of_best_known;
+      disc.attempts = Array.from({ length: 10 }, (_, ai) =>
+        ai === 0
+          ? { proposal: 'greedy invalid split', score: null, feasible: false, invalid: true, verdict: 'invalid', proposal_mode: 'direct', drop_reason: 'violates cardinality constraint' }
+          : { program: `programs/${disc.case_id}/attempt1.py`, score: 5 + (9 - ai), verdict: ai === 9 ? 'optimal' : 'suboptimal', proposal_mode: ai % 2 === 0 ? 'neutral_expansion' : 'direct' }
+      );
+      mFiles.set(
+        'scorer_only.jsonl',
+        Buffer.from(JSON.stringify({ case_id: disc.case_id, best_known: 5, source_of_best_known: 'OEIS A000001 benchmark', checked_date: '2026-12-15' }) + '\n', 'utf8')
+      );
+      if (mutCases) mutCases(p2Cases);
+      mFiles.set('cases.jsonl', Buffer.from(p2Cases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(dec15BaseMap.get('manifest.json')).toString('utf8'));
+      mObj.sha256 = {};
+      for (const [k, v] of mFiles.entries()) mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...mFiles.entries()]);
+    };
+    const p2ValidZip = packPhase2Zip();
+    const p2ClientOk = await r12ClientMod.validateR12ArchiveBytes(p2ValidZip, { requireCourseCorrection: true });
+    assert.equal(p2ClientOk.valid, true, `Expected Phase 2 library/Astra zip valid, got: ${p2ClientOk.defects.join('; ')}`);
+    const p2EdgeOk = await r12WorkerMod.screenR12Archive(p2ValidZip, 5_242_880, { requireCourseCorrection: true });
+    assert.equal(p2EdgeOk.case_count, 10);
+
+    // Reject expired question_published_at <= capture_date, bad checker_hash, missing library/index.json, & bad byte_end
+    const badMemDateZip = packPhase2Zip((cs) => { cs[0].question_published_at = '2025-11-01'; });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(badMemDateZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badMemDateZip, 5_242_880, { requireCourseCorrection: true }));
+
+    const badChHashZip = packPhase2Zip((cs) => { cs[3].checker_hash = '0'.repeat(64); });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(badChHashZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(badChHashZip, 5_242_880, { requireCourseCorrection: true }));
+
+    const noLibIdxZip = packPhase2Zip(null, null, true);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(noLibIdxZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(noLibIdxZip, 5_242_880, { requireCourseCorrection: true }));
+
     // Verify Dec-13 course-correction hard gates across client + server parity
     const missingRightsZip = buildR12Fixture({ rightsStatus: 'pending review' });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(missingRightsZip)).valid, false);

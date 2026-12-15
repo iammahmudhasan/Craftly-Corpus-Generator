@@ -10,6 +10,7 @@ import {
   SAFE_ID_REGEX,
 } from './r12.constants';
 import { isExampleUrl, sha256HexBytes } from './r12.textModel';
+import type { LibraryStore } from './r12.library';
 import type { R12MutableCounters } from './r12.types';
 
 export interface ExhibitsValidationOutput {
@@ -27,8 +28,9 @@ export async function validateCaseExhibitsAndDiscovery(params: {
   toolCallsById: Map<string, { name: string; arguments: Record<string, unknown> }>;
   toolResults: Array<{ id: string; content: string }>;
   counters: R12MutableCounters;
+  libraryStore?: LibraryStore;
 }): Promise<ExhibitsValidationOutput> {
-  const { cid, task, caseRecord: c, members, toolCallsById, toolResults, counters } = params;
+  const { cid, task, caseRecord: c, members, toolCallsById, toolResults, counters, libraryStore } = params;
   const fail = (err: string): ExhibitsValidationOutput => ({
     error: err,
     exhibitTexts: new Map(),
@@ -56,7 +58,12 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     const ex = exRaw as Record<string, unknown>;
     const exId = typeof ex.exhibit_id === 'string' ? ex.exhibit_id.trim() : '';
     const kind = typeof ex.kind === 'string' ? ex.kind.trim() : '';
-    const exPath = typeof ex.path === 'string' ? ex.path.trim() : '';
+    const libDocId = typeof ex.doc_id === 'string' ? ex.doc_id.trim() : '';
+    const libEntry = libDocId && libraryStore ? libraryStore.docsById.get(libDocId) : undefined;
+    if (libDocId && !libEntry) {
+      return fail(`Case ${cid}: exhibit "${exId}" references unknown library doc_id "${libDocId}"`);
+    }
+    const exPath = (typeof ex.path === 'string' && ex.path.trim() ? ex.path.trim() : libEntry?.path) || '';
     if (!SAFE_ID_REGEX.test(exId)) {
       return fail(`Case ${cid}: invalid exhibit_id`);
     }
@@ -66,8 +73,11 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     if (!R12_VALID_EXHIBIT_KINDS.has(kind)) {
       return fail(`Case ${cid}: exhibit "${exId}" has invalid kind "${kind}"`);
     }
-    if (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath)) {
+    if (!libEntry && (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath))) {
       return fail(`Case ${cid}: exhibit "${exId}" file missing at ${exPath}`);
+    }
+    if (libEntry && (!members.has(exPath) || !exPath.startsWith('library/'))) {
+      return fail(`Case ${cid}: library exhibit "${exId}" missing file at ${exPath}`);
     }
     if (
       typeof ex.first_visible_turn !== 'number' ||
@@ -77,8 +87,10 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     ) {
       return fail(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn in 1..${userTurnCount}`);
     }
-    const srcUrl = typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : null;
-    if (srcUrl && (typeof ex.licence !== 'string' || !ex.licence.trim())) {
+    const srcUrl = (typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : libEntry?.source_url) || null;
+    const effLicence = typeof ex.licence === 'string' && ex.licence.trim() ? ex.licence.trim() : libEntry?.licence || '';
+    const effRetr = typeof ex.retrieved_at === 'string' && ex.retrieved_at.trim() ? ex.retrieved_at.trim() : libEntry?.first_public_at || '';
+    if (srcUrl && !effLicence) {
       return fail(`Case ${cid}: exhibit "${exId}" has source_url without licence`);
     }
     if (srcUrl && BENCHMARK_MARKERS_REGEX.test(srcUrl)) {
@@ -92,13 +104,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       if (srcUrl && isExampleUrl(srcUrl)) {
         return fail(`Case ${cid}: .example exhibit "${exId}" must set invented: true`);
       }
-      if (
-        !srcUrl ||
-        typeof ex.retrieved_at !== 'string' ||
-        !ex.retrieved_at.trim() ||
-        typeof ex.licence !== 'string' ||
-        !ex.licence.trim()
-      ) {
+      if (!srcUrl || !effRetr || !effLicence) {
         return fail(`Case ${cid}: non-invented exhibit "${exId}" requires source_url, retrieved_at, and licence`);
       }
     }
@@ -109,12 +115,13 @@ export async function validateCaseExhibitsAndDiscovery(params: {
 
     const dotIdx = exPath.lastIndexOf('.');
     const ext = dotIdx >= 0 ? exPath.slice(dotIdx).toLowerCase() : '';
+    const allowedPrefix = libEntry ? 'library/' : `exhibits/${cid}/`;
     if (DOC_NEEDS_TXT_EXTS.has(ext)) {
       const txtCand = typeof ex.text_path === 'string' ? ex.text_path.trim() : '';
       const stemTxt = exPath.replace(/\.[^.]+$/, '.txt');
       const appendTxt = `${exPath}.txt`;
       const chosenTxt = [txtCand, stemTxt, appendTxt].find(
-        (p) => p && p.startsWith(`exhibits/${cid}/`) && members.has(p)
+        (p) => p && p.startsWith(allowedPrefix) && members.has(p)
       );
       if (!chosenTxt) {
         return fail(`Case ${cid}: exhibit "${exId}" (${ext}) requires a companion UTF-8 .txt file`);
@@ -145,6 +152,20 @@ export async function validateCaseExhibitsAndDiscovery(params: {
         }
       } catch {
         exhibitTexts.set(exId, '');
+      }
+    }
+  }
+
+  if (Array.isArray(c.library_refs) && libraryStore) {
+    for (const ref of c.library_refs) {
+      const docId =
+        typeof ref === 'string'
+          ? ref.trim()
+          : ref && typeof ref === 'object' && typeof (ref as Record<string, unknown>).doc_id === 'string'
+            ? String((ref as Record<string, unknown>).doc_id).trim()
+            : '';
+      if (docId && !exhibitTexts.has(docId) && libraryStore.docTexts.has(docId)) {
+        exhibitTexts.set(docId, libraryStore.docTexts.get(docId)!);
       }
     }
   }
@@ -207,6 +228,24 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       if (exTxt && tContent.trim() && !exTxt.includes(tContent.trim())) {
         return fail(`Case ${cid}: doc.read result does not match exhibit "${targetEx}"`);
       }
+    } else if (tc.name === 'read') {
+      const targetDoc = String(tc.arguments.doc_id ?? tc.arguments.exhibit_id ?? '').trim();
+      const docTxt = libraryStore?.docTexts.get(targetDoc) ?? exhibitTexts.get(targetDoc);
+      if (docTxt === undefined) {
+        return fail(`Case ${cid}: read references unknown doc_id/exhibit_id "${targetDoc}"`);
+      }
+      if (docTxt && tContent.trim() && !docTxt.includes(tContent.trim())) {
+        return fail(`Case ${cid}: read result does not match document "${targetDoc}"`);
+      }
+    } else if (tc.name === 'search') {
+      const listVal = Array.isArray(parsedT)
+        ? parsedT
+        : parsedT && typeof parsedT === 'object' && Array.isArray((parsedT as Record<string, unknown>).results)
+          ? ((parsedT as Record<string, unknown>).results as unknown[])
+          : null;
+      if (!listVal) {
+        return fail(`Case ${cid}: search tool result must be JSON array or {results: [...]}`);
+      }
     } else if (tc.name === 'web.fetch') {
       const targetUrl = String(tc.arguments.url ?? '').trim();
       const mappedEx = exhibitUrls.get(targetUrl);
@@ -236,15 +275,18 @@ export async function validateCaseExhibitsAndDiscovery(params: {
 
   if (task === 'discovery.search') {
     const prob = c.problem as Record<string, unknown> | undefined;
+    const scorerRec = libraryStore?.scorerByCaseId.get(cid);
+    const bestKnown = prob?.best_known ?? scorerRec?.best_known;
+    const srcBest = prob?.source_of_best_known ?? scorerRec?.source_of_best_known;
     if (
       !prob ||
       typeof prob !== 'object' ||
       typeof prob.statement !== 'string' ||
       !prob.statement.trim() ||
       (prob.score_direction !== 'min' && prob.score_direction !== 'max') ||
-      prob.best_known === undefined ||
-      prob.best_known === null ||
-      typeof prob.source_of_best_known !== 'string'
+      bestKnown === undefined ||
+      bestKnown === null ||
+      typeof srcBest !== 'string'
     ) {
       return fail(`Case ${cid}: discovery.search requires valid problem object`);
     }
@@ -257,10 +299,18 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     }
     for (let ai = 0; ai < c.attempts.length; ai++) {
       const att = c.attempts[ai] as Record<string, unknown>;
-      if (!att || typeof att !== 'object' || !('score' in att) || typeof att.verdict !== 'string' || typeof att.program !== 'string') {
+      const isInvalidAttempt =
+        att?.invalid === true || att?.feasible === false || att?.verdict === 'invalid' || att?.verdict === 'infeasible';
+      if (
+        !att ||
+        typeof att !== 'object' ||
+        (!('score' in att) && !isInvalidAttempt) ||
+        typeof att.verdict !== 'string' ||
+        (typeof att.program !== 'string' && typeof att.proposal !== 'string')
+      ) {
         return fail(`Case ${cid}: discovery.search attempts[${ai}] must have {program, score, verdict}`);
       }
-      if (att.program.startsWith('programs/') && !members.has(att.program)) {
+      if (typeof att.program === 'string' && att.program.startsWith('programs/') && !members.has(att.program)) {
         return fail(`Case ${cid}: discovery.search attempts[${ai}] missing file ${att.program}`);
       }
     }

@@ -479,6 +479,12 @@ def choose_r12_focus():
         "repo_scale_mode": dyn["repo_scale_mode"],
         "open_license_seed_target": dyn["open_license_seed_target"],
         "open_license_focus": dyn["open_license_focus"],
+        "library_target_cases": dyn.get("library_target_cases", max(2, round(dyn["case_count"] * 0.20))),
+        "library_doc_target": dyn.get("library_doc_target", 50),
+        "long_output_target_cases": dyn.get("long_output_target_cases", max(1, round(dyn["case_count"] * 0.10))),
+        "long_conversation_target_cases": dyn.get("long_conversation_target_cases", max(1, round(dyn["case_count"] * 0.05))),
+        "long_tool_chain_target_cases": dyn.get("long_tool_chain_target_cases", max(1, round(dyn["case_count"] * 0.05))),
+        "discovery_attempts_target": dyn.get("discovery_attempts_target", "10-100"),
         "messy_colloquial_target": dyn["messy_colloquial_target"],
         "doc_create_format": doc_create_format,
         "multiturn_safety_abstain": multiturn_safety_abstain,
@@ -546,10 +552,29 @@ Do **NOT** use the deprecated V21/V22 files (`MANIFEST.json`, `CASES.jsonl`, `RO
 ```text
 corpus.zip
   manifest.json
-  cases.jsonl               (10 to 100 cases, 1 valid JSON object per line)
-  exhibits/<case_id>/...    (documents, saved web pages, tables, logs)
-  programs/<case_id>/...    (Python 3 stdlib programs, checkers, and unit tests)
+  cases.jsonl               (10 to 100 cases, 1 valid JSON object per line; all "split": "train")
+  library/                  (OPTIONAL shared document store across 50-5,000 docs; no per-case copies!)
+    index.json              (documents[] with doc_id, version, path, sha256, issued_at, first_public_at, effective_from/to, supersedes, scope, author, source_url, licence)
+    docs/...                (real human-authored/open-license documents; exhibits[]/library_refs[] point here by doc_id)
+  scorer_only.jsonl         (OPTIONAL Astra Discovery C scorer-only targets: case_id, best_known, source_of_best_known, checked_date)
+  exhibits/<case_id>/...    (case-specific documents, saved web pages, tables, logs)
+  programs/<case_id>/...    (Python 3 stdlib programs, pure JSON {feasible, score} checkers, and unit tests)
 ```
+
+### Section 3 & 4 Architecture Contract (Shared Library, Discovery C, Astra A/B/C & Uncapped Scales)
+
+1. **Shared `library/` Store + Retrieval Trajectory (~20% of cases):**
+   - Put shared evidence inside `library/` + `library/index.json` (each entry carries `doc_id`, `version`, `path`, `sha256`, `issued_at`, `first_public_at`, `effective_from`, `effective_to`, `supersedes`, `scope`, named human `author`/`publisher`, `source_url`, named `licence`) and point cases via `exhibits[].doc_id` or `library_refs[]` — **never copy** the same document into 50 cases.
+   - Show real retrieval via `search(query)` -> `read(doc_id, span)`, including **misses & re-queries** (first query returns superseded/out-of-scope doc, assistant notices and re-queries), and date/scope-scoped conflicts (`effective_from`/`to`, `effective_scope` e.g. Dhaka vs Chattogram — not only "newest wins"). Keep abstaining when lacking evidence.
+2. **Astra A/B/C Interfaces (`Memory A`, `Conflict B`, `Discovery C`):**
+   - **Memory Test (A):** Dated science/policy questions where `question_published_at > capture_date` (library snapshot date); set both ISO dates on the case (`capture_date`, `question_published_at`).
+   - **Conflict Test (B):** Scope-scoped conflicting originals (`effective_scope`), separated question text, and `seen_anywhere` boolean flag.
+   - **Discovery Test (C):** ~50% real public benchmark problems (La Jolla covering, Golomb rulers, OEIS codes, DIMACS graph colouring, QAPLIB, molecular/crystal energies) with `source_of_best_known`, size knob `n` (`problem.n`), **10–100 raw `attempts[]`** (keep invalid attempts in order with `drop_reason`, `proposal_mode`: `"direct"` | `"neutral_expansion"`, rising scores), pure stdlib sandbox `checker.py` (`JSON stdin -> {"feasible": bool, "score": number}`), `checker_hash`, replayable `witness` solution, and `scorer_only.jsonl` (when hiding public record/target from `cases.jsonl`).
+3. **Uncap Length & Depth Targets (Section 4 — Up to 200 MB via CLI `--upload`):**
+   - **10%** long outputs: full reports, proofs, analyses of **`2,000–10,000` words**.
+   - **5%** long conversations: **`10–40` turns**, including multi-session resumes days later.
+   - **5%** long tool chains: **`30–200` tool calls** (multi-stage research/computation).
+   - Unbounded `library/` scale (50–5,000 docs) & **10–100** `discovery.search` attempts; write cases at natural length and never trim artificially.
 
 - Always save and deliver the ZIP archive named literally **`corpus.zip`** (short filename, never `<batch_id>.zip` or `b20261211-...zip`), while still giving `"batch_id"` inside `manifest.json` a unique ID per archive.
 - Place `manifest.json`, `cases.jsonl`, `exhibits/`, and `programs/` **directly at the ZIP root** (do not put them inside an outer folder), with zero stray files.
@@ -855,7 +880,7 @@ def pre_zip_hard_gate(
     _bench_re = re.compile(r"\b(gsm8k|mmlu|humaneval|mbpp|hellaswag)\b", re.I)
     _email_re = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
     _phone_re = re.compile(r"(?:\+?8801[3-9]\d{8}|(?<!\d)01[3-9]\d{8}(?!\d))")
-    _std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc"}
+    _std_tools = {"web.search", "web.fetch", "doc.read", "python.run", "calc", "search", "read"}
     _custom = allowed_custom_tools if allowed_custom_tools is not None else {"repo.search", "file.read", "file.edit", "shell.run"}
 
     ex_url_map: dict[str, str] = {}
@@ -869,7 +894,7 @@ def pre_zip_hard_gate(
         src_u = str(ex.get("source_url") or "").strip()
         if "kind" in ex or "path" in ex:
             assert ex.get("kind") in {"document", "web_page", "table", "log"}, f"{cid}: invalid exhibit kind {ex.get('kind')!r}"
-            assert str(ex.get("path") or "").startswith(f"exhibits/{cid}/"), f"{cid}: exhibit {ex_id} path must start with exhibits/{cid}/"
+            assert str(ex.get("path") or "").startswith(f"exhibits/{cid}/") or (bool(ex.get("doc_id")) and str(ex.get("path") or "library/").startswith("library/")), f"{cid}: exhibit {ex_id} path must start with exhibits/{cid}/ or library/ (with doc_id)"
             assert isinstance(ex.get("first_visible_turn"), int) and 1 <= ex["first_visible_turn"] <= _early_uturns, f"{cid}: exhibit {ex_id} needs int first_visible_turn in 1..{_early_uturns}"
             if src_u:
                 assert not _bench_re.search(src_u), f"{cid}: benchmark source_url forbidden"
@@ -1808,8 +1833,8 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     assert not (len(open_urls) >= 5 and len(set(open_urls)) == 1), "Batch has >=5 open-license cases pinned to one URL"
     all_files = {"cases.jsonl": norm_utf8("\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n")}
     for rel, raw in asset_files.items():
-        if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith("exhibits/") or rel.startswith("programs/")):
-            raise ValueError(f"Forbidden zip entry outside exhibits/programs: {rel}")
+        if "__pycache__" in rel or rel.endswith(".pyc") or rel == "manifest.json" or not (rel.startswith(("exhibits/", "programs/", "library/", "scorer/")) or rel == "scorer_only.jsonl"):
+            raise ValueError(f"Forbidden zip entry outside exhibits/programs/library/scorer: {rel}")
         all_files[rel] = norm_utf8(_scrub(raw.decode("utf-8"))) if rel.endswith((".txt", ".md", ".csv", ".py", ".json", ".log", ".yml", ".yaml")) else raw
     _created = str(manifest_base.get("created") or manifest_base.get("created_at") or datetime.date.today().isoformat()).strip()
     assert re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", _created), f"manifest created date invalid: {_created!r}"
@@ -1907,7 +1932,10 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `review` | `object` | `{"reviewer": "craftly-qa-01", "date": "YYYY-MM-DD", "verdict": "approved"}` (`"approved" \| "needs_fix" \| "needs_revision" \| "rejected"`, plus `"reason": "..."` on a genuine 2% audit sample) |
 | `tools_used` | `object[]` | Declare real drafting/editing tools (`[{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}]`; **NEVER** placeholder `"Developed by Craftly's Development Team"`) |
 | `messages` | `object[]` | Non-empty chat array (`>=25%` with `>=2` user turns; final assistant reply median `>=75` chars with full reasoning; `>=85%` tool turns include `reasoning_content`; assistant text `>=28%` of `(assistant+tool)` chars) |
-| `exhibits` | `object[]` | Each: `{exhibit_id, kind ("document"\|"web_page"\|"table"\|"log"), path ("exhibits/<cid>/..."), source_url, retrieved_at, licence, first_visible_turn (in 1..user_turns), invented (bool)}` (`invented:true` -> `"https://archive.example/<cid>/<ex_id>"`; `invented:false` -> real `source_url` + `retrieved_at` + open licence; `>= 30 KB` exhibits MUST compress `< 5×`) |
+| `library_refs` / `capture_date` / `question_published_at` / `effective_scope` / `seen_anywhere` | `opt` | Shared library references (`doc_id`s in `library/index.json`); Memory Test A requires `question_published_at > capture_date`; Conflict Test B supports `effective_scope` (e.g. `"Dhaka"`) and boolean `seen_anywhere` |
+| **Astra Discovery C** (`attempts`, `checker_hash`, `witness`, `scorer_only.jsonl`) | `discovery` | `10–100` raw `attempts[]` in order (including invalid ones with `drop_reason`, `proposal_mode`: `"direct" \| "neutral_expansion"`, size knob `problem.n`), `checker_hash` (SHA-256 of stdlib JSON `{feasible, score}` checker), replayable `witness`, optional `scorer_only.jsonl` |
+| **Uncapped Lengths (Sec 4)** | `batch` | **10%** `2,000–10,000`-word outputs, **5%** `10–40`-turn multi-session chats, **5%** `30–200`-step chains, unbounded `library/` (`50–5,000` docs up to 200 MB via CLI `--upload`) |
+| `exhibits` | `object[]` | Each: `{exhibit_id, kind ("document"\|"web_page"\|"table"\|"log"), path ("exhibits/<cid>/..."), doc_id?, source_url, retrieved_at, licence, first_visible_turn (in 1..user_turns), invented (bool)}` (`invented:true` -> `"https://archive.example/<cid>/<ex_id>"`; `invented:false` -> real `source_url` + `retrieved_at` + open licence; `>= 30 KB` exhibits MUST compress `< 5×`) |
 | `answer` | `string \| any` | Final concise/structured answer (`check.type == "json_schema"` -> valid JSON or object). Every multi-digit/decimal number MUST trace to exhibits, user prompt, or tool outputs |
 | `check` | `object` | `{"type": "exact"\|"number"\|"json_schema"\|"program_tests"\|"citations", ...}` (`documents.create`: every string in `required_elements` must appear verbatim inside exhibits / `slides[]` / final reply!) |
 | `passages` | `object[]` | `[{"passage_id": "p1", "exhibit_id": "e1", "char_start": 0, "char_end": N, "quote": "<exact UTF-8 slice>"}]` (`>=1` whenever `exhibits` non-empty) |
