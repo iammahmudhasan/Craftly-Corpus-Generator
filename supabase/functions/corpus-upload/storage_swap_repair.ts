@@ -11,7 +11,37 @@ interface TargetRow {
   sha256: string | null;
 }
 
-/** Downloads misplaced/swapped archives in a seq range, matches each blob by exact SHA-256, and heals DB+Storage. */
+export interface UnrecoverableRowInfo {
+  id: string;
+  corpus_seq: number | null;
+  batch_id: string;
+  original_filename: string;
+  storage_path: string;
+  file_size_bytes: number;
+  sha256: string | null;
+}
+
+export interface RepairedSwapEntry {
+  id: string;
+  corpus_seq: number | null;
+  batch_id: string;
+  previous_storage_path: string;
+  storage_path: string;
+  restored_bytes: number;
+  found_at: string;
+  parked?: boolean;
+}
+
+function buildCanonicalPath(ownerId: string, seq: number | null): string | null {
+  if (!ownerId || typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) return null;
+  return `${ownerId}/corpus_${String(seq).padStart(6, '0')}.zip`;
+}
+
+function buildCompactParkPath(ownerId: string, batchId: string): string {
+  return `${ownerId}/.compact_${batchId}.zip`;
+}
+
+/** Downloads misplaced/swapped/parked archives, matches each blob by exact SHA-256, and heals DB+Storage safely. */
 export async function repairSwappedAndAuditMissingStorage(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any,
@@ -22,7 +52,8 @@ export async function repairSwappedAndAuditMissingStorage(
     const { data: rowsRaw, error } = await supabaseAdmin
       .from('corpus_uploads')
       .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, file_size_bytes, sha256')
-      .is('trashed_at', null)
+      .eq('is_trashed', false)
+      .neq('status', 'failed')
       .gte('corpus_seq', opts.minSeq)
       .lte('corpus_seq', opts.maxSeq)
       .order('corpus_seq', { ascending: true })
@@ -38,8 +69,10 @@ export async function repairSwappedAndAuditMissingStorage(
 
   const rowsBySha = new Map<string, TargetRow[]>();
   const ownerSet = new Set<string>();
+  const pathHolderId = new Map<string, string>();
   for (const r of rows) {
     ownerSet.add(r.uploaded_by);
+    if (r.storage_path) pathHolderId.set(r.storage_path, r.id);
     if (typeof r.sha256 === 'string' && r.sha256.length === 64) {
       const k = r.sha256.toLowerCase();
       const list = rowsBySha.get(k) || [];
@@ -48,7 +81,24 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  // List storage objects across owners to find missing paths & size-matched staging/swap blobs
+  // If inspecting a subrange, also load all storage_path holders so healthy outside-range files aren't touched
+  if (opts.minSeq > 1 || opts.maxSeq < 999999) {
+    for (let offset = 0; ; offset += 1000) {
+      const { data: holderRaw } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, storage_path')
+        .eq('is_trashed', false)
+        .range(offset, offset + 999);
+      const holders = (holderRaw || []) as Array<{ id: string; storage_path?: string }>;
+      for (const h of holders) {
+        if (h.storage_path && !pathHolderId.has(h.storage_path)) {
+          pathHolderId.set(h.storage_path, h.id);
+        }
+      }
+      if (holders.length < 1000) break;
+    }
+  }
+
   const objByName = new Map<string, { name: string; size: number | null }>();
   const stagingBySize = new Map<number, string[]>();
   for (const ownerId of ownerSet) {
@@ -75,37 +125,45 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  const missingInStorage: Array<{ corpus_seq: number | null; batch_id: string; original_filename: string; storage_path: string; file_size_bytes: number }> = [];
+  const problemRows: TargetRow[] = [];
   const candidatePool = new Set<string>();
-  const mismatchedRows: TargetRow[] = [];
+  const missingSizes = new Set<number>();
 
   for (const r of rows) {
     const obj = objByName.get(r.storage_path);
-    for (const stPath of stagingBySize.get(r.file_size_bytes) || []) {
-      if (!obj || obj.size !== r.file_size_bytes) {
+    const missingBlob = !obj;
+    const sizeMismatch = Boolean(obj && obj.size !== null && obj.size !== r.file_size_bytes);
+    const isParkedCompact = r.storage_path.includes('/.compact_');
+    if (missingBlob || sizeMismatch || isParkedCompact) {
+      problemRows.push(r);
+      if (obj) candidatePool.add(obj.name);
+      const canonical = buildCanonicalPath(r.uploaded_by, r.corpus_seq);
+      const canonicalHolder = canonical ? pathHolderId.get(canonical) : undefined;
+      if (canonical && objByName.has(canonical) && (!canonicalHolder || canonicalHolder === r.id)) {
+        candidatePool.add(canonical);
+      }
+      missingSizes.add(r.file_size_bytes);
+      for (const stPath of stagingBySize.get(r.file_size_bytes) || []) {
         candidatePool.add(stPath);
       }
     }
-    if (!obj) {
-      missingInStorage.push({
-        corpus_seq: r.corpus_seq,
-        batch_id: r.batch_id,
-        original_filename: r.original_filename,
-        storage_path: r.storage_path,
-        file_size_bytes: r.file_size_bytes,
-      });
-      continue;
-    }
-    if (obj.size !== null && obj.size !== r.file_size_bytes) {
-      mismatchedRows.push(r);
-      candidatePool.add(r.storage_path);
+  }
+
+  for (const [objPath, obj] of objByName.entries()) {
+    const base = objPath.slice(objPath.lastIndexOf('/') + 1);
+    if (base.startsWith('.compact_')) {
+      candidatePool.add(objPath);
+    } else if (base.startsWith('corpus_') && !pathHolderId.has(objPath)) {
+      candidatePool.add(objPath);
+    } else if (base.startsWith('.staging_') && obj.size !== null && missingSizes.has(obj.size)) {
+      candidatePool.add(objPath);
     }
   }
 
   const missingShas = Array.from(
     new Set(
-      missingInStorage
-        .map((m) => rows.find((r) => r.batch_id === m.batch_id)?.sha256?.toLowerCase())
+      problemRows
+        .map((r) => r.sha256?.toLowerCase())
         .filter((s): s is string => typeof s === 'string' && s.length === 64)
     )
   );
@@ -116,25 +174,25 @@ export async function repairSwappedAndAuditMissingStorage(
         .select('storage_path, sha256')
         .in('sha256', missingShas.slice(i, i + 40));
       for (const d of (donors || []) as Array<{ storage_path?: string; sha256?: string }>) {
-        if (d.storage_path && !d.storage_path.includes('/.staging_')) {
-          candidatePool.add(d.storage_path);
-        }
+        if (d.storage_path && objByName.has(d.storage_path)) candidatePool.add(d.storage_path);
       }
     }
   }
 
-  // Download only candidate swapped/staging/donor blobs, verify SHA-256 against rowsBySha
+  const problemIds = new Set(problemRows.map((r) => r.id));
   const blobByTargetId = new Map<string, { bytes: Uint8Array; sha: string; foundAt: string }>();
   const candidates = Array.from(candidatePool);
-  for (let i = 0; i < candidates.length; i += 6) {
+  for (let i = 0; i < candidates.length; i += 8) {
     await Promise.all(
-      candidates.slice(i, i + 6).map(async (candPath) => {
-        const { data: blob, error: dlErr } = await supabaseAdmin.storage.from('corpus-archives').download(candPath);
+      candidates.slice(i, i + 8).map(async (candPath) => {
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage
+          .from('corpus-archives')
+          .download(candPath);
         if (dlErr || !blob) return;
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const sha = (await sha256Hex(bytes)).toLowerCase();
         for (const matched of rowsBySha.get(sha) || []) {
-          if (!blobByTargetId.has(matched.id)) {
+          if (problemIds.has(matched.id) && !blobByTargetId.has(matched.id)) {
             blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
           }
         }
@@ -142,88 +200,117 @@ export async function repairSwappedAndAuditMissingStorage(
     );
   }
 
-  const repaired: Array<{ corpus_seq: number | null; batch_id: string; storage_path: string; restored_bytes: number; found_at: string }> = [];
-  const stillMissing: typeof missingInStorage = [];
+  const repaired: RepairedSwapEntry[] = [];
+  const stillMissing: UnrecoverableRowInfo[] = [];
+  const staleCompactCandidates = new Set<string>();
 
-  for (const r of mismatchedRows) {
+  for (const r of problemRows) {
     const hit = blobByTargetId.get(r.id);
-    if (!hit) continue;
+    const canonicalPath = buildCanonicalPath(r.uploaded_by, r.corpus_seq);
+    if (!hit || !canonicalPath) {
+      stillMissing.push({
+        id: r.id,
+        corpus_seq: r.corpus_seq,
+        batch_id: r.batch_id,
+        original_filename: r.original_filename,
+        storage_path: r.storage_path,
+        file_size_bytes: r.file_size_bytes,
+        sha256: r.sha256,
+      });
+      continue;
+    }
+
+    // Never overwrite canonicalPath if another active row still points to it (align_serial_storage will unpark after shift)
+    const canonicalHolder = pathHolderId.get(canonicalPath);
+    const occupiedByOtherRow = Boolean(canonicalHolder && canonicalHolder !== r.id);
+    const destPath = occupiedByOtherRow ? buildCompactParkPath(r.uploaded_by, r.batch_id) : canonicalPath;
+
+    if (hit.foundAt.includes('/.compact_') && hit.foundAt !== destPath) staleCompactCandidates.add(hit.foundAt);
+    if (r.storage_path.includes('/.compact_') && r.storage_path !== destPath) staleCompactCandidates.add(r.storage_path);
+
     if (!opts.dryRun) {
       const { error: upErr } = await supabaseAdmin.storage
         .from('corpus-archives')
-        .upload(r.storage_path, hit.bytes, { contentType: 'application/zip', upsert: true });
+        .upload(destPath, hit.bytes, { contentType: 'application/zip', upsert: true });
       if (!upErr) {
-        await supabaseAdmin
+        const { error: dbErr } = await supabaseAdmin
           .from('corpus_uploads')
-          .update({ file_size_bytes: hit.bytes.length, sha256: hit.sha })
+          .update({
+            storage_path: destPath,
+            file_size_bytes: hit.bytes.length,
+            sha256: hit.sha,
+          })
           .eq('id', r.id);
-        repaired.push({
-          corpus_seq: r.corpus_seq,
-          batch_id: r.batch_id,
-          storage_path: r.storage_path,
-          restored_bytes: hit.bytes.length,
-          found_at: hit.foundAt,
-        });
+        if (!dbErr) {
+          pathHolderId.set(destPath, r.id);
+          if (r.storage_path !== destPath && pathHolderId.get(r.storage_path) === r.id) {
+            pathHolderId.delete(r.storage_path);
+          }
+          repaired.push({
+            id: r.id,
+            corpus_seq: r.corpus_seq,
+            batch_id: r.batch_id,
+            previous_storage_path: r.storage_path,
+            storage_path: destPath,
+            restored_bytes: hit.bytes.length,
+            found_at: hit.foundAt,
+            ...(occupiedByOtherRow ? { parked: true } : {}),
+          });
+          continue;
+        }
       }
-    } else {
-      repaired.push({
+      stillMissing.push({
+        id: r.id,
         corpus_seq: r.corpus_seq,
         batch_id: r.batch_id,
+        original_filename: r.original_filename,
         storage_path: r.storage_path,
+        file_size_bytes: r.file_size_bytes,
+        sha256: r.sha256,
+      });
+    } else {
+      repaired.push({
+        id: r.id,
+        corpus_seq: r.corpus_seq,
+        batch_id: r.batch_id,
+        previous_storage_path: r.storage_path,
+        storage_path: destPath,
         restored_bytes: hit.bytes.length,
         found_at: hit.foundAt,
+        ...(occupiedByOtherRow ? { parked: true } : {}),
       });
     }
   }
 
-  for (let i = 0; i < missingInStorage.length; i += 6) {
-    await Promise.all(
-      missingInStorage.slice(i, i + 6).map(async (m) => {
-        const row = rows.find((r) => r.batch_id === m.batch_id);
-        const hit = row ? blobByTargetId.get(row.id) : undefined;
-        if (hit && row && typeof row.corpus_seq === 'number' && row.corpus_seq > 0) {
-          const canonicalPath = `${row.uploaded_by}/corpus_${String(row.corpus_seq).padStart(6, '0')}.zip`;
-          if (!opts.dryRun) {
-            const { error: upErr } = await supabaseAdmin.storage
-              .from('corpus-archives')
-              .upload(canonicalPath, hit.bytes, { contentType: 'application/zip', upsert: true });
-            if (!upErr) {
-              await supabaseAdmin
-                .from('corpus_uploads')
-                .update({ storage_path: canonicalPath, file_size_bytes: hit.bytes.length, sha256: hit.sha })
-                .eq('id', row.id);
-              repaired.push({
-                corpus_seq: row.corpus_seq,
-                batch_id: row.batch_id,
-                storage_path: canonicalPath,
-                restored_bytes: hit.bytes.length,
-                found_at: hit.foundAt,
-              });
-              return;
-            }
-          } else {
-            repaired.push({
-              corpus_seq: row.corpus_seq,
-              batch_id: row.batch_id,
-              storage_path: canonicalPath,
-              restored_bytes: hit.bytes.length,
-              found_at: hit.foundAt,
-            });
-            return;
-          }
-        }
-        stillMissing.push(m);
-      })
+  const cleanedCompactPaths: string[] = [];
+  if (!opts.dryRun && staleCompactCandidates.size > 0) {
+    const compactArr = Array.from(staleCompactCandidates);
+    const { data: liveRefs } = await supabaseAdmin
+      .from('corpus_uploads')
+      .select('storage_path')
+      .in('storage_path', compactArr);
+    const liveRefSet = new Set(
+      ((liveRefs || []) as Array<{ storage_path?: string }>).map((x) => x.storage_path || '')
     );
+    const safeCompactRemove = compactArr.filter((p) => !liveRefSet.has(p));
+    if (safeCompactRemove.length > 0) {
+      await supabaseAdmin.storage.from('corpus-archives').remove(safeCompactRemove).catch(() => null);
+      cleanedCompactPaths.push(...safeCompactRemove);
+    }
   }
 
   return {
     dry_run: opts.dryRun,
     range: [opts.minSeq, opts.maxSeq],
     checked_rows: rows.length,
+    problem_rows_count: problemRows.length,
+    candidates_scanned: candidates.length,
     repaired_count: repaired.length,
     repaired,
+    cleaned_compact_count: cleanedCompactPaths.length,
+    cleaned_compact_paths: cleanedCompactPaths,
     unrecoverable_missing_count: stillMissing.length,
+    unrecoverable_ids: stillMissing.map((x) => x.id),
     unrecoverable_missing: stillMissing,
   };
 }

@@ -1147,7 +1147,7 @@ function createSupabaseSerialStorageAdapter(
     async fetchUploadById(uploadId: string): Promise<SerialStorageTargetRow | null> {
       const { data, error } = await supabaseAdmin
         .from('corpus_uploads')
-        .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+        .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed, file_size_bytes')
         .eq('id', uploadId)
         .maybeSingle();
       if (error || !data) return null;
@@ -1196,7 +1196,7 @@ async function runBoundedStorageAlignment(
   supabaseAdmin: any,
   options: { limit?: number; dryRun?: boolean; includeTrashed?: boolean } = {}
 ) {
-  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 200);
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 150), 1), 500);
   const dryRun = Boolean(options.dryRun);
   const includeTrashed = Boolean(options.includeTrashed);
 
@@ -1238,7 +1238,7 @@ async function runBoundedStorageAlignment(
   }
 
   const adapter = createSupabaseSerialStorageAdapter(supabaseAdmin);
-  const batchRes = await realignNonCanonicalStorageBatch(adapter, slice, { dryRun, concurrency: 8 });
+  const batchRes = await realignNonCanonicalStorageBatch(adapter, slice, { dryRun, concurrency: 1 });
   const completedInSlice = batchRes.renamed + batchRes.skipped;
   const remaining = dryRun
     ? totalNonCanonicalBefore
@@ -2071,11 +2071,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         result.body.updatedCount > 0
       ) {
         try {
-          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-            limit: 100,
+          let storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: 250,
             dryRun: false,
             includeTrashed: false,
           });
+          if (!storageAlignment.done && (storageAlignment.renamed > 0 || storageAlignment.skipped > 0)) {
+            storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+              limit: 250,
+              dryRun: false,
+              includeTrashed: false,
+            });
+          }
           return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
         } catch (alignErr) {
           console.warn('[corpus-upload] Post-trash storage alignment deferred:', alignErr);
@@ -2260,11 +2267,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         result.body.dbDeletedCount > 0
       ) {
         try {
-          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-            limit: 100,
+          let storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: 250,
             dryRun: false,
             includeTrashed: false,
           });
+          if (!storageAlignment.done && (storageAlignment.renamed > 0 || storageAlignment.skipped > 0)) {
+            storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+              limit: 250,
+              dryRun: false,
+              includeTrashed: false,
+            });
+          }
           return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
         } catch (alignErr) {
           console.warn('[corpus-upload] Post-delete storage alignment deferred:', alignErr);
@@ -2622,7 +2636,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       const { data: rows, error: fetchErr } = await supabaseAdmin
         .from('corpus_uploads')
-        .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed')
+        .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, status, is_trashed, file_size_bytes')
         .in('id', uploadIds);
 
       if (fetchErr) {
@@ -2766,8 +2780,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
 
-      const rawLimit = Number(url.searchParams.get('limit') ?? bodyParams.limit ?? 100);
-      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 100;
+      const rawLimit = Number(url.searchParams.get('limit') ?? bodyParams.limit ?? 150);
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 500) : 150;
       const dryRun =
         url.searchParams.get('dry_run') === '1' ||
         bodyParams.dry_run === true ||
@@ -2803,8 +2817,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       } catch {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
-      const minSeq = Math.max(1, Math.trunc(Number(url.searchParams.get('min_seq') ?? bodyParams.min_seq ?? 3200)));
-      const maxSeq = Math.max(minSeq, Math.trunc(Number(url.searchParams.get('max_seq') ?? bodyParams.max_seq ?? 4500)));
+      const minSeq = Math.max(1, Math.trunc(Number(url.searchParams.get('min_seq') ?? bodyParams.min_seq ?? 1)));
+      const maxSeq = Math.max(minSeq, Math.trunc(Number(url.searchParams.get('max_seq') ?? bodyParams.max_seq ?? 999999)));
       const dryRun = url.searchParams.get('dry_run') === '1' || bodyParams.dry_run === true;
       const report = await repairSwappedAndAuditMissingStorage(supabaseAdmin, { minSeq, maxSeq, dryRun });
       return jsonResponse(report);
@@ -3007,6 +3021,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
           const { data, error } = await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload });
           if (error || !data) return { ok: false, http_status: 500, code: 'commit_failed', message: error?.message };
           return data;
+        },
+        async updateSerialStoragePath(uploadId, newStoragePath, expectedOldPath) {
+          const { data, error } = await supabaseAdmin.rpc('update_corpus_serial_storage_path', {
+            p_upload_id: uploadId,
+            p_new_storage_path: newStoragePath,
+            p_expected_old_path: expectedOldPath,
+          });
+          if (error) return { ok: false, error: error.message || 'Failed updating storage path' };
+          if (!data || data.ok !== true) return { ok: false, error: String(data?.error || 'Failed persisting storage path') };
+          return { ok: true };
         },
         async rollbackCommit(batchId, uploadId) {
           await supabaseAdmin.rpc('rollback_interrupted_corpus_commit', { p_batch_id: batchId, p_upload_id: uploadId });
@@ -3346,10 +3370,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const sanitizedName = sanitizedBase.toLowerCase().endsWith('.zip')
       ? sanitizedBase
       : `${sanitizedBase}.zip`;
-    const publishedStoragePath = `${caller.userId}/${Date.now()}_${sanitizedName}`;
     const uploadBatchUuid = UUID_REGEX.test(screened.batch_id)
       ? screened.batch_id
       : crypto.randomUUID();
+    const stagedArchivePath = `${caller.userId}/.staged_commit_${uploadBatchUuid}.zip`;
+
+    // Stage verified blob in corpus-archives BEFORE inserting into corpus_uploads
+    const { error: stageArcErr } = await supabaseAdmin.storage
+      .from('corpus-archives')
+      .upload(stagedArchivePath, screened.repaired_bytes, {
+        contentType: 'application/zip',
+        upsert: true,
+      });
+    if (stageArcErr) {
+      await captureServerUploadFailure(supabaseAdmin, caller, {
+        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        stage: 'storage',
+        errorCode: 'archive_stage_failed',
+        fileName: originalFilename,
+        fileSizeBytes: rawBytes.length,
+        fileSha256: sourceSha,
+        batchId: screened.batch_id,
+        errorMessage: stageArcErr.message || 'Failed staging archive in corpus-archives',
+      });
+      return jsonResponse({ error: stageArcErr.message || 'Failed staging archive object' }, 503);
+    }
 
     const receiptBase = {
       code: 'screened_candidate',
@@ -3394,7 +3439,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         original_filename: originalFilename,
         dataset_name: datasetName,
         model_version: modelVersion,
-        storage_path: publishedStoragePath,
+        storage_path: stagedArchivePath,
+        stage_first: true,
         original_storage_path: origStagePath,
         candidate_storage_path: candStagePath,
         file_size_bytes: screened.repaired_bytes.length,
@@ -3410,6 +3456,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (rpcError || !rpcResult) {
+      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
       console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
       await captureServerUploadFailure(supabaseAdmin, caller, {
         source: caller.authMethod === 'api_key' ? 'cli' : 'server',
@@ -3425,6 +3472,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (!rpcResult.ok) {
+      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
       const { coverage } = await loadCoverageContext(supabaseAdmin);
       return jsonResponse(
         {
@@ -3441,6 +3489,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (rpcResult.idempotent) {
+      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
       const { coverage } = await loadCoverageContext(supabaseAdmin);
       return jsonResponse(
         {
@@ -3457,20 +3506,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // Upload repaired candidate archive into canonical serial path inside corpus-archives bucket
+    const fallbackSerialPath = `${caller.userId}/${Date.now()}_${sanitizedName}`;
     const targetPublishPath =
-      typeof rpcResult.storage_path === 'string' && rpcResult.storage_path.trim()
-        ? rpcResult.storage_path.trim()
-        : buildCanonicalSerialStoragePath(caller.userId, rpcResult.corpus_seq) || publishedStoragePath;
+      typeof rpcResult.target_storage_path === 'string' && rpcResult.target_storage_path.trim()
+        ? rpcResult.target_storage_path.trim()
+        : buildCanonicalSerialStoragePath(caller.userId, rpcResult.corpus_seq) || fallbackSerialPath;
 
-    const { error: pubErr } = await supabaseAdmin.storage
-      .from('corpus-archives')
-      .upload(targetPublishPath, screened.repaired_bytes, {
-        contentType: 'application/zip',
-        upsert: false,
-      });
+    let pubErrMsg: string | null = null;
+    if (stagedArchivePath !== targetPublishPath) {
+      const { error: mvErr } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .move(stagedArchivePath, targetPublishPath);
+      if (mvErr) {
+        pubErrMsg = mvErr.message;
+      } else if (rpcResult.upload_id) {
+        const { data: updData, error: updErr } = await supabaseAdmin.rpc('update_corpus_serial_storage_path', {
+          p_upload_id: rpcResult.upload_id,
+          p_new_storage_path: targetPublishPath,
+          p_expected_old_path: stagedArchivePath,
+        });
+        if (updErr || !updData || updData.ok !== true) {
+          pubErrMsg = updErr?.message || String(updData?.error || 'Failed persisting canonical storage path');
+          await supabaseAdmin.storage.from('corpus-archives').move(targetPublishPath, stagedArchivePath).catch(() => null);
+        }
+      }
+    }
 
-    if (pubErr) {
+    if (pubErrMsg) {
       await captureServerUploadFailure(supabaseAdmin, caller, {
         source: caller.authMethod === 'api_key' ? 'cli' : 'server',
         stage: 'storage',
@@ -3479,16 +3541,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
         fileSizeBytes: rawBytes.length,
         fileSha256: sourceSha,
         batchId: screened.batch_id,
-        errorMessage: `Storage publish interrupted (${pubErr.message})`,
+        errorMessage: `Storage publish interrupted (${pubErrMsg})`,
       });
       await supabaseAdmin.rpc('rollback_interrupted_corpus_commit', {
         p_batch_id: screened.batch_id,
         p_upload_id: rpcResult.upload_id,
       });
+      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
       return jsonResponse(
         {
           code: 'publish_interrupted',
-          error: `Storage publish interrupted (${pubErr.message}); retry the same upload cleanly.`,
+          error: `Storage publish interrupted (${pubErrMsg}); retry the same upload cleanly.`,
           training_authorized: false,
         },
         503

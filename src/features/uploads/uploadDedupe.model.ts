@@ -36,6 +36,7 @@ export function isDatabaseOrGatewayTimeoutError(message: string | null | undefin
     lower.includes('connection to the database timed out') ||
     lower.includes('database insert timed out') ||
     lower.includes('database insert retry timed out') ||
+    lower.includes('batch database commit timed out') ||
     lower.includes('statement timeout') ||
     lower.includes('lock timeout') ||
     lower.includes('storage upload timed out') ||

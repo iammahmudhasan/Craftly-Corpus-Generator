@@ -7,6 +7,7 @@ export interface SerialStorageTargetRow {
   storage_path: string;
   status: string;
   is_trashed?: boolean;
+  file_size_bytes?: number | null;
 }
 
 export interface SerialStorageAdapter {
@@ -16,6 +17,7 @@ export interface SerialStorageAdapter {
     toPath: string
   ) => Promise<{ ok: boolean; alreadyExists?: boolean; error?: string }>;
   storageObjectExists: (path: string) => Promise<boolean>;
+  storageObjectSize?: (path: string) => Promise<number | null>;
   updateStoragePathInDb: (
     uploadId: string,
     newStoragePath: string,
@@ -109,11 +111,24 @@ export function isCanonicalSerialStoragePath(
 
 async function moveObjectAndCommitDb(
   adapter: SerialStorageAdapter,
-  row: Pick<SerialStorageTargetRow, 'id' | 'storage_path'>,
+  row: Pick<SerialStorageTargetRow, 'id' | 'storage_path' | 'file_size_bytes'>,
   targetPath: string
 ): Promise<{ ok: boolean; alreadyExists?: boolean; error?: string }> {
   if (row.storage_path === targetPath) {
     return { ok: true };
+  }
+  if (
+    typeof adapter.storageObjectSize === 'function' &&
+    typeof row.file_size_bytes === 'number' &&
+    row.file_size_bytes > 0
+  ) {
+    const srcSize = await adapter.storageObjectSize(row.storage_path).catch(() => null);
+    if (srcSize !== null && srcSize !== row.file_size_bytes) {
+      return {
+        ok: false,
+        error: `Source blob size mismatch (${srcSize} != ${row.file_size_bytes}) at ${row.storage_path}; swap repair required.`,
+      };
+    }
   }
   const moveRes = await adapter.moveStorageObject(row.storage_path, targetPath);
   if (!moveRes.ok) {
@@ -317,14 +332,18 @@ export async function realignNonCanonicalStorageBatch(
   }
 
   const parkedItems: { index: number; row: SerialStorageTargetRow; parkPath: string; targetPath: string }[] = [];
-  const concurrency = Math.max(1, Math.min(options.concurrency ?? 8, rows.length || 1));
+  const orderedIndices = rows
+    .map((row, index) => ({ index, seq: row.corpus_seq ?? Number.MAX_SAFE_INTEGER }))
+    .sort((a, b) => a.seq - b.seq)
+    .map((entry) => entry.index);
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 1, rows.length || 1));
 
-  // Sequential within Phase 1 if tiny or bounded concurrent pool across rows
+  // Process ascending by corpus_seq so freed lower slots are available without unnecessary `.compact_` parking
   let cursor = 0;
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
-      while (cursor < rows.length) {
-        const idx = cursor++;
+      while (cursor < orderedIndices.length) {
+        const idx = orderedIndices[cursor++];
         const row = rows[idx];
         if (!row) continue;
 
@@ -420,12 +439,14 @@ export async function realignNonCanonicalStorageBatch(
 
   // Phase 2: Unpark temporary `.compact_` objects now that colliding source slots have moved
   let pendingParked = parkedItems;
-  for (let pass = 0; pass < 2 && pendingParked.length > 0; pass += 1) {
+  for (let pass = 0; pass < 6 && pendingParked.length > 0; pass += 1) {
     const nextPending: typeof parkedItems = [];
+    let progressed = 0;
     for (const item of pendingParked) {
       const filename = formatCanonicalSerialFilename(item.row.corpus_seq);
       const unparkRes = await moveObjectAndCommitDb(adapter, item.row, item.targetPath);
       if (unparkRes.ok) {
+        progressed += 1;
         results[item.index] = {
           ok: true,
           id: item.row.id,
@@ -448,6 +469,7 @@ export async function realignNonCanonicalStorageBatch(
       }
     }
     pendingParked = nextPending;
+    if (progressed === 0) break;
   }
 
   for (const remainingParked of pendingParked) {

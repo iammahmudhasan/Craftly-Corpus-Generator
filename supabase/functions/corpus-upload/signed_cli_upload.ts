@@ -60,9 +60,15 @@ export interface SignedCliUploadAdapter {
     upload_id?: string;
     corpus_seq?: number;
     storage_path?: string;
+    target_storage_path?: string;
     event_id?: string;
     receipt?: Record<string, unknown>;
   }>;
+  updateSerialStoragePath: (
+    uploadId: string,
+    newStoragePath: string,
+    expectedOldPath: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   rollbackCommit: (batchId: string, uploadId: string) => Promise<void>;
   loadCoverage: () => Promise<Record<string, unknown>>;
   randomUuid: () => string;
@@ -324,7 +330,8 @@ export async function handleCliCommitSignedUpload(
     original_filename: originalFilename,
     dataset_name: datasetName,
     model_version: modelVersion,
-    storage_path: `${caller.userId}/cli_signed.zip`,
+    storage_path: pendingPath,
+    stage_first: true,
     original_storage_path: null,
     candidate_storage_path: null,
     file_size_bytes: stat.sizeBytes,
@@ -361,11 +368,13 @@ export async function handleCliCommitSignedUpload(
   }
 
   const targetPublishPath =
-    typeof rpcResult.storage_path === 'string' && rpcResult.storage_path.trim()
-      ? rpcResult.storage_path.trim()
+    typeof rpcResult.target_storage_path === 'string' && rpcResult.target_storage_path.trim()
+      ? rpcResult.target_storage_path.trim()
       : `${caller.userId}/corpus_${String(rpcResult.corpus_seq).padStart(6, '0')}.zip`;
 
-  const moved = await adapter.moveObject(pendingPath, targetPublishPath);
+  const moved = pendingPath === targetPublishPath
+    ? { ok: true }
+    : await adapter.moveObject(pendingPath, targetPublishPath);
   if (!moved.ok) {
     if (rpcResult.upload_id) {
       await adapter.rollbackCommit(screened.batch_id, rpcResult.upload_id);
@@ -375,6 +384,19 @@ export async function handleCliCommitSignedUpload(
       httpStatus: 503,
       body: { code: 'publish_interrupted', error: `Storage move failed (${moved.error || 'unknown'}); retry upload.` },
     };
+  }
+
+  if (rpcResult.upload_id && pendingPath !== targetPublishPath) {
+    const dbPathRes = await adapter.updateSerialStoragePath(rpcResult.upload_id, targetPublishPath, pendingPath);
+    if (!dbPathRes.ok) {
+      await adapter.moveObject(targetPublishPath, pendingPath).catch(() => null);
+      await adapter.rollbackCommit(screened.batch_id, rpcResult.upload_id);
+      await adapter.removeObject(pendingPath);
+      return {
+        httpStatus: 503,
+        body: { code: 'publish_interrupted', error: dbPathRes.error || 'Failed persisting canonical storage path; retry upload.' },
+      };
+    }
   }
 
   const coverage = await adapter.loadCoverage();

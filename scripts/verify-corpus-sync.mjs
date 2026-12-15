@@ -7789,9 +7789,13 @@ async function runTests() {
         ok: true,
         upload_id: 'upload-uuid-1',
         corpus_seq: 6026,
-        storage_path: `${ownerUid}/corpus_006026.zip`,
+        storage_path: payload.storage_path,
+        target_storage_path: `${ownerUid}/corpus_006026.zip`,
         event_id: 'evt-1',
         receipt: payload.receipt,
+      }),
+      updateSerialStoragePath: async (_uploadId, newStoragePath, _expectedOldPath) => ({
+        ok: fakeStorage.has(newStoragePath),
       }),
       rollbackCommit: async (bid, uid) => {
         rolledBack.push([bid, uid]);
@@ -8865,6 +8869,178 @@ async function runTests() {
     });
     assert.equal(w2Err, null, `Expected wave2_bangla_3turn batch to validate cleanly: ${w2Err}`);
 
+    // ------------------------------------------------------------------
+    // Scenario 56: Permanent Storage Integrity Guards & Race Prevention
+    // ------------------------------------------------------------------
+    const commitModelBundle = path.join(tempRoot, 'uploadCommitModel.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/uploads/uploadCommit.model.ts')],
+      outfile: commitModelBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const commitModelMod = await import(pathToFileURL(commitModelBundle).href);
+    assert.equal(commitModelMod.isAmbiguousCommitError('Batch database commit timed out'), true);
+    assert.equal(commitModelMod.isAmbiguousCommitError('504 Gateway Timeout'), true);
+    assert.equal(commitModelMod.shouldCleanupFailedStagingPath({
+      ambiguous: true,
+      verifiedAbsent: true,
+      isExplicitRejection: false,
+    }), false);
+    assert.equal(commitModelMod.shouldCleanupFailedStagingPath({
+      ambiguous: false,
+      verifiedAbsent: false,
+      isExplicitRejection: false,
+    }), false);
+    assert.equal(commitModelMod.shouldCleanupFailedStagingPath({
+      ambiguous: false,
+      verifiedAbsent: true,
+      isExplicitRejection: false,
+    }), true);
+    assert.equal(commitModelMod.shouldCleanupFailedStagingPath({
+      ambiguous: true,
+      verifiedAbsent: false,
+      isExplicitRejection: true,
+    }), true);
+
+    // Multi-pass .compact_ unparking + size guard in serial_storage.ts
+    const cycleObjects = new Map([
+      [`${contribA}/corpus_000001.zip`, 111],
+      [`${contribA}/corpus_000002.zip`, 222],
+      [`${contribA}/corpus_000003.zip`, 333],
+      [`${contribA}/corpus_000004.zip`, 444],
+    ]);
+    const cycleRows = [
+      { id: 'c-1', batch_id: 'b-1', uploaded_by: contribA, corpus_seq: 1, original_filename: 'a.zip', storage_path: `${contribA}/corpus_000002.zip`, status: 'queued', file_size_bytes: 222 },
+      { id: 'c-2', batch_id: 'b-2', uploaded_by: contribA, corpus_seq: 2, original_filename: 'b.zip', storage_path: `${contribA}/corpus_000003.zip`, status: 'queued', file_size_bytes: 333 },
+      { id: 'c-3', batch_id: 'b-3', uploaded_by: contribA, corpus_seq: 3, original_filename: 'c.zip', storage_path: `${contribA}/corpus_000004.zip`, status: 'queued', file_size_bytes: 444 },
+      { id: 'c-4', batch_id: 'b-4', uploaded_by: contribA, corpus_seq: 4, original_filename: 'd.zip', storage_path: `${contribA}/corpus_000001.zip`, status: 'queued', file_size_bytes: 111 },
+    ];
+    const cycleAdapter = {
+      async fetchUploadById(id) { return cycleRows.find((r) => r.id === id) || null; },
+      async moveStorageObject(from, to) {
+        if (!cycleObjects.has(from)) return { ok: false, error: 'not found' };
+        if (cycleObjects.has(to)) return { ok: false, alreadyExists: true, error: 'already exists' };
+        cycleObjects.set(to, cycleObjects.get(from));
+        cycleObjects.delete(from);
+        return { ok: true };
+      },
+      async storageObjectExists(p) { return cycleObjects.has(p); },
+      async storageObjectSize(p) { return cycleObjects.get(p) ?? null; },
+      async updateStoragePathInDb(id, nextPath, oldPath) {
+        const r = cycleRows.find((x) => x.id === id);
+        if (!r || r.storage_path !== oldPath) return { ok: false, error: 'race' };
+        r.storage_path = nextPath;
+        return { ok: true };
+      },
+    };
+    const cycleRes = await serialMod.realignNonCanonicalStorageBatch(cycleAdapter, cycleRows, { dryRun: false, concurrency: 1 });
+    assert.equal(cycleRes.ok, true);
+    assert.equal(cycleRes.parked, 0, 'All cyclic parked objects should unpark across passes');
+    assert.equal(cycleRows[0].storage_path, `${contribA}/corpus_000001.zip`);
+    assert.equal(cycleRows[3].storage_path, `${contribA}/corpus_000004.zip`);
+
+    // Source size mismatch guard blocks corrupt move
+    const badSizeRes = await serialMod.realignNonCanonicalStorageBatch(cycleAdapter, [
+      { id: 'c-bad', batch_id: 'b-bad', uploaded_by: contribA, corpus_seq: 9, original_filename: 'x.zip', storage_path: `${contribA}/corpus_000001.zip`, status: 'queued', file_size_bytes: 99999 },
+    ], { dryRun: false, concurrency: 1 });
+    assert.equal(badSizeRes.failed, 1);
+    assert.match(badSizeRes.results[0].error || '', /size mismatch/i);
+
+    // Swap repair across .compact_ and displaced corpus_* files
+    const swapRepairBundle = path.join(tempRoot, 'storage_swap_repair.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('supabase/functions/corpus-upload/storage_swap_repair.ts')],
+      outfile: swapRepairBundle,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      target: 'node20',
+    });
+    const swapMod = await import(pathToFileURL(swapRepairBundle).href);
+    const bytesA = new TextEncoder().encode('archive-bytes-A');
+    const bytesB = new TextEncoder().encode('archive-bytes-B-longer');
+    const shaA = crypto.createHash('sha256').update(bytesA).digest('hex');
+    const shaB = crypto.createHash('sha256').update(bytesB).digest('hex');
+    const swapStore = new Map([
+      [`${contribA}/.compact_swap-b.zip`, bytesA],
+      [`${contribA}/corpus_000010.zip`, bytesB],
+    ]);
+    const swapDbRows = [
+      { id: 's-1', batch_id: 'swap-a', uploaded_by: contribA, corpus_seq: 10, original_filename: 's1.zip', storage_path: `${contribA}/corpus_000010.zip`, file_size_bytes: bytesA.length, sha256: shaA },
+      { id: 's-2', batch_id: 'swap-b', uploaded_by: contribA, corpus_seq: 11, original_filename: 's2.zip', storage_path: `${contribA}/corpus_000011.zip`, file_size_bytes: bytesB.length, sha256: shaB },
+    ];
+    const mockSwapSupabase = {
+      from() {
+        const filters = {};
+        return {
+          select() { return this; },
+          eq(k, v) { filters[k] = v; return this; },
+          neq() { return this; },
+          gte() { return this; },
+          lte() { return this; },
+          order() { return this; },
+          in(k, arr) { filters.inKey = k; filters.inArr = arr; return Promise.resolve({ data: [], error: null }); },
+          range() { return Promise.resolve({ data: swapDbRows, error: null }); },
+          update(patch) {
+            return {
+              eq(_k, idVal) {
+                const target = swapDbRows.find((r) => r.id === idVal);
+                if (target) Object.assign(target, patch);
+                return Promise.resolve({ error: null });
+              },
+            };
+          },
+        };
+      },
+      storage: {
+        from() {
+          return {
+            list(owner) {
+              const items = [];
+              for (const [k, v] of swapStore.entries()) {
+                if (k.startsWith(`${owner}/`)) items.push({ name: k.slice(owner.length + 1), metadata: { size: v.length } });
+              }
+              return Promise.resolve({ data: items, error: null });
+            },
+            download(p) {
+              const buf = swapStore.get(p);
+              if (!buf) return Promise.resolve({ data: null, error: { message: '404' } });
+              return Promise.resolve({ data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) }, error: null });
+            },
+            upload(p, buf) { swapStore.set(p, new Uint8Array(buf)); return Promise.resolve({ error: null }); },
+            remove(paths) { for (const p of paths) swapStore.delete(p); return Promise.resolve({ error: null }); },
+          };
+        },
+      },
+    };
+    const swapOut = await swapMod.repairSwappedAndAuditMissingStorage(mockSwapSupabase, { minSeq: 1, maxSeq: 999999, dryRun: false });
+    assert.equal(swapOut.repaired_count, 2);
+    assert.equal(swapOut.unrecoverable_missing_count, 0);
+    assert.deepEqual(Array.from(swapStore.get(`${contribA}/corpus_000010.zip`)), Array.from(bytesA));
+    assert.deepEqual(Array.from(swapStore.get(`${contribA}/corpus_000011.zip`)), Array.from(bytesB));
+    assert.equal(swapStore.has(`${contribA}/.compact_swap-b.zip`), false);
+
+    // Verify permanent SQL integrity guard migration & schema.sql sync
+    const guardSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261215233000_permanent_storage_integrity_guards.sql'),
+      'utf8'
+    );
+    const schemaFullSql = fs.readFileSync(path.resolve(process.cwd(), 'supabase/schema.sql'), 'utf8');
+    for (const marker of [
+      'trg_verify_corpus_storage_exists',
+      'verify_corpus_upload_storage_object',
+      'v_stage_first',
+      "o.name LIKE '%/.staging_%'",
+      'Destination object missing in corpus-archives',
+      'Staged storage file missing',
+    ]) {
+      assert.equal(guardSql.includes(marker), true, `Migration missing ${marker}`);
+      assert.equal(schemaFullSql.includes(marker), true, `schema.sql missing ${marker}`);
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -8925,6 +9101,7 @@ async function runTests() {
           attribution_regex_ms: Number(attrRegexMs.toFixed(3)),
           upload_failure_auto_diagnostics_verified: true,
           prompt_update_indicator_verified: true,
+          permanent_storage_integrity_guards_verified: true,
           latest_serial: latestAfter.corpus_seq,
         },
         null,
