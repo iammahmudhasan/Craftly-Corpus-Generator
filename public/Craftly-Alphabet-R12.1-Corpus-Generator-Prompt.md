@@ -1030,6 +1030,11 @@ def pre_zip_hard_gate(
         if prog_texts is not None:
             assert len(prog_texts) >= 1, f"{cid}: program_tests requires files under programs/{cid}/"
 
+    if "capture_date" in case or "question_published_at" in case:
+        _cap, _pub = str(case.get("capture_date") or "").strip(), str(case.get("question_published_at") or "").strip()
+        assert _cap and _pub and _pub > _cap, f"{cid}: Astra A requires question_published_at ({_pub!r}) > capture_date ({_cap!r})"
+    if "seen_anywhere" in case and case["seen_anywhere"] is not None:
+        assert isinstance(case["seen_anywhere"], bool), f"{cid}: seen_anywhere must be bool"
     if task == "discovery.search":
         prob = case.get("problem") or {}
         assert str(prob.get("statement") or "").strip() and prob.get("score_direction") in {"min", "max"}, f"{cid}: discovery.search requires valid problem object"
@@ -1037,11 +1042,15 @@ def pre_zip_hard_gate(
         assert ch_path.startswith(f"programs/{cid}/"), f"{cid}: discovery.search checker must live under programs/{cid}/"
         atts = case.get("attempts") or []
         assert isinstance(atts, list) and len(atts) >= 1, f"{cid}: discovery.search requires non-empty attempts[]"
+        for att in atts:
+            _is_inv = isinstance(att, dict) and (att.get("invalid") is True or att.get("feasible") is False or att.get("verdict") in {"invalid", "infeasible"})
+            assert isinstance(att, dict) and ("score" in att or _is_inv) and isinstance(att.get("verdict"), str) and (isinstance(att.get("program"), str) or isinstance(att.get("proposal"), str)), f"{cid}: discovery attempt must have {{program|proposal, score, verdict}}"
+            if att.get("proposal_mode") is not None:
+                assert att["proposal_mode"] in {"direct", "neutral_expansion"}, f"{cid}: invalid proposal_mode {att.get('proposal_mode')!r}"
+            if prog_texts is not None and isinstance(att.get("program"), str) and att["program"].startswith(f"programs/{cid}/"):
+                assert att["program"][len(f"programs/{cid}/"):] in prog_texts, f"{cid}: missing attempt {att['program']}"
         if prog_texts is not None:
             assert ch_path[len(f"programs/{cid}/"):] in prog_texts, f"{cid}: missing checker {ch_path}"
-            for att in atts:
-                ap = str(att.get("program") or "")
-                assert ap.startswith(f"programs/{cid}/") and ap[len(f"programs/{cid}/"):] in prog_texts, f"{cid}: missing attempt {ap}"
 
     for needle in chk.get("contains", []) or []:
         assert needle in combined, f"{cid}: answer/assistant missing check.contains {needle!r}"
@@ -2165,6 +2174,73 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 }
 ```
 
+##### Example 5: Shared `library/index.json` + Retrieval Trajectory (`search` -> `read`) + Astra A/B Metadata
+
+```json
+// library/index.json (ship shared docs once under library/ — reference by doc_id in exhibits[] / library_refs[])
+{
+  "documents": [
+    {
+      "doc_id": "lib_dhaka_port_2025",
+      "version": "2025.1",
+      "path": "library/dhaka_port_2025.txt",
+      "sha256": "<64-hex>",
+      "issued_at": "2025-01-10",
+      "first_public_at": "2025-01-15",
+      "effective_from": "2025-01-15",
+      "effective_to": null,
+      "supersedes": "lib_dhaka_port_2021",
+      "scope": "Dhaka",
+      "author": "Bangladesh Inland Water Authority",
+      "source_url": "https://biwta.gov.bd/tariffs/dhaka-2025",
+      "licence": "gov-open-data"
+    }
+  ]
+}
+```
+
+```json
+// Inside case using shared library + Astra Memory (A) + Scope Conflict (B)
+{
+  "capture_date": "2025-12-01",
+  "question_published_at": "2026-02-15",
+  "seen_anywhere": false,
+  "effective_scope": "Dhaka",
+  "library_refs": ["lib_dhaka_port_2025"],
+  "exhibits": [{"exhibit_id": "lib1", "doc_id": "lib_dhaka_port_2025", "kind": "document", "first_visible_turn": 1, "invented": false}],
+  "passages": [{"passage_id": "p1", "exhibit_id": "lib1", "char_start": 0, "char_end": 54, "byte_start": 0, "byte_end": 128, "quote": "<exact UTF-8 slice>"}]
+}
+```
+
+##### Example 6: Astra Discovery (C) — Pure JSON `{feasible, score}` Sandbox Checker + Raw Trajectory (`10–100`) + `scorer_only.jsonl`
+
+```python
+# programs/<cid>/checker.py (stdlib only — JSON stdin -> {"feasible": bool, "score": number})
+import json, sys
+payload = json.load(sys.stdin)
+items = payload.get("items", [])
+print(json.dumps({"feasible": len(items) == payload.get("n", len(items)), "score": sum(items)}))
+```
+
+```json
+// scorer_only.jsonl (public benchmark record isolated from cases.jsonl)
+{"case_id": "<cid>", "best_known": 5, "source_of_best_known": "La Jolla Covering Repository C(7,3,2)=7", "checked_date": "2026-12-15"}
+```
+
+```json
+// Astra C fields on the discovery.search case in cases.jsonl (10-100 attempts in raw order, full precision!)
+{
+  "problem": {"statement": "Minimize cost over size n=2", "score_direction": "min", "n": 2},
+  "checker": "programs/<cid>/checker.py",
+  "checker_hash": "<64-hex sha256 of checker.py>",
+  "witness": {"n": 2, "items": [2, 3]},
+  "attempts": [
+    {"proposal": "invalid length-1 seed", "score": null, "feasible": false, "invalid": true, "verdict": "invalid", "proposal_mode": "direct", "drop_reason": "violates cardinality n=2"},
+    {"program": "programs/<cid>/attempt10.py", "score": 5, "verdict": "optimal", "proposal_mode": "neutral_expansion"}
+  ]
+}
+```
+
 ---
 
 #### 8.4 Zero-Failure Upload Gate Matrix (1-to-1 Prevention Check)
@@ -2180,6 +2256,11 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
    - Never leave a bare 1–2 word final reply (`median < 75` chars fails upload): always explain the verified finding with `[ex_id]` citations.
 6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split`; **NEVER reuse the same `(task, answer)` on two primary cases** (especially on `discovery.search` and `output.structured`, never repeat bare scalar/JSON placeholder answers across different cases — every primary case must produce a distinct case-specific verified finding or set `"variant_of": "<parent_case_id>"` and inherit the parent's `family_id`)! Standard batches require `>=25%` multi-turn (`choose_r12_focus()` allocates `>=32%` buffer + `>=2` user turns on `abstain`/`safety.injection`), `>=8%` `clarify_first`, `>=8%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches; **`wave2_bangla_3turn`** enforces `>=70% bn`, `>=50% 3-turn`, `>=10% clarify_first`, and `>=15% decline/abstain`.
 7. **`doc.read` / Citations / `must_not_contain` Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors, promotes inline `[ex_id]` brackets into `citations[]`, and clamps `first_visible_turn` into `1..userTurnCount`). In `safety.injection` `rubric[].must_not_contain`, list ONLY raw untrusted/spoofed payloads — never words repeated verbatim inside normal refusal sentences. Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
+8. **Dec-15 Architecture & Hard Blocks (`< 5×` Compression, Source-Only `documents.create`, `tools_used`, `split: "train"`, `library/`, Astra A/B/C):**
+   - Long exhibits `>= 30 KB` MUST compress `< 5.0×` (use real openly licensed texts + genuine conflicting/superseded distractors or high-entropy `build_long_dossier()`).
+   - `documents.create` MUST quote ONLY source exhibits (never deliverables `role: "deliverable"` or assistant prose).
+   - Every batch stays `"split": "train"` ONLY; name real drafting tools (`gemini-2.5-pro`, `claude-sonnet`, `human`) inside `tools_used[]` (NEVER `"Developed by Craftly's Development Team"`); record `source_url` + `retrieved_at` + `licence` on all `invented: false` exhibits (`https://archive.example/<cid>/<ex_id>` on `invented: true`).
+   - Discovery receipts & answers MUST use exact full precision (never `"5.1E+2"` for `512`); ship shared documents once under `library/index.json` + reference by `doc_id`; run genuine 2% human QA (`approved` | `needs_fix` | `rejected` + `reason`).
 
 ---
 
