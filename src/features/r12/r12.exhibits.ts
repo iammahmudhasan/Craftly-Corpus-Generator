@@ -1,6 +1,7 @@
 import {
   checkAntiRepetitionExhibit,
   checkAntiRepetitionPrograms,
+  checkExhibitCompressionRatio,
 } from './r12.antiRepetition';
 import {
   BENCHMARK_MARKERS_REGEX,
@@ -92,14 +93,13 @@ export async function validateCaseExhibitsAndDiscovery(params: {
         return fail(`Case ${cid}: .example exhibit "${exId}" must set invented: true`);
       }
       if (
-        kind === 'web_page' &&
-        (!srcUrl ||
-          typeof ex.retrieved_at !== 'string' ||
-          !ex.retrieved_at.trim() ||
-          typeof ex.licence !== 'string' ||
-          !ex.licence.trim())
+        !srcUrl ||
+        typeof ex.retrieved_at !== 'string' ||
+        !ex.retrieved_at.trim() ||
+        typeof ex.licence !== 'string' ||
+        !ex.licence.trim()
       ) {
-        return fail(`Case ${cid}: non-invented web_page exhibit "${exId}" requires source_url, retrieved_at, and licence`);
+        return fail(`Case ${cid}: non-invented exhibit "${exId}" requires source_url, retrieved_at, and licence`);
       }
     }
 
@@ -121,7 +121,9 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       }
       try {
         const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
-        const repErr = checkAntiRepetitionExhibit(cid, exId, decoded, '.txt');
+        const repErr =
+          checkAntiRepetitionExhibit(cid, exId, decoded, '.txt') ??
+          (await checkExhibitCompressionRatio(cid, exId, new TextEncoder().encode(decoded)));
         if (repErr) return fail(repErr);
         exhibitTexts.set(exId, decoded);
         if (decoded.length >= 15000 || (decoded.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
@@ -133,7 +135,9 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     } else {
       try {
         const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
-        const repErr = checkAntiRepetitionExhibit(cid, exId, txt, ext);
+        const repErr =
+          checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
+          (await checkExhibitCompressionRatio(cid, exId, exBytes));
         if (repErr) return fail(repErr);
         exhibitTexts.set(exId, txt);
         if (txt.length >= 15000 || (txt.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {

@@ -34,7 +34,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "approach_why": "Needs multi-step register retrieval followed by exact verified arithmetic.",
             "rights_status": "cleared_original_work",
             "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+            "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
             "task": "tools.chain",
             "language": "en",
             "difficulty": 3,
@@ -86,7 +86,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "approach_why": "Must search and compare official library page against outdated 2023 blog.",
             "rights_status": "cleared_original_work",
             "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+            "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
             "task": "research.web",
             "language": "bn",
             "difficulty": 3,
@@ -142,7 +142,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
         "approach_why": "Exact multiplication over table rates requires verified Python execution.",
         "rights_status": "cleared_original_work",
         "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-        "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+        "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
         "task": "reasoning.math",
         "language": "bn",
         "difficulty": 3,
@@ -191,7 +191,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
         "approach_why": "Combinatorial discovery requires checker verification in Python.",
         "rights_status": "cleared_original_work",
         "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-        "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+        "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
         "task": "discovery.search",
         "language": "en",
         "difficulty": 5,
@@ -304,7 +304,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "approach_why": f"Selected {app} to match user's deliverable request grounded in exhibits.",
             "rights_status": "cleared_original_work",
             "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"},
-            "tools_used": [{"name": "Craftly's Development Team", "purpose": "drafting"}],
+            "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}],
             "task": tsk,
             "language": case_lang,
             "difficulty": 2,
@@ -1364,6 +1364,56 @@ class R12ValidatorTests(unittest.TestCase):
         res_thin = r12.validate_r12_zip_bytes(_build_ratio_cases(32))
         self.assertFalse(res_thin["ok"])
         self.assertIn("Assistant turn ratio too thin", res_thin["defects"][0])
+
+    def test_dec15_hardening_compression_deliverable_tools_url_needs_fix_precision(self) -> None:
+        base_cases, base_ex, base_progs = _make_base_10_cases()
+
+        # 1) >=5x compression on >=30KB exhibit rejected
+        comp_ex = dict(base_ex)
+        comp_ex["exhibits/b001-0001/e1.txt"] = (
+            base_ex["exhibits/b001-0001/e1.txt"]
+            + ("\nTelemetry verification sentence line alpha without pipe delimiter.\n" * 600).encode("utf-8")
+        )
+        res_comp = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=base_cases, exhibits=comp_ex, programs=base_progs))
+        self.assertFalse(res_comp["ok"])
+        self.assertIn("compresses", res_comp["defects"][0])
+
+        # 2) Placeholder Craftly name in tools_used rejected
+        ph_cases = json.loads(json.dumps(base_cases))
+        ph_cases[0]["tools_used"] = [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]
+        res_ph = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=ph_cases, exhibits=base_ex, programs=base_progs))
+        self.assertFalse(res_ph["ok"])
+        self.assertIn("real drafting tool", res_ph["defects"][0])
+
+        # 3) documents.create citing a deliverable exhibit rejected
+        deliv_cases = json.loads(json.dumps(base_cases))
+        dc = next(c for c in deliv_cases if c.get("task") == "documents.create")
+        dc["exhibits"][0]["role"] = "deliverable"
+        res_dc = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=deliv_cases, exhibits=base_ex, programs=base_progs))
+        self.assertFalse(res_dc["ok"])
+        self.assertIn("deliverable", res_dc["defects"][0])
+
+        # 4) discovery.search 2-sig-fig rounding ("5.1E+2" vs 512) rejected
+        sci_cases = json.loads(json.dumps(base_cases))
+        dsc = next(c for c in sci_cases if c.get("task") == "discovery.search")
+        dsc["answer"] = "5.1E+2"
+        dsc["check"] = {"type": "number", "value": 512, "tolerance": 5}
+        res_sci = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=sci_cases, exhibits=base_ex, programs=base_progs))
+        self.assertFalse(res_sci["ok"])
+
+        # 5) non-invented document missing source_url rejected
+        url_cases = json.loads(json.dumps(base_cases))
+        url_cases[0]["exhibits"][0]["invented"] = False
+        url_cases[0]["exhibits"][0]["source_url"] = None
+        res_url = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=url_cases, exhibits=base_ex, programs=base_progs))
+        self.assertFalse(res_url["ok"])
+        self.assertIn("source_url", res_url["defects"][0])
+
+        # 6) review.verdict == 'needs_fix' passes
+        nf_cases = json.loads(json.dumps(base_cases))
+        nf_cases[0]["review"] = {"reviewer": "craftly-qa-01", "date": "2026-12-15", "verdict": "needs_fix", "reason": "Manual QA note"}
+        res_nf = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=nf_cases, exhibits=base_ex, programs=base_progs))
+        self.assertTrue(res_nf["ok"], res_nf["defects"])
 
 
 

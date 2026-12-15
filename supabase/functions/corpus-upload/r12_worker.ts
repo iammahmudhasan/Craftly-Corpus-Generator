@@ -17,6 +17,7 @@ import {
   checkAntiRepetitionExhibit,
   checkAntiRepetitionOpenSeedMonoculture,
   checkAntiRepetitionPrograms,
+  checkExhibitCompressionRatio,
 } from './r12_anti_repetition.ts';
 import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
@@ -269,11 +270,11 @@ function extractNumericCandidates(val: unknown): number[] {
     .replace(/,/g, '')
     .trim();
   if (!cleaned) return [];
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(cleaned)) {
+  if (/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(cleaned)) {
     const direct = Number(cleaned);
     return Number.isFinite(direct) ? [direct] : [];
   }
-  const matches = cleaned.match(/[+-]?\d+(?:\.\d+)?/g);
+  const matches = cleaned.match(/[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
   if (!matches) return [];
   return matches.map((m) => Number(m)).filter((n) => Number.isFinite(n));
 }
@@ -638,6 +639,15 @@ export async function screenR12Archive(
     if (!targetMixTag) {
       throw new IntakeError('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
     }
+    if (
+      (manifest.tools_used as Record<string, unknown>[]).some((t) =>
+        /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i.test(String(t.name || '').trim())
+      )
+    ) {
+      throw new IntakeError(
+        'manifest.json: tools_used must name real drafting tool(s) (e.g. "gemini-2.5-pro", "claude-sonnet"), not "Developed by Craftly\'s Development Team"'
+      );
+    }
   }
   const caseCount = manifest.case_count;
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
@@ -971,14 +981,13 @@ export async function screenR12Archive(
           throw new IntakeError(`Case ${cid}: .example exhibit "${exId}" must set invented: true`);
         }
         if (
-          kind === 'web_page' &&
-          (!srcUrl ||
-            typeof ex.retrieved_at !== 'string' ||
-            !ex.retrieved_at.trim() ||
-            typeof ex.licence !== 'string' ||
-            !ex.licence.trim())
+          !srcUrl ||
+          typeof ex.retrieved_at !== 'string' ||
+          !ex.retrieved_at.trim() ||
+          typeof ex.licence !== 'string' ||
+          !ex.licence.trim()
         ) {
-          throw new IntakeError(`Case ${cid}: non-invented web_page exhibit "${exId}" requires source_url, retrieved_at, and licence`);
+          throw new IntakeError(`Case ${cid}: non-invented exhibit "${exId}" requires source_url, retrieved_at, and licence`);
         }
       }
 
@@ -1000,7 +1009,9 @@ export async function screenR12Archive(
         }
         try {
           const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
-          const repErr = checkAntiRepetitionExhibit(cid, exId, decoded, '.txt');
+          const repErr =
+            checkAntiRepetitionExhibit(cid, exId, decoded, '.txt') ??
+            (await checkExhibitCompressionRatio(cid, exId, new TextEncoder().encode(decoded)));
           if (repErr) throw new IntakeError(repErr);
           exhibitTexts.set(exId, decoded);
           if (decoded.length >= 15000 || (decoded.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
@@ -1013,7 +1024,9 @@ export async function screenR12Archive(
       } else {
         try {
           const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
-          const repErr = checkAntiRepetitionExhibit(cid, exId, txt, ext);
+          const repErr =
+            checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
+            (await checkExhibitCompressionRatio(cid, exId, exBytes));
           if (repErr) throw new IntakeError(repErr);
           exhibitTexts.set(exId, txt);
           if (txt.length >= 15000 || (txt.match(/\[Page\s+\d+\]|^===\s*Page\s+\d+/gim)?.length ?? 0) >= 40) {
@@ -1180,7 +1193,9 @@ export async function screenR12Archive(
       const expCandidates = rawExp !== undefined ? extractNumericCandidates(rawExp) : [];
       if (expCandidates.length > 0) {
         const expNum = expCandidates[0];
-        const tol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
+        const baseTol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
+        const tol =
+          task === 'discovery.search' ? Math.min(baseTol, Math.max(1e-6, Math.abs(expNum) * 1e-6)) : baseTol;
         if (!candidates.some((cand) => Math.abs(cand - expNum) <= tol)) {
           throw new IntakeError(`Case ${cid}: numeric answer (${candidates[0]}) != expected (${expNum})`);
         }
@@ -1247,6 +1262,19 @@ export async function screenR12Archive(
     if (CITATION_REQUIRED_TASKS.has(task) && c.citations.length === 0) {
       throw new IntakeError(`Case ${cid}: task "${task}" requires at least one verbatim citation`);
     }
+    const deliverableExIds = new Set<string>();
+    for (const rawEx of c.exhibits as Record<string, unknown>[]) {
+      const exId = typeof rawEx?.exhibit_id === 'string' ? rawEx.exhibit_id.trim() : '';
+      if (
+        exId &&
+        (rawEx?.role === 'deliverable' ||
+          rawEx?.source_role === 'deliverable' ||
+          rawEx?.kind === 'deliverable' ||
+          rawEx?.is_deliverable === true)
+      ) {
+        deliverableExIds.add(exId);
+      }
+    }
     const citedExIds = new Set<string>();
     for (let ci = 0; ci < c.citations.length; ci++) {
       const cit = c.citations[ci] as Record<string, unknown>;
@@ -1255,6 +1283,9 @@ export async function screenR12Archive(
       const quote = typeof cit.quote === 'string' ? cit.quote : '';
       const claim = typeof cit.claim === 'string' ? cit.claim.trim() : '';
       if (!claim || !quote) throw new IntakeError(`Case ${cid}: citation ${ci} missing claim or quote`);
+      if (task === 'documents.create' && deliverableExIds.has(exId)) {
+        throw new IntakeError(`Case ${cid}: documents.create citation ${ci} must cite a source exhibit, not deliverable "${exId}"`);
+      }
       const exTxt = exhibitTexts.get(exId);
       if (exTxt === undefined) throw new IntakeError(`Case ${cid}: citation ${ci} unknown exhibit_id "${exId}"`);
       if (!exTxt.includes(quote)) {

@@ -131,6 +131,15 @@ export async function validateR12ManifestAndLayout(
     if (!targetMixTag) {
       return errOut('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
     }
+    if (
+      (manifest.tools_used as Record<string, unknown>[]).some((t) =>
+        /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i.test(String(t.name || '').trim())
+      )
+    ) {
+      return errOut(
+        'manifest.json: tools_used must name real drafting tool(s) (e.g. "gemini-2.5-pro", "claude-sonnet"), not "Developed by Craftly\'s Development Team"'
+      );
+    }
   }
 
   const caseCount = manifest.case_count;

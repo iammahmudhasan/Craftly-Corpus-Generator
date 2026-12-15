@@ -90,7 +90,9 @@ export async function validateCaseChecksCitationsAndHash(params: {
     const expCandidates = rawExp !== undefined ? extractNumericCandidates(rawExp) : [];
     if (expCandidates.length > 0) {
       const expNum = expCandidates[0];
-      const tol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
+      const baseTol = typeof chk.tolerance === 'number' ? chk.tolerance : 1e-6;
+      const tol =
+        task === 'discovery.search' ? Math.min(baseTol, Math.max(1e-6, Math.abs(expNum) * 1e-6)) : baseTol;
       if (!candidates.some((cand) => Math.abs(cand - expNum) <= tol)) {
         return { error: `Case ${cid}: numeric answer (${candidates[0]}) does not match expected (${expNum})` };
       }
@@ -158,6 +160,21 @@ export async function validateCaseChecksCitationsAndHash(params: {
   if (CITATION_REQUIRED_TASKS.has(task) && c.citations.length === 0) {
     return { error: `Case ${cid}: task "${task}" requires at least one verbatim citation in citations[]` };
   }
+  const deliverableExIds = new Set<string>();
+  if (Array.isArray(c.exhibits)) {
+    for (const rawEx of c.exhibits as Record<string, unknown>[]) {
+      const exId = typeof rawEx?.exhibit_id === 'string' ? rawEx.exhibit_id.trim() : '';
+      if (
+        exId &&
+        (rawEx?.role === 'deliverable' ||
+          rawEx?.source_role === 'deliverable' ||
+          rawEx?.kind === 'deliverable' ||
+          rawEx?.is_deliverable === true)
+      ) {
+        deliverableExIds.add(exId);
+      }
+    }
+  }
   const citedExIds = new Set<string>();
   for (let ci = 0; ci < c.citations.length; ci++) {
     const cit = c.citations[ci] as Record<string, unknown>;
@@ -169,6 +186,9 @@ export async function validateCaseChecksCitationsAndHash(params: {
     const claim = typeof cit.claim === 'string' ? cit.claim.trim() : '';
     if (!claim || !quote) {
       return { error: `Case ${cid}: citation ${ci} must have non-empty claim and quote` };
+    }
+    if (task === 'documents.create' && deliverableExIds.has(exId)) {
+      return { error: `Case ${cid}: documents.create citation ${ci} must cite a source exhibit, not deliverable "${exId}"` };
     }
     const exTxt = exhibitTexts.get(exId);
     if (exTxt === undefined) {

@@ -194,10 +194,10 @@ def _extract_numeric_candidates(val: object) -> list[float]:
     cleaned = EX_BRACKET_RE.sub(" ", val).translate(trans).replace(",", "").strip()
     if not cleaned:
         return []
-    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", cleaned):
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", cleaned):
         return [float(cleaned)]
     out: list[float] = []
-    for m in re.findall(r"[+-]?\d+(?:\.\d+)?", cleaned):
+    for m in re.findall(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", cleaned):
         try:
             out.append(float(m))
         except ValueError:
@@ -700,6 +700,10 @@ def validate_r12_zip_bytes(
                 raise R12ValidationError(
                     "manifest.json: target_mix_tag is required (use choose_r12_focus()['archetype'])"
                 )
+            if any(r12_grounding.PLACEHOLDER_TOOL_NAME_RE.match(str(t.get("name") or "").strip()) for t in tools_used):
+                raise R12ValidationError(
+                    "manifest.json: tools_used must name real drafting tool(s) (e.g. gemini-2.5-pro, claude-sonnet), not 'Developed by Craftly's Development Team'"
+                )
 
         case_count = manifest.get("case_count")
         if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
@@ -973,8 +977,8 @@ def validate_r12_zip_bytes(
                 if not is_invented:
                     if src_url and _is_example_url(src_url):
                         raise R12ValidationError(f"Case {cid}: .example exhibit '{ex_id}' must set invented: true")
-                    if kind == "web_page" and (not src_url or not str(ex.get("retrieved_at") or "").strip() or not str(ex.get("licence") or "").strip()):
-                        raise R12ValidationError(f"Case {cid}: non-invented web_page exhibit '{ex_id}' requires source_url, retrieved_at, and licence")
+                    if not src_url or not str(ex.get("retrieved_at") or "").strip() or not str(ex.get("licence") or "").strip():
+                        raise R12ValidationError(f"Case {cid}: non-invented exhibit '{ex_id}' requires source_url, retrieved_at, and licence")
 
                 ex_bytes = members[ex_path]
                 exhibit_hashes.append(_sha256_hex(ex_bytes))
@@ -1134,7 +1138,8 @@ def validate_r12_zip_bytes(
                 exp_cands = _extract_numeric_candidates(raw_exp) if raw_exp is not None else []
                 if exp_cands:
                     exp_num = exp_cands[0]
-                    tol = float(chk.get("tolerance", 1e-6))
+                    base_tol = float(chk.get("tolerance", 1e-6))
+                    tol = min(base_tol, max(1e-6, abs(exp_num) * 1e-6)) if task == "discovery.search" else base_tol
                     if not any(abs(cand - exp_num) <= tol for cand in candidates):
                         raise R12ValidationError(f"Case {cid}: numeric answer {candidates[0]} != expected {exp_num}")
             elif chk_type == "exact":
@@ -1193,6 +1198,17 @@ def validate_r12_zip_bytes(
                 raise R12ValidationError(f"Case {cid}: citations must be a list")
             if task in CITATION_REQUIRED_TASKS and not citations:
                 raise R12ValidationError(f"Case {cid}: task '{task}' requires at least one verbatim citation")
+            deliverable_ex_ids = {
+                str(ex.get("exhibit_id") or "").strip()
+                for ex in exhibits
+                if isinstance(ex, dict)
+                and (
+                    ex.get("role") == "deliverable"
+                    or ex.get("source_role") == "deliverable"
+                    or ex.get("kind") == "deliverable"
+                    or ex.get("is_deliverable") is True
+                )
+            }
             cited_ex_ids: set[str] = set()
             for ci, cit in enumerate(citations):
                 if not isinstance(cit, dict):
@@ -1202,6 +1218,10 @@ def validate_r12_zip_bytes(
                 claim = str(cit.get("claim") or "").strip()
                 if not claim or not isinstance(quote, str) or not quote:
                     raise R12ValidationError(f"Case {cid}: citation {ci} missing claim or quote")
+                if task == "documents.create" and ex_id in deliverable_ex_ids:
+                    raise R12ValidationError(
+                        f"Case {cid}: documents.create citation {ci} must cite a source exhibit, not deliverable '{ex_id}'"
+                    )
                 if ex_id not in exhibit_texts:
                     raise R12ValidationError(f"Case {cid}: citation {ci} unknown exhibit_id '{ex_id}'")
                 if quote not in exhibit_texts[ex_id]:

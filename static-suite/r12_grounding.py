@@ -37,7 +37,8 @@ VALID_APPROACHES = frozenset({
     "create_presentation",
     "explain_stepwise",
 })
-VALID_REVIEW_VERDICTS = frozenset({"approved", "needs_revision", "rejected"})
+VALID_REVIEW_VERDICTS = frozenset({"approved", "needs_fix", "needs_revision", "rejected"})
+PLACEHOLDER_TOOL_NAME_RE = re.compile(r"^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)", re.I)
 VALID_FACT_STATUSES = frozenset({"in_force", "superseded", "disputed", "void", "requested", "pending"})
 VALID_HYP_STATUSES = frozenset({"proposed", "tested", "refuted", "supported", "supported_within_scope", "unresolved"})
 VALID_OBL_STATES = frozenset({"open", "delivered", "held", "out_of_scope"})
@@ -354,11 +355,17 @@ def validate_case_course_metadata(
     if not ISO_DATE_ONLY_RE.fullmatch(str(rev.get("date") or "").strip()):
         raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD")
     if str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
-        raise ValueError(f"Case {cid}: review.verdict must be approved | needs_revision | rejected")
+        raise ValueError(f"Case {cid}: review.verdict must be approved | needs_fix | needs_revision | rejected")
 
     ctools = case.get("tools_used")
     if not isinstance(ctools, list) or not ctools:
         raise ValueError(f"Case {cid}: per-case tools_used array is required")
+    for t_entry in ctools:
+        t_name = t_entry.strip() if isinstance(t_entry, str) else str((t_entry or {}).get("name") or "").strip() if isinstance(t_entry, dict) else ""
+        if not t_name or PLACEHOLDER_TOOL_NAME_RE.match(t_name):
+            raise ValueError(
+                f"Case {cid}: tools_used must name real drafting tool(s) (e.g. gemini-2.5-pro, claude-sonnet, human), not '{t_name or 'empty'}'"
+            )
 
     all_asst = "\n".join(
         m["content"] for m in (case.get("messages") or []) if m.get("role") == "assistant" and isinstance(m.get("content"), str)
@@ -554,8 +561,9 @@ def validate_case_receipts_doc_read_and_numbers(
             int_tok = str(int(round(num_v))) if num_v.is_integer() else tok
             if tok in haystack or trimmed_tok in haystack or int_tok in haystack:
                 continue
-            tol = max(0.02, abs(num_v) * 1e-3)
-            pct_tol = max(1e-4, abs(num_v) * 1e-3)
+            strict_precision = task == "discovery.search"
+            tol = max(1e-6, abs(num_v) * 1e-6) if strict_precision else max(0.02, abs(num_v) * 1e-3)
+            pct_tol = max(1e-6, abs(num_v) * 1e-6) if strict_precision else max(1e-4, abs(num_v) * 1e-3)
             has_scale_cue = bool(
                 UNIT_SCALE_CUES_RE.search(haystack)
                 or UNIT_SCALE_CUES_RE.search(ans_blob)

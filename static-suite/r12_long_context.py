@@ -51,13 +51,66 @@ def build_multipage_dossier(
             toc_lines.append(f"  Key Addendum / Revision Reference: see [Page {pg_num}]")
     pages.append("\n".join(toc_lines))
 
-    sectors = ["North-Corridor", "River-Basin", "Dockyard-Terminal", "Central-Substation", "Bay-West", "Highland-Grid", "Estuary-Gate"]
-    units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC"]
-    inspectors = ["Team-Alpha", "Audit-Cell-2", "QA-Unit-7", "Field-Ops-4", "Standards-Desk-9"]
+    places = [
+        "North", "South", "East", "West", "Upper", "Lower", "Central", "Coastal", "Delta", "Estuary",
+        "Highland", "Midland", "Outer", "Inner", "Harbor", "Quay", "Canal", "Weir", "Sluice", "Bund",
+        "Sylhet", "Khulna", "Rajshahi", "Dhaka", "Chattogram", "Barishal", "Rangpur", "Mymensingh",
+        "Gazipur", "Pabna", "Bogura", "Cumilla", "Faridpur", "Jessore", "Dinajpur", "Tangail",
+    ]
+    assets = [
+        "Feeder", "Substation", "Intake", "Clarifier", "Digester", "Boiler", "Kiln", "Silo", "Berth",
+        "Relay", "Manifold", "Header", "Condenser", "Blower", "Evaporator", "Scrubber", "Switchgear",
+        "Pump", "Turbine", "Feederline", "Pier", "Valve", "Collector", "Basin", "Borehole", "Channel",
+    ]
+    attrs = [
+        "thermal", "hydraulic", "acoustic", "dielectric", "harmonic", "barometric", "salinity", "turbidity",
+        "pneumatic", "capillary", "cathodic", "voltaic", "gravimetric", "kinetic", "thermal-drift", "axial",
+        "torsional", "diffusive", "osmotic", "galvanic", "magnetic", "seepage", "scour", "ambient",
+    ]
+    metrics = [
+        "clearance", "headloss", "slippage", "backscatter", "attenuation", "ripple", "setpoint", "lag",
+        "residual", "drawdown", "cavitation", "flux", "gradient", "throughput", "density", "retention",
+        "purity", "humidity", "viscosity", "compaction", "deflection", "bias", "torque", "impedance",
+    ]
+    verbs = [
+        "calibrated", "indexed", "quarantined", "benchmarked", "audited", "verified", "reconciled",
+        "isolated", "sequenced", "consolidated", "measured", "inspected", "derated", "certified",
+        "stabilized", "crosschecked", "rerouted", "trimmed", "normalized", "sampled", "adjusted",
+        "overhauled", "balanced", "purged", "tightened", "shielded", "logged", "tested", "compared",
+    ]
+    tools = [
+        "Vernier gauge", "Doppler probe", "IR camera", "titration kit", "manometer", "pyranometer",
+        "flowmeter", "conductivity pen", "OTDR trace", "clamp meter", "refractometer", "hygrometer",
+        "vibrometer", "nephelometer", "anemometer", "strain bridge", "chronograph", "chromatograph",
+    ]
+    causes = [
+        "monsoon silt", "tidal surge", "salt spray", "load transfer", "valve chatter", "dew buildup",
+        "silt eddy", "wind shear", "harmonic hum", "thermal soak", "grid sag", "seal fatigue",
+        "pump airlock", "backwash lag", "filter cake", "peat heave", "drift error", "scale crust",
+    ]
+    fixes = [
+        "swapped gaskets", "flushed headers", "tuned PID gain", "vented lines", "replaced brushes",
+        "cleaned lenses", "split composites", "relayed feeders", "torqued bolts", "primed casings",
+        "drained sumps", "reset relays", "rewired shields", "leveled rails", "dosed alum", "purged traps",
+    ]
+    surnames = [
+        "Rahman", "Karim", "Hossain", "Ahmed", "Sultana", "Chowdhury", "Miah", "Uddin", "Begum", "Akter",
+        "Biswas", "Talukder", "Bhuiyan", "Sarker", "Sikder", "Howlader", "Patwary", "Majumder", "Barua",
+        "Das", "Sen", "Chakma", "Nandi", "Kundu", "Halder", "Mondal", "Saha", "Deb", "Paul", "Gazi",
+        "Tarafdar", "Fakir", "Mollah", "Sheikh", "Kazi", "Khanom", "Alam", "Bashar", "Kabir", "Nahar",
+    ]
+    bn_a = ["নিরীক্ষায়", "পরিদর্শনে", "পর্যালোচনায়", "নমুনা যাচাইয়ে", "মাঠ প্রতিবেদনে", "কারিগরি পরীক্ষায়", "লগ বিশ্লেষণে", "প্রকৌশল পর্যবেক্ষণে"]
+    bn_b = ["মানদণ্ড মিলেছে", "সীমা হালনাগাদ হলো", "বিচ্যুতি ধরা পড়েছে", "খসড়া বাতিল হলো", "সনদ নবায়ন হয়েছে", "সতর্কতা জারি হয়েছে", "ক্রমাঙ্কন সম্পন্ন হয়েছে"]
+    roles = ["Engr", "Insp", "Audit", "Lead", "Tech", "Coord", "Chief", "Supv"]
+    units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC", "m3/h", "NTU", "Hz", "ohm", "bar", "mV", "uS/cm"]
+
+    def _bn_note(r: random.Random, lo_v: float, hi_v: float, u: str) -> str:
+        m = r.choice(["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর"])
+        return f"{r.choice(bn_a)} ({r.randint(1,28)} {m}) {lo_v}-{hi_v} {u} পর্যায়ে {r.choice(bn_b)}।"
 
     for pg in range(2, total_pages + 1):
         ch_name = next((c[0] for c in chapters if c[1] <= pg <= c[2]), "Field Records & Verification Appendix")
-        lines = [f"[Page {pg}] {title} — {ch_name} (Section {pg // 5 + 1}.{pg % 5 + 1})"]
+        lines = [f"[Page {pg}] {title} — {ch_name} (§{pg // 5 + 1}.{pg % 5 + 1})"]
         if style in {"prose", "table", "log"}:
             mode = style
         elif pg % 6 == 1:
@@ -69,61 +122,96 @@ def build_multipage_dossier(
 
         if mode == "prose":
             for para_i in range(1, 5):
-                sec = sectors[(pg + para_i + rng.randint(0, 2)) % len(sectors)]
-                u = units[(pg * 2 + para_i) % len(units)]
-                lim = round(18.0 + rng.uniform(5.2, 74.8), 2)
-                obs = round(lim * rng.uniform(0.71, 1.09), 2)
+                site = f"{rng.choice(places)}-{rng.choice(assets)}-{rng.randint(1, 19)}"
+                site2 = f"{rng.choice(places)}-{rng.choice(assets)}-{rng.randint(2, 24)}"
+                phen = f"{rng.choice(attrs)} {rng.choice(metrics)}"
+                phen2 = f"{rng.choice(attrs)} {rng.choice(metrics)}"
+                verb = rng.choice(verbs)
+                tool = rng.choice(tools)
+                cause = rng.choice(causes)
+                fix = rng.choice(fixes)
+                u = rng.choice(units)
+                lim = round(rng.uniform(14.2, 412.8), 2)
+                obs = round(lim * rng.uniform(0.51, 1.19), 2)
+                prev = round(lim * rng.uniform(0.83, 1.24), 2)
+                pct = round(rng.uniform(0.4, 9.8), 1)
                 code = f"CL-{pg:03d}.{para_i}"
-                insp = inspectors[(pg + para_i) % len(inspectors)]
-                variant = (pg + para_i) % 5
-                if variant == 0:
+                person = f"{rng.choice(roles)} {rng.choice(surnames)}"
+                mon = rng.choice(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+                day = rng.randint(1, 28)
+                tag = hashlib.md5(f"{seed}:{pg}:{para_i}:{rng.randint(1, 99999)}".encode()).hexdigest()[:7].upper()
+                if pg == 2 and para_i == 1:
                     lines.append(
-                        f"Clause {code} (Operational Directive): At {sec}, operating ceiling is {lim} {u}; "
-                        f"verification cycle #{pg % 11 + 1} recorded {obs} {u} under {insp}, requiring continuous drift logging across shift handovers. "
-                        f"{sec} সাইটের অনুমোদিত সীমা {lim} {u} এবং পর্যবেক্ষিত মান {obs} {u} নথিভুক্ত হয়েছে।"
+                        f"Clause {code} (Operational Directive): At {site}, {phen} ceiling stays {lim} {u}; "
+                        f"{person} {verb} {obs} {u} via {tool} ({mon} {day}, {tag}) after {cause}; crew {fix} ({pct}% gain)."
                     )
-                elif variant == 1:
+                elif pg == 2 and para_i == 2:
                     lines.append(
-                        f"Policy Memo {code} ({sec}): Earlier draft tolerance of {round(lim + rng.uniform(1.8, 6.4), 2)} {u} was retired in review #{pg % 9 + 1}, "
-                        f"confirming {obs} {u} steady baseline by {insp}. এই সিদ্ধান্ত পরবর্তী ত্রৈমাসিক অডিট পর্যন্ত কার্যকর থাকবে।"
+                        f"Policy Memo {code} ({site}): Memo {tag} retired {prev} {u} for {lim} {u}; "
+                        f"{person} {verb} {phen} via {tool} ({obs} {u}) post {cause}."
                     )
-                elif variant == 2:
+                elif pg == 2 and para_i == 3:
                     lines.append(
-                        f"Excursion Watch {code}: Transient excursion at {sec} reached {obs} {u} versus statutory threshold {lim} {u}; "
-                        f"{insp} documented calibration stability prior to clearance. কারিগরি পরিদর্শনে বড় ধরনের বিচ্যুতি পাওয়া যায়নি।"
-                    )
-                elif variant == 3:
-                    lines.append(
-                        f"Commissioning Note {code}: Dual-sensor cross-check in {sec} confirmed {obs} {u} within cap {lim} {u}, "
-                        f"countersigned by {insp} for quarterly audit traceability. অনুচ্ছেদ {code} অনুযায়ী ফিল্ড রেজিস্টারে সংশোধিত অনুমোদন যুক্ত হলো।"
+                        f"Excursion Watch {code}: Pulse at {site} ({phen}) hit {obs} {u} vs {lim} {u} "
+                        f"on {mon} {day}; {fix} resolved {cause} within {pct}h."
                     )
                 else:
-                    lines.append(
-                        f"Regulatory Addendum {code}: Compliance unit {insp} verified {sec} telemetry at {obs} {u} against target {lim} {u}; "
-                        f"সর্বশেষ পরিপত্র অনুযায়ী সহনশীলতা সীমা পুনর্মূল্যায়ন করা হয়েছে।"
-                    )
+                    frame = (pg * 5 + para_i + rng.randint(0, 8)) % 6
+                    if frame == 0:
+                        lines.append(
+                            f"§{code} #{tag} ({mon} {day}) {site}: {person} {verb} {phen} using {tool}; "
+                            f"{obs} {u} vs {lim} {u} limit after {cause}, {fix} dropped error {pct}%."
+                        )
+                    elif frame == 1:
+                        lines.append(
+                            f"Docket {tag} [{site} -> {site2}]: {prev} {u} shifted to {lim} {u}; {tool} logged {obs} {u} on {phen} "
+                            f"while {cause} lingered; {person} {fix}. {_bn_note(rng, obs, lim, u)}"
+                        )
+                    elif frame == 2:
+                        lines.append(
+                            f"Notice {code}/{tag}: On {mon} {day}, {site} {phen} touched {obs} {u} (cap {lim} {u}, -{pct}% margin); "
+                            f"inspected {phen2} via {tool} after {cause} then {fix}."
+                        )
+                    elif frame == 3:
+                        lines.append(
+                            f"Test {tag} at {site} ({code}): {person} checked {phen} with {tool}, finding {obs} {u} (old {prev} {u}, "
+                            f"new {lim} {u}); {fix} fixed {cause}. {_bn_note(rng, prev, obs, u)}"
+                        )
+                    elif frame == 4:
+                        alt = round(obs * rng.uniform(0.72, 1.27), 2)
+                        lines.append(
+                            f"Split {code} ({mon} {day}): {site} read {obs} {u} on {phen} while {site2} gave {alt} {u} on {phen2}; "
+                            f"{person} {verb} both via {tool} after {cause} ({pct}% delta)."
+                        )
+                    else:
+                        lines.append(
+                            f"Minute {tag} [{code}]: Reviewing {site} {phen} ({lim} {u} cap, {obs} {u} by {tool}), "
+                            f"{person} replaced {prev} {u} rule following {cause}, {fix} (+{pct}% uptime)."
+                        )
         elif mode == "table":
-            lines.append("| Ref Code | Zone | Baseline | Measured | Unit | Compliance |")
-            lines.append("| --- | --- | ---: | ---: | --- | --- |")
+            lines.append("| Ref Code | Zone | Discipline | Baseline | Measured | Unit | Compliance |")
+            lines.append("| --- | --- | --- | ---: | ---: | --- | --- |")
             for row in range(1, 7):
-                sec = sectors[(pg + row) % len(sectors)]
-                u = units[(pg * 3 + row) % len(units)]
-                base_v = round(rng.uniform(14.0, 92.0), 2)
-                meas_v = round(base_v * rng.uniform(0.84, 1.12), 2)
+                site = f"{rng.choice(places)}-{rng.choice(assets)}"
+                disc = f"{rng.choice(attrs).title()} {rng.choice(metrics).title()}"
+                u = rng.choice(units)
+                base_v = round(rng.uniform(14.0, 292.0), 2)
+                meas_v = round(base_v * rng.uniform(0.81, 1.16), 2)
                 comp = "PASS" if meas_v <= base_v else "WATCH"
-                lines.append(f"| TBL-{pg:03d}-{row:02d} | {sec} | {base_v} | {meas_v} | {u} | {comp} (Batch #{(pg * 7 + row) % 97 + 1}) |")
+                tag = hashlib.md5(f"tbl:{seed}:{pg}:{row}:{meas_v}".encode()).hexdigest()[:5].upper()
+                lines.append(f"| TBL-{pg:03d}-{row:02d} | {site} | {disc} | {base_v} | {meas_v} | {u} | {comp}-{tag} |")
         else:
             for row in range(1, 5):
-                sec = sectors[(pg + row) % len(sectors)]
-                unit = units[(pg * 3 + row) % len(units)]
-                val = round(rng.uniform(12.5, 98.4), 2)
-                lot = f"DISPATCH-{pg:03d}-{row:02d}-{rng.randint(10, 99)}"
-                status = "NOMINAL" if (pg + row) % 5 != 0 else "REVIEW_FLAGGED"
-                insp = inspectors[(pg + row) % len(inspectors)]
+                site = f"{rng.choice(places)}-{rng.choice(assets)}"
+                phen = f"{rng.choice(attrs)} {rng.choice(metrics)}"
+                u = rng.choice(units)
+                val = round(rng.uniform(12.5, 398.4), 2)
+                lot = f"DISP-{pg:03d}-{row:02d}-{rng.randint(100, 999)}"
+                status = "NOMINAL" if (pg + row) % 5 != 0 else "FLAGGED"
+                person = f"{rng.choice(roles)} {rng.choice(surnames)}"
                 lines.append(
-                    f"Field Correspondence {lot} ({sec}): Inspector {insp} reviewed telemetry sample {val} {unit} "
-                    f"during shift {(pg + row) % 3 + 1} with clearance status {status}. "
-                    f"প্রতিবেদনটি আর্কাইভ রেজিস্টারে সংরক্ষিত আছে।"
+                    f"Field Correspondence {lot} ({site}, {phen}): {person} logged {val} {u} [{status}] via {rng.choice(tools)} "
+                    f"({rng.choice(causes)} -> {rng.choice(fixes)})."
                 )
         if pg in facts_by_page:
             for fact_line in facts_by_page[pg]:

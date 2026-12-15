@@ -313,6 +313,21 @@ export function normalizeCaseSchemaInPlace(
     }
   }
 
+  if (Array.isArray(c.exhibits)) {
+    const cidStr = firstNonEmptyString(c.case_id);
+    if (cidStr) {
+      for (const rawEx of c.exhibits) {
+        if (!rawEx || typeof rawEx !== 'object' || Array.isArray(rawEx)) continue;
+        const ex = rawEx as Record<string, unknown>;
+        const exId = firstNonEmptyString(ex.exhibit_id);
+        if (ex.invented === true && exId && !firstNonEmptyString(ex.source_url)) {
+          ex.source_url = `https://archive.example/${cidStr}/${exId}`;
+          changed = true;
+        }
+      }
+    }
+  }
+
   if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
 
   if (normalizeBnMixedDigitsInCase(c, exhibitTexts)) changed = true;

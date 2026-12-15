@@ -61,6 +61,16 @@ def check_anti_repetition_exhibit(cid: str, ex_id: str, text: str, ext: str) -> 
             f"Case {cid}/{ex_id}: repetitive 'Inspection Note REC-...' log template flood ({len(flood)}x); "
             "use varied prose/memos"
         )
+    import zlib
+    raw_bytes = text.encode("utf-8")
+    if len(raw_bytes) >= 30_000:
+        compressed_len = max(len(zlib.compress(raw_bytes, 6)), 1)
+        ratio = len(raw_bytes) / compressed_len
+        if ratio >= 5.0:
+            return (
+                f"Case {cid}/{ex_id}: long exhibit compresses {ratio:.1f}x "
+                "(>=5x indicates machine-padded filler; use genuine non-repetitive prose)"
+            )
     return None
 
 

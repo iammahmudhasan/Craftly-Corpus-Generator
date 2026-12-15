@@ -32,7 +32,8 @@ const VALID_APPROACHES = new Set([
   'create_presentation',
   'explain_stepwise',
 ]);
-const VALID_REVIEW_VERDICTS = new Set(['approved', 'needs_revision', 'rejected']);
+const VALID_REVIEW_VERDICTS = new Set(['approved', 'needs_fix', 'needs_revision', 'rejected']);
+const PLACEHOLDER_TOOL_NAME_RE = /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i;
 const VALID_FACT_STATUSES = new Set(['in_force', 'superseded', 'disputed', 'void', 'requested', 'pending']);
 const VALID_HYP_STATUSES = new Set([
   'proposed',
@@ -216,6 +217,19 @@ export function validateCaseGroundingAndMeta(
   }
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
+  }
+  for (const tEntry of c.tools_used as unknown[]) {
+    const tName =
+      typeof tEntry === 'string'
+        ? tEntry.trim()
+        : tEntry && typeof tEntry === 'object' && typeof (tEntry as Record<string, unknown>).name === 'string'
+          ? String((tEntry as Record<string, unknown>).name).trim()
+          : '';
+    if (!tName || PLACEHOLDER_TOOL_NAME_RE.test(tName)) {
+      return {
+        error: `Case ${cid}: tools_used must name real drafting tool(s) (e.g. gemini-2.5-pro, claude-sonnet, human), not "${tName || 'empty'}"`,
+      };
+    }
   }
 
   const allAsstText = ((c.messages as Record<string, unknown>[]) || [])

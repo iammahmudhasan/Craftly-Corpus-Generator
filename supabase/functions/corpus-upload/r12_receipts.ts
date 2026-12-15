@@ -302,8 +302,9 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       if (haystack.includes(tok) || haystack.includes(trimmedTok) || haystack.includes(intTok)) {
         continue;
       }
-      const tol = Math.max(0.02, Math.abs(numV) * 1e-3);
-      const pctTol = Math.max(1e-4, Math.abs(numV) * 1e-3);
+      const strictPrecision = task === 'discovery.search';
+      const tol = strictPrecision ? Math.max(1e-6, Math.abs(numV) * 1e-6) : Math.max(0.02, Math.abs(numV) * 1e-3);
+      const pctTol = strictPrecision ? Math.max(1e-6, Math.abs(numV) * 1e-6) : Math.max(1e-4, Math.abs(numV) * 1e-3);
       const hasScaleCue =
         UNIT_SCALE_CUES_RE.test(haystack) ||
         UNIT_SCALE_CUES_RE.test(ansText) ||

@@ -43,11 +43,11 @@ export function extractNumericCandidates(val: unknown): number[] {
     .replace(/,/g, '')
     .trim();
   if (!cleaned) return [];
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(cleaned)) {
+  if (/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(cleaned)) {
     const direct = Number(cleaned);
     return Number.isFinite(direct) ? [direct] : [];
   }
-  const matches = cleaned.match(/[+-]?\d+(?:\.\d+)?/g);
+  const matches = cleaned.match(/[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
   if (!matches) return [];
   return matches.map((m) => Number(m)).filter((n) => Number.isFinite(n));
 }

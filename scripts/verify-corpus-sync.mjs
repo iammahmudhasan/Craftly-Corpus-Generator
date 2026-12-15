@@ -6051,7 +6051,7 @@ async function runTests() {
           approach_why: 'Needs multi-step register lookup before exact addition.',
           rights_status: 'cleared_original_work',
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
-          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          tools_used: [{ name: 'gemini-2.5-pro', purpose: 'drafting' }],
           task: 'tools.chain',
           language: 'en',
           difficulty: 3,
@@ -6121,7 +6121,7 @@ async function runTests() {
           approach_why: 'Must compare official library site against outdated 2023 blog.',
           rights_status: 'cleared_original_work',
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
-          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          tools_used: [{ name: 'gemini-2.5-pro', purpose: 'drafting' }],
           task: 'research.web',
           language: 'bn',
           difficulty: 3,
@@ -6197,7 +6197,7 @@ async function runTests() {
           approach_why: 'Needs verified Python computation after reading errata.',
           rights_status: 'cleared_original_work',
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
-          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          tools_used: [{ name: 'gemini-2.5-pro', purpose: 'drafting' }],
           task: 'reasoning.math',
           language: 'bn',
           difficulty: 3,
@@ -6251,7 +6251,7 @@ async function runTests() {
           approach_why: 'Discovery optimization requires Python checker verification.',
           rights_status: 'cleared_original_work',
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
-          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          tools_used: [{ name: 'gemini-2.5-pro', purpose: 'drafting' }],
           task: 'discovery.search',
           language: 'en',
           difficulty: 5,
@@ -6383,7 +6383,7 @@ async function runTests() {
           approach_why: `Selected ${app} matching requested user format.`,
           rights_status: 'cleared_original_work',
           review: { reviewer: 'craftly-qa-01', date: '2026-12-13', verdict: 'approved' },
-          tools_used: [{ name: "Craftly's Development Team", purpose: 'drafting' }],
+          tools_used: [{ name: 'gemini-2.5-pro', purpose: 'drafting' }],
           task: tsk,
           language: isDisc2 ? 'en' : 'bn',
           difficulty: 2,
@@ -6793,10 +6793,29 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(phantomFileZip, { requireCourseCorrection: false })).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(phantomFileZip, 5_242_880, { requireCourseCorrection: false }));
 
-    // Frontier 32K+ long-context (>=90K chars / 100+ pages) and >=15-file repo telemetry parity
+    // Frontier 32K+ long-context (>=90K chars / 100+ pages, <5x deflation ratio) and >=15-file repo telemetry parity
+    const fPlaces = ['Sylhet', 'Khulna', 'Rajshahi', 'Dhaka', 'Chattogram', 'Barishal', 'Rangpur', 'Gazipur', 'Pabna', 'Bogura', 'Cumilla', 'Tangail'];
+    const fAssets = ['Weir', 'Sluice', 'Intake', 'Turbine', 'Blower', 'Feeder', 'Relay', 'Pump', 'Kiln', 'Clarifier', 'Manifold', 'Basin'];
+    const fParams = ['dielectric', 'turbidity', 'salinity', 'cavitation', 'headloss', 'barometric', 'harmonic', 'cathodic', 'thermal', 'viscosity', 'impedance', 'slippage'];
+    const fVerbs = ['calibrated', 'verified', 'indexed', 'audited', 'stabilized', 'measured', 'trimmed', 'reconciled', 'inspected', 'sampled', 'logged', 'certified'];
+    const fTools = ['manometer', 'flowmeter', 'pyranometer', 'refractometer', 'hygrometer', 'OTDR trace', 'Doppler probe', 'titration kit', 'clamp meter', 'chromatograph'];
+    const fUnits = ['kPa', 'mg/L', 'L/min', 'degC', 'ms', 'ppm', 'Hz', 'ohm', 'NTU', 'bar'];
     const bigPages = Array.from({ length: 120 }, (_, p) =>
-      `[Page ${p + 1}] Station Telemetry Sheet ${p + 1}\n` +
-      Array.from({ length: 16 }, (__, r) => `Record L-${p + 1}-${r + 1}: sensor_reading=${(p * 17 + r * 31) % 900} kPa status=OK`).join('\n')
+      `[Page ${p + 1}] Field Station Sheet ${p + 1}\n` +
+      Array.from({ length: 10 }, (__, r) => {
+        const idx = p * 10 + r;
+        const hash = sha256BufferHex(Buffer.from(`pg:${p}:row:${r}`, 'utf8')).slice(0, 8).toUpperCase();
+        const pl = fPlaces[(idx * 7 + r * 3) % fPlaces.length];
+        const as = fAssets[(idx * 11 + p * 5) % fAssets.length];
+        const pa = fParams[(idx * 13 + r * 2) % fParams.length];
+        const vb = fVerbs[(idx * 5 + p * 7) % fVerbs.length];
+        const tl = fTools[(idx * 3 + r * 9) % fTools.length];
+        const un = fUnits[(idx * 9 + p) % fUnits.length];
+        const val = ((p * 173 + r * 317 + idx * 19) % 8900) / 10;
+        const cap = (val + ((idx * 23) % 70) + 12).toFixed(1);
+        const recPrefix = p === 104 && r === 0 ? 'Record L-105-1:' : `Record L-${p + 1}-${r + 1} (${hash}):`;
+        return `${recPrefix} at ${pl}-${as} #${(idx % 29) + 1}, ${vb} ${pa} via ${tl} yielding ${val} ${un} vs ${cap} ${un} cap.`;
+      }).join('\n')
     ).join('\n\n') + '\n';
     assert.equal(bigPages.length >= 90000, true);
     const frontierZip = (() => {
@@ -7489,6 +7508,72 @@ async function runTests() {
     const pipeZip = buildBlockedZip([['exhibits/rub-1/w1.txt', pipeDoc]]);
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(pipeZip, { requireCourseCorrection: false })).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(pipeZip, 5_242_880, { requireCourseCorrection: false }));
+
+    // Verify Dec-15 Phase 1 hardening gates (client + server parity)
+    const fillerProse = Array.from({ length: 700 }, (_, i) => `Quarterly telemetry observation sentence alpha ${(i % 5) + 1} Official 2026 circular fee is 500.`).join('\n');
+    const compressZip = buildBlockedZip([['exhibits/rub-1/w1.txt', fillerProse]]);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(compressZip, { requireCourseCorrection: false })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(compressZip, 5_242_880, { requireCourseCorrection: false }));
+
+    const dec15BaseMap = await attrZipInspectMod.extractNormalizedZipEntries(diagSanitized, 10 * 1024 * 1024);
+    const dec15BaseCases = Buffer.from(dec15BaseMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const repackWithCases = (nextCases, mutManifest) => {
+      const mFiles = new Map();
+      for (const [k, v] of dec15BaseMap.entries()) {
+        if (k !== 'manifest.json') mFiles.set(k, v);
+      }
+      mFiles.set('cases.jsonl', Buffer.from(nextCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      const mObj = JSON.parse(Buffer.from(dec15BaseMap.get('manifest.json')).toString('utf8'));
+      if (mutManifest) mutManifest(mObj);
+      mObj.sha256 = {};
+      for (const [k, v] of mFiles.entries()) mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
+      return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...mFiles.entries()]);
+    };
+
+    // 1) Ban placeholder Craftly team string in tools_used under requireCourseCorrection
+    const phManifestZip = repackWithCases(dec15BaseCases, (m) => {
+      m.tools_used = [{ name: "Developed by Craftly's Development Team", purpose: 'drafting' }];
+    });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(phManifestZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(phManifestZip, 5_242_880, { requireCourseCorrection: true }));
+
+    // 2) Reject documents.create citing a deliverable exhibit
+    const delivCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    const docCreateCase = delivCases.find((c) => c.task === 'documents.create');
+    docCreateCase.exhibits[0].role = 'deliverable';
+    const delivCiteZip = repackWithCases(delivCases);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(delivCiteZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(delivCiteZip, 5_242_880, { requireCourseCorrection: true }));
+
+    // 3) Reject discovery.search 2-sig-fig scientific rounding ("5.1E+2" vs 512)
+    const sciCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    const discCase = sciCases.find((c) => c.task === 'discovery.search');
+    discCase.answer = '5.1E+2';
+    discCase.check = { type: 'number', value: 512, tolerance: 5 };
+    const sciZip = repackWithCases(sciCases);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(sciZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(sciZip, 5_242_880, { requireCourseCorrection: true }));
+
+    // 4) Reject non-invented document exhibit missing source_url
+    const noUrlCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    noUrlCases[0].exhibits[0].invented = false;
+    noUrlCases[0].exhibits[0].source_url = null;
+    const noUrlZip = repackWithCases(noUrlCases);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(noUrlZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(() => r12WorkerMod.screenR12Archive(noUrlZip, 5_242_880, { requireCourseCorrection: true }));
+
+    // 5) Accept needs_fix review verdict and auto-fill missing invented source_url during normalization
+    const needsFixCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    needsFixCases[0].review = { reviewer: 'craftly-qa-01', date: '2026-12-15', verdict: 'needs_fix', reason: 'Sample QA check' };
+    needsFixCases[0].exhibits[0].source_url = null;
+    const needsFixRawZip = repackWithCases(needsFixCases);
+    const needsFixNormZip = await r12ClientMod.sanitizeR12AttributionArchiveBytes(needsFixRawZip);
+    assert.ok(needsFixNormZip, 'Expected invented exhibit source_url backfill to normalize');
+    const nfInspect = await attrZipInspectMod.extractNormalizedZipEntries(needsFixNormZip, 10 * 1024 * 1024);
+    const nfC0 = JSON.parse(Buffer.from(nfInspect.get('cases.jsonl')).toString('utf8').split('\n')[0]);
+    assert.equal(nfC0.exhibits[0].source_url, `https://archive.example/${nfC0.case_id}/${nfC0.exhibits[0].exhibit_id}`);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(needsFixNormZip, { requireCourseCorrection: true })).valid, true);
+    assert.equal((await r12WorkerMod.screenR12Archive(needsFixRawZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
 
     // Verify Dec-13 course-correction hard gates across client + server parity
     const missingRightsZip = buildR12Fixture({ rightsStatus: 'pending review' });

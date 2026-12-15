@@ -62,6 +62,30 @@ export function checkAntiRepetitionExhibit(
   return null;
 }
 
+const MIN_COMPRESSION_CHECK_BYTES = 30_000;
+const MAX_EXHIBIT_COMPRESSION_RATIO = 5.0;
+
+/** Measures deflate compression ratio on long exhibits (>=30KB) and rejects synthetic >=5x filler. */
+export async function checkExhibitCompressionRatio(
+  cid: string,
+  exId: string,
+  rawBytes: Uint8Array,
+): Promise<string | null> {
+  if (rawBytes.byteLength < MIN_COMPRESSION_CHECK_BYTES || typeof CompressionStream !== 'function') {
+    return null;
+  }
+  const stream = new CompressionStream('deflate');
+  const writer = stream.writable.getWriter();
+  const writePromise = writer.write(new Uint8Array(rawBytes)).then(() => writer.close());
+  const compressed = new Uint8Array(await new Response(stream.readable).arrayBuffer());
+  await writePromise;
+  const ratio = rawBytes.byteLength / Math.max(compressed.byteLength, 1);
+  if (ratio >= MAX_EXHIBIT_COMPRESSION_RATIO) {
+    return `Case ${cid}/${exId}: long exhibit compresses ${ratio.toFixed(1)}x (>=5x indicates machine-padded filler; use genuine non-repetitive prose)`;
+  }
+  return null;
+}
+
 export function checkAntiRepetitionPrograms(
   cid: string,
   members: Map<string, Uint8Array>
