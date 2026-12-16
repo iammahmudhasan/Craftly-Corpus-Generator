@@ -1,8 +1,8 @@
 import React from 'react';
-import { Download } from 'lucide-react';
 import { PromptDownloadButton } from '../components/PromptDownloadButton';
 import { usePromptUpdateStatus } from '../promptVersion.controller';
-import { PROMPT_DOWNLOAD_FILENAME, PROMPT_DOWNLOAD_URL } from '../promptVersion.model';
+import { usePromptNotifyPermission } from '../promptNotify.controller';
+import { PromptUpdateNotice } from '../components/PromptUpdateNotice';
 
 export interface TrainingSectionShellProps {
   isAdmin: boolean;
@@ -20,6 +20,7 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
   children,
 }) => {
   const promptUpdate = usePromptUpdateStatus();
+  const promptNotify = usePromptNotifyPermission();
 
   return (
     <div className="space-y-6 min-w-0">
@@ -71,41 +72,15 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
         </div>
       </div>
 
-      {promptUpdate.hasUpdate && (
-        <div
-          role="status"
-          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/75 px-4 py-3"
-        >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="mt-1 relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-black">
-                {promptUpdate.statusKind === 'updated'
-                  ? `Prompt R12.1 (.md) updated (${promptUpdate.shortVersionTag ? `v·${promptUpdate.shortVersionTag}` : 'latest'})`
-                  : `New Prompt R12.1 (.md) ready (${promptUpdate.shortVersionTag ? `v·${promptUpdate.shortVersionTag}` : 'latest'})`}
-              </p>
-              <p className="mt-0.5 text-[11px] text-zinc-700 leading-relaxed">
-                Download the latest{' '}
-                <span className="font-mono">Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md</span> before generating your next
-                batch so uploads pass all validation checks.
-              </p>
-            </div>
-          </div>
-
-          <a
-            href={PROMPT_DOWNLOAD_URL}
-            download={PROMPT_DOWNLOAD_FILENAME}
-            onClick={promptUpdate.markPromptDownloaded}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 whitespace-nowrap transition-colors shrink-0 self-start sm:self-center"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Download New Prompt</span>
-          </a>
-        </div>
-      )}
+      <PromptUpdateNotice
+        hasUpdate={promptUpdate.hasUpdate}
+        statusKind={promptUpdate.statusKind}
+        activeHash={promptUpdate.activeHash}
+        shortVersionTag={promptUpdate.shortVersionTag}
+        onDownloaded={promptUpdate.markPromptDownloaded}
+        notifyPermission={promptNotify.permission}
+        onEnableNotify={() => void promptNotify.enable()}
+      />
 
       {/* Active Training Module Content */}
       <div className="space-y-7 min-w-0">{children}</div>

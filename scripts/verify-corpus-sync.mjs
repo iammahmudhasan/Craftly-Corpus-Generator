@@ -7829,7 +7829,21 @@ async function runTests() {
     const workspaceSectionsSrc = fs.readFileSync(path.resolve('src/components/WorkspaceSections.tsx'), 'utf8');
     assert.equal(rootPrompt, publicPrompt);
     assert.equal(rootPrompt.includes('r12.1-zip/1'), true);
-    assert.equal(trainingShellSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
+    assert.equal(trainingShellSrc.includes('<PromptUpdateNotice'), true);
+    const promptModelSrc = fs.readFileSync(path.resolve('src/features/workspace/promptVersion.model.ts'), 'utf8');
+    assert.equal(promptModelSrc.includes("PROMPT_DOWNLOAD_URL = '/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'"), true);
+    // Release notes must describe the prompt being served: editing the prompt requires updating them.
+    const servedPromptHash = crypto
+      .createHash('sha256')
+      .update(publicPrompt.replace(/\r\n/g, '\n'), 'utf8')
+      .digest('hex')
+      .slice(0, 12);
+    const releaseNotesSrc = fs.readFileSync(path.resolve('src/features/workspace/promptRelease.constants.ts'), 'utf8');
+    assert.ok(
+      releaseNotesSrc.includes(`promptHash: '${servedPromptHash}'`),
+      `Prompt changed (hash ${servedPromptHash}): update LATEST_PROMPT_RELEASE in src/features/workspace/promptRelease.constants.ts`
+    );
+    assert.equal(fs.existsSync(path.resolve('public/prompt-sw.js')), true);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper

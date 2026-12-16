@@ -22,7 +22,7 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
-import { useWorkspaceAppController } from './features/workspace';
+import { PromptUpdateWatcher, useWorkspaceAppController } from './features/workspace';
 
 export const App: React.FC = () => {
   const {
@@ -83,6 +83,7 @@ export const App: React.FC = () => {
         </>
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-w-0">
+          <PromptUpdateWatcher />
           <WorkspaceSidebar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

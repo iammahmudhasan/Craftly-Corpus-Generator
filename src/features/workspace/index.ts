@@ -5,4 +5,6 @@ export * from './workspaceMetrics.model';
 export * from './promptVersion.model';
 export { usePromptUpdateStatus } from './promptVersion.controller';
 export { PromptDownloadButton } from './components/PromptDownloadButton';
+export { PromptUpdateWatcher } from './components/PromptUpdateWatcher';
+export * from './promptRelease.constants';
 export { useWorkspaceAppController } from './workspace.controller';
