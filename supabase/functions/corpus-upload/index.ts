@@ -2808,7 +2808,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     // -------------------------------------------------------------------------
     // POST /functions/v1/corpus-upload?action=backfill_serial_storage|align_serial_storage -> Admin
-    // bounded two-phase compaction + batch rename of archives into canonical serial filenames
+    // fill missing serials (never renumbers) + bounded batch rename into canonical serial filenames
     // -------------------------------------------------------------------------
     if (action === 'backfill_serial_storage' || action === 'align_serial_storage') {
       if (req.method !== 'POST') {
@@ -2840,9 +2840,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const includeTrashed = bodyParams.include_trashed === true;
 
       if (!dryRun) {
+        // Only gives numbers to active rows that have none; existing serials are permanent.
         const { error: compactErr } = await supabaseAdmin.rpc('compact_corpus_upload_sequences');
         if (compactErr) {
-          return jsonResponse({ error: compactErr.message || 'Sequence compaction failed' }, 500);
+          return jsonResponse({ error: compactErr.message || 'Serial fill failed' }, 500);
         }
       }
 

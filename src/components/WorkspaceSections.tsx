@@ -149,7 +149,7 @@ export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection)
     {
       title: 'Canonical Disk Serial (1..N) & Contributor Index (1..K)',
       detail:
-        'Uploads normalize automatically onto canonical disk serial names and compact gaplessly whenever rows are removed.',
+        'Uploads normalize automatically onto canonical disk serial names. A serial number is permanent: trash, restore or delete never renumbers other archives.',
     },
     {
       title: 'Prompt R12.1 Reference Specification',
@@ -222,7 +222,7 @@ export const AgentSection: React.FC<{
     {
       title: 'Canonical Storage Renamer',
       status: 'Active',
-      detail: 'Normalizes uploaded archives onto gapless 1..N disk serial filenames automatically.',
+      detail: 'Normalizes uploaded archives onto their permanent serial filenames automatically.',
     },
     {
       title: '1M-Scale SWR Snapshot Sync',

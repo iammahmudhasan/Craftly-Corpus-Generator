@@ -4432,6 +4432,19 @@ async function runTests() {
     assert.equal(schemaLatestSrc.includes('list_non_canonical_storage_uploads'), true);
     assert.equal(uploadsTableLatestSrc.includes('drainRemainingSerialStorageAlignment'), true);
 
+    // Permanent serials (CORPUS-NOTE-16DEC): no renumbering, no reuse.
+    const permanentSerialSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261216130000_permanent_corpus_serials.sql'),
+      'utf8'
+    );
+    assert.equal(permanentSerialSql.includes('DROP TRIGGER IF EXISTS trg_compact_corpus_seq_on_change'), true);
+    assert.equal(permanentSerialSql.includes('NEW.corpus_seq := OLD.corpus_seq;'), true);
+    assert.equal(permanentSerialSql.includes('corpus_seq_high_water'), true);
+    assert.equal(permanentSerialSql.includes('SELECT public.corpus_seq_issued_max() INTO v_base_seq;'), true);
+    assert.equal(permanentSerialSql.includes('ROW_NUMBER() OVER (ORDER BY u.created_at ASC, u.id ASC)::BIGINT AS target_seq'), false);
+    assert.equal(schemaLatestSrc.includes('21. Permanent corpus serials'), true);
+    assert.equal(schemaLatestSrc.includes('SELECT public.corpus_seq_issued_max() INTO v_base_seq;'), true);
+
     // -------------------------------------------------------------------------
     // 25. API Health Check & .env Secret Masking Verification
     // -------------------------------------------------------------------------

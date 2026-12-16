@@ -25,7 +25,7 @@ export const DEFAULT_DEPARTMENT_RESOURCES: Record<DepartmentId, DepartmentResour
       id: 'ops-play-1',
       resourceType: 'playbook',
       title: 'Standard Operating Checklist: Upload to Training',
-      summary: 'Validate archive manifest, promote passed items to Training Queue, compact deletes.',
+      summary: 'Validate archive manifest, promote passed items to Training Queue, keep serial numbers permanent.',
       status: 'Published',
       ownerName: 'Chief Operational Officer',
       updatedLabel: 'V22 standard',

@@ -9248,9 +9248,7 @@ BEGIN
       WHERE u.v21_case_raw_hashes && v_seen_case_hashes AND NOT u.is_trashed AND u.status <> 'failed' AND h = ANY(v_seen_case_hashes);
     END IF;
 
-    SELECT COALESCE(MAX(cu.corpus_seq), 0) INTO v_base_seq
-    FROM public.corpus_uploads cu
-    WHERE cu.corpus_seq IS NOT NULL;
+    SELECT public.corpus_seq_issued_max() INTO v_base_seq;
 
     FOR i IN 1 .. array_length(v_ins_idx, 1) LOOP
       v_pos := v_ins_idx[i];
@@ -10117,3 +10115,258 @@ $$;
 
 REVOKE ALL ON FUNCTION public.list_orphaned_corpus_storage_objects(INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.list_orphaned_corpus_storage_objects(INTEGER, INTEGER) TO service_role;
+
+-- ============================================================================
+-- 21. Permanent corpus serials (no renumbering, no reuse)
+-- ============================================================================
+-- Permanent corpus serials (CORPUS-NOTE-16DEC).
+-- Once a corpus_seq is given it never changes and is never handed out again:
+--   * trashing, failing, restoring or deleting other rows no longer renumbers anything;
+--   * a high-water mark remembers the largest number ever issued, so numbers freed by
+--     a hard delete are never reused;
+--   * compact/repair now only fill in missing numbers for active rows.
+
+CREATE TABLE IF NOT EXISTS public.corpus_seq_high_water (
+  id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+  max_seq BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.corpus_seq_high_water ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.corpus_seq_high_water FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.corpus_seq_high_water TO service_role;
+
+INSERT INTO public.corpus_seq_high_water (id, max_seq)
+SELECT true, COALESCE(MAX(corpus_seq), 0) FROM public.corpus_uploads
+ON CONFLICT (id) DO UPDATE
+  SET max_seq = GREATEST(public.corpus_seq_high_water.max_seq, EXCLUDED.max_seq),
+      updated_at = now();
+
+-- Largest corpus_seq ever issued (live rows or the remembered high-water mark).
+CREATE OR REPLACE FUNCTION public.corpus_seq_issued_max()
+RETURNS BIGINT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT GREATEST(
+    COALESCE((SELECT h.max_seq FROM public.corpus_seq_high_water h WHERE h.id), 0),
+    COALESCE((SELECT MAX(u.corpus_seq) FROM public.corpus_uploads u), 0)
+  )::BIGINT;
+$$;
+REVOKE ALL ON FUNCTION public.corpus_seq_issued_max() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.corpus_seq_issued_max() TO service_role;
+
+CREATE OR REPLACE FUNCTION public.bump_corpus_seq_high_water(p_seq BIGINT)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  INSERT INTO public.corpus_seq_high_water (id, max_seq)
+  VALUES (true, GREATEST(COALESCE(p_seq, 0), 0))
+  ON CONFLICT (id) DO UPDATE
+    SET max_seq = GREATEST(public.corpus_seq_high_water.max_seq, EXCLUDED.max_seq),
+        updated_at = now()
+    WHERE EXCLUDED.max_seq > public.corpus_seq_high_water.max_seq;
+$$;
+REVOKE ALL ON FUNCTION public.bump_corpus_seq_high_water(BIGINT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.bump_corpus_seq_high_water(BIGINT) TO service_role;
+
+-- Same duplicate rules (and messages) the serial trigger always applied.
+CREATE OR REPLACE FUNCTION public.assert_corpus_upload_not_duplicate(
+  p_id UUID,
+  p_sha256 TEXT,
+  p_content_sha256 TEXT,
+  p_v21_batch_id TEXT,
+  p_case_hashes TEXT[]
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_sha256 IS NOT NULL AND length(trim(p_sha256)) > 0 AND EXISTS (
+    SELECT 1 FROM public.corpus_uploads u
+    WHERE u.sha256 = p_sha256 AND u.is_trashed = false AND u.status <> 'failed' AND u.id <> p_id
+  ) THEN
+    RAISE EXCEPTION 'duplicate_corpus_sha256: Archive already uploaded' USING ERRCODE = '23505';
+  END IF;
+
+  IF p_content_sha256 IS NOT NULL AND length(trim(p_content_sha256)) > 0 AND EXISTS (
+    SELECT 1 FROM public.corpus_uploads u
+    WHERE u.content_sha256 = p_content_sha256 AND u.is_trashed = false AND u.status <> 'failed' AND u.id <> p_id
+  ) THEN
+    RAISE EXCEPTION 'duplicate_corpus_content_sha256: Identical inner archive data already uploaded'
+      USING ERRCODE = '23505';
+  END IF;
+
+  IF p_v21_batch_id IS NOT NULL AND length(trim(p_v21_batch_id)) > 0 AND EXISTS (
+    SELECT 1 FROM public.corpus_uploads u
+    WHERE u.v21_batch_id = p_v21_batch_id AND u.is_trashed = false AND u.status <> 'failed' AND u.id <> p_id
+  ) THEN
+    RAISE EXCEPTION 'duplicate_corpus_v21_batch_id: Duplicate batch ID already uploaded'
+      USING ERRCODE = '23505';
+  END IF;
+
+  IF p_case_hashes IS NOT NULL AND array_length(p_case_hashes, 1) > 0 AND EXISTS (
+    SELECT 1 FROM public.corpus_uploads u
+    WHERE u.v21_case_raw_hashes && p_case_hashes AND u.is_trashed = false AND u.status <> 'failed' AND u.id <> p_id
+  ) THEN
+    RAISE EXCEPTION 'duplicate_corpus_v21_case_content: Identical inner corpus case data already uploaded'
+      USING ERRCODE = '23505';
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.assert_corpus_upload_not_duplicate(UUID, TEXT, TEXT, TEXT, TEXT[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.assert_corpus_upload_not_duplicate(UUID, TEXT, TEXT, TEXT, TEXT[]) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.assign_corpus_upload_serial()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_next BIGINT;
+  v_old_active BOOLEAN;
+  v_new_active BOOLEAN;
+BEGIN
+  IF current_setting('craftly.repairing_seq', true) = 'on' THEN
+    RETURN NEW;
+  END IF;
+
+  v_new_active := NEW.status IS DISTINCT FROM 'failed' AND COALESCE(NEW.is_trashed, false) = false;
+
+  IF TG_OP = 'INSERT' THEN
+    IF current_setting('craftly.batch_assigning_seq', true) = 'on' AND NEW.corpus_seq IS NOT NULL THEN
+      PERFORM public.bump_corpus_seq_high_water(NEW.corpus_seq);
+      RETURN NEW;
+    END IF;
+
+    IF NOT v_new_active THEN
+      NEW.corpus_seq := NULL;
+      RETURN NEW;
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
+    PERFORM public.assert_corpus_upload_not_duplicate(
+      NEW.id, NEW.sha256, NEW.content_sha256, NEW.v21_batch_id, NEW.v21_case_raw_hashes
+    );
+    v_next := public.corpus_seq_issued_max() + 1;
+    PERFORM public.bump_corpus_seq_high_water(v_next);
+    NEW.corpus_seq := v_next;
+    RETURN NEW;
+  END IF;
+
+  -- UPDATE
+  v_old_active := OLD.status IS DISTINCT FROM 'failed' AND COALESCE(OLD.is_trashed, false) = false;
+
+  IF v_new_active AND NOT v_old_active THEN
+    -- Restoring a trashed/failed row: it must not collide with an active duplicate.
+    PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
+    PERFORM public.assert_corpus_upload_not_duplicate(
+      NEW.id, NEW.sha256, NEW.content_sha256, NEW.v21_batch_id, NEW.v21_case_raw_hashes
+    );
+  END IF;
+
+  IF OLD.corpus_seq IS NOT NULL AND OLD.corpus_seq >= 1 THEN
+    -- A given number is permanent: trash, fail, restore and edits all keep it.
+    NEW.corpus_seq := OLD.corpus_seq;
+    RETURN NEW;
+  END IF;
+
+  IF NOT v_new_active THEN
+    NEW.corpus_seq := NULL;
+    RETURN NEW;
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
+  IF v_old_active THEN
+    PERFORM public.assert_corpus_upload_not_duplicate(
+      NEW.id, NEW.sha256, NEW.content_sha256, NEW.v21_batch_id, NEW.v21_case_raw_hashes
+    );
+  END IF;
+  v_next := public.corpus_seq_issued_max() + 1;
+  PERFORM public.bump_corpus_seq_high_water(v_next);
+  NEW.corpus_seq := v_next;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.assign_corpus_upload_serial() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.assign_corpus_upload_serial() TO service_role;
+
+-- No more renumbering after trash/restore/delete.
+DROP TRIGGER IF EXISTS trg_compact_corpus_seq_on_change ON public.corpus_uploads;
+DROP FUNCTION IF EXISTS public.trigger_compact_corpus_seq_stmt();
+
+-- Kept under the old name for existing callers. It never changes an existing number;
+-- it only gives the next free numbers to active rows that have none.
+CREATE OR REPLACE FUNCTION public.compact_corpus_upload_sequences()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_prev_flag TEXT;
+  v_base BIGINT;
+  v_assigned INT := 0;
+  v_active_count BIGINT := 0;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('public.corpus_uploads.corpus_seq'));
+  v_prev_flag := current_setting('craftly.repairing_seq', true);
+  PERFORM set_config('craftly.repairing_seq', 'on', true);
+
+  v_base := public.corpus_seq_issued_max();
+
+  CREATE TEMP TABLE IF NOT EXISTS _tmp_corpus_seq_fill (
+    id UUID PRIMARY KEY,
+    batch_id UUID NOT NULL,
+    target_seq BIGINT NOT NULL
+  ) ON COMMIT DROP;
+  TRUNCATE _tmp_corpus_seq_fill;
+
+  INSERT INTO _tmp_corpus_seq_fill (id, batch_id, target_seq)
+  SELECT u.id, u.batch_id,
+         v_base + ROW_NUMBER() OVER (ORDER BY u.created_at ASC, u.id ASC)
+  FROM public.corpus_uploads u
+  WHERE u.corpus_seq IS NULL AND u.is_trashed = false AND u.status <> 'failed';
+  GET DIAGNOSTICS v_assigned = ROW_COUNT;
+
+  IF v_assigned > 0 THEN
+    UPDATE public.corpus_uploads u
+    SET corpus_seq = f.target_seq, updated_at = now()
+    FROM _tmp_corpus_seq_fill f
+    WHERE u.id = f.id;
+
+    UPDATE public.corpus_index_batches b
+    SET published_corpus_seq = f.target_seq,
+        receipt = jsonb_set(COALESCE(b.receipt, '{}'::jsonb), '{corpus_seq}', to_jsonb(f.target_seq), true)
+    FROM _tmp_corpus_seq_fill f
+    WHERE b.batch_id = f.batch_id::text;
+
+    PERFORM public.bump_corpus_seq_high_water(v_base + v_assigned);
+  END IF;
+
+  PERFORM set_config('craftly.repairing_seq', COALESCE(v_prev_flag, 'off'), true);
+
+  SELECT COUNT(*) INTO v_active_count
+  FROM public.corpus_uploads
+  WHERE is_trashed = false AND status <> 'failed';
+
+  RETURN jsonb_build_object(
+    'cleared_inactive', 0,
+    'compacted_count', 0,
+    'assigned_count', v_assigned,
+    'active_count', v_active_count,
+    'highest_issued_seq', public.corpus_seq_issued_max(),
+    'renumbering', false
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.compact_corpus_upload_sequences() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.compact_corpus_upload_sequences() TO service_role;
+
+-- submit_corpus_uploads_batch (section 20) starts batches at corpus_seq_issued_max().

@@ -41,7 +41,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
         id: 'sys-canonical-sync',
         category: 'system' as const,
         title: 'Automatic canonical serial storage naming active',
-        detail: 'New ZIP uploads normalize automatically on publish with background compaction.',
+        detail: 'New ZIP uploads normalize automatically on publish; serial numbers never change once given.',
         time: 'Active',
       },
     ];
