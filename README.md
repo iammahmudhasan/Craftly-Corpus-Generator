@@ -36,6 +36,14 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Temporary Signed URL Downloads:** Authorized users and admins can download ZIP archives via `supabase.storage.from('corpus-archives').createSignedUrl(storage_path, 60)`, generating a temporary 60-second cryptographic signed link and triggering instant browser download.
 - **Search & Filter:** Instant search by archive filename, batch ID, or contributor, with status and dataset filters.
 
+### 3a. Admin Case Review (human QA)
+
+- **Admins only:** the **Review** page (sidebar, or Profile → Case review on phones) is hidden from contributors and every database call checks the admin role.
+- **Review queue:** picks an archive from the contributor furthest behind their sample rate, never your own, and shows 2–3 random cases. Each case is shown as the conversation, tool calls, exhibits and expected answer.
+- **Rubric:** six 1–5 scores (correctness, grounding, naturalness, language quality, difficulty, training value), a verdict (Approve / Needs fix / Reject) and notes. Notes are required unless approved.
+- **Contributor quality:** average score, tier (New / Standard / Trusted / At risk), approve/fix/reject counts and review coverage. Low scores are sampled more often.
+- Design: [`docs/decisions/0003-admin-case-review.md`](docs/decisions/0003-admin-case-review.md).
+
 ### 4. High-Contrast Dark-Mode Design
 - Deep dark backgrounds (`#090d16`, `#0f172a`), emerald/cyan neon accents, crisp borders (`border-zinc-800`), and Lucide icons.
 - Built-in Supabase SQL Schema Viewer modal for easy one-click database setup.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Bot, ChevronRight, Database, Headphones, LogOut, MessageSquareWarning, Pencil, UserRound } from 'lucide-react';
+import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, LogOut, MessageSquareWarning, Pencil, UserRound } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
@@ -8,6 +8,7 @@ interface ProfileHubSectionProps {
   roleTitle: string;
   email?: string | null;
   avatarUrl?: string | null;
+  isAdmin: boolean;
   onSelectSection: (section: WorkspaceSection) => void;
   onEditProfile: () => void;
   onSignOut: () => void;
@@ -18,6 +19,7 @@ interface HubItem {
   label: string;
   detail: string;
   icon: React.FC<{ className?: string }>;
+  adminOnly?: boolean;
 }
 
 const GROUPS: readonly { title: string; items: readonly HubItem[] }[] = [
@@ -25,6 +27,7 @@ const GROUPS: readonly { title: string; items: readonly HubItem[] }[] = [
     title: 'Workspace',
     items: [
       { section: 'training', label: 'Training', detail: 'Corpus Generator, uploads and prompt', icon: Database },
+      { section: 'review', label: 'Case review', detail: 'Score cases and track contributor quality', icon: ClipboardCheck, adminOnly: true },
       { section: 'notifications', label: 'Notifications', detail: 'Workspace and pipeline updates', icon: Bell },
       { section: 'agent', label: 'Agent', detail: 'Automation and CLI tools', icon: Bot },
     ],
@@ -51,6 +54,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
   roleTitle,
   email,
   avatarUrl,
+  isAdmin,
   onSelectSection,
   onEditProfile,
   onSignOut,
@@ -77,7 +81,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
       <section key={group.title} aria-label={group.title}>
         <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{group.title}</h2>
         <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-          {group.items.map(({ section, label, detail, icon: Icon }) => (
+          {group.items.filter((item) => isAdmin || !item.adminOnly).map(({ section, label, detail, icon: Icon }) => (
             <li key={section}>
               <button type="button" onClick={() => onSelectSection(section)} className={rowClass}>
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">

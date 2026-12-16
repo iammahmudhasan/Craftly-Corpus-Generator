@@ -2,13 +2,14 @@ import React from 'react';
 import {
   Bell,
   Bot,
+  ClipboardCheck,
   Headphones,
   LogOut,
   Send,
   Settings,
 } from 'lucide-react';
 import {
-  WORKSPACE_NAV_ITEMS,
+  visibleNavItems,
   type WorkspacePrimaryNavSection,
   type WorkspaceSection,
 } from '../lib/workspaceNav';
@@ -21,6 +22,7 @@ interface WorkspaceSidebarProps {
   displayName: string;
   roleTitle: string;
   avatarUrl?: string | null;
+  isAdmin: boolean;
   onSignOut: () => void;
 }
 
@@ -39,6 +41,7 @@ const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
   department: DepartmentTabIcon,
   support: lucide(Headphones),
   training: lucide(Settings),
+  review: lucide(ClipboardCheck),
   agent: lucide(Bot),
   feedback: lucide(Send),
 };
@@ -69,6 +72,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   displayName,
   roleTitle,
   avatarUrl,
+  isAdmin,
   onSignOut,
 }) => {
   return (
@@ -90,7 +94,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 
         {/* Navigation Links */}
         <nav aria-label="Workspace navigation" className="px-3 flex-1 overflow-y-auto space-y-1">
-          {WORKSPACE_NAV_ITEMS.map((item) => {
+          {visibleNavItems(isAdmin).map((item) => {
             const Icon = SECTION_ICONS[item.id];
             const isActive = activeSection === item.id;
             return (

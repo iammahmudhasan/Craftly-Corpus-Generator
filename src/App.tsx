@@ -10,6 +10,7 @@ import { CliAccessCard } from './components/CliAccessCard';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
+import { ReviewSection } from './features/review';
 import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
@@ -96,6 +97,7 @@ export const App: React.FC = () => {
             displayName={displayName}
             roleTitle={roleTitle}
             avatarUrl={displayAvatarUrl}
+            isAdmin={isAdmin}
             onSignOut={signOut}
           />
           <MobileTopBar activeSection={activeSection} onSelectSection={handleSelectSection} />
@@ -108,6 +110,7 @@ export const App: React.FC = () => {
                   roleTitle={roleTitle}
                   email={user?.email ?? null}
                   avatarUrl={displayAvatarUrl}
+                  isAdmin={isAdmin}
                   onSelectSection={handleSelectSection}
                   onEditProfile={() => setShowProfileModal(true)}
                   onSignOut={signOut}
@@ -180,6 +183,8 @@ export const App: React.FC = () => {
                   )}
                 </TrainingSectionShell>
               )}
+
+              {activeSection === 'review' && <ReviewSection isAdmin={isAdmin} />}
 
               {activeSection === 'agent' && (
                 <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />

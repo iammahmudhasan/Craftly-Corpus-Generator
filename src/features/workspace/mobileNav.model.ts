@@ -19,6 +19,7 @@ export const MOBILE_TABS: readonly MobileTab[] = [
 /** Sections opened from the Profile tab; on phones they show a back button to it. */
 const PROFILE_CHILD_TITLES: Partial<Record<WorkspaceSection, string>> = {
   training: 'Training',
+  review: 'Review',
   support: 'Support',
   agent: 'Agent',
   feedback: 'Feedback',

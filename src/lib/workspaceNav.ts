@@ -6,6 +6,7 @@ export type WorkspacePrimaryNavSection =
   | 'department'
   | 'support'
   | 'training'
+  | 'review'
   | 'agent'
   | 'feedback';
 
@@ -18,6 +19,8 @@ export interface WorkspaceNavItem {
   id: WorkspacePrimaryNavSection;
   label: string;
   description: string;
+  /** Shown and reachable only for workspace admins. */
+  adminOnly?: boolean;
 }
 
 export interface TrainingSubOptionItem {
@@ -34,6 +37,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
   { id: 'department', label: 'Department', description: 'Team structure and contributor scope' },
   { id: 'support', label: 'Support', description: 'Documentation, Prompt V22, and troubleshooting' },
   { id: 'training', label: 'Training', description: 'Corpus Generator and dataset training tools' },
+  { id: 'review', label: 'Review', description: 'Admin case review and contributor quality', adminOnly: true },
   { id: 'agent', label: 'Agent', description: 'Automated maintenance and CLI orchestration' },
   { id: 'feedback', label: 'Feedback', description: 'Submit workspace notes and improvements' },
 ] as const;
@@ -45,6 +49,11 @@ export const TRAINING_SUB_OPTIONS: readonly TrainingSubOptionItem[] = [
     description: 'Upload corpus archives, track serial 1..N sequences, and manage training queues',
   },
 ] as const;
+
+/** Navigation items this user may see (admin-only items are hidden from contributors). */
+export function visibleNavItems(isAdmin: boolean): readonly WorkspaceNavItem[] {
+  return WORKSPACE_NAV_ITEMS.filter((item) => isAdmin || !item.adminOnly);
+}
 
 const SECTION_SET = new Set<string>(WORKSPACE_NAV_ITEMS.map((item) => item.id));
 

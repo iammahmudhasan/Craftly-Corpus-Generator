@@ -265,6 +265,7 @@ npm run test:sync
 - `scripts/` — Node verification/maintenance scripts
 - `static-suite/` — Python reference suite
 - `supabase/` — schema, migrations, edge functions (incl. `prompt-push` Web Push)
+- `src/features/review/` — admin-only case review (rubric scores, contributor quality); SQL in `case_reviews` migration
 - `public/prompt-changelog.json` — prompt release notes, keyed by prompt hash
 - `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis

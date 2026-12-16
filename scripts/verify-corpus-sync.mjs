@@ -4785,8 +4785,14 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Review', 'Agent', 'Feedback']
+    );
+    // Review is admin-only: contributors never see it in the navigation.
+    assert.deepEqual(
+      workspaceNavMod.visibleNavItems(false).map((i) => i.label),
       ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Agent', 'Feedback']
     );
+    assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'review'), true);
     assert.deepEqual(
       workspaceNavMod.TRAINING_SUB_OPTIONS.map((o) => o.label),
       ['Corpus Generator']
@@ -7836,6 +7842,10 @@ async function runTests() {
     // Release notes, copy sync, push dispatcher logic: see scripts/lib/prompt-release.checks.mjs
     const { runPromptReleaseChecks } = await import(pathToFileURL(path.resolve('scripts/lib/prompt-release.checks.mjs')).href);
     await runPromptReleaseChecks(tempRoot);
+
+    // Admin case review: see scripts/lib/review.checks.mjs
+    const { runReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review.checks.mjs')).href);
+    await runReviewChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper
