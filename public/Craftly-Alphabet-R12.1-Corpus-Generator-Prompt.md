@@ -1001,8 +1001,27 @@ def pre_zip_hard_gate(
     cited_ex_ids = {cit["exhibit_id"] for cit in case["citations"]}
     for cit in case["citations"]:
         assert str(cit.get("claim") or "").strip() and str(cit.get("quote") or ""), f"{cid}: citation missing claim/quote"
-        assert not (task == "documents.create" and cit.get("exhibit_id") in _deliverable_ex_ids), f"{cid}: documents.create must cite only source exhibits, never deliverables"
         assert cit["exhibit_id"] in exhibit_texts and cit["quote"] in exhibit_texts[cit["exhibit_id"]], f"{cid}: citation quote missing verbatim in {cit.get('exhibit_id')!r}"
+    # Self-citation gate (same rule as the upload server): never cite the assistant's own output.
+    _asst_parts: list[str] = []
+    def _gather(v, d=0):
+        if d > 8 or v is None: return
+        if isinstance(v, str): _asst_parts.append(v)
+        elif isinstance(v, list): [_gather(x, d + 1) for x in v]
+        elif isinstance(v, dict): [_gather(x, d + 1) for x in v.values()]
+    for _m in case["messages"]:
+        if _m.get("role") == "assistant":
+            _gather(_m.get("content"))
+            for _tc in _m.get("tool_calls") or []: _gather(_tc.get("arguments"))
+    _gather(case.get("answer"))
+    _asst_auth = "\n".join(_asst_parts)
+    _slide_lbl = re.compile(r"(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+", re.I)
+    for _sk in ("citations", "passages", "noise"):
+        for _i, _sp in enumerate(case.get(_sk) or []):
+            assert str(_sp.get("exhibit_id") or "").strip() not in _deliverable_ex_ids, f"{cid}: {_sk}[{_i}] cites a deliverable (the assistant's own output); cite a source exhibit"
+            for _ln in str(_sp.get("quote") or "").split("\n"):
+                _h = _ln.strip()
+                assert not (_h and _slide_lbl.search(_h) and _h in _asst_auth), f"{cid}: {_sk}[{_i}] quotes the assistant's own slide heading {_h[:80]!r}; cite source exhibit text instead"
     for tok in re.findall(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]", prose_last):
         if tok in exhibit_texts:
             assert tok in cited_ex_ids, f"{cid}: inline bracket [{tok}] must also appear in citations[]"
