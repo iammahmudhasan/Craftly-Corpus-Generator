@@ -42,3 +42,22 @@ export function resolveRowStatusChoice(
   if (trainingStatus === 'completed' || status === 'completed') return 'completed';
   return 'queued';
 }
+
+/**
+ * Phone card layout for a table row. Grid areas only take effect below md, where the row is
+ * display:grid; at md+ the row is a normal table row and these styles are ignored.
+ */
+export function phoneCardLayout(
+  hasCheckbox: boolean,
+  hasContributor: boolean
+): { gridTemplateColumns: string; gridTemplateAreas: string } {
+  const lead = hasCheckbox ? "'check " : "'";
+  const pad = hasCheckbox ? "'. " : "'";
+  const rows = [`${lead}file status'`];
+  if (hasContributor) rows.push(`${pad}who who'`);
+  rows.push(`${pad}act act'`);
+  return {
+    gridTemplateColumns: hasCheckbox ? 'auto minmax(0, 1fr) auto' : 'minmax(0, 1fr) auto',
+    gridTemplateAreas: rows.join(' '),
+  };
+}

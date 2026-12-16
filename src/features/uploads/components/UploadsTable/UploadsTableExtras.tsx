@@ -100,8 +100,8 @@ export const UploadsTableEmptyOrLoadingRow: React.FC<{
 }) => {
   if (loading) {
     return (
-      <tr>
-        <td colSpan={colSpan} className="py-12 text-center text-zinc-500">
+      <tr className="max-md:block">
+        <td colSpan={colSpan} className="py-12 text-center text-zinc-500 max-md:block">
           <div className="flex flex-col items-center justify-center space-y-2">
             <Loader2 className="w-5 h-5 text-black animate-spin" />
             <span className="font-mono text-xs text-zinc-600">Loading archive records...</span>
@@ -112,10 +112,10 @@ export const UploadsTableEmptyOrLoadingRow: React.FC<{
   }
 
   return (
-    <tr>
+    <tr className="max-md:block">
       <td
         colSpan={colSpan}
-        className={`${isAdmin ? 'h-[390px] align-middle' : 'py-12'} text-center text-zinc-500`}
+        className={`${isAdmin ? 'h-[390px] align-middle' : 'py-12'} text-center text-zinc-500 max-md:flex max-md:items-center max-md:justify-center`}
       >
         <div className="flex flex-col items-center justify-center space-y-2">
           <FileArchive className="w-8 h-8 text-zinc-300" />

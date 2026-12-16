@@ -68,8 +68,8 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
 }) => {
   if (isAdmin && canManageTraining && isQualityView) {
     return (
-      <div className="inline-flex flex-col items-end gap-1">
-        <div className="inline-flex items-center justify-end gap-1.5">
+      <div className="inline-flex flex-col items-end max-md:items-start gap-1">
+        <div className="inline-flex max-md:flex-wrap items-center justify-end max-md:justify-start gap-1.5">
           <button
             type="button"
             onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
@@ -100,7 +100,7 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
             <span>Send to Training</span>
           </button>
         </div>
-        <div className="inline-flex items-center justify-end gap-1">
+        <div className="inline-flex max-md:flex-wrap items-center justify-end max-md:justify-start gap-1">
           {qualityStatus !== 'quality_passed' && (
             <button
               type="button"
@@ -140,8 +140,8 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
 
   if (isAdmin && canManageTraining && isTrainingView) {
     return (
-      <div className="inline-flex flex-col items-end gap-1">
-        <div className="inline-flex items-center justify-end gap-1.5">
+      <div className="inline-flex flex-col items-end max-md:items-start gap-1">
+        <div className="inline-flex max-md:flex-wrap items-center justify-end max-md:justify-start gap-1.5">
           <button
             type="button"
             onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
@@ -172,7 +172,7 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
             <span>Mark Completed</span>
           </button>
         </div>
-        <div className="inline-flex items-center justify-end gap-1">
+        <div className="inline-flex max-md:flex-wrap items-center justify-end max-md:justify-start gap-1">
           <button
             type="button"
             onClick={() => onReturnToActive(id)}
@@ -199,7 +199,7 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
   }
 
   return (
-    <div className="inline-flex items-center justify-end gap-1.5">
+    <div className="inline-flex max-md:flex-wrap items-center justify-end max-md:justify-start gap-1.5">
       <button
         type="button"
         onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}

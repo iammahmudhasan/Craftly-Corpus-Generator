@@ -11,6 +11,7 @@ import { UserAvatar } from '../../../../components/UserAvatar';
 import type { UploadViewScope } from '../../../../lib/bulkDelete';
 import type { QualityStatus, TrainingStatus, UploadStatus } from '../../../../types/database';
 import {
+  phoneCardLayout,
   resolveRowStatusChoice,
   ROW_STATUS_OPTIONS,
   type RowStatusChoice,
@@ -134,12 +135,13 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
   return (
     <tr
       ref={measureRowRef}
-      className={`border-b border-zinc-100 last:border-b-0 transition-colors ${
+      style={phoneCardLayout(isAdmin, showContributorColumn)}
+      className={`border-b border-zinc-100 last:border-b-0 transition-colors max-md:grid max-md:gap-x-3 max-md:gap-y-2.5 max-md:px-3.5 max-md:py-3.5 ${
         isAdmin && isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-[#FAFAFA]'
       }`}
     >
       {isAdmin && (
-        <td className="py-3 pl-3 pr-1.5 align-middle w-8">
+        <td className="py-3 pl-3 pr-1.5 align-middle w-8 max-md:p-0 max-md:pt-0.5" style={{ gridArea: 'check' }}>
           <input
             type="checkbox"
             checked={isSelected}
@@ -151,7 +153,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
         </td>
       )}
 
-      <td className="py-3 px-2.5 min-w-0">
+      <td className="py-3 px-2.5 min-w-0 max-md:p-0" style={{ gridArea: 'file' }}>
         <div className="flex items-center gap-2 min-w-0">
           <div className="hidden 2xl:flex p-1.5 rounded-lg bg-[#FAFAFA] text-black shrink-0 border border-zinc-200">
             <FileArchive className="w-3.5 h-3.5" />
@@ -164,22 +166,26 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
                 </span>
               )}
               <span
-                className="font-semibold text-black font-mono truncate max-w-[144px] xl:max-w-[176px]"
+                className="font-semibold text-black font-mono truncate max-w-[144px] max-md:max-w-none xl:max-w-[176px]"
                 title={primaryFilename}
               >
                 {primaryFilename}
               </span>
             </div>
-            <div className="2xl:hidden text-[10px] font-mono text-zinc-400 truncate max-w-[155px] mt-0.5">
-              <span className="xl:hidden">{formattedSize} · </span>
-              <span>{datasetName || 'default-corpus'}</span>
+            <div className="2xl:hidden text-[10px] font-mono text-zinc-400 truncate max-w-[155px] max-md:max-w-none mt-0.5">
+              <span className="xl:hidden">{formattedSize}</span>
+              <span className={!datasetName || datasetName === 'default-corpus' ? 'max-md:hidden' : ''}>
+                <span className="xl:hidden"> · </span>
+                {datasetName || 'default-corpus'}
+              </span>
+              {dateLabel && <span className="md:hidden"> · {dateLabel}</span>}
             </div>
           </div>
         </div>
       </td>
 
       {showContributorColumn && (
-        <td className="py-3 px-2.5 min-w-0">
+        <td className="py-3 px-2.5 min-w-0 max-md:p-0" style={{ gridArea: 'who' }}>
           <div className="flex items-center gap-2 min-w-0">
             <UserAvatar
               name={uploaderName}
@@ -189,7 +195,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
             />
             <div className="min-w-0">
               <div
-                className="font-semibold text-zinc-900 truncate max-w-[104px] xl:max-w-[128px]"
+                className="font-semibold text-zinc-900 truncate max-w-[104px] max-md:max-w-none xl:max-w-[128px]"
                 title={uploaderName}
               >
                 {uploaderName}
@@ -197,7 +203,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
               </div>
               {uploaderEmail && uploaderEmail !== uploaderName && (
                 <div
-                  className="text-[10px] text-zinc-400 font-mono truncate max-w-[104px] xl:max-w-[128px]"
+                  className="text-[10px] text-zinc-400 font-mono truncate max-w-[104px] max-md:max-w-none xl:max-w-[128px]"
                   title={uploaderEmail}
                 >
                   {uploaderEmail}
@@ -226,7 +232,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
         {formattedSize}
       </td>
 
-      <td className="py-3 px-2.5 whitespace-nowrap">
+      <td className="py-3 px-2.5 whitespace-nowrap max-md:p-0" style={{ gridArea: 'status' }}>
         {canManageTraining && !isTrashView && !isQualityView ? (
           <div className="inline-flex flex-col items-start gap-1">
             <button
@@ -335,7 +341,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
         )}
       </td>
 
-      <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap shrink-0">
+      <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap shrink-0 max-md:p-0 max-md:text-left max-md:whitespace-normal" style={{ gridArea: 'act' }}>
         <UploadRowActions
           id={id}
           corpusSeq={corpusSeq}
