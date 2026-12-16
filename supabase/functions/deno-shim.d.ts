@@ -14,3 +14,19 @@ declare namespace Deno {
     handler: (req: Request) => Response | Promise<Response>
   ): void;
 }
+
+declare module 'npm:web-push@3.6.7' {
+  const webpush: {
+    generateRequestDetails(
+      subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+      payload: string,
+      options: {
+        vapidDetails: { subject: string; publicKey: string; privateKey: string };
+        TTL?: number;
+        urgency?: string;
+        contentEncoding?: string;
+      }
+    ): { endpoint: string; method: string; headers: Record<string, string | number>; body: Uint8Array };
+  };
+  export default webpush;
+}
