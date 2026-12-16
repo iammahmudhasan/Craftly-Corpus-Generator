@@ -6,6 +6,7 @@ import {
   KNOWN_EX_PREFIX_REGEX,
   R12_VALID_CHECK_TYPES,
 } from './r12.constants';
+import { findSelfCitationError } from './r12.selfCitation';
 import { checkConsistentDigits, sha256HexBytes } from './r12.textModel';
 import { extractNumericCandidates, validateSimpleJsonSchema } from './r12.toolModel';
 
@@ -175,6 +176,8 @@ export async function validateCaseChecksCitationsAndHash(params: {
       }
     }
   }
+  const selfCitationErr = findSelfCitationError(cid, c, deliverableExIds);
+  if (selfCitationErr) return { error: selfCitationErr };
   const citedExIds = new Set<string>();
   for (let ci = 0; ci < c.citations.length; ci++) {
     const cit = c.citations[ci] as Record<string, unknown>;

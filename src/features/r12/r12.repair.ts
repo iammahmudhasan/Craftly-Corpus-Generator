@@ -59,7 +59,7 @@ export async function repairR12CrlfArchiveBytes(raw: Uint8Array): Promise<Uint8A
 
   let changed = false;
   const encoder = new TextEncoder();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const updatedMembers = new Map<string, Uint8Array>();
 
   for (const [entryPath, data] of members.entries()) {

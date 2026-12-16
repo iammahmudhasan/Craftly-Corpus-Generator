@@ -1409,11 +1409,84 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_url["ok"])
         self.assertIn("source_url", res_url["defects"][0])
 
-        # 6) review.verdict == 'needs_fix' passes
+        # 6) review.verdict == 'needs_fix' is held back (CORPUS-NOTE-16DEC: never upload needs_fix)
         nf_cases = json.loads(json.dumps(base_cases))
         nf_cases[0]["review"] = {"reviewer": "craftly-qa-01", "date": "2026-12-15", "verdict": "needs_fix", "reason": "Manual QA note"}
         res_nf = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=nf_cases, exhibits=base_ex, programs=base_progs))
-        self.assertTrue(res_nf["ok"], res_nf["defects"])
+        self.assertFalse(res_nf["ok"])
+        self.assertIn("only approved cases", res_nf["defects"][0])
+
+    def test_dec16_gate_exact_bytes_self_citation_and_approved_only(self) -> None:
+        base_cases, base_ex, base_progs = _make_base_10_cases()
+
+        def run(cases, exhibits=None):
+            return r12.validate_r12_zip_bytes(
+                _make_r12_zip_bytes(cases=cases, exhibits=exhibits or base_ex, programs=base_progs)
+            )
+
+        # Baseline passes.
+        self.assertTrue(run(base_cases)["ok"])
+
+        # needs_revision / rejected are held back too.
+        for verdict in ("needs_revision", "rejected"):
+            vc = json.loads(json.dumps(base_cases))
+            vc[0]["review"]["verdict"] = verdict
+            res = run(vc)
+            self.assertFalse(res["ok"])
+            self.assertIn("only approved cases", res["defects"][0])
+
+        # Correct byte offsets pass; offsets one byte off are rejected.
+        ex_txt = base_ex["exhibits/b001-0001/e1.txt"].decode("utf-8")
+        cit = base_cases[0]["citations"][0]
+        good_bs = len(ex_txt[: cit["char_start"]].encode("utf-8"))
+        good_be = good_bs + len(cit["quote"].encode("utf-8"))
+        ok_cases = json.loads(json.dumps(base_cases))
+        ok_cases[0]["citations"][0].update({"byte_start": good_bs, "byte_end": good_be})
+        self.assertTrue(run(ok_cases)["ok"], run(ok_cases)["defects"])
+        bad_cases = json.loads(json.dumps(base_cases))
+        bad_cases[0]["citations"][0].update({"byte_start": good_bs + 1, "byte_end": good_be + 1})
+        res_bad = run(bad_cases)
+        self.assertFalse(res_bad["ok"])
+        self.assertIn("byte slice", res_bad["defects"][0])
+        half_cases = json.loads(json.dumps(base_cases))
+        half_cases[0]["passages"][0]["byte_start"] = good_bs
+        res_half = run(half_cases)
+        self.assertFalse(res_half["ok"])
+        self.assertIn("byte_start/byte_end", res_half["defects"][0])
+
+        # Any task: citing an exhibit marked as the deliverable is rejected.
+        dl_cases = json.loads(json.dumps(base_cases))
+        dl_cases[0]["exhibits"][1]["role"] = "deliverable"
+        res_dl = run(dl_cases)
+        self.assertFalse(res_dl["ok"])
+        self.assertIn("deliverable", res_dl["defects"][0])
+
+        # documents.create citing its own slide heading is rejected.
+        sc_cases = json.loads(json.dumps(base_cases))
+        dc = next(c for c in sc_cases if c.get("task") == "documents.create")
+        doc_path = next(e["path"] for e in dc["exhibits"] if e["exhibit_id"] == "d1")
+        doc_txt = base_ex[doc_path].decode("utf-8")
+        heading = dc["answer"].strip()
+        sc_ex = dict(base_ex)
+        sc_ex[doc_path] = (doc_txt + heading + "\n").encode("utf-8")
+        start = len(doc_txt)
+        dc["citations"].append({
+            "claim": "deck headline",
+            "exhibit_id": "d1",
+            "quote": heading,
+            "char_start": start,
+            "char_end": start + len(heading),
+        })
+        res_sc = run(sc_cases, sc_ex)
+        self.assertFalse(res_sc["ok"])
+        self.assertIn("own slide heading", res_sc["defects"][0])
+
+        # An exhibit with a UTF-8 BOM is rejected (offsets would not match stored bytes).
+        bom_ex = dict(base_ex)
+        bom_ex["exhibits/b001-0001/e1.txt"] = b"\xef\xbb\xbf" + base_ex["exhibits/b001-0001/e1.txt"]
+        res_bom = run(base_cases, bom_ex)
+        self.assertFalse(res_bom["ok"])
+        self.assertIn("BOM", res_bom["defects"][0])
 
     def test_phase2_shared_library_astra_abc_and_witness_sandbox(self) -> None:
         base_cases, base_ex, base_progs = _make_base_10_cases()

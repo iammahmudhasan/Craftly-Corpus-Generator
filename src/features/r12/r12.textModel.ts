@@ -35,7 +35,7 @@ export async function sha256HexBytes(data: Uint8Array | string): Promise<string>
 
 /** Decodes strict UTF-8 without BOM or CRLF and verifies NFC normalization. */
 export function decodeStrictText(bytes: Uint8Array, label: string): { text: string | null; defect: string | null } {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   let text: string;
   try {
     text = decoder.decode(bytes);

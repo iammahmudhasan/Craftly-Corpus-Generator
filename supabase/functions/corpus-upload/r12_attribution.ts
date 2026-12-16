@@ -370,7 +370,7 @@ export async function sanitizeR12AttributionMembers(
   }
 
   const encoder = new TextEncoder();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   for (const [entryPath, data] of Array.from(members.entries())) {
     if (entryPath === 'manifest.json' || entryPath === 'cases.jsonl') continue;
     if (!isLikelyTextPath(entryPath)) continue;

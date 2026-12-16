@@ -356,6 +356,9 @@ def validate_case_course_metadata(
         raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD")
     if str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
         raise ValueError(f"Case {cid}: review.verdict must be approved | needs_fix | needs_revision | rejected")
+    verdict = str(rev.get("verdict")).strip()
+    if verdict != "approved":
+        raise ValueError(f"Case {cid}: review.verdict is \"{verdict}\"; only approved cases may be uploaded (fix it or hold it back)")
 
     ctools = case.get("tools_used")
     if not isinstance(ctools, list) or not ctools:

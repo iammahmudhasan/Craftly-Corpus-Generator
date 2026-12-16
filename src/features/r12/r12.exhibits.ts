@@ -127,7 +127,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
         return fail(`Case ${cid}: exhibit "${exId}" (${ext}) requires a companion UTF-8 .txt file`);
       }
       try {
-        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
+        const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(members.get(chosenTxt)!);
+        if (decoded.startsWith('\uFEFF')) return fail(`${chosenTxt}: UTF-8 BOM is not allowed`);
         const repErr =
           checkAntiRepetitionExhibit(cid, exId, decoded, '.txt') ??
           (await checkExhibitCompressionRatio(cid, exId, new TextEncoder().encode(decoded)));
@@ -141,7 +142,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       }
     } else {
       try {
-        const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
+        const txt = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(exBytes);
+        if (txt.startsWith('\uFEFF')) return fail(`${exPath}: UTF-8 BOM is not allowed`);
         const repErr =
           checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
           (await checkExhibitCompressionRatio(cid, exId, exBytes));

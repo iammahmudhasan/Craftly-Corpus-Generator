@@ -1,7 +1,9 @@
+import { collectDeliverableExhibitIds } from './r12.selfCitation';
 import { findCodepointSpan, sliceCodepoints } from './r12.spanLookup';
 import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
+const PROMOTE_SLIDE_LABEL_RE = /(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/i;
 
 /** Normalizes UTF-8 BOM and CRLF/CR line endings losslessly. */
 export function normalizeTextEncoding(raw: string): { text: string; changed: boolean } {
@@ -91,16 +93,20 @@ export function normalizeSpansAndPromoteCitations(
           passageByEx.set(exId, p);
         }
       }
+      const deliverableIds = collectDeliverableExhibitIds(c.exhibits);
       const cleanedAsst = lastAsst.replace(/```[\s\S]*?```/g, ' ');
       const bracketRe = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
       let bm: RegExpExecArray | null;
       while ((bm = bracketRe.exec(cleanedAsst)) !== null) {
         const tok = bm[1];
-        if (!exhibitSpanIndex.has(tok) || citedIds.has(tok)) continue;
+        // Never promote a citation to the assistant's own deliverable.
+        if (!exhibitSpanIndex.has(tok) || citedIds.has(tok) || deliverableIds.has(tok)) continue;
         let spanRec = passageByEx.get(tok);
         if (!spanRec) {
           const exEntry = exhibitSpanIndex.get(tok)!;
           const firstLine = exEntry.text.split('\n').map((s) => s.trim()).find((s) => s.length > 0) ?? '';
+          // A slide heading is what a deck says, not evidence; leave it for the author to cite properly.
+          if (PROMOTE_SLIDE_LABEL_RE.test(firstLine)) continue;
           const sliced = firstLine ? Array.from(firstLine).slice(0, 180).join('') : '';
           const resolved = sliced ? findCodepointSpan(exEntry.text, exEntry.chars, sliced) : null;
           if (resolved) spanRec = { quote: resolved.quote, char_start: resolved.start, char_end: resolved.end };

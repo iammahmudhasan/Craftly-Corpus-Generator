@@ -22,6 +22,7 @@ try:
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
+    import r12_self_citation
     import r12_semantics
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +32,7 @@ except ModuleNotFoundError:  # pragma: no cover
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
+    import r12_self_citation
     import r12_semantics
 
 R12_FORMAT_VERSION = "r12.1-zip/1"
@@ -1304,6 +1306,9 @@ def validate_r12_zip_bytes(
                     or ex.get("is_deliverable") is True
                 )
             }
+            self_cite_err = r12_self_citation.find_self_citation_error(cid, c, deliverable_ex_ids)
+            if self_cite_err:
+                raise R12ValidationError(self_cite_err)
             cited_ex_ids: set[str] = set()
             for ci, cit in enumerate(citations):
                 if not isinstance(cit, dict):

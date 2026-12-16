@@ -7614,9 +7614,51 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(noUrlZip, { requireCourseCorrection: true })).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(noUrlZip, 5_242_880, { requireCourseCorrection: true }));
 
-    // 5) Accept needs_fix review verdict and auto-fill missing invented source_url during normalization
+    // 5) needs_fix is never uploaded (CORPUS-NOTE-16DEC); missing invented source_url is auto-filled
+    const heldBackCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    heldBackCases[0].review = { reviewer: 'craftly-qa-01', date: '2026-12-15', verdict: 'needs_fix', reason: 'Sample QA check' };
+    const heldBackZip = repackWithCases(heldBackCases);
+    const heldBackRes = await r12ClientMod.validateR12ArchiveBytes(heldBackZip, { requireCourseCorrection: true });
+    assert.equal(heldBackRes.valid, false);
+    assert.ok(heldBackRes.defects.some((d) => d.includes('only approved cases')), heldBackRes.defects.join('; '));
+    await assert.rejects(
+      () => r12WorkerMod.screenR12Archive(heldBackZip, 5_242_880, { requireCourseCorrection: true }),
+      /only approved cases/
+    );
+
+    // 5b) Citing the assistant's own output (deliverable or its own slide heading) is rejected
+    const deliverableCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    deliverableCases[0].exhibits[1].role = 'deliverable';
+    const deliverableZip = repackWithCases(deliverableCases);
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(deliverableZip, { requireCourseCorrection: true })).valid, false);
+    await assert.rejects(
+      () => r12WorkerMod.screenR12Archive(deliverableZip, 5_242_880, { requireCourseCorrection: true }),
+      /deliverable/
+    );
+    // Browser and edge self-citation guards must stay identical (one rule, two runtimes).
+    assert.equal(
+      fs.readFileSync(path.resolve('src/features/r12/r12.selfCitation.ts'), 'utf8'),
+      fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r12_self_citation.ts'), 'utf8')
+    );
+    const selfCiteBundle = path.join(tempRoot, 'r12SelfCitation.mjs');
+    await esbuild({
+      entryPoints: [path.resolve('src/features/r12/r12.selfCitation.ts')],
+      outfile: selfCiteBundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
+    const selfCiteMod = await import(pathToFileURL(selfCiteBundle).href);
+    const selfCiteCase = {
+      messages: [{ role: 'assistant', content: 'স্লাইড ১: বাজেট সারাংশ\nমোট ৫০০' }],
+      answer: 'স্লাইড ১: বাজেট সারাংশ',
+      citations: [{ exhibit_id: 'd1', quote: 'স্লাইড ১: বাজেট সারাংশ', char_start: 0, char_end: 21 }],
+    };
+    assert.match(selfCiteMod.findSelfCitationError('sc-1', selfCiteCase, new Set()), /own slide heading/);
+    const sourceCiteCase = { ...selfCiteCase, citations: [{ exhibit_id: 'd1', quote: 'মোট মজুদ ৫০০ একক', char_start: 0, char_end: 16 }] };
+    assert.equal(selfCiteMod.findSelfCitationError('sc-2', sourceCiteCase, new Set()), null);
+
     const needsFixCases = JSON.parse(JSON.stringify(dec15BaseCases));
-    needsFixCases[0].review = { reviewer: 'craftly-qa-01', date: '2026-12-15', verdict: 'needs_fix', reason: 'Sample QA check' };
     needsFixCases[0].exhibits[0].source_url = null;
     const needsFixRawZip = repackWithCases(needsFixCases);
     const needsFixNormZip = await r12ClientMod.sanitizeR12AttributionArchiveBytes(needsFixRawZip);

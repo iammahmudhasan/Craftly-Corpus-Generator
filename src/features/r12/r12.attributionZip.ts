@@ -172,7 +172,7 @@ export async function sanitizeR12AttributionArchiveBytes(
   let changed = sanitizeManifestAttribution(manifest);
 
   const encoder = new TextEncoder();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const updatedMembers = new Map<string, Uint8Array>();
 
   for (const [entryPath, data] of members.entries()) {

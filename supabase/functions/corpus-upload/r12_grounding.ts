@@ -215,6 +215,10 @@ export function validateCaseGroundingAndMeta(
   ) {
     return { error: `Case ${cid}: valid human review {reviewer, date, verdict} is required` };
   }
+  const verdict = String(rev.verdict).trim();
+  if (verdict !== 'approved') {
+    return { error: `Case ${cid}: review.verdict is "${verdict}"; only approved cases may be uploaded (fix it or hold it back)` };
+  }
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

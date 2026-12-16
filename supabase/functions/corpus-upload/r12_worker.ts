@@ -20,6 +20,7 @@ import {
   checkExhibitCompressionRatio,
 } from './r12_anti_repetition.ts';
 import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
+import { findSelfCitationError } from './r12_self_citation.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
 import {
   PLACEHOLDER_RIGHTS_RE,
@@ -138,7 +139,7 @@ export interface ScreenedR12Archive extends ScreenedArchive {
 function decodeStrictText(bytes: Uint8Array, label: string): string {
   let text: string;
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new IntakeError(`${label}: invalid UTF-8 encoding`);
   }
@@ -697,7 +698,7 @@ export async function screenR12Archive(
   let repairedRawBytes: Uint8Array = rawBytes;
   let repairedAnyCrlf = manifestText.includes('\r');
   const crlfEncoder = new TextEncoder();
-  const crlfDecoder = new TextDecoder('utf-8', { fatal: true });
+  const crlfDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   for (const [entryPath, data] of Array.from(members.entries())) {
     if (entryPath === 'manifest.json') continue;
     if (isLikelyTextPath(entryPath) && data.includes(13)) {
@@ -707,10 +708,8 @@ export async function screenR12Archive(
       } catch {
         throw new IntakeError(`${entryPath}: invalid UTF-8 encoding`);
       }
-      if (decoded.startsWith('\uFEFF')) {
-        throw new IntakeError(`${entryPath}: UTF-8 BOM is not allowed`);
-      }
-      const lfText = decoded.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      // Strip a BOM together with CRLF so offsets match the stored bytes.
+      const lfText = (decoded.startsWith('\uFEFF') ? decoded.slice(1) : decoded).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       const lfBytes = crlfEncoder.encode(lfText);
       members.set(entryPath, lfBytes);
       rawHashMap[entryPath] = await sha256Hex(lfBytes);
@@ -1036,7 +1035,8 @@ export async function screenR12Archive(
           throw new IntakeError(`Case ${cid}: exhibit "${exId}" (${ext}) requires a companion UTF-8 .txt file`);
         }
         try {
-          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(members.get(chosenTxt)!);
+          const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(members.get(chosenTxt)!);
+          if (decoded.startsWith('\uFEFF')) throw new IntakeError(`${chosenTxt}: UTF-8 BOM is not allowed`);
           const repErr =
             checkAntiRepetitionExhibit(cid, exId, decoded, '.txt') ??
             (await checkExhibitCompressionRatio(cid, exId, new TextEncoder().encode(decoded)));
@@ -1051,7 +1051,8 @@ export async function screenR12Archive(
         }
       } else {
         try {
-          const txt = new TextDecoder('utf-8', { fatal: true }).decode(exBytes);
+          const txt = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(exBytes);
+          if (txt.startsWith('\uFEFF')) throw new IntakeError(`${exPath}: UTF-8 BOM is not allowed`);
           const repErr =
             checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
             (await checkExhibitCompressionRatio(cid, exId, exBytes));
@@ -1352,6 +1353,8 @@ export async function screenR12Archive(
         deliverableExIds.add(exId);
       }
     }
+    const selfCitationErr = findSelfCitationError(cid, c, deliverableExIds);
+    if (selfCitationErr) throw new IntakeError(selfCitationErr);
     const citedExIds = new Set<string>();
     for (let ci = 0; ci < c.citations.length; ci++) {
       const cit = c.citations[ci] as Record<string, unknown>;
