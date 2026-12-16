@@ -413,10 +413,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .gte('corpus_seq', 1);
 
     if (action === 'download') {
-      if (!batchId || !UUID_REGEX.test(batchId)) {
-        return jsonResponse({ error: 'Valid UUID batch_id is required for action=download' }, 400);
+      const seqParam = url.searchParams.get('seq')?.trim();
+      if (seqParam && /^\d+$/.test(seqParam) && Number(seqParam) >= 1) {
+        archiveQuery = archiveQuery.eq('corpus_seq', Number(seqParam));
+      } else if (batchId && UUID_REGEX.test(batchId)) {
+        // The same batch can be uploaded twice; order so the lowest serial is served first.
+        archiveQuery = archiveQuery
+          .eq('batch_id', batchId)
+          .order('corpus_seq', { ascending: true })
+          .limit(10);
+      } else {
+        return jsonResponse({ error: 'Valid UUID batch_id (or seq) is required for action=download' }, 400);
       }
-      archiveQuery = archiveQuery.eq('batch_id', batchId);
     } else if (action === 'latest') {
       if (datasetName) {
         archiveQuery = archiveQuery.eq('dataset_name', datasetName);
@@ -433,7 +441,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const { data: archive, error: archiveError } = await archiveQuery.maybeSingle();
+    const { data: archiveRows, error: archiveError } = await archiveQuery;
+    const matches = (Array.isArray(archiveRows) ? archiveRows : archiveRows ? [archiveRows] : []) as Array<{
+      corpus_seq: number | null;
+      sha256: string | null;
+    }>;
+    // Several rows for one batch_id: identical files are served from the lowest serial;
+    // different files are ambiguous, so say which serials to request instead of a 500.
+    if (matches.length > 1) {
+      const shas = new Set(matches.map((m) => m.sha256 ?? ''));
+      if (shas.size !== 1 || shas.has('')) {
+        return jsonResponse(
+          {
+            error: 'batch_id matches several different archives; download by seq instead.',
+            code: 'ambiguous_batch_id',
+            corpus_seqs: matches.map((m) => m.corpus_seq),
+          },
+          409
+        );
+      }
+    }
+    // deno-lint-ignore no-explicit-any
+    const archive = (matches[0] ?? null) as any;
     if (archiveError) {
       console.error('[corpus-cli] Archive query error:', archiveError);
       return jsonResponse({ error: 'Failed to retrieve archive metadata.' }, 500);

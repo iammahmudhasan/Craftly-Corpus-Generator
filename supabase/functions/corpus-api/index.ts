@@ -1815,7 +1815,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         countQuery = countQuery.neq('status', 'failed');
         listQuery = listQuery.neq('status', 'failed');
         if (includeTrashed) {
-          // Trashing clears corpus_seq; keep trashed rows while still requiring a serial on active ones.
+          // Rows trashed before serials became permanent have no corpus_seq; keep them while requiring a serial on active ones.
           countQuery = countQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
           listQuery = listQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
         } else {
@@ -2253,7 +2253,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!includeTrashed) {
       targetQuery = targetQuery.eq('is_trashed', false).not('corpus_seq', 'is', null).gte('corpus_seq', 1);
     } else {
-      // Trashing clears corpus_seq, so trashed rows must not be filtered out by it.
+      // Rows trashed before serials became permanent have no corpus_seq, so they must not be filtered out by it.
       targetQuery = targetQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
     }
 
@@ -2316,16 +2316,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const isLatestLookup = subPath === '/corpora/latest' || (!subPath && actionParam === 'latest');
     const { data: archiveRows, error: archiveError } = await (isLatestLookup
       ? targetQuery
-      : targetQuery.limit(2));
+      : targetQuery.limit(10));
     if (archiveError) {
       console.error('[corpus-api] Archive query error:', archiveError);
       return jsonResponse({ error: 'Failed to retrieve corpus archive metadata.' }, 500);
     }
     if (Array.isArray(archiveRows) && archiveRows.length > 1) {
-      return jsonResponse(
-        { error: 'Identifier matches more than one archive; use its upload id or corpus_seq.' },
-        409
-      );
+      // A batch uploaded twice yields identical files: serve the lowest serial.
+      const shas = new Set((archiveRows as CorpusRow[]).map((r) => r.sha256 ?? ''));
+      if (shas.size !== 1 || shas.has('')) {
+        return jsonResponse(
+          {
+            error: 'Identifier matches more than one archive; use its upload id or corpus_seq.',
+            code: 'ambiguous_batch_id',
+            corpus_seqs: (archiveRows as CorpusRow[]).map((r) => r.corpus_seq),
+          },
+          409
+        );
+      }
+      (archiveRows as CorpusRow[]).sort((a, b) => (a.corpus_seq ?? 0) - (b.corpus_seq ?? 0));
     }
     const archiveData = Array.isArray(archiveRows) ? archiveRows[0] ?? null : null;
     if (!archiveData) {
