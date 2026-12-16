@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { Check, ChevronDown, Copy } from 'lucide-react';
 import type { CliGuideStep } from '../cli.types';
 
 interface CliGuideStepsProps {
@@ -74,31 +74,23 @@ export const CliCollapsibleSection: React.FC<CliCollapsibleSectionProps> = ({
   onToggle,
   children,
 }) => (
-  <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
+  <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
     <button
       type="button"
       onClick={onToggle}
       aria-expanded={isOpen}
-      className="w-full px-4 py-3 flex items-center justify-between text-left bg-[#FAFAFA] hover:bg-zinc-100/70 transition-colors"
+      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-zinc-50 cursor-pointer"
     >
-      <div className="flex items-center space-x-2">
-        {isOpen ? (
-          <ChevronDown className="w-4 h-4 text-black shrink-0" />
-        ) : (
-          <ChevronRight className="w-4 h-4 text-black shrink-0" />
-        )}
+      <span className="flex min-w-0 items-center gap-2.5">
         {icon}
-        <span className="text-xs font-bold text-black">{title}</span>
-      </div>
-      <span className="text-[10px] font-mono text-zinc-500 uppercase">
-        {isOpen ? 'Hide' : 'Show'}
+        <span className="text-[13px] font-semibold text-black">{title}</span>
       </span>
+      <ChevronDown
+        className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+        aria-hidden="true"
+      />
     </button>
 
-    {isOpen && (
-      <div className="p-4 border-t border-zinc-200 space-y-4">
-        {children}
-      </div>
-    )}
+    {isOpen && <div className="space-y-4 border-t border-zinc-200 p-4">{children}</div>}
   </div>
 );

@@ -96,30 +96,34 @@ export const CliAccessCard: React.FC = () => {
   }
 
   return (
-    <div className="w-full bg-white border border-zinc-200/90 rounded-2xl p-6 sm:p-7 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+    <div className="w-full bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-7 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-zinc-100">
-        <div>
-          <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
-            <Terminal className="w-4 h-4 text-black shrink-0" />
-            <span>CLI &amp; Agent Access</span>
-            <span className="inline-flex items-center px-2 py-1 rounded-md text-[10px] leading-none font-mono font-semibold tracking-wider bg-[#09090B] text-white uppercase shrink-0 whitespace-nowrap">
-              ADMIN ONLY
-            </span>
-          </h2>
+      <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-zinc-100">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100">
+            <Terminal className="w-4 h-4 text-black" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="flex flex-wrap items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-black">
+              <span>CLI &amp; Agent Access</span>
+              <span className="rounded-full bg-zinc-900 px-2 py-1 text-[10px] leading-none font-semibold uppercase tracking-wide text-white">
+                Admin
+              </span>
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">API keys for terminals, notebooks and agents.</p>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={() => void fetchKeys()}
           disabled={loadingKeys}
-          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-black bg-white hover:bg-[#FAFAFA] text-xs font-medium text-zinc-800 hover:text-black transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+          className="inline-flex h-9 w-9 sm:h-8 sm:w-auto items-center justify-center gap-1.5 sm:px-3 rounded-lg border border-zinc-200 bg-white text-xs font-medium text-zinc-700 hover:border-zinc-400 hover:text-black transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
           title="Refresh CLI keys"
+          aria-label="Refresh keys"
         >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${loadingKeys ? 'animate-spin text-black' : ''}`}
-          />
-          <span>Refresh Keys</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingKeys ? 'animate-spin text-black' : ''}`} />
+          <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
 
@@ -168,21 +172,22 @@ export const CliAccessCard: React.FC = () => {
         className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 mb-6"
       >
         <div className="flex-1">
-          <label className="block text-xs font-medium text-zinc-800 mb-1.5">
-            Key Label
+          <label htmlFor="cli-key-label" className="block text-xs font-medium text-zinc-800 mb-1.5">
+            New key label
           </label>
           <input
+            id="cli-key-label"
             type="text"
             value={keyLabel}
             onChange={(e) => setKeyLabel(e.target.value)}
             placeholder="e.g. Claude Code Training Agent"
-            className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black placeholder-zinc-400 transition-colors"
+            className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 h-10 sm:h-9 text-xs text-black placeholder-zinc-400 transition-colors"
           />
         </div>
         <button
           type="submit"
           disabled={isGenerating}
-          className="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 shadow-sm transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-4 h-10 sm:h-9 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
         >
           {isGenerating ? (
             <>
@@ -192,7 +197,7 @@ export const CliAccessCard: React.FC = () => {
           ) : (
             <>
               <Plus className="w-3.5 h-3.5 text-white" />
-              <span>Generate CLI Key</span>
+              <span>Generate key</span>
             </>
           )}
         </button>

@@ -74,22 +74,22 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
   renderSelectedContributorAvatar,
   renderContributorOptionAvatar,
 }) => (
-  <div className="pt-3.5 border-t border-zinc-100 flex flex-wrap items-center gap-2.5">
-    <div className="relative flex-1 min-w-[240px]">
-      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+  <div className="pt-3.5 border-t border-zinc-100 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
+    <div className="relative col-span-2 sm:flex-1 sm:min-w-[240px]">
+      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
       <input
         type="text"
         value={searchQuery}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search contributor, email, ID, file..."
         aria-label="Search contributor, email, ID, or filename"
-        className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 py-1.5 text-xs text-black placeholder-zinc-400 transition-colors"
+        className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 h-9 sm:h-8 text-xs text-black placeholder-zinc-400 transition-colors"
       />
       {searchQuery && (
         <button
           type="button"
           onClick={() => onSearchChange('')}
-          className="absolute right-2 top-2 text-zinc-400 hover:text-black transition-colors"
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-black transition-colors"
           title="Clear search"
           aria-label="Clear search"
         >
@@ -116,7 +116,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
     <button
       type="button"
       onClick={onToggleSortOrder}
-      className="inline-flex items-center space-x-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
+      className="inline-flex items-center justify-center gap-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 h-9 sm:h-8 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
       title={
         sortOrder === 'desc'
           ? 'Sorted newest first (#N..#1). Click to switch to oldest first.'
@@ -127,14 +127,14 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
       <span>{sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</span>
     </button>
 
-    <div ref={statusDropdownRef} className="relative shrink-0">
+    <div ref={statusDropdownRef} className="relative min-w-0 sm:shrink-0">
       <button
         type="button"
         onClick={onToggleStatusMenu}
         aria-haspopup="listbox"
         aria-expanded={isStatusMenuOpen}
         aria-label="Filter by status"
-        className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[136px] ${
+        className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[136px] ${
           isStatusMenuOpen || statusFilter !== 'all'
             ? 'border-black text-black'
             : 'border-zinc-300 text-zinc-800'
@@ -155,7 +155,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
         <div
           role="listbox"
           aria-label="Status filter options"
-          className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-56 rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
+          className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white border border-zinc-300 shadow-lg z-30 py-1"
         >
           {statusFilterOptions.map((opt) => {
             const isSelected = statusFilter === opt.value;
@@ -195,14 +195,14 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
     </div>
 
     {uniqueDatasets.length > 1 && (
-      <div ref={datasetDropdownRef} className="relative shrink-0">
+      <div ref={datasetDropdownRef} className="relative col-span-2 sm:col-span-1 sm:shrink-0">
         <button
           type="button"
           onClick={onToggleDatasetMenu}
           aria-haspopup="listbox"
           aria-expanded={isDatasetMenuOpen}
           aria-label="Filter by dataset"
-          className={`inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 py-1.5 text-xs transition-colors min-w-[130px] max-w-[200px] ${
+          className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[130px] sm:max-w-[200px] ${
             isDatasetMenuOpen || datasetFilter !== 'all'
               ? 'border-black text-black'
               : 'border-zinc-300 text-zinc-800'

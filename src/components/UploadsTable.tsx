@@ -166,7 +166,7 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
   });
 
   return (
-    <div className="w-full bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 shadow-sm">
+    <div className="w-full bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm">
       <UploadsToolbarSection
         isAdmin={isAdmin}
         adminFilterMineOnly={adminFilterMineOnly}

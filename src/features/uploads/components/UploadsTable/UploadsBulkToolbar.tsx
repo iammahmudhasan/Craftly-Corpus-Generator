@@ -87,7 +87,7 @@ export const UploadsBulkToolbar: React.FC<UploadsBulkToolbarProps> = ({
           </button>
         </>
       ) : (
-        <span className="text-[11px] text-zinc-500">
+        <span className="hidden sm:inline text-[11px] text-zinc-500">
           {effectiveViewScope === 'trash'
             ? 'Select archives to Restore back to active corpus or Delete Permanently.'
             : canManageTraining && effectiveViewScope === 'quality_check'

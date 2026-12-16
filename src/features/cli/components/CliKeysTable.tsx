@@ -1,6 +1,7 @@
 import React from 'react';
-import { Ban, Check, Copy, Loader2, Lock, Trash2 } from 'lucide-react';
+import { Loader2, Lock } from 'lucide-react';
 import type { CliApiKey } from '../../../types/database';
+import { CliKeyActions } from './CliKeyActions';
 
 interface CliKeysTableProps {
   keys: CliApiKey[];
@@ -32,11 +33,26 @@ export const CliKeysTable: React.FC<CliKeysTableProps> = ({
     <div className="mb-6">
       <div className="flex items-center justify-between mb-2.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
-          CLI API Keys ({activeCount} active / {keys.length} total)
+          API keys
         </h3>
+        <span className="text-[11px] text-zinc-500 tabular-nums">
+          {activeCount} active · {keys.length} total
+        </span>
       </div>
 
-      <div className="overflow-x-auto lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white">
+      <CliKeyCards
+        keys={keys}
+        loadingKeys={loadingKeys}
+        currentUserId={currentUserId}
+        copyingKeyId={copyingKeyId}
+        copiedKeyId={copiedKeyId}
+        actionId={actionId}
+        onCopyKey={onCopyKey}
+        onRevokeKey={onRevokeKey}
+        onDeleteKey={onDeleteKey}
+      />
+
+      <div className="hidden md:block overflow-x-auto lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
@@ -127,79 +143,17 @@ export const CliKeysTable: React.FC<CliKeysTableProps> = ({
                         : 'Never used'}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        {isOwner ? (
-                          <>
-                            {canCopy ? (
-                              <button
-                                type="button"
-                                onClick={() => onCopyKey(k)}
-                                disabled={copyingKeyId === k.id || actionId === k.id}
-                                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap"
-                                title="Copy your CLI API key to clipboard"
-                              >
-                                {copyingKeyId === k.id ? (
-                                  <>
-                                    <Loader2 className="w-3 h-3 animate-spin text-white" />
-                                    <span>Copying...</span>
-                                  </>
-                                ) : copiedKeyId === k.id ? (
-                                  <>
-                                    <Check className="w-3 h-3 text-white" />
-                                    <span>Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3 text-white" />
-                                    <span>Copy Key</span>
-                                  </>
-                                )}
-                              </button>
-                            ) : (
-                              <span
-                                className="inline-flex items-center space-x-1 px-2 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
-                                title="Legacy hash-only key created before re-copy support; generate a new key above to enable re-copy anytime."
-                              >
-                                <Lock className="w-2.5 h-2.5 text-zinc-400" />
-                                <span>Legacy key (hash-only)</span>
-                              </span>
-                            )}
-                            {k.is_active && (
-                              <button
-                                type="button"
-                                onClick={() => onRevokeKey(k)}
-                                disabled={actionId === k.id}
-                                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
-                              >
-                                {actionId === k.id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin text-black" />
-                                ) : (
-                                  <Ban className="w-3 h-3 text-black" />
-                                )}
-                                <span>Revoke</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onDeleteKey(k)}
-                              disabled={actionId === k.id}
-                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-xs font-medium bg-white text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-300 transition-colors disabled:opacity-50 whitespace-nowrap"
-                              title="Delete key permanently"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Delete</span>
-                            </button>
-                          </>
-                        ) : (
-                          <span
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md text-[10px] font-mono bg-zinc-100 text-zinc-500 border border-zinc-200 whitespace-nowrap"
-                            title="Only the admin who created this key can copy, revoke, or delete it."
-                          >
-                            <Lock className="w-2.5 h-2.5 text-zinc-400" />
-                            <span>Created by another admin</span>
-                          </span>
-                        )}
-                      </div>
+                      <CliKeyActions
+                        keyItem={k}
+                        isOwner={isOwner}
+                        canCopy={canCopy}
+                        copyingKeyId={copyingKeyId}
+                        copiedKeyId={copiedKeyId}
+                        actionId={actionId}
+                        onCopyKey={onCopyKey}
+                        onRevokeKey={onRevokeKey}
+                        onDeleteKey={onDeleteKey}
+                      />
                     </td>
                   </tr>
                 );
@@ -209,5 +163,56 @@ export const CliKeysTable: React.FC<CliKeysTableProps> = ({
         </table>
       </div>
     </div>
+  );
+};
+
+/** Phone layout: one card per key instead of a wide table. */
+const CliKeyCards: React.FC<CliKeysTableProps> = ({ keys, loadingKeys, currentUserId, ...actions }) => {
+  if (keys.length === 0) {
+    return (
+      <p className="md:hidden rounded-xl border border-zinc-200 px-4 py-6 text-center text-xs text-zinc-500">
+        {loadingKeys ? 'Loading CLI keys…' : 'No CLI keys yet. Generate one above to authorize an agent or terminal.'}
+      </p>
+    );
+  }
+  return (
+    <ul className="md:hidden divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      {keys.map((k) => {
+        const isOwner = k.is_owner ?? k.created_by === currentUserId;
+        const ownerLabel = isOwner ? 'You' : k.owner_name || k.owner_email || `Admin ${k.created_by.slice(0, 8)}`;
+        return (
+          <li key={k.id} className="space-y-2.5 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="truncate text-[13px] font-semibold text-black">{k.name}</p>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  k.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500 line-through'
+                }`}
+              >
+                {k.is_active ? 'Active' : 'Revoked'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+              <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-zinc-800">{k.key_prefix}…</span>
+              <span className="inline-flex min-w-0 items-center gap-1">
+                {!isOwner && <Lock className="h-3 w-3 shrink-0 text-zinc-400" />}
+                <span className="truncate">{ownerLabel}</span>
+              </span>
+            </div>
+            {isOwner ? (
+              <CliKeyActions
+                keyItem={k}
+                isOwner
+                canCopy={Boolean(k.can_copy)}
+                className="justify-start"
+                {...actions}
+              />
+            ) : (
+              <p className="text-[11px] text-zinc-400">Only the admin who created this key can manage it.</p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 };
