@@ -8936,9 +8936,24 @@ END;
 $$;
 
 DROP TRIGGER IF EXISTS trg_verify_corpus_storage_exists ON public.corpus_uploads;
+DROP TRIGGER IF EXISTS trg_verify_corpus_storage_exists_update ON public.corpus_uploads;
 CREATE TRIGGER trg_verify_corpus_storage_exists
-  BEFORE INSERT OR UPDATE OF storage_path, is_trashed, status ON public.corpus_uploads
+  BEFORE INSERT ON public.corpus_uploads
   FOR EACH ROW
+  EXECUTE FUNCTION public.verify_corpus_upload_storage_object();
+
+-- Only re-verify on UPDATE when the row's storage reference changes or the row
+-- becomes active again. "UPDATE OF col" fires even when the value is unchanged,
+-- so without this WHEN a bulk status/trash update fails on any one legacy row.
+CREATE TRIGGER trg_verify_corpus_storage_exists_update
+  BEFORE UPDATE OF storage_path, is_trashed, status ON public.corpus_uploads
+  FOR EACH ROW
+  WHEN (
+    OLD.storage_path IS DISTINCT FROM NEW.storage_path
+    OR (COALESCE(OLD.is_trashed, false) = true AND COALESCE(NEW.is_trashed, false) = false)
+    OR (OLD.status = 'failed' AND NEW.status IS DISTINCT FROM 'failed')
+    OR COALESCE(OLD.file_size_bytes, 0) IS DISTINCT FROM COALESCE(NEW.file_size_bytes, 0)
+  )
   EXECUTE FUNCTION public.verify_corpus_upload_storage_object();
 
 CREATE OR REPLACE FUNCTION public.submit_corpus_uploads_batch(p_items jsonb)
@@ -9959,7 +9974,13 @@ BEGIN
     AND u.corpus_seq IS NOT NULL
     AND u.corpus_seq >= 1
     AND (p_include_trashed OR u.is_trashed = false)
-    AND u.storage_path IS DISTINCT FROM public.canonical_corpus_storage_path(u.uploaded_by, u.corpus_seq);
+    AND u.storage_path IS DISTINCT FROM public.canonical_corpus_storage_path(u.uploaded_by, u.corpus_seq)
+    -- Leave in-flight stage-first uploads alone: their own request moves them to the
+    -- canonical path. Moving them here makes that publish fail and roll back.
+    AND NOT (
+      (u.storage_path LIKE '%/.staging_%' OR u.storage_path LIKE '%/.staged_commit_%' OR u.storage_path LIKE 'pending/%')
+      AND u.created_at > NOW() - INTERVAL '15 minutes'
+    );
 
   SELECT COALESCE(
     jsonb_agg(
@@ -9996,6 +10017,12 @@ BEGIN
       AND u.corpus_seq >= 1
       AND (p_include_trashed OR u.is_trashed = false)
       AND u.storage_path IS DISTINCT FROM public.canonical_corpus_storage_path(u.uploaded_by, u.corpus_seq)
+    -- Leave in-flight stage-first uploads alone: their own request moves them to the
+    -- canonical path. Moving them here makes that publish fail and roll back.
+    AND NOT (
+      (u.storage_path LIKE '%/.staging_%' OR u.storage_path LIKE '%/.staged_commit_%' OR u.storage_path LIKE 'pending/%')
+      AND u.created_at > NOW() - INTERVAL '15 minutes'
+    )
     ORDER BY u.corpus_seq ASC
     LIMIT v_limit
   ) sub;
