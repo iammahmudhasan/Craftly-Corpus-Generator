@@ -53,6 +53,8 @@ export interface SignedCliUploadAdapter {
   };
   commitScreenedBatch: (payload: Record<string, unknown>) => Promise<{
     ok: boolean;
+    /** True when the RPC errored in transit, so the commit may or may not have happened. */
+    ambiguous?: boolean;
     idempotent?: boolean;
     http_status?: number;
     code?: string;
@@ -346,7 +348,9 @@ export async function handleCliCommitSignedUpload(
   });
 
   if (!rpcResult.ok) {
-    await adapter.removeObject(pendingPath);
+    // On an ambiguous transport error a committed row may already point at pendingPath;
+    // keep it and let orphan pruning remove it later if it is unreferenced.
+    if (!rpcResult.ambiguous) await adapter.removeObject(pendingPath);
     return {
       httpStatus: rpcResult.http_status || 409,
       body: { code: rpcResult.code || 'commit_rejected', error: rpcResult.message || 'Duplicate or invalid batch.' },

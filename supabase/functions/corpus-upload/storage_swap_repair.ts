@@ -57,6 +57,7 @@ export async function repairSwappedAndAuditMissingStorage(
       .gte('corpus_seq', opts.minSeq)
       .lte('corpus_seq', opts.maxSeq)
       .order('corpus_seq', { ascending: true })
+      .order('id', { ascending: true })
       .range(offset, offset + 999);
 
     if (error) {
@@ -81,22 +82,27 @@ export async function repairSwappedAndAuditMissingStorage(
     }
   }
 
-  // If inspecting a subrange, also load all storage_path holders so healthy outside-range files aren't touched
-  if (opts.minSeq > 1 || opts.maxSeq < 999999) {
-    for (let offset = 0; ; offset += 1000) {
-      const { data: holderRaw } = await supabaseAdmin
-        .from('corpus_uploads')
-        .select('id, storage_path')
-        .eq('is_trashed', false)
-        .range(offset, offset + 999);
-      const holders = (holderRaw || []) as Array<{ id: string; storage_path?: string }>;
-      for (const h of holders) {
-        if (h.storage_path && !pathHolderId.has(h.storage_path)) {
-          pathHolderId.set(h.storage_path, h.id);
-        }
-      }
-      if (holders.length < 1000) break;
+  // Always load every row that references a storage_path (any status, trashed or not, inside
+  // or outside the range) so an upsert never overwrites a file another row still owns.
+  // Stable ordering keeps pages consistent; a failed page aborts the run instead of
+  // silently leaving holders unknown.
+  for (let offset = 0; ; offset += 1000) {
+    const { data: holderRaw, error: holderErr } = await supabaseAdmin
+      .from('corpus_uploads')
+      .select('id, storage_path')
+      .not('storage_path', 'is', null)
+      .order('id', { ascending: true })
+      .range(offset, offset + 999);
+    if (holderErr) {
+      throw new Error(holderErr.message || 'Failed loading storage_path holders');
     }
+    const holders = (holderRaw || []) as Array<{ id: string; storage_path?: string }>;
+    for (const h of holders) {
+      if (h.storage_path && !pathHolderId.has(h.storage_path)) {
+        pathHolderId.set(h.storage_path, h.id);
+      }
+    }
+    if (holders.length < 1000) break;
   }
 
   const objByName = new Map<string, { name: string; size: number | null }>();
@@ -180,7 +186,9 @@ export async function repairSwappedAndAuditMissingStorage(
   }
 
   const problemIds = new Set(problemRows.map((r) => r.id));
-  const blobByTargetId = new Map<string, { bytes: Uint8Array; sha: string; foundAt: string }>();
+  // Keep only where each match lives, not its bytes: holding every matched archive (up to
+  // 200 MB each) in memory at once can exhaust the edge function isolate.
+  const blobByTargetId = new Map<string, { size: number; sha: string; foundAt: string }>();
   const candidates = Array.from(candidatePool);
   for (let i = 0; i < candidates.length; i += 8) {
     await Promise.all(
@@ -193,7 +201,7 @@ export async function repairSwappedAndAuditMissingStorage(
         const sha = (await sha256Hex(bytes)).toLowerCase();
         for (const matched of rowsBySha.get(sha) || []) {
           if (problemIds.has(matched.id) && !blobByTargetId.has(matched.id)) {
-            blobByTargetId.set(matched.id, { bytes, sha, foundAt: candPath });
+            blobByTargetId.set(matched.id, { size: bytes.length, sha, foundAt: candPath });
           }
         }
       })
@@ -229,15 +237,69 @@ export async function repairSwappedAndAuditMissingStorage(
     if (r.storage_path.includes('/.compact_') && r.storage_path !== destPath) staleCompactCandidates.add(r.storage_path);
 
     if (!opts.dryRun) {
-      const { error: upErr } = await supabaseAdmin.storage
-        .from('corpus-archives')
-        .upload(destPath, hit.bytes, { contentType: 'application/zip', upsert: true });
+      // destPath may still hold the matched archive of another row we have not written yet
+      // (a swap). Copy it aside first so overwriting destPath does not destroy that source.
+      const pendingAtDest = problemRows.filter((other) => {
+        if (other.id === r.id) return false;
+        const otherHit = blobByTargetId.get(other.id);
+        return Boolean(otherHit && otherHit.foundAt === destPath);
+      });
+      if (pendingAtDest.length > 0 && hit.foundAt !== destPath) {
+        const { data: destBlob, error: destErr } = await supabaseAdmin.storage
+          .from('corpus-archives')
+          .download(destPath);
+        const tmpPath = `${r.uploaded_by}/.compact_repairtmp_${crypto.randomUUID()}.zip`;
+        const saved =
+          !destErr && destBlob
+            ? await supabaseAdmin.storage
+                .from('corpus-archives')
+                .upload(tmpPath, new Uint8Array(await destBlob.arrayBuffer()), {
+                  contentType: 'application/zip',
+                  upsert: false,
+                })
+            : { error: destErr || new Error('Could not read destination before overwrite') };
+        if (saved.error) {
+          stillMissing.push({
+            id: r.id,
+            corpus_seq: r.corpus_seq,
+            batch_id: r.batch_id,
+            original_filename: r.original_filename,
+            storage_path: r.storage_path,
+            file_size_bytes: r.file_size_bytes,
+            sha256: r.sha256,
+          });
+          continue;
+        }
+        for (const other of pendingAtDest) {
+          const otherHit = blobByTargetId.get(other.id);
+          if (otherHit) otherHit.foundAt = tmpPath;
+        }
+        staleCompactCandidates.add(tmpPath);
+      }
+
+      // Re-download just before writing, and re-check the hash in case the source changed.
+      let upErr: unknown = null;
+      if (hit.foundAt !== destPath) {
+        const { data: srcBlob, error: srcErr } = await supabaseAdmin.storage
+          .from('corpus-archives')
+          .download(hit.foundAt);
+        const srcBytes = !srcErr && srcBlob ? new Uint8Array(await srcBlob.arrayBuffer()) : null;
+        const srcSha = srcBytes ? (await sha256Hex(srcBytes)).toLowerCase() : null;
+        if (!srcBytes || srcSha !== hit.sha) {
+          upErr = srcErr || new Error('Source archive changed before repair');
+        } else {
+          const res = await supabaseAdmin.storage
+            .from('corpus-archives')
+            .upload(destPath, srcBytes, { contentType: 'application/zip', upsert: true });
+          upErr = res.error;
+        }
+      }
       if (!upErr) {
         const { error: dbErr } = await supabaseAdmin
           .from('corpus_uploads')
           .update({
             storage_path: destPath,
-            file_size_bytes: hit.bytes.length,
+            file_size_bytes: hit.size,
             sha256: hit.sha,
           })
           .eq('id', r.id);
@@ -252,7 +314,7 @@ export async function repairSwappedAndAuditMissingStorage(
             batch_id: r.batch_id,
             previous_storage_path: r.storage_path,
             storage_path: destPath,
-            restored_bytes: hit.bytes.length,
+            restored_bytes: hit.size,
             found_at: hit.foundAt,
             ...(occupiedByOtherRow ? { parked: true } : {}),
           });
@@ -275,7 +337,7 @@ export async function repairSwappedAndAuditMissingStorage(
         batch_id: r.batch_id,
         previous_storage_path: r.storage_path,
         storage_path: destPath,
-        restored_bytes: hit.bytes.length,
+        restored_bytes: hit.size,
         found_at: hit.foundAt,
         ...(occupiedByOtherRow ? { parked: true } : {}),
       });

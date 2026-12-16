@@ -1174,6 +1174,20 @@ function createSupabaseSerialStorageAdapter(
       if (error || !Array.isArray(data)) return false;
       return data.some((item: { name?: string }) => item.name === filename);
     },
+    async storageObjectSize(path: string): Promise<number | null> {
+      const slashIdx = path.lastIndexOf('/');
+      const folder = slashIdx > 0 ? path.slice(0, slashIdx) : '';
+      const filename = slashIdx >= 0 ? path.slice(slashIdx + 1) : path;
+      const { data, error } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .list(folder, { limit: 100, search: filename });
+      if (error || !Array.isArray(data)) return null;
+      const match = data.find((item: { name?: string }) => item.name === filename) as
+        | { metadata?: { size?: number | string } | null }
+        | undefined;
+      const size = Number(match?.metadata?.size);
+      return Number.isFinite(size) && size >= 0 ? size : null;
+    },
     async updateStoragePathInDb(uploadId: string, newStoragePath: string, expectedOldPath: string) {
       const { data, error } = await supabaseAdmin.rpc('update_corpus_serial_storage_path', {
         p_upload_id: uploadId,
@@ -1190,6 +1204,9 @@ function createSupabaseSerialStorageAdapter(
     },
   };
 }
+
+/** Max rows aligned inline after a trash/delete (sequential moves, ~0.3s each). */
+const POST_MUTATION_ALIGNMENT_LIMIT = 40;
 
 async function runBoundedStorageAlignment(
   // deno-lint-ignore no-explicit-any
@@ -2071,18 +2088,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         result.body.updatedCount > 0
       ) {
         try {
-          let storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-            limit: 250,
+          // One small sequential pass keeps the request well inside the edge function's
+          // wall-clock limit; later trash/delete calls or the admin alignment action
+          // finish any remaining rows.
+          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: POST_MUTATION_ALIGNMENT_LIMIT,
             dryRun: false,
             includeTrashed: false,
           });
-          if (!storageAlignment.done && (storageAlignment.renamed > 0 || storageAlignment.skipped > 0)) {
-            storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-              limit: 250,
-              dryRun: false,
-              includeTrashed: false,
-            });
-          }
           return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
         } catch (alignErr) {
           console.warn('[corpus-upload] Post-trash storage alignment deferred:', alignErr);
@@ -2267,18 +2280,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         result.body.dbDeletedCount > 0
       ) {
         try {
-          let storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-            limit: 250,
+          // One small sequential pass keeps the request well inside the edge function's
+          // wall-clock limit; later trash/delete calls or the admin alignment action
+          // finish any remaining rows.
+          const storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
+            limit: POST_MUTATION_ALIGNMENT_LIMIT,
             dryRun: false,
             includeTrashed: false,
           });
-          if (!storageAlignment.done && (storageAlignment.renamed > 0 || storageAlignment.skipped > 0)) {
-            storageAlignment = await runBoundedStorageAlignment(supabaseAdmin, {
-              limit: 250,
-              dryRun: false,
-              includeTrashed: false,
-            });
-          }
           return jsonResponse({ ...result.body, storageAlignment }, result.httpStatus);
         } catch (alignErr) {
           console.warn('[corpus-upload] Post-delete storage alignment deferred:', alignErr);
@@ -2714,12 +2723,39 @@ Deno.serve(async (req: Request): Promise<Response> => {
             results.push({ upload_id: m.upload_id, ok: false, error: batchDbErr.message });
           }
         } else {
+          // The batch RPC silently skips rows that fail its checks (it only returns a count),
+          // so confirm each row now points at its new path before reporting success.
+          const { data: afterRows, error: afterErr } = await supabaseAdmin
+            .from('corpus_uploads')
+            .select('id, storage_path')
+            .in('id', moveSuccesses.map((m) => m.upload_id));
+          const pathAfter = new Map<string, string | null>(
+            ((afterRows ?? []) as { id: string; storage_path: string | null }[]).map((r) => [r.id, r.storage_path])
+          );
           for (const m of moveSuccesses) {
+            const persisted = !afterErr && pathAfter.get(m.upload_id) === m.new_path;
+            if (persisted) {
+              results.push({
+                upload_id: m.upload_id,
+                ok: true,
+                storage_path: m.new_path,
+                corpus_seq: m.corpus_seq,
+              });
+              continue;
+            }
+            if (!afterErr && pathAfter.get(m.upload_id) === m.expected_old_path) {
+              // DB still references the old path: put the object back where the row expects it.
+              await supabaseAdmin.storage
+                .from('corpus-archives')
+                .move(m.new_path, m.expected_old_path)
+                .catch(() => {});
+            }
             results.push({
               upload_id: m.upload_id,
-              ok: true,
-              storage_path: m.new_path,
-              corpus_seq: m.corpus_seq,
+              ok: false,
+              error: afterErr
+                ? `Could not confirm storage_path update: ${afterErr.message}`
+                : 'Database did not accept the canonical storage_path; storage move reverted.',
             });
           }
         }
@@ -3019,7 +3055,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
           assessDiversityAgainstIndex(screened, existingCases, existingRoles, callerId, allowMatch),
         async commitScreenedBatch(payload) {
           const { data, error } = await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload });
-          if (error || !data) return { ok: false, http_status: 500, code: 'commit_failed', message: error?.message };
+          if (error || !data) {
+            return { ok: false, ambiguous: true, http_status: 503, code: 'commit_outcome_unknown', message: error?.message };
+          }
           return data;
         },
         async updateSerialStoragePath(uploadId, newStoragePath, expectedOldPath) {
@@ -3373,7 +3411,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const uploadBatchUuid = UUID_REGEX.test(screened.batch_id)
       ? screened.batch_id
       : crypto.randomUUID();
-    const stagedArchivePath = `${caller.userId}/.staged_commit_${uploadBatchUuid}.zip`;
+    // Per-request suffix: concurrent retries of the same batch must never share (and
+    // later delete) one staged object that another request's committed row points to.
+    const stagedArchivePath = `${caller.userId}/.staged_commit_${uploadBatchUuid}_${crypto.randomUUID().slice(0, 8)}.zip`;
 
     // Stage verified blob in corpus-archives BEFORE inserting into corpus_uploads
     const { error: stageArcErr } = await supabaseAdmin.storage
@@ -3456,7 +3496,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (rpcError || !rpcResult) {
-      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
+      // The transaction may have committed before the error reached us, in which case the
+      // new row points at stagedArchivePath. Keep the object: orphan pruning removes it later
+      // only if no row references it.
       console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
       await captureServerUploadFailure(supabaseAdmin, caller, {
         source: caller.authMethod === 'api_key' ? 'cli' : 'server',
@@ -3468,7 +3510,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         batchId: screened.batch_id,
         errorMessage: rpcError?.message || 'Atomic commit failed',
       });
-      return jsonResponse({ error: 'Atomic commit failed' }, 500);
+      return jsonResponse(
+        {
+          code: 'commit_outcome_unknown',
+          error: 'Atomic commit outcome unknown; retry the upload (retries are idempotent).',
+        },
+        503
+      );
     }
 
     if (!rpcResult.ok) {

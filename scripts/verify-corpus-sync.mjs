@@ -8884,6 +8884,13 @@ async function runTests() {
     const commitModelMod = await import(pathToFileURL(commitModelBundle).href);
     assert.equal(commitModelMod.isAmbiguousCommitError('Batch database commit timed out'), true);
     assert.equal(commitModelMod.isAmbiguousCommitError('504 Gateway Timeout'), true);
+    assert.equal(commitModelMod.isAmbiguousCommitError('HTTP 502 Bad Gateway'), true);
+    assert.equal(
+      commitModelMod.isAmbiguousCommitError('Storage object size mismatch (1500321 != 1500320)'),
+      false,
+      'digits inside sizes must not look like a 5xx status'
+    );
+    assert.equal(commitModelMod.isAmbiguousCommitError('duplicate key uid/a-5002-b.zip'), false);
     assert.equal(commitModelMod.shouldCleanupFailedStagingPath({
       ambiguous: true,
       verifiedAbsent: true,
@@ -8979,6 +8986,7 @@ async function runTests() {
           select() { return this; },
           eq(k, v) { filters[k] = v; return this; },
           neq() { return this; },
+          not() { return this; },
           gte() { return this; },
           lte() { return this; },
           order() { return this; },
@@ -9040,6 +9048,22 @@ async function runTests() {
       assert.equal(guardSql.includes(marker), true, `Migration missing ${marker}`);
       assert.equal(schemaFullSql.includes(marker), true, `schema.sql missing ${marker}`);
     }
+    const skipUnchangedSql = fs.readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/20261216120000_storage_guard_skip_unchanged_rows.sql'),
+      'utf8'
+    );
+    for (const marker of [
+      'trg_verify_corpus_storage_exists_update',
+      'OLD.storage_path IS DISTINCT FROM NEW.storage_path',
+    ]) {
+      assert.equal(skipUnchangedSql.includes(marker), true, `Skip-unchanged migration missing ${marker}`);
+      assert.equal(schemaFullSql.includes(marker), true, `schema.sql missing ${marker}`);
+    }
+    assert.equal(
+      schemaFullSql.includes('BEFORE INSERT OR UPDATE OF storage_path, is_trashed, status'),
+      false,
+      'schema.sql must not re-check unchanged rows on every UPDATE'
+    );
 
     console.log(
       JSON.stringify(
