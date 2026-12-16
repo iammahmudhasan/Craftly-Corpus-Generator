@@ -198,6 +198,10 @@ Contributors see the notes on the Data Generation page and get a phone/laptop no
 (Web Push, also when the site is closed). Setup and design:
 [`docs/decisions/0002-prompt-release-and-push.md`](docs/decisions/0002-prompt-release-and-push.md).
 
+To run the whole stack (database, auth, storage, edge functions, website) on our own Mac minis
+instead of Supabase Cloud, follow the self-hosting runbook:
+[`docs/runbooks/self-host-mac-mini.md`](docs/runbooks/self-host-mac-mini.md).
+
 ---
 
 ## 🔒 Security & Architecture Overview

@@ -267,6 +267,7 @@ npm run test:sync
 - `supabase/` — schema, migrations, edge functions (incl. `prompt-push` Web Push)
 - `public/prompt-changelog.json` — prompt release notes, keyed by prompt hash
 - `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator
+- `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
 - `.github/workflows/ci.yml` — CI (five checks)
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
 
