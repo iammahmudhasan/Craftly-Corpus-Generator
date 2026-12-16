@@ -6,6 +6,7 @@ import type {
   WorkspaceFeedbackItem,
 } from '../../lib/workspaceFeedback';
 import type { DepartmentId } from '../../types/database';
+import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 const FEEDBACK_SELECT_FIELDS =
   'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_by, reviewed_at, created_at, updated_at';
@@ -51,7 +52,7 @@ export function subscribeWorkspaceFeedbackRealtime(
   ) => void
 ): () => void {
   const channel = supabase
-    .channel(realtimeChannel)
+    .channel(uniqueRealtimeChannelName(realtimeChannel))
     .on(
       eventTypeFilter,
       { event: '*', schema: 'public', table: 'workspace_feedback' },

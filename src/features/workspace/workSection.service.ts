@@ -67,11 +67,18 @@ export async function uploadWorkTaskAttachments(params: {
 }): Promise<WorkAttachmentMeta[]> {
   const { userId, taskId, files } = params;
   const uploadedAttachments: WorkAttachmentMeta[] = [];
+  // Two files can sanitize to the same name; give later ones a numeric prefix so an
+  // upsert never overwrites an attachment uploaded earlier in this task.
+  const usedPaths = new Set<string>();
 
   for (const file of files) {
     let storagePath: string | null = null;
     if (isSupabaseConfigured && userId) {
-      const targetPath = buildWorkAttachmentStoragePath(userId, taskId, file.name);
+      let targetPath = buildWorkAttachmentStoragePath(userId, taskId, file.name);
+      for (let n = 2; usedPaths.has(targetPath); n++) {
+        targetPath = buildWorkAttachmentStoragePath(userId, taskId, `${n}_${file.name}`);
+      }
+      usedPaths.add(targetPath);
       const { error: uploadErr } = await supabase.storage
         .from(WORK_ATTACHMENTS_BUCKET)
         .upload(targetPath, file, {

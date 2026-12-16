@@ -29,8 +29,13 @@ export function useProfileModalController(params: {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Reset the form only when the modal opens. Profile updates that land while it is open
+  // (including this user's own save) must not wipe in-progress edits or the success note.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!isOpen) return;
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!justOpened) return;
     setFullName(
       profile?.full_name ||
         user?.user_metadata?.full_name ||

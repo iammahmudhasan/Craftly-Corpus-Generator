@@ -96,6 +96,31 @@ export function useChatSectionController({
 
   const clampedUnitIndex = Math.min(unitIndex, Math.max(0, units.length - 1));
   const activeUnit = units[clampedUnitIndex] ?? units[0];
+  // Latest open unit, read after awaits: the user may switch units while a send is in flight.
+  const activeUnitKeyRef = useRef(activeUnit.unitKey);
+  activeUnitKeyRef.current = activeUnit.unitKey;
+
+  /** Apply a saved row to its own unit: the visible thread if still open, else only its cache. */
+  const applySavedRowToUnit = (
+    unitKey: string,
+    eventType: 'INSERT' | 'UPDATE',
+    row: UnitChatMessage
+  ) => {
+    if (activeUnitKeyRef.current === unitKey) {
+      setMessages((prev) => {
+        const next = applyUnitChatRealtimeEvent(prev, { eventType, newRow: row }, unitKey);
+        writeUnitChatCache(unitKey, next);
+        return next;
+      });
+      return;
+    }
+    const cachedNext = applyUnitChatRealtimeEvent(
+      readUnitChatCache(unitKey),
+      { eventType, newRow: row },
+      unitKey
+    );
+    writeUnitChatCache(unitKey, cachedNext);
+  };
   const canStepUp = clampedUnitIndex > 0;
   const canStepDown = clampedUnitIndex < units.length - 1;
 
@@ -200,15 +225,7 @@ export function useChatSectionController({
 
     try {
       const saved = await insertUnitChatMessage({ optimistic, userId });
-      setMessages((prev) => {
-        const next = applyUnitChatRealtimeEvent(
-          prev,
-          { eventType: 'INSERT', newRow: saved },
-          activeUnit.unitKey
-        );
-        writeUnitChatCache(activeUnit.unitKey, next);
-        return next;
-      });
+      applySavedRowToUnit(optimistic.unit_key, 'INSERT', saved);
       setDraft('');
       setReplyingTo(null);
     } catch (err) {
@@ -225,15 +242,7 @@ export function useChatSectionController({
       if (isSupabaseConfigured && userId) {
         const updated = await bumpUnitChatMessageRpc(msg.id, bumpRpcName);
         if (updated) {
-          setMessages((prev) => {
-            const next = applyUnitChatRealtimeEvent(
-              prev,
-              { eventType: 'UPDATE', newRow: updated },
-              activeUnit.unitKey
-            );
-            writeUnitChatCache(activeUnit.unitKey, next);
-            return next;
-          });
+          applySavedRowToUnit(msg.unit_key, 'UPDATE', updated);
           return;
         }
       }

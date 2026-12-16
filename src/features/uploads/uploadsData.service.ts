@@ -11,6 +11,7 @@ import { fetchWithNetworkRetry, runQueryWithRetry } from '../../lib/networkRetry
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { buildProfileMapFromContributors } from '../../lib/uploadsCache';
 import type { CorpusUpload, UserProfile } from '../../types/database';
+import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 export async function fetchEdgeContributorsDirectory(
   tokenHint: string | null
@@ -211,7 +212,7 @@ export function subscribeCorpusUploadsRealtime(params: {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let profileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   const channel = supabase
-    .channel('corpus_uploads_realtime')
+    .channel(uniqueRealtimeChannelName('corpus_uploads_realtime'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'corpus_uploads' }, () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {

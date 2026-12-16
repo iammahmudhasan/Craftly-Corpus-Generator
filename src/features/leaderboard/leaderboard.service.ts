@@ -20,6 +20,7 @@ import {
   isMissingLeaderboardRelationError,
 } from './leaderboard.model';
 import type { OwnUploadSummaryRecord } from './leaderboard.types';
+import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 /** Read a session-cached negative capability flag. */
 export function readCachedCapabilitySkip(key: string): boolean {
@@ -226,7 +227,7 @@ export function subscribeLeaderboardRealtime(params: {
   onUploadsChanged: () => void;
 }): () => void {
   const channel = supabase
-    .channel('corpus-live-leaderboard-realtime')
+    .channel(uniqueRealtimeChannelName('corpus-live-leaderboard-realtime'))
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: params.statsTable },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { isCeoPosition } from '../../lib/workspaceDepartments';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
@@ -15,6 +15,7 @@ import type {
   WorkLeaveRequestRecord,
   WorkTaskRecord,
 } from './workspace.types';
+import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 /** Coordinates workspace navigation, summary sync, work realtime subscriptions, and role resolution. */
 export function useWorkspaceAppController() {
@@ -116,7 +117,7 @@ export function useWorkspaceAppController() {
     void loadWork();
 
     const channel = supabase
-      .channel(`work_workspace_sync_${user.id}`)
+      .channel(uniqueRealtimeChannelName(`work_workspace_sync_${user.id}`))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'work_tasks' }, () => {
         void loadWork();
       })
@@ -134,40 +135,45 @@ export function useWorkspaceAppController() {
     };
   }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, isCeoProfile, refreshKey]);
 
+  // Handlers can run from an older render (e.g. attendance auto-marked right after a task
+  // submit), so the cache is always written from the latest lists, never from closures.
+  const latestWorkStateRef = useRef({
+    tasks: workTasks,
+    attendance: attendanceRecords,
+    leaves: leaveRequests,
+  });
+  latestWorkStateRef.current = { tasks: workTasks, attendance: attendanceRecords, leaves: leaveRequests };
+
+  const persistWorkState = useCallback(
+    (patch: Partial<{ tasks: WorkTaskRecord[]; attendance: WorkAttendanceRecord[]; leaves: WorkLeaveRequestRecord[] }>) => {
+      latestWorkStateRef.current = { ...latestWorkStateRef.current, ...patch };
+      writeWorkWorkspaceCache(user?.id, latestWorkStateRef.current);
+    },
+    [user?.id]
+  );
+
   const handleWorkTasksChange = useCallback(
     (next: WorkTaskRecord[]) => {
       setWorkTasks(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: next,
-        attendance: attendanceRecords,
-        leaves: leaveRequests,
-      });
+      persistWorkState({ tasks: next });
     },
-    [user?.id, attendanceRecords, leaveRequests]
+    [persistWorkState]
   );
 
   const handleWorkAttendanceChange = useCallback(
     (next: WorkAttendanceRecord[]) => {
       setAttendanceRecords(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: workTasks,
-        attendance: next,
-        leaves: leaveRequests,
-      });
+      persistWorkState({ attendance: next });
     },
-    [user?.id, workTasks, leaveRequests]
+    [persistWorkState]
   );
 
   const handleWorkLeavesChange = useCallback(
     (next: WorkLeaveRequestRecord[]) => {
       setLeaveRequests(next);
-      writeWorkWorkspaceCache(user?.id, {
-        tasks: workTasks,
-        attendance: attendanceRecords,
-        leaves: next,
-      });
+      persistWorkState({ leaves: next });
     },
-    [user?.id, workTasks, attendanceRecords]
+    [persistWorkState]
   );
 
   const handleUploadSuccess = () => {
