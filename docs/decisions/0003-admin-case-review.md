@@ -1,6 +1,6 @@
 # 0003 — Admin case review (human QA with rubric scores)
 
-- **Status:** Accepted
+- **Status:** Accepted; the queue, review form and statistics were replaced by [0004](0004-review-pipeline.md)
 - **Date:** 2026-12-17
 
 ## Context
@@ -30,7 +30,7 @@ the fix still pending. A review that the author writes cannot be trusted.
   - `trusted`: average 4.2 or above and at most 5% rejected; 5% sampled.
   - `standard`: everyone else; 10% sampled.
 
-  `next_review_archive(p_skip)` picks the contributor furthest behind their rate. It then picks
+  `next_review_archive(p_skip)` (dropped in 0004; replaced by `next_review_task()`) picked the contributor furthest behind their rate. It then picked
   one of their unreviewed archives at random, never the caller's own. The website opens that
   archive with a 60-second signed URL, unzips it in the browser, and shows a stable random
   sample: 3 cases for `new` / `at_risk`, 2 otherwise. Both archive formats are read: r12.1
@@ -45,7 +45,7 @@ the fix still pending. A review that the author writes cannot be trusted.
 ## Consequences
 
 - Reviews do not change an archive's training or quality status yet. They feed scores and
-  tiers; using scores to filter training data is a later step.
+  tiers; 0004 adds the per-case final verdict (`case_quality`) that training can filter on.
 - An archive counts as reviewed once any of its cases has a review, so leaving mid-archive moves
   the queue on to another archive.
 - Checks: `scripts/lib/review.checks.mjs`, run by `npm run test:sync`. It covers parsing of both

@@ -1,7 +1,7 @@
 import React from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
-import { TIER_LABELS } from '../review.constants';
-import { useReviewInsights } from '../review.controller';
+import { Award, Loader2, RefreshCw } from 'lucide-react';
+import { ERROR_TAG_LABELS, TIER_LABELS } from '../review.constants';
+import { useReviewInsights } from '../reviewAdmin.controller';
 import type { CaseReviewRow, ContributorReviewStat } from '../review.types';
 
 const VERDICT_TEXT: Record<CaseReviewRow['verdict'], { label: string; className: string }> = {
@@ -47,7 +47,7 @@ const ContributorRow: React.FC<{ s: ContributorReviewStat }> = ({ s }) => {
 
 /** Contributor quality board (scores, tiers, coverage) and the latest reviews. */
 export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
-  const { stats, recent, loading, error, reload } = useReviewInsights(refreshKey);
+  const { stats, recent, loading, error, reload, markGold, busyId, madeGold } = useReviewInsights(refreshKey);
   const names = new Map(stats.map((s) => [s.user_id, s.contributor_name]));
 
   return (
@@ -105,7 +105,28 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
                   {names.get(r.author_id) ?? 'Contributor'} · {r.task ?? '—'} ·{' '}
                   {new Date(r.created_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </p>
+                {r.error_tags.length > 0 && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {r.error_tags.map((t) => (
+                      <span key={t} className="rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-medium text-rose-700">
+                        {ERROR_TAG_LABELS[t] ?? t}
+                      </span>
+                    ))}
+                  </p>
+                )}
                 {r.notes && <p className="mt-1 line-clamp-2 text-[12px] text-zinc-600">{r.notes}</p>}
+                {r.assignment_kind !== 'gold' && (
+                  <button
+                    type="button"
+                    disabled={busyId === r.id || madeGold.has(r.id)}
+                    onClick={() => void markGold(r.id, '')}
+                    title="Use this review as a known-answer check for other reviewers"
+                    className="mt-1.5 inline-flex h-7 items-center gap-1 rounded-full border border-zinc-200 px-2.5 text-[11px] font-semibold text-zinc-700 hover:border-black disabled:opacity-60 cursor-pointer"
+                  >
+                    <Award className="h-3 w-3" />
+                    {madeGold.has(r.id) ? 'Gold case' : 'Make gold case'}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

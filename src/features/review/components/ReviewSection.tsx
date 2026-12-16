@@ -1,19 +1,25 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ClipboardCheck, ShieldAlert } from 'lucide-react';
 import { ContributorQualityPanel } from './ContributorQualityPanel';
+import { DisputesPanel } from './DisputesPanel';
+import { FlaggedArchivesSection } from './FlaggedArchivesSection';
+import { ReviewerQualityPanel } from './ReviewerQualityPanel';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
-type ReviewTab = 'queue' | 'quality';
+type ReviewTab = 'queue' | 'disputes' | 'reviewers' | 'contributors';
 
 const TABS: readonly { id: ReviewTab; label: string }[] = [
-  { id: 'queue', label: 'Review queue' },
-  { id: 'quality', label: 'Contributor quality' },
+  { id: 'queue', label: 'Queue' },
+  { id: 'disputes', label: 'Disputes' },
+  { id: 'reviewers', label: 'Reviewer quality' },
+  { id: 'contributors', label: 'Contributors' },
 ];
 
 /** Admin-only human QA: score sampled cases on a rubric and track contributor quality. */
 export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   const [tab, setTab] = useState<ReviewTab>('queue');
   const [refreshKey, setRefreshKey] = useState(0);
+  const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   if (!isAdmin) {
     return (
@@ -39,12 +45,12 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
             </span>
           </h1>
           <p className="mt-0.5 text-[13px] text-zinc-500">
-            Score real cases from contributor archives. You never review your own uploads.
+            Blind, rubric-scored review of real cases. You never review your own uploads.
           </p>
         </div>
       </header>
 
-      <div role="tablist" aria-label="Review views" className="inline-flex rounded-xl bg-zinc-100 p-1">
+      <div role="tablist" aria-label="Review views" className="flex max-w-full overflow-x-auto rounded-xl bg-zinc-100 p-1 sm:inline-flex">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -52,7 +58,7 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`h-8 rounded-lg px-3.5 text-[13px] font-semibold transition-colors cursor-pointer ${
+            className={`h-8 shrink-0 rounded-lg px-3.5 text-[13px] font-semibold transition-colors cursor-pointer ${
               tab === t.id ? 'bg-white text-black shadow-xs' : 'text-zinc-500 hover:text-black'
             }`}
           >
@@ -61,13 +67,18 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
         ))}
       </div>
 
-      {/* Both panels stay mounted so the open case survives a tab switch. */}
+      {/* The queue stays mounted so the open case and its timer survive a tab switch. */}
       <div hidden={tab !== 'queue'}>
-        <ReviewQueuePanel onReviewSaved={() => setRefreshKey((k) => k + 1)} />
+        <ReviewQueuePanel onReviewSaved={bump} />
       </div>
-      <div hidden={tab !== 'quality'}>
-        <ContributorQualityPanel refreshKey={refreshKey} />
-      </div>
+      {tab === 'disputes' && <DisputesPanel refreshKey={refreshKey} onResolved={bump} />}
+      {tab === 'reviewers' && <ReviewerQualityPanel refreshKey={refreshKey} />}
+      {tab === 'contributors' && (
+        <div className="space-y-5">
+          <FlaggedArchivesSection refreshKey={refreshKey} />
+          <ContributorQualityPanel refreshKey={refreshKey} />
+        </div>
+      )}
     </div>
   );
 };

@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
-import { REVIEW_CRITERIA, REVIEW_NOTES_MAX, REVIEW_VERDICTS } from '../review.constants';
+import { Check, Clock, Loader2 } from 'lucide-react';
+import { FAST_REVIEW_SECONDS, REVIEW_NOTES_MAX, REVIEW_VERDICTS } from '../review.constants';
 import { overallScore, reviewFormError } from '../review.model';
-import type { ReviewScores, ReviewVerdict } from '../review.types';
+import { REVIEW_CRITERIA } from '../review.rubric';
+import type { ReviewErrorTag, ReviewHighlight, ReviewScores, ReviewSubmission, ReviewVerdict } from '../review.types';
+import { ErrorTagPicker } from './ErrorTagPicker';
+import { HighlightList } from './HighlightList';
+import { ReviewScoreField } from './ReviewScoreField';
 
 interface ReviewRubricFormProps {
   saving: boolean;
-  onSubmit: (scores: ReviewScores, verdict: ReviewVerdict, notes: string) => Promise<boolean>;
+  seconds: number;
+  highlights: ReviewHighlight[];
+  onHighlightsChange: (list: ReviewHighlight[]) => void;
+  onSubmit: (review: ReviewSubmission) => Promise<boolean>;
 }
 
 const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
@@ -15,53 +22,39 @@ const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
   rejected: 'border-rose-600 bg-rose-600 text-white',
 };
 
-/** Rubric scoring (1–5 per criterion), verdict and reviewer notes for one case. */
-export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, onSubmit }) => {
+const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/** Anchored rubric (1–5 per criterion), verdict, defect tags, flagged passages and notes for one case. */
+export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seconds, highlights, onHighlightsChange, onSubmit }) => {
   const [scores, setScores] = useState<Partial<ReviewScores>>({});
   const [verdict, setVerdict] = useState<ReviewVerdict | null>(null);
+  const [errorTags, setErrorTags] = useState<ReviewErrorTag[]>([]);
   const [notes, setNotes] = useState('');
   const [touched, setTouched] = useState(false);
 
   const overall = overallScore(scores);
-  const formError = reviewFormError(scores, verdict, notes);
+  const formError = reviewFormError(scores, verdict, notes, errorTags);
+  const needsDetail = verdict !== null && verdict !== 'approved';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTouched(true);
     if (formError || !verdict) return;
-    await onSubmit(scores as ReviewScores, verdict, notes);
+    await onSubmit({ scores: scores as ReviewScores, verdict, notes, errorTags, highlights });
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <div className="flex items-center justify-between text-[11.5px] text-zinc-500">
+        <span>Read the whole case before scoring.</span>
+        <span className="inline-flex items-center gap-1 tabular-nums" title="Time on this case (only while the tab is open)">
+          <Clock className="h-3.5 w-3.5" /> {formatClock(seconds)}
+        </span>
+      </div>
+
       <div className="space-y-3.5">
         {REVIEW_CRITERIA.map((c) => (
-          <fieldset key={c.id}>
-            <legend className="flex w-full items-baseline justify-between gap-2">
-              <span className="text-[13px] font-semibold text-black">{c.label}</span>
-              <span className="text-[11px] tabular-nums text-zinc-400">{scores[c.id] ?? '–'}/5</span>
-            </legend>
-            <p className="mb-1.5 text-[11px] leading-snug text-zinc-500">{c.hint}</p>
-            <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={c.label}>
-              {[1, 2, 3, 4, 5].map((n) => {
-                const active = scores[c.id] === n;
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setScores((s) => ({ ...s, [c.id]: n }))}
-                    className={`h-9 rounded-lg border text-[13px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                      active ? 'border-black bg-black text-white' : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+          <ReviewScoreField key={c.id} criterion={c} value={scores[c.id]} onChange={(n) => setScores((s) => ({ ...s, [c.id]: n }))} />
         ))}
       </div>
 
@@ -89,12 +82,17 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, onSu
         </div>
       </fieldset>
 
+      <ErrorTagPicker value={errorTags} required={needsDetail} onChange={setErrorTags} />
+
+      <div>
+        <p className="mb-1.5 text-[13px] font-semibold text-black">Flagged passages</p>
+        <HighlightList value={highlights} onChange={onHighlightsChange} />
+      </div>
+
       <label className="block">
         <span className="mb-1.5 flex items-baseline justify-between text-[13px] font-semibold text-black">
-          Notes
-          <span className="text-[11px] font-normal text-zinc-400">
-            {verdict && verdict !== 'approved' ? 'Required' : 'Optional'}
-          </span>
+          Notes for the contributor
+          <span className="text-[11px] font-normal text-zinc-400">{needsDetail ? 'Required' : 'Optional'}</span>
         </span>
         <textarea
           value={notes}
@@ -106,6 +104,9 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, onSu
       </label>
 
       {touched && formError && <p className="text-[12px] font-medium text-rose-600">{formError}</p>}
+      {!formError && seconds < FAST_REVIEW_SECONDS && (
+        <p className="text-[11.5px] text-amber-700">Under {FAST_REVIEW_SECONDS} seconds — make sure you read the whole case.</p>
+      )}
 
       <button
         type="submit"

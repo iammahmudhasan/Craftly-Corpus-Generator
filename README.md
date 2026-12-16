@@ -39,10 +39,12 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 ### 3a. Admin Case Review (human QA)
 
 - **Admins only:** the **Review** page (sidebar, or Profile → Case review on phones) is hidden from contributors and every database call checks the admin role.
-- **Review queue:** picks an archive from the contributor furthest behind their sample rate, never your own, and shows 2–3 random cases. Each case is shown as the conversation, tool calls, exhibits and expected answer.
-- **Rubric:** six 1–5 scores (correctness, grounding, naturalness, language quality, difficulty, training value), a verdict (Approve / Needs fix / Reject) and notes. Notes are required unless approved.
-- **Contributor quality:** average score, tier (New / Standard / Trusted / At risk), approve/fix/reject counts and review coverage. Low scores are sampled more often.
-- Design: [`docs/decisions/0003-admin-case-review.md`](docs/decisions/0003-admin-case-review.md).
+- **Blind queue:** cases are handed out per case and held for you for 45 minutes. The author, their tier and their self-reported verdict are hidden. You never get your own archive.
+- **Rubric:** six 1–5 scores with a written meaning for every score, a verdict (Approve / Needs fix / Reject), defect tags, flagged passages (select text to flag it) and notes. Tags and notes are required unless approved.
+- **Reliability:** about 1 in 10 cases gets a blind second review and about 1 in 10 tasks is a known-answer (gold) case. Disagreements go to the **Disputes** tab for a final decision. **Reviewer quality** shows agreement (Cohen's kappa), gold accuracy and review speed.
+- **Contributors tab:** flagged archives, contributor scores, tiers and coverage; turn any review into a gold case.
+- **Contributor feedback:** contributors see a **Review results** card on the Data Generation page with the final verdict, defects, notes and flagged passages for their reviewed cases (reviewers stay anonymous).
+- Design: [`docs/decisions/0003-admin-case-review.md`](docs/decisions/0003-admin-case-review.md) and [`docs/decisions/0004-review-pipeline.md`](docs/decisions/0004-review-pipeline.md).
 
 ### 4. High-Contrast Dark-Mode Design
 - Deep dark backgrounds (`#090d16`, `#0f172a`), emerald/cyan neon accents, crisp borders (`border-zinc-800`), and Lucide icons.

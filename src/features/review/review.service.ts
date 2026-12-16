@@ -1,25 +1,37 @@
 import { BUCKET_NAME, supabase } from '../../lib/supabase';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { describeReviewError, parseArchiveCases } from './review.model';
-import type {
-  CaseReviewRow,
-  ContributorReviewStat,
-  ReviewArchive,
-  ReviewCase,
-  ReviewScores,
-  ReviewVerdict,
-} from './review.types';
+import type { ReviewAssignmentRef, ReviewCase, ReviewSubmission, ReviewTask } from './review.types';
 
-const fail = (message: string): never => {
+/** Throws a readable error for a database error code. */
+export const fail = (message: string): never => {
   throw new Error(describeReviewError(message));
 };
 
-/** Next archive to review (server picks by contributor sample rate; never your own). */
-export async function fetchNextReviewArchive(skip: string[]): Promise<ReviewArchive | null> {
-  const { data, error } = await supabase.rpc('next_review_archive', { p_skip: skip });
+/** Next unit of work: resume my claims, a second review or gold case, or a new archive. Blind. */
+export async function fetchNextReviewTask(): Promise<ReviewTask | null> {
+  const { data, error } = await supabase.rpc('next_review_task');
   if (error) fail(error.message);
-  const rows = (data ?? []) as ReviewArchive[];
-  return rows[0] ?? null;
+  const row = ((data ?? []) as ReviewTask[])[0];
+  if (!row) return null;
+  return {
+    ...row,
+    sample_rate: row.sample_rate == null ? null : Number(row.sample_rate),
+    assignments: Array.isArray(row.assignments) ? row.assignments : null,
+  };
+}
+
+/** Claims the sampled cases of a new archive for 45 minutes. */
+export async function claimReviewCases(uploadId: string, caseIds: string[]): Promise<ReviewAssignmentRef[]> {
+  const { data, error } = await supabase.rpc('claim_review_cases', { p_upload_id: uploadId, p_case_ids: caseIds });
+  if (error) fail(error.message);
+  return (data ?? []) as ReviewAssignmentRef[];
+}
+
+/** Releases my claims on an archive and stops it being offered to me again. */
+export async function skipReviewArchive(uploadId: string, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('skip_review_archive', { p_upload_id: uploadId, p_reason: reason });
+  if (error) fail(error.message);
 }
 
 /** Downloads an archive through a short-lived signed URL and reads its cases. */
@@ -33,43 +45,25 @@ export async function loadArchiveCases(storagePath: string): Promise<ReviewCase[
   return parseArchiveCases(entries!);
 }
 
-export async function submitCaseReview(input: {
-  uploadId: string;
-  caseId: string;
-  scores: ReviewScores;
-  verdict: ReviewVerdict;
-  notes: string;
-  task: string;
-  language: string;
-}): Promise<void> {
+export async function submitCaseReview(
+  assignmentId: string,
+  review: ReviewSubmission,
+  context: { seconds: number; task: string; language: string }
+): Promise<void> {
   const { error } = await supabase.rpc('submit_case_review', {
-    p_upload_id: input.uploadId,
-    p_case_id: input.caseId,
-    p_scores: input.scores,
-    p_verdict: input.verdict,
-    p_notes: input.notes.trim() || null,
-    p_task: input.task,
-    p_language: input.language,
+    p_assignment_id: assignmentId,
+    p_scores: review.scores,
+    p_verdict: review.verdict,
+    p_notes: review.notes.trim() || null,
+    p_error_tags: review.errorTags,
+    p_highlights: review.highlights.map((h) => ({
+      message_index: h.message_index,
+      quote: h.quote,
+      ...(h.note.trim() ? { note: h.note.trim() } : {}),
+    })),
+    p_seconds_spent: Math.max(0, Math.round(context.seconds)),
+    p_task: context.task,
+    p_language: context.language,
   });
   if (error) fail(error.message);
-}
-
-export async function fetchContributorReviewStats(): Promise<ContributorReviewStat[]> {
-  const { data, error } = await supabase.rpc('contributor_review_stats');
-  if (error) fail(error.message);
-  return ((data ?? []) as ContributorReviewStat[]).map((r) => ({
-    ...r,
-    avg_overall: r.avg_overall == null ? null : Number(r.avg_overall),
-    sample_rate: Number(r.sample_rate),
-  }));
-}
-
-export async function fetchRecentCaseReviews(limit = 25): Promise<CaseReviewRow[]> {
-  const { data, error } = await supabase
-    .from('case_reviews')
-    .select('id, upload_id, corpus_seq, case_id, task, author_id, reviewer_id, overall, verdict, notes, created_at')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) fail(error.message);
-  return ((data ?? []) as CaseReviewRow[]).map((r) => ({ ...r, overall: Number(r.overall) }));
 }

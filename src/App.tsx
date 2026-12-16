@@ -10,7 +10,7 @@ import { CliAccessCard } from './components/CliAccessCard';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
-import { ReviewSection } from './features/review';
+import { MyReviewFeedbackCard, ReviewSection } from './features/review';
 import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
@@ -159,6 +159,8 @@ export const App: React.FC = () => {
                       refreshTrigger={refreshKey}
                     />
                   </section>
+
+                  <MyReviewFeedbackCard />
 
                   {isAdmin && adminViewMode !== 'mine' && (
                     <section aria-label="Live Upload Failure Diagnostics">

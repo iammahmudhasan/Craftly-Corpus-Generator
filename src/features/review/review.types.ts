@@ -11,21 +11,55 @@ export type ReviewScores = Record<ReviewCriterion, number>;
 
 export type ReviewVerdict = 'approved' | 'needs_fix' | 'rejected';
 
+/** Defect tags (mirrors private.case_review_error_tags() in SQL). */
+export type ReviewErrorTag =
+  | 'wrong_answer'
+  | 'calculation_error'
+  | 'ungrounded_claim'
+  | 'wrong_citation'
+  | 'hallucinated_source'
+  | 'unnatural_prompt'
+  | 'robotic_response'
+  | 'translationese'
+  | 'language_errors'
+  | 'too_easy'
+  | 'templated'
+  | 'incomplete'
+  | 'unsafe'
+  | 'over_refusal'
+  | 'pii'
+  | 'formatting';
+
 /** Tier and sample rate are computed in SQL (private.contributor_review_quality). */
 export type ContributorTier = 'new' | 'standard' | 'trusted' | 'at_risk';
 
-export interface ReviewArchive {
+/** A passage a reviewer flagged. message_index -1 is the expected answer. */
+export interface ReviewHighlight {
+  message_index: number;
+  quote: string;
+  note: string;
+}
+
+export interface ReviewAssignmentRef {
+  assignment_id: string;
+  case_id: string;
+}
+
+/**
+ * Next unit of work from next_review_task(). Blind: it never names the author.
+ * kind 'sample' means a fresh archive whose cases the client picks and then claims;
+ * 'resume' and 'assigned' already carry claimed assignments.
+ */
+export interface ReviewTask {
+  kind: 'sample' | 'resume' | 'assigned';
   upload_id: string;
   corpus_seq: number | null;
   storage_path: string;
-  original_filename: string;
-  author_id: string;
-  author_name: string;
-  case_count: number;
   uploaded_at: string;
-  tier: ContributorTier;
-  sample_rate: number;
+  tier: ContributorTier | null;
+  sample_rate: number | null;
   cases_to_review: number;
+  assignments: ReviewAssignmentRef[] | null;
 }
 
 export interface ReviewMessage {
@@ -51,6 +85,20 @@ export interface ReviewCase {
   exhibits: ReviewExhibit[];
   answer: string | null;
   selfReportedVerdict: string | null;
+}
+
+/** A case ready to review: the claimed assignment and its content. */
+export interface ReviewItem {
+  assignmentId: string;
+  reviewCase: ReviewCase;
+}
+
+export interface ReviewSubmission {
+  scores: ReviewScores;
+  verdict: ReviewVerdict;
+  notes: string;
+  errorTags: ReviewErrorTag[];
+  highlights: ReviewHighlight[];
 }
 
 export interface ContributorReviewStat {
@@ -79,5 +127,7 @@ export interface CaseReviewRow {
   overall: number;
   verdict: ReviewVerdict;
   notes: string | null;
+  error_tags: ReviewErrorTag[];
+  assignment_kind: 'sample' | 'double' | 'gold';
   created_at: string;
 }
