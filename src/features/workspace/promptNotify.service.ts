@@ -9,7 +9,8 @@ export function getPromptNotifyPermission(): PromptNotifyPermission {
   return Notification.permission as PromptNotifyPermission;
 }
 
-async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
+/** The worker that shows local and push notifications (registered on first use). */
+export async function getPromptServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
     return (await navigator.serviceWorker.getRegistration(SW_URL)) ?? (await navigator.serviceWorker.register(SW_URL));
@@ -27,7 +28,7 @@ export async function requestPromptNotifyPermission(): Promise<PromptNotifyPermi
   } catch {
     return getPromptNotifyPermission();
   }
-  if (result === 'granted') await getRegistration();
+  if (result === 'granted') await getPromptServiceWorker();
   return result as PromptNotifyPermission;
 }
 
@@ -51,7 +52,7 @@ export function writeLastNotifiedHash(hash: string): void {
 export async function showPromptNotification(title: string, body: string, tag: string): Promise<boolean> {
   if (getPromptNotifyPermission() !== 'granted') return false;
   const options: NotificationOptions = { body, tag, icon: '/craftly-logo.png', data: { url: '/' } };
-  const reg = await getRegistration();
+  const reg = await getPromptServiceWorker();
   if (reg) {
     try {
       await reg.showNotification(title, options);

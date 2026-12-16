@@ -264,8 +264,11 @@ npm run test:sync
 - `src/types/` — global shared types only
 - `scripts/` — Node verification/maintenance scripts
 - `static-suite/` — Python reference suite
-- `supabase/` — schema, migrations, edge functions
+- `supabase/` — schema, migrations, edge functions (incl. `prompt-push` Web Push)
+- `public/prompt-changelog.json` — prompt release notes, keyed by prompt hash
+- `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator
 - `.github/workflows/ci.yml` — CI (five checks)
+- `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
 
 ---
 

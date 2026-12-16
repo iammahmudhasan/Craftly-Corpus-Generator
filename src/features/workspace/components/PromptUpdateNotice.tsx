@@ -1,31 +1,34 @@
 import React from 'react';
 import { Download } from 'lucide-react';
 import { PROMPT_DOWNLOAD_FILENAME, PROMPT_DOWNLOAD_URL, PromptUpdateStatusKind } from '../promptVersion.model';
-import { PROMPT_UPDATE_STEPS, releaseNoteFor } from '../promptRelease.constants';
+import { PROMPT_UPDATE_STEPS } from '../promptRelease.constants';
+import type { PromptReleaseNote } from '../promptChangelog.model';
+import type { PromptPushResult } from '../promptPush.controller';
 import type { PromptNotifyPermission } from '../promptNotify.service';
 import { PromptNotifyToggle } from './PromptNotifyToggle';
 
 export interface PromptUpdateNoticeProps {
   hasUpdate: boolean;
   statusKind: PromptUpdateStatusKind;
-  activeHash: string;
+  note: PromptReleaseNote | null;
   shortVersionTag: string;
   onDownloaded: () => void;
   notifyPermission: PromptNotifyPermission;
   onEnableNotify: () => void;
+  push: PromptPushResult;
 }
 
 /** Prompt update banner: what changed, what to do next, download, and notification opt-in. */
 export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
   hasUpdate,
   statusKind,
-  activeHash,
+  note,
   shortVersionTag,
   onDownloaded,
   notifyPermission,
   onEnableNotify,
+  push,
 }) => {
-  const note = releaseNoteFor(activeHash);
   const versionLabel = shortVersionTag ? `v·${shortVersionTag}` : 'latest';
 
   if (!hasUpdate) {
@@ -36,7 +39,7 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
         </summary>
         <NoticeBody note={note} />
         <div className="mt-3">
-          <PromptNotifyToggle permission={notifyPermission} onEnable={onEnableNotify} />
+          <PromptNotifyToggle permission={notifyPermission} onEnable={onEnableNotify} push={push} />
         </div>
       </details>
     );
@@ -73,12 +76,12 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
         </a>
       </div>
       <NoticeBody note={note} />
-      <PromptNotifyToggle permission={notifyPermission} onEnable={onEnableNotify} />
+      <PromptNotifyToggle permission={notifyPermission} onEnable={onEnableNotify} push={push} />
     </div>
   );
 };
 
-const NoticeBody: React.FC<{ note: ReturnType<typeof releaseNoteFor> }> = ({ note }) => (
+const NoticeBody: React.FC<{ note: PromptReleaseNote | null }> = ({ note }) => (
   <div className="mt-2 grid gap-3 sm:grid-cols-2 text-[11px] leading-relaxed text-zinc-800">
     {note && (
       <div>

@@ -53,9 +53,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Sync prompt copies (as the prompt-release workflow will)
+        run: node scripts/prompt-release.mjs sync-copies --base "${{ github.event.before || github.event.pull_request.base.sha }}"
       - run: python -m unittest discover -v
         working-directory: static-suite
 
@@ -64,9 +71,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - name: Sync prompt copies (as the prompt-release workflow will)
+        run: node scripts/prompt-release.mjs sync-copies --base "${{ github.event.before || github.event.pull_request.base.sha }}"
       - run: npm run test:sync

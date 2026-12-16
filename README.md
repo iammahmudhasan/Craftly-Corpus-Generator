@@ -182,6 +182,22 @@ npm run build
 npm run preview
 ```
 
+### 5. Updating the generator prompt
+
+Edit `public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md` (or the root copy) and push to
+`main`. The `prompt-release` workflow syncs both copies and adds release notes to
+`public/prompt-changelog.json`. To write the notes yourself, add this to the commit message:
+
+```text
+Prompt-Changelog:
+- what changed
+- what else changed
+```
+
+Contributors see the notes on the Data Generation page and get a phone/laptop notification
+(Web Push, also when the site is closed). Setup and design:
+[`docs/decisions/0002-prompt-release-and-push.md`](docs/decisions/0002-prompt-release-and-push.md).
+
 ---
 
 ## 🔒 Security & Architecture Overview

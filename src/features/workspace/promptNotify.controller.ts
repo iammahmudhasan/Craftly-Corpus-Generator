@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PromptUpdateStatusKind } from './promptVersion.model';
-import { releaseNoteFor } from './promptRelease.constants';
+import { releaseNotificationText, type PromptReleaseNote } from './promptChangelog.model';
 import {
   PromptNotifyPermission,
   getPromptNotifyPermission,
@@ -12,14 +12,16 @@ import {
 
 export interface PromptNotifyResult {
   permission: PromptNotifyPermission;
-  enable: () => Promise<void>;
+  enable: () => Promise<PromptNotifyPermission>;
 }
 
 /** Permission state for prompt-update notifications. */
 export function usePromptNotifyPermission(): PromptNotifyResult {
   const [permission, setPermission] = useState<PromptNotifyPermission>(() => getPromptNotifyPermission());
   const enable = useCallback(async () => {
-    setPermission(await requestPromptNotifyPermission());
+    const next = await requestPromptNotifyPermission();
+    setPermission(next);
+    return next;
   }, []);
   useEffect(() => {
     const sync = () => setPermission(getPromptNotifyPermission());
@@ -29,23 +31,23 @@ export function usePromptNotifyPermission(): PromptNotifyResult {
   return { permission, enable };
 }
 
-/** Sends one system notification per new prompt version to contributors who had an older one. */
+/**
+ * In-page fallback: one system notification per new prompt version while the site is open.
+ * Skipped when Web Push is on, because the server already sends the same notification.
+ */
 export function usePromptUpdateNotifications(
   statusKind: PromptUpdateStatusKind,
   activeHash: string,
-  permission: PromptNotifyPermission
+  permission: PromptNotifyPermission,
+  note: PromptReleaseNote | null,
+  pushActive: boolean
 ): void {
   useEffect(() => {
-    if (statusKind !== 'updated' || !activeHash || permission !== 'granted') return;
+    if (statusKind !== 'updated' || !activeHash || permission !== 'granted' || pushActive) return;
     if (readLastNotifiedHash() === activeHash) return;
-    const note = releaseNoteFor(activeHash);
-    const body = note
-      ? `${note.changes[0]} নতুন prompt download করে তারপর corpus বানান।`
-      : 'নতুন Corpus Generator Prompt এসেছে। Download করে তারপর corpus বানান।';
-    void showPromptNotification(note?.title ?? 'নতুন প্রম্পট এসেছে', body, `craftly-prompt-${activeHash}`).then(
-      (shown) => {
-        if (shown) writeLastNotifiedHash(activeHash);
-      }
-    );
-  }, [statusKind, activeHash, permission]);
+    const { title, body } = releaseNotificationText(note);
+    void showPromptNotification(title, body, `craftly-prompt-${activeHash}`).then((shown) => {
+      if (shown) writeLastNotifiedHash(activeHash);
+    });
+  }, [statusKind, activeHash, permission, note, pushActive]);
 }

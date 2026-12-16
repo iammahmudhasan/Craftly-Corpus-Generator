@@ -1,0 +1,59 @@
+name: Prompt release
+
+# Whoever edits the generator prompt, this keeps the release consistent:
+#  1. the root and public prompt copies become identical (the copy edited in the push wins);
+#  2. public/prompt-changelog.json gets release notes for the new prompt version, taken from a
+#     "Prompt-Changelog:" block in the commit message or generated from the changed sections.
+# The prompt-push edge function announces the new version once these notes are live.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'
+      - 'public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'
+      - 'public/prompt-changelog.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prompt-release
+  cancel-in-progress: false
+
+jobs:
+  release-notes:
+    if: ${{ !contains(github.event.head_commit.message, '[prompt-release-bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Sync prompt copies
+        run: node scripts/prompt-release.mjs sync-copies --base "${{ github.event.before }}"
+      - name: Add release notes
+        run: node scripts/prompt-release.mjs changelog --base "${{ github.event.before }}" --head HEAD
+      - name: Validate
+        run: node scripts/prompt-release.mjs check
+      - name: Commit and push
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to update."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md public/prompt-changelog.json
+          git commit -m "Update prompt release notes [prompt-release-bot]"
+          for attempt in 1 2 3 4; do
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 5))
+            git pull --rebase origin main
+          done
+          echo "Could not push release notes after 4 attempts" >&2
+          exit 1

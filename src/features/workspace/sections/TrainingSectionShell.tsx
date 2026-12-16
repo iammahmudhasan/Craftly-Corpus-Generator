@@ -2,6 +2,8 @@ import React from 'react';
 import { PromptDownloadButton } from '../components/PromptDownloadButton';
 import { usePromptUpdateStatus } from '../promptVersion.controller';
 import { usePromptNotifyPermission } from '../promptNotify.controller';
+import { usePromptReleaseNote } from '../promptChangelog.controller';
+import { usePromptPush } from '../promptPush.controller';
 import { PromptUpdateNotice } from '../components/PromptUpdateNotice';
 
 export interface TrainingSectionShellProps {
@@ -21,6 +23,11 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
 }) => {
   const promptUpdate = usePromptUpdateStatus();
   const promptNotify = usePromptNotifyPermission();
+  const releaseNote = usePromptReleaseNote(promptUpdate.activeHash);
+  const push = usePromptPush(promptNotify.permission, false);
+  const enableNotifications = async () => {
+    if ((await promptNotify.enable()) === 'granted') await push.enable();
+  };
 
   return (
     <div className="space-y-6 min-w-0">
@@ -75,11 +82,12 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
       <PromptUpdateNotice
         hasUpdate={promptUpdate.hasUpdate}
         statusKind={promptUpdate.statusKind}
-        activeHash={promptUpdate.activeHash}
+        note={releaseNote}
         shortVersionTag={promptUpdate.shortVersionTag}
         onDownloaded={promptUpdate.markPromptDownloaded}
         notifyPermission={promptNotify.permission}
-        onEnableNotify={() => void promptNotify.enable()}
+        onEnableNotify={() => void enableNotifications()}
+        push={push}
       />
 
       {/* Active Training Module Content */}

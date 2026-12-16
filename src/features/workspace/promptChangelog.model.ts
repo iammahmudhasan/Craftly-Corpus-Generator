@@ -1,0 +1,58 @@
+/**
+ * Release notes for prompt versions, read from public/prompt-changelog.json.
+ * Notes are keyed by the prompt's 12-char content hash, so they can never describe the wrong prompt.
+ */
+export interface PromptReleaseNote {
+  hash: string;
+  date: string;
+  title: string;
+  changes: readonly string[];
+  /** 'manual' | 'commit' | 'auto' (generated from the prompt diff) */
+  source: string;
+}
+
+const HASH_RE = /^[0-9a-f]{12}$/;
+const MAX_ITEMS = 20;
+
+function cleanText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+}
+
+/** Parses the changelog defensively; malformed entries are skipped instead of breaking the page. */
+export function parsePromptChangelog(raw: unknown): PromptReleaseNote[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const entries = (raw as { entries?: unknown }).entries;
+  if (!Array.isArray(entries)) return [];
+  const out: PromptReleaseNote[] = [];
+  for (const e of entries) {
+    if (!e || typeof e !== 'object') continue;
+    const r = e as Record<string, unknown>;
+    const hash = cleanText(r.hash, 12);
+    if (!HASH_RE.test(hash)) continue;
+    const changes = Array.isArray(r.changes)
+      ? r.changes.map((c) => cleanText(c, 300)).filter(Boolean).slice(0, MAX_ITEMS)
+      : [];
+    if (changes.length === 0) continue;
+    out.push({
+      hash,
+      date: cleanText(r.date, 10),
+      title: cleanText(r.title, 120) || 'প্রম্পট আপডেট',
+      changes,
+      source: cleanText(r.source, 20) || 'manual',
+    });
+  }
+  return out;
+}
+
+export function findReleaseNote(notes: readonly PromptReleaseNote[], hash: string): PromptReleaseNote | null {
+  if (!hash) return null;
+  return notes.find((n) => n.hash === hash) ?? null;
+}
+
+/** One-line notification text for a prompt version, with or without notes. */
+export function releaseNotificationText(note: PromptReleaseNote | null): { title: string; body: string } {
+  if (!note) {
+    return { title: 'নতুন প্রম্পট এসেছে', body: 'নতুন Corpus Generator Prompt এসেছে। Download করে তারপর corpus বানান।' };
+  }
+  return { title: note.title, body: `${note.changes[0]} নতুন prompt download করে তারপর corpus বানান।` };
+}

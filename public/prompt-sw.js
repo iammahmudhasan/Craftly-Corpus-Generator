@@ -1,6 +1,42 @@
-// Minimal worker for Craftly prompt-update notifications. No caching, no fetch handling.
+// Craftly prompt-update notifications: local alerts from the page and Web Push from the
+// prompt-push edge function. No caching and no fetch handling: the site is always loaded live.
+const DEFAULT_TITLE = 'নতুন প্রম্পট এসেছে';
+const DEFAULT_BODY = 'নতুন Corpus Generator Prompt এসেছে। Download করে তারপর corpus বানান।';
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const title = typeof data.title === 'string' && data.title ? data.title : DEFAULT_TITLE;
+  const options = {
+    body: typeof data.body === 'string' && data.body ? data.body : DEFAULT_BODY,
+    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'craftly-prompt',
+    icon: '/craftly-logo.png',
+    badge: '/craftly-logo.png',
+    data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// The push service rotated this device's subscription: subscribe again with the same key.
+// The page re-saves it for the signed-in user on the next visit; the old endpoint is
+// removed by the server when it answers 404/410.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const key = event.oldSubscription && event.oldSubscription.options
+    ? event.oldSubscription.options.applicationServerKey
+    : null;
+  if (!key) return;
+  event.waitUntil(
+    self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => undefined)
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = (event.notification.data && event.notification.data.url) || '/';
