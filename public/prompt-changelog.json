@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "826111492399",
+      "date": "2026-12-17",
+      "title": "Prompt update — review and ZIP integrity rules",
+      "changes": [
+        "Only mark a case \"approved\" after its needs_fix problem is actually fixed and re-checked.",
+        "Relabelling a needs_fix case as approved with the problem still present is treated as review fraud; the archive goes to Quality Check.",
+        "Never hand-edit files inside a finished ZIP; fix the case data and re-run write_verified_corpus_zip() so the manifest is rebuilt."
+      ],
+      "source": "commit",
+      "commit": "de173be"
+    },
+    {
       "hash": "2128592831ef",
       "date": "2026-12-16",
       "title": "Prompt update — Dec 16, 2026",
