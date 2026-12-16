@@ -6804,7 +6804,7 @@ async function runTests() {
       `[Page ${p + 1}] Field Station Sheet ${p + 1}\n` +
       Array.from({ length: 10 }, (__, r) => {
         const idx = p * 10 + r;
-        const hash = sha256BufferHex(Buffer.from(`pg:${p}:row:${r}`, 'utf8')).slice(0, 8).toUpperCase();
+        const hash = sha256BufferHex(Buffer.from(`pg:${p}:row:${r}`, 'utf8')).slice(0, 16).toUpperCase();
         const pl = fPlaces[(idx * 7 + r * 3) % fPlaces.length];
         const as = fAssets[(idx * 11 + p * 5) % fAssets.length];
         const pa = fParams[(idx * 13 + r * 2) % fParams.length];
