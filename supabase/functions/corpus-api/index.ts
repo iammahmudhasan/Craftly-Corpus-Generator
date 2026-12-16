@@ -281,15 +281,16 @@ async function fetchActiveAuditReference(
 
 interface DecodedCursor {
   s: number;
+  o?: 'asc' | 'desc';
   t?: string;
   i?: string;
 }
 
-function encodeCursor(seq: number, createdAt?: string, id?: string): string {
+function encodeCursor(seq: number, createdAt?: string, id?: string, order: 'asc' | 'desc' = 'asc'): string {
   const payload = JSON.stringify({
     s: seq,
     ...(createdAt && id ? { t: createdAt, i: id } : {}),
-    o: 'asc',
+    o: order,
   });
   const bytes = new TextEncoder().encode(payload);
   let binary = '';
@@ -311,12 +312,17 @@ function decodeCursor(raw: string): DecodedCursor | null {
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
       s?: unknown;
+      o?: unknown;
       t?: unknown;
       i?: unknown;
     };
     if (typeof parsed.s !== 'number' || !Number.isSafeInteger(parsed.s) || parsed.s < 0) {
       return null;
     }
+    if (parsed.o !== undefined && parsed.o !== 'asc' && parsed.o !== 'desc') {
+      return null;
+    }
+    const order = parsed.o as 'asc' | 'desc' | undefined;
     if (parsed.t !== undefined || parsed.i !== undefined) {
       if (
         typeof parsed.t !== 'string' ||
@@ -326,9 +332,9 @@ function decodeCursor(raw: string): DecodedCursor | null {
       ) {
         return null;
       }
-      return { s: parsed.s, t: parsed.t, i: parsed.i };
+      return { s: parsed.s, ...(order ? { o: order } : {}), t: parsed.t, i: parsed.i };
     }
-    return { s: parsed.s };
+    return { s: parsed.s, ...(order ? { o: order } : {}) };
   } catch {
     return null;
   }
@@ -339,15 +345,17 @@ function numOrZero(n: number): number {
 }
 
 // deno-lint-ignore no-explicit-any
-function applyKeysetCursorFilter(query: any, cursor: DecodedCursor): any {
+function applyKeysetCursorFilter(query: any, cursor: DecodedCursor, ascending = true): any {
+  // Descending pages must continue below the cursor, not above it.
+  const op = ascending ? 'gt' : 'lt';
   if (cursor.t && cursor.i) {
     const tQuoted = JSON.stringify(cursor.t);
     const iQuoted = JSON.stringify(cursor.i);
     return query.or(
-      `corpus_seq.gt.${cursor.s},and(corpus_seq.eq.${cursor.s},created_at.gt.${tQuoted}),and(corpus_seq.eq.${cursor.s},created_at.eq.${tQuoted},id.gt.${iQuoted})`
+      `corpus_seq.${op}.${cursor.s},and(corpus_seq.eq.${cursor.s},created_at.${op}.${tQuoted}),and(corpus_seq.eq.${cursor.s},created_at.eq.${tQuoted},id.${op}.${iQuoted})`
     );
   }
-  return query.gt('corpus_seq', cursor.s);
+  return ascending ? query.gt('corpus_seq', cursor.s) : query.lt('corpus_seq', cursor.s);
 }
 
 async function repairMissingAndDuplicateSerials(
@@ -368,10 +376,12 @@ async function repairMissingAndDuplicateSerials(
 }> {
   // Prefer atomic DB RPC when schema.sql has been applied
   let rpcRepaired = 0;
+  let rpcSucceeded = false;
   try {
     const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('repair_corpus_upload_sequences');
     if (!rpcErr && rpcData && typeof rpcData.repaired_serials === 'number') {
       rpcRepaired = rpcData.repaired_serials;
+      rpcSucceeded = true;
     }
   } catch {
     // Fallback to client-side repair below when RPC is not yet installed
@@ -393,6 +403,8 @@ async function repairMissingAndDuplicateSerials(
       .from('corpus_uploads')
       .select('id, batch_id, uploaded_by, corpus_seq, storage_path, sha256, content_sha256, created_at')
       .neq('status', 'failed')
+      // Trashed rows never hold a serial (the DB trigger forces NULL), so never try to number them.
+      .eq('is_trashed', false)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
       .range(scanFrom, scanFrom + 999);
@@ -420,6 +432,11 @@ async function repairMissingAndDuplicateSerials(
   }
 
   let repairedSerials = 0;
+  // The atomic RPC already repaired numbering under a lock; the JS fallback is only for
+  // databases where that RPC is not installed.
+  if (rpcSucceeded) {
+    return { repairedSerials: rpcRepaired, rows: allRows };
+  }
   for (const r of rowsToAssign) {
     maxSeq += 1;
     const { data: updated, error: upErr } = await supabaseAdmin
@@ -428,11 +445,11 @@ async function repairMissingAndDuplicateSerials(
       .eq('id', r.id)
       .select('corpus_seq')
       .maybeSingle();
-    if (!upErr) {
-      const assignedSeq: number =
-        typeof updated?.corpus_seq === 'number' ? updated.corpus_seq : maxSeq;
-      r.corpus_seq = assignedSeq;
-      if (assignedSeq > maxSeq) maxSeq = assignedSeq;
+    // The serial trigger decides the final value (it may keep or clear it), so trust only
+    // what the database returns.
+    if (!upErr && typeof updated?.corpus_seq === 'number') {
+      r.corpus_seq = updated.corpus_seq;
+      if (updated.corpus_seq > maxSeq) maxSeq = updated.corpus_seq;
       repairedSerials += 1;
     }
   }
@@ -1102,19 +1119,46 @@ Deno.serve(async (req: Request): Promise<Response> => {
       else if (targetBatchId) lookupQuery = lookupQuery.eq('batch_id', targetBatchId);
       else if (targetSeq) lookupQuery = lookupQuery.eq('corpus_seq', targetSeq);
 
-      const { data: targetRowData, error: targetLookupErr } = await lookupQuery.maybeSingle();
+      // A batch_id can match several uploads; never guess which one to overwrite.
+      const { data: targetRowsData, error: targetLookupErr } = await lookupQuery.limit(2);
       if (targetLookupErr) {
         return jsonResponse({ error: targetLookupErr.message }, 500);
       }
-      if (!targetRowData) {
+      const targetRows = (targetRowsData ?? []) as CorpusRow[];
+      if (targetRows.length === 0) {
         return jsonResponse({ error: 'Target active corpus archive not found.' }, 404);
       }
-      const targetRow = targetRowData as CorpusRow;
+      if (targetRows.length > 1) {
+        return jsonResponse(
+          { error: 'batch_id matches more than one archive; pass upload_id or corpus_seq instead.' },
+          409
+        );
+      }
+      const targetRow = targetRows[0];
       if (!isSafeStoragePath(targetRow.storage_path)) {
         return jsonResponse({ error: 'Invalid target storage_path.' }, 500);
       }
 
       const newSha256 = await sha256BytesHex(zipBytes);
+      const newContentSha256 = await computeCanonicalZipContentSha256(zipBytes);
+
+      // Keep the current bytes so a failed metadata update can be undone.
+      const { data: previousBlob, error: previousErr } = await supabaseAdmin.storage
+        .from('corpus-archives')
+        .download(targetRow.storage_path);
+      if (previousErr || !previousBlob) {
+        return jsonResponse(
+          { error: `Could not back up current archive before replacing it: ${previousErr?.message || 'not found'}` },
+          500
+        );
+      }
+      const previousBytes = new Uint8Array(await previousBlob.arrayBuffer());
+      const restorePrevious = () =>
+        supabaseAdmin.storage
+          .from('corpus-archives')
+          .upload(targetRow.storage_path, previousBytes, { contentType: 'application/zip', upsert: true })
+          .catch(() => null);
+
       const { error: uploadErr } = await supabaseAdmin.storage
         .from('corpus-archives')
         .upload(targetRow.storage_path, zipBytes, {
@@ -1130,6 +1174,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         typeof nextNotes === 'string' && nextNotes.trim() ? nextNotes.trim().slice(0, 1000) : null;
       const updatePatch: Record<string, unknown> = {
         sha256: newSha256,
+        ...(newContentSha256 ? { content_sha256: newContentSha256 } : {}),
         file_size_bytes: zipBytes.length,
         quality_status: nextQualityStatus,
         in_quality_queue: moveToActiveFlag ? false : targetRow.in_quality_queue,
@@ -1145,10 +1190,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .from('corpus_uploads')
         .update(updatePatch)
         .eq('id', targetRow.id)
+        // Fails (no row) if a concurrent alignment moved the archive meanwhile.
+        .eq('storage_path', targetRow.storage_path)
         .select(CORPUS_UPLOAD_SELECT_FIELDS)
-        .single();
+        .maybeSingle();
       if (updateErr || !updatedRowData) {
-        return jsonResponse({ error: updateErr?.message || 'Failed to update archive metadata.' }, 500);
+        await restorePrevious();
+        return jsonResponse(
+          {
+            error:
+              updateErr?.message ||
+              'Archive changed while replacing it; previous archive restored. Retry the replace.',
+          },
+          updateErr ? 500 : 409
+        );
       }
 
       await supabaseAdmin
@@ -1218,9 +1273,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
               const serialName = formatSerialFilename(row.corpus_seq);
               if (serialName) {
                 const canonicalPath = `${row.uploaded_by}/${serialName}`;
-                const retryDl = await supabaseAdmin.storage
-                  .from('corpus-archives')
-                  .download(canonicalPath);
+                // Only adopt the canonical slot if no other row owns that object; after
+                // renumbering it can hold a different archive.
+                const { data: otherHolders, error: holderErr } = await supabaseAdmin
+                  .from('corpus_uploads')
+                  .select('id')
+                  .eq('storage_path', canonicalPath)
+                  .neq('id', row.id)
+                  .limit(1);
+                const slotOwnedByOther = Boolean(holderErr) || (otherHolders ?? []).length > 0;
+                const retryDl = slotOwnedByOther
+                  ? { data: null, error: null }
+                  : await supabaseAdmin.storage.from('corpus-archives').download(canonicalPath);
                 if (!retryDl.error && retryDl.data) {
                   blob = retryDl.data;
                   dlErr = null;
@@ -1559,6 +1623,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (cursorParam && decodedCursor === null) {
         return jsonResponse({ error: 'Invalid cursor parameter.' }, 400);
       }
+      if (decodedCursor?.o && decodedCursor.o !== (ascending ? 'asc' : 'desc')) {
+        return jsonResponse({ error: 'order parameter does not match the pagination cursor.' }, 400);
+      }
 
       const afterSeqParam = url.searchParams.get('after_seq');
       const afterSeq =
@@ -1734,15 +1801,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .order('created_at', { ascending })
         .order('id', { ascending });
 
+      // Failed and trashed rows have no corpus_seq, so keyset cursors (which page on it)
+      // cannot walk them; those listings use offset pagination only.
+      const cursorPagingSupported = !includeFailedRows && !includeTrashed;
+      if (decodedCursor !== null && !cursorPagingSupported) {
+        return jsonResponse(
+          { error: 'cursor pagination is not available when failed or trashed archives are included; use offset.' },
+          400
+        );
+      }
+
       if (!includeFailedRows) {
-        countQuery = countQuery
-          .neq('status', 'failed')
-          .not('corpus_seq', 'is', null)
-          .gte('corpus_seq', 1);
-        listQuery = listQuery
-          .neq('status', 'failed')
-          .not('corpus_seq', 'is', null)
-          .gte('corpus_seq', 1);
+        countQuery = countQuery.neq('status', 'failed');
+        listQuery = listQuery.neq('status', 'failed');
+        if (includeTrashed) {
+          // Trashing clears corpus_seq; keep trashed rows while still requiring a serial on active ones.
+          countQuery = countQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
+          listQuery = listQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
+        } else {
+          countQuery = countQuery.not('corpus_seq', 'is', null).gte('corpus_seq', 1);
+          listQuery = listQuery.not('corpus_seq', 'is', null).gte('corpus_seq', 1);
+        }
       }
 
       if (statusFilterList && statusFilterList.length > 0) {
@@ -1799,7 +1878,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         listQuery = listQuery.gt('corpus_seq', afterSeq);
       }
       if (decodedCursor !== null) {
-        listQuery = applyKeysetCursorFilter(listQuery, decodedCursor).limit(limit + 1);
+        listQuery = applyKeysetCursorFilter(listQuery, decodedCursor, ascending).limit(limit + 1);
       } else {
         listQuery = listQuery.range(offset, offset + limit);
       }
@@ -1819,8 +1898,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
       const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
       const endCursor =
-        lastRow && typeof lastRow.corpus_seq === 'number'
-          ? encodeCursor(lastRow.corpus_seq, lastRow.created_at, lastRow.id)
+        cursorPagingSupported && lastRow && typeof lastRow.corpus_seq === 'number'
+          ? encodeCursor(lastRow.corpus_seq, lastRow.created_at, lastRow.id, ascending ? 'asc' : 'desc')
           : null;
 
       const includeUrlsParam = url.searchParams.get('include_urls')?.trim().toLowerCase();
@@ -1974,15 +2053,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (targetMatchedIds) targetQuery = targetQuery.in('uploaded_by', targetMatchedIds);
       if (targetInQualityCheck) targetQuery = targetQuery.eq('in_quality_queue', true);
+      // A selector that was given but has no valid value must not widen the audit to everything.
       if (targetIdsRaw) {
         const uuids = parseCsv(targetIdsRaw).filter((s) => UUID_REGEX.test(s));
-        if (uuids.length > 0) targetQuery = targetQuery.in('id', uuids);
+        if (uuids.length === 0) {
+          return jsonResponse({ error: 'target_ids must contain valid upload UUIDs.' }, 400);
+        }
+        targetQuery = targetQuery.in('id', uuids);
       }
       if (targetSeqsRaw) {
         const seqs = parseCsv(targetSeqsRaw)
           .map((s) => Number(s))
           .filter((n) => Number.isInteger(n) && n >= 1);
-        if (seqs.length > 0) targetQuery = targetQuery.in('corpus_seq', seqs);
+        if (seqs.length === 0) {
+          return jsonResponse({ error: 'target_seqs must contain positive integers.' }, 400);
+        }
+        targetQuery = targetQuery.in('corpus_seq', seqs);
       }
 
       let baselineQuery = supabaseAdmin
@@ -2005,15 +2091,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
       } else if (!baselineIdsRaw && !baselineSeqsRaw && targetInQualityCheck) {
         baselineQuery = baselineQuery.eq('in_quality_queue', false);
       }
+      // A selector that was given but has no valid value must not widen the audit to everything.
       if (baselineIdsRaw) {
         const uuids = parseCsv(baselineIdsRaw).filter((s) => UUID_REGEX.test(s));
-        if (uuids.length > 0) baselineQuery = baselineQuery.in('id', uuids);
+        if (uuids.length === 0) {
+          return jsonResponse({ error: 'baseline_ids must contain valid upload UUIDs.' }, 400);
+        }
+        baselineQuery = baselineQuery.in('id', uuids);
       }
       if (baselineSeqsRaw) {
         const seqs = parseCsv(baselineSeqsRaw)
           .map((s) => Number(s))
           .filter((n) => Number.isInteger(n) && n >= 1);
-        if (seqs.length > 0) baselineQuery = baselineQuery.in('corpus_seq', seqs);
+        if (seqs.length === 0) {
+          return jsonResponse({ error: 'baseline_seqs must contain positive integers.' }, 400);
+        }
+        baselineQuery = baselineQuery.in('corpus_seq', seqs);
       }
 
       const useReferenceFlag = url.searchParams.get('use_reference')?.trim() === '1';
@@ -2155,12 +2248,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let targetQuery = supabaseAdmin
       .from('corpus_uploads')
       .select(CORPUS_UPLOAD_SELECT_FIELDS)
-      .neq('status', 'failed')
-      .not('corpus_seq', 'is', null)
-      .gte('corpus_seq', 1);
+      .neq('status', 'failed');
 
     if (!includeTrashed) {
-      targetQuery = targetQuery.eq('is_trashed', false);
+      targetQuery = targetQuery.eq('is_trashed', false).not('corpus_seq', 'is', null).gte('corpus_seq', 1);
+    } else {
+      // Trashing clears corpus_seq, so trashed rows must not be filtered out by it.
+      targetQuery = targetQuery.or('is_trashed.eq.true,corpus_seq.gte.1');
     }
 
     if (subPath === '/corpora/latest' || (!subPath && actionParam === 'latest')) {
@@ -2200,7 +2294,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
         targetQuery = targetQuery.eq('corpus_seq', seqNum);
       } else if (UUID_REGEX.test(identifier)) {
-        targetQuery = targetQuery.eq('batch_id', identifier);
+        // Accept either an upload id or a batch_id (identifier is a validated UUID).
+        const uuid = identifier.toLowerCase();
+        targetQuery = targetQuery.or(`id.eq.${uuid},batch_id.eq.${uuid}`);
       } else {
         return jsonResponse(
           { error: 'Invalid corpus identifier. Expected a numeric corpus_seq or UUID batch_id.' },
@@ -2217,11 +2313,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const { data: archiveData, error: archiveError } = await targetQuery.maybeSingle();
+    const isLatestLookup = subPath === '/corpora/latest' || (!subPath && actionParam === 'latest');
+    const { data: archiveRows, error: archiveError } = await (isLatestLookup
+      ? targetQuery
+      : targetQuery.limit(2));
     if (archiveError) {
       console.error('[corpus-api] Archive query error:', archiveError);
       return jsonResponse({ error: 'Failed to retrieve corpus archive metadata.' }, 500);
     }
+    if (Array.isArray(archiveRows) && archiveRows.length > 1) {
+      return jsonResponse(
+        { error: 'Identifier matches more than one archive; use its upload id or corpus_seq.' },
+        409
+      );
+    }
+    const archiveData = Array.isArray(archiveRows) ? archiveRows[0] ?? null : null;
     if (!archiveData) {
       return jsonResponse({ error: 'Corpus archive not found' }, 404);
     }
