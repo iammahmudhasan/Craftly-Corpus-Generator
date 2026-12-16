@@ -158,3 +158,11 @@
 .upload-bar-3 {
   animation: uploadEqualizer 0.85s ease-in-out 0.32s infinite;
 }
+
+/* Horizontal scrollers (tab strips) without a visible scrollbar. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

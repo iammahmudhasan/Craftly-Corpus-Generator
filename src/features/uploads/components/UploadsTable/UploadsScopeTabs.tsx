@@ -27,7 +27,7 @@ export const UploadsScopeTabs: React.FC<UploadsScopeTabsProps> = ({
   <div
     role="tablist"
     aria-label="Corpus archive views"
-    className="inline-flex items-center h-8 p-0.5 rounded-lg bg-zinc-100 border border-zinc-200 shrink-0"
+    className="inline-flex min-w-max items-center h-9 sm:h-8 p-0.5 rounded-lg bg-zinc-100 border border-zinc-200"
   >
     <button
       type="button"
@@ -38,7 +38,7 @@ export const UploadsScopeTabs: React.FC<UploadsScopeTabsProps> = ({
         effectiveViewScope === 'active' ? 'bg-black text-white shadow-xs' : 'text-zinc-600 hover:text-black'
       }`}
     >
-      Active ({activeCount})
+      Active<span className="ml-1 opacity-70">{activeCount.toLocaleString()}</span>
     </button>
     {canManageTraining && (
       <>
@@ -54,7 +54,7 @@ export const UploadsScopeTabs: React.FC<UploadsScopeTabsProps> = ({
           }`}
         >
           <ShieldCheck className="w-3 h-3" />
-          <span>Quality Check ({qualityCheckCount})</span>
+          <span>Quality Check<span className="ml-1 opacity-70">{qualityCheckCount.toLocaleString()}</span></span>
         </button>
         <button
           type="button"
@@ -66,7 +66,7 @@ export const UploadsScopeTabs: React.FC<UploadsScopeTabsProps> = ({
           }`}
         >
           <Layers className="w-3 h-3" />
-          <span>Training ({trainingCount})</span>
+          <span>Training<span className="ml-1 opacity-70">{trainingCount.toLocaleString()}</span></span>
         </button>
       </>
     )}
@@ -80,7 +80,7 @@ export const UploadsScopeTabs: React.FC<UploadsScopeTabsProps> = ({
       }`}
     >
       <Trash2 className="w-3 h-3" />
-      <span>Trash ({trashedCount})</span>
+      <span>Trash<span className="ml-1 opacity-70">{trashedCount.toLocaleString()}</span></span>
     </button>
   </div>
 );

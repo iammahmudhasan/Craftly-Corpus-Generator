@@ -38,79 +38,76 @@ export const UploadsHeaderBar: React.FC<UploadsHeaderBarProps> = ({
             ? null
             : 'All archives you uploaded to Supabase Storage with cryptographic batch IDs.';
 
+  const busy = loading || isRefreshing;
+  const iconBtn =
+    'inline-flex items-center justify-center h-9 w-9 sm:h-8 sm:w-8 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 hover:text-black transition-colors disabled:opacity-50 shrink-0 cursor-pointer';
+
   return (
-    <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-bold text-black tracking-tight sm:whitespace-nowrap">
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-black tracking-tight">
             {effectiveViewScope === 'trash'
-              ? 'Trash — Trashed Corpus Archives'
+              ? 'Trash'
               : canManageTraining && effectiveViewScope === 'quality_check'
-                ? 'Quality Check — Audit & Fix Queue'
+                ? 'Quality Check'
                 : canManageTraining && effectiveViewScope === 'training'
-                  ? 'Training Queue — Ready for Model Training'
+                  ? 'Training Queue'
                   : canManageTraining
-                    ? 'Corpus Archives — Admin Oversight'
+                    ? 'Corpus Archives'
                     : 'My Upload History'}
           </h2>
-          <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold tabular-nums bg-zinc-100 text-zinc-800 border border-zinc-200 shrink-0 whitespace-nowrap">
+          <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
             {filteredTotal.toLocaleString()} {filteredTotal === 1 ? 'archive' : 'archives'}
-          </span>
+            {canManageTraining && effectiveViewScope === 'active' ? ' · Admin oversight' : ''}
+          </p>
         </div>
-        {headerSubtitle ? (
-          <p className="text-xs text-zinc-600 mt-1 min-h-[18px]">{headerSubtitle}</p>
-        ) : null}
-      </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onManualRefresh}
-          disabled={loading || isRefreshing}
-          className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-zinc-300 hover:border-zinc-500 bg-white text-zinc-700 hover:text-black transition-colors disabled:opacity-50 shrink-0"
-          title={isRefreshing ? 'Syncing latest archives...' : 'Refresh uploads'}
-          aria-label="Refresh uploads"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${loading || isRefreshing ? 'animate-spin text-black' : ''}`}
-          />
-        </button>
-
-        {scopeTabsSlot}
-
-        {downloadAllProgress ? (
-          <>
-            <button
-              type="button"
-              disabled
-              className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black text-white text-xs font-semibold opacity-90 whitespace-nowrap shrink-0"
-            >
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-              <span>Download All</span>
-            </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onManualRefresh}
+            disabled={busy}
+            className={iconBtn}
+            title={isRefreshing ? 'Syncing latest archives...' : 'Refresh uploads'}
+            aria-label="Refresh uploads"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin text-black' : ''}`} />
+          </button>
+          {downloadAllProgress ? (
             <button
               type="button"
               onClick={onCancelDownloadAll}
-              className="inline-flex items-center space-x-1 h-8 px-2.5 rounded-lg border border-zinc-300 hover:border-black bg-white hover:bg-zinc-50 text-xs font-medium text-black transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-black hover:border-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               title="Cancel bulk download"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Cancel</span>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span className="tabular-nums">
+                {downloadAllProgress.done}/{downloadAllProgress.total}
+              </span>
+              <X className="w-3.5 h-3.5 text-zinc-500" aria-label="Cancel" />
             </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={onDownloadAll}
-            disabled={loading || filteredTotal === 0}
-            className="inline-flex items-center space-x-1.5 h-8 px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            title="Bundle and download all listed corpus ZIPs in one .zip archive"
-          >
-            <Download className="w-3.5 h-3.5 text-white shrink-0" />
-            <span>Download All</span>
-          </button>
-        )}
+          ) : (
+            <button
+              type="button"
+              onClick={onDownloadAll}
+              disabled={loading || filteredTotal === 0}
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:h-8 sm:w-auto sm:px-3 rounded-lg bg-black hover:bg-zinc-800 text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              title="Bundle and download all listed corpus ZIPs in one .zip archive"
+              aria-label="Download all"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Download all</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {headerSubtitle ? <p className="text-xs leading-relaxed text-zinc-500">{headerSubtitle}</p> : null}
+
+      {scopeTabsSlot ? (
+        <div className="-mx-1 overflow-x-auto px-1 no-scrollbar">{scopeTabsSlot}</div>
+      ) : null}
     </div>
   );
 };

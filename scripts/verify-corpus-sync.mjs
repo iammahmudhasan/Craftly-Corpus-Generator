@@ -2902,7 +2902,7 @@ async function runTests() {
       uploadsTableSrc.includes('{isAdmin && (uploadsLength > 0 || selectedIds.size > 0) && ('),
       true
     );
-    assert.equal(uploadsTableSrc.includes('Training ({trainingCount})'), true);
+    assert.equal(uploadsTableSrc.includes('Training<span className="ml-1 opacity-70">{trainingCount.toLocaleString()}</span>'), true);
     assert.equal(uploadsTableSrc.includes('Send to Training'), true);
     assert.equal(uploadsTableSrc.includes('Mark Completed'), true);
     assert.equal(uploadsTableSrc.includes('Return to Active'), true);
@@ -3404,7 +3404,7 @@ async function runTests() {
     assert.equal(corpusApiSrc.includes('isQualityReplaceRoute'), true);
     assert.equal(corpusApiSrc.includes(".eq('in_quality_queue', true)"), true);
     assert.equal(corpusApiSrc.includes(".eq('in_quality_queue', false)"), true);
-    assert.equal(uploadsTableSrc.includes('Quality Check ({qualityCheckCount})'), true);
+    assert.equal(uploadsTableSrc.includes('Quality Check<span className="ml-1 opacity-70">{qualityCheckCount.toLocaleString()}</span>'), true);
     assert.equal(uploadsTableSrc.includes('Send to Quality Check'), true);
     assert.equal(uploadsTableSrc.includes('Mark Quality Passed'), true);
     assert.equal(uploadsTableSrc.includes('Move to Active'), true);
