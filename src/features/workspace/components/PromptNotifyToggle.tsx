@@ -9,76 +9,113 @@ export interface PromptNotifyToggleProps {
   push: PromptPushResult;
 }
 
-const btn =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-black hover:border-black transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait';
+const secondaryBtn =
+  'inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:border-black cursor-pointer disabled:cursor-wait disabled:opacity-50';
+
+const Row: React.FC<{ icon: React.ReactNode; title: string; detail?: string; children?: React.ReactNode }> = ({
+  icon,
+  title,
+  detail,
+  children,
+}) => (
+  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex min-w-0 items-start gap-2.5">
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <div className="min-w-0">
+        <p className="text-[12px] font-semibold text-black">{title}</p>
+        {detail && <p className="text-[11px] leading-relaxed text-zinc-500">{detail}</p>}
+      </div>
+    </div>
+    {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+  </div>
+);
 
 /** Phone/laptop notifications for new prompt versions, including when the site is closed. */
 export const PromptNotifyToggle: React.FC<PromptNotifyToggleProps> = ({ permission, onEnable, push }) => {
+  const muted = 'h-4 w-4 text-zinc-400';
+  let row: React.ReactNode;
+
   if (permission === 'unsupported') {
-    return (
-      <p className="text-[11px] text-zinc-500">
-        এই browser-এ notification সমর্থিত নয় (iPhone/iPad-এ আগে Share → "Add to Home Screen" দিয়ে site-টি যোগ করে সেখান থেকে খুলুন)।
-      </p>
+    row = (
+      <Row
+        icon={<BellOff className={muted} />}
+        title="Notifications aren’t supported in this browser"
+        detail="On iPhone or iPad, add this site to your Home Screen (Share → Add to Home Screen) and open it from there."
+      />
+    );
+  } else if (permission === 'denied') {
+    row = (
+      <Row
+        icon={<BellOff className={muted} />}
+        title="Notifications are blocked"
+        detail="Allow notifications for this site in your browser settings to get prompt update alerts."
+      />
+    );
+  } else if (permission === 'default') {
+    row = (
+      <Row
+        icon={<Bell className="h-4 w-4 text-zinc-600" />}
+        title="Get notified about prompt updates"
+        detail="Receive an alert on your phone or laptop as soon as a new prompt is released."
+      >
+        <button type="button" onClick={onEnable} className={secondaryBtn} disabled={push.busy}>
+          <Bell className="h-3.5 w-3.5" />
+          Enable notifications
+        </button>
+      </Row>
+    );
+  } else if (push.state === 'on') {
+    row = (
+      <Row
+        icon={<BellRing className="h-4 w-4 text-emerald-600" />}
+        title="Notifications are on"
+        detail="This device is alerted when a new prompt is released, even when the site is closed."
+      >
+        <button type="button" onClick={() => void push.sendTest()} className={secondaryBtn} disabled={push.busy}>
+          <Send className="h-3.5 w-3.5" />
+          Send test
+        </button>
+        <button
+          type="button"
+          onClick={() => void push.disable()}
+          disabled={push.busy}
+          className="rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-black cursor-pointer disabled:cursor-wait"
+        >
+          Turn off
+        </button>
+      </Row>
+    );
+  } else if (push.state === 'off') {
+    row = (
+      <Row
+        icon={<Bell className="h-4 w-4 text-zinc-600" />}
+        title="Alerts only while this site is open"
+        detail="Turn on background alerts to be notified even when the site is closed."
+      >
+        <button type="button" onClick={() => void push.enable()} className={secondaryBtn} disabled={push.busy}>
+          <BellRing className="h-3.5 w-3.5" />
+          Enable background alerts
+        </button>
+      </Row>
+    );
+  } else {
+    row = (
+      <Row
+        icon={<Bell className="h-4 w-4 text-zinc-600" />}
+        title={push.state === 'checking' ? 'Checking notification status…' : 'Alerts while this site is open'}
+        detail={push.state === 'checking' ? undefined : 'You’ll be notified of new prompts whenever the site is open.'}
+      />
     );
   }
-  if (permission === 'denied') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600">
-        <BellOff className="w-3.5 h-3.5" />
-        Notification বন্ধ — browser-এর site settings থেকে অনুমতি দিন
-      </span>
-    );
-  }
-  if (permission === 'default') {
-    return (
-      <button type="button" onClick={onEnable} className={btn} disabled={push.busy}>
-        <Bell className="w-3.5 h-3.5" />
-        ফোন/ল্যাপটপে notification চালু করুন
-      </button>
-    );
-  }
+
   return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        {push.state === 'on' ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
-            <BellRing className="w-3.5 h-3.5" />
-            চালু — site বন্ধ থাকলেও নতুন prompt এলে এই device-এ notification যাবে
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-700">
-            <BellRing className="w-3.5 h-3.5" />
-            {push.state === 'off'
-              ? 'শুধু site খোলা থাকলে notification যাবে'
-              : push.state === 'checking'
-                ? 'Notification যাচাই হচ্ছে…'
-                : 'Site খোলা থাকলে notification যাবে (background notification এখনো চালু নেই)'}
-          </span>
-        )}
-        {push.state === 'off' && (
-          <button type="button" onClick={() => void push.enable()} className={btn} disabled={push.busy}>
-            <Bell className="w-3.5 h-3.5" />
-            Site বন্ধ থাকলেও notification চালু করুন
-          </button>
-        )}
-        {push.state === 'on' && (
-          <>
-            <button type="button" onClick={() => void push.sendTest()} className={btn} disabled={push.busy}>
-              <Send className="w-3.5 h-3.5" />
-              Test notification পাঠান
-            </button>
-            <button
-              type="button"
-              onClick={() => void push.disable()}
-              disabled={push.busy}
-              className="text-[11px] text-zinc-500 underline hover:text-black cursor-pointer disabled:cursor-wait"
-            >
-              বন্ধ করুন
-            </button>
-          </>
-        )}
-      </div>
-      {push.message && <p className="text-[11px] text-zinc-600" role="status">{push.message}</p>}
+    <div className="space-y-2">
+      {row}
+      {push.message && (
+        <p className="text-[11px] text-zinc-600" role="status">
+          {push.message}
+        </p>
+      )}
     </div>
   );
 };
