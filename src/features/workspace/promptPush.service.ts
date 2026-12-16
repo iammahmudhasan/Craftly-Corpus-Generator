@@ -121,14 +121,14 @@ export async function unsubscribeFromPromptPush(): Promise<void> {
 export async function sendPromptPushTest(): Promise<{ ok: boolean; message: string }> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) return { ok: false, message: 'আবার sign in করুন।' };
+  if (!token) return { ok: false, message: 'Please sign in again.' };
   try {
     const res = await fetch(functionUrl('test'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
     const body = (await res.json().catch(() => ({}))) as { sent?: number; error?: string };
-    if (!res.ok) return { ok: false, message: body.error ?? `Test পাঠানো যায়নি (${res.status})` };
-    return { ok: (body.sent ?? 0) > 0, message: `${body.sent ?? 0}টি device-এ test notification পাঠানো হয়েছে।` };
+    if (!res.ok) return { ok: false, message: body.error ?? `Could not send the test (${res.status}).` };
+    return { ok: (body.sent ?? 0) > 0, message: `Test notification sent to ${body.sent ?? 0} device${body.sent === 1 ? '' : 's'}.` };
   } catch {
-    return { ok: false, message: 'Network সমস্যা — আবার চেষ্টা করুন।' };
+    return { ok: false, message: 'Network error. Please try again.' };
   }
 }
 

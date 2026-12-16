@@ -40,10 +40,10 @@ export async function runPromptReleaseChecks(tempRoot) {
   assert.deepEqual(rel.parseCommitNotes('nothing here').items, []);
   const diff = rel.diffSections('# A\nx\n## B\ny\n```\n# not a heading\n```\n## C\nz', '# A\nx\n## B\ny2\n```\n# not a heading\n```\n## D\nw');
   assert.deepEqual(diff, { changed: ['B'], added: ['D'], removed: ['C'] });
-  assert.deepEqual(rel.autoChangesFromDiff({ changed: [], added: [], removed: [] }), ['ছোটখাটো সংশোধন (লেখা বা ফরম্যাট)।']);
+  assert.deepEqual(rel.autoChangesFromDiff({ changed: [], added: [], removed: [] }), ['Minor wording and formatting fixes.']);
   assert.equal(rel.autoChangesFromDiff({ changed: Array.from({ length: 12 }, (_, i) => `S${i}`), added: [], removed: [] }).length, 8);
   assert.equal(rel.dhakaDate(new Date('2026-12-16T20:00:00Z')).iso, '2026-12-17');
-  assert.equal(rel.dhakaDate(new Date('2026-12-16T20:00:00Z')).label, '১৭ ডিসেম্বর ২০২৬');
+  assert.equal(rel.dhakaDate(new Date('2026-12-16T20:00:00Z')).label, 'Dec 17, 2026');
   assert.ok(rel.validateChangelog({ version: 1, entries: [{ hash: 'x', date: '', title: '', changes: [] }] }).length >= 3);
   const one = rel.buildEntry({ hash: 'abcdefabcdef', changes: ['c'], source: 'auto', commit: 'abc1234', date: new Date('2026-12-16T00:00:00Z') });
   let cl = rel.addEntry(rel.emptyChangelog(), one);
@@ -72,7 +72,7 @@ export async function runPromptReleaseChecks(tempRoot) {
   let res = rel.ensureChangelog(dir, base, 'HEAD');
   assert.equal(res.added, true);
   assert.equal(res.source, 'auto');
-  assert.deepEqual(res.changes, ['বদলানো অংশ: Rules', 'নতুন অংশ: Output']);
+  assert.deepEqual(res.changes, ['Updated section: Rules', 'New section: Output']);
   assert.equal(res.hash, rel.promptHash(read(rel.PUBLIC_PROMPT)));
   assert.equal(rel.ensureChangelog(dir, base, 'HEAD').added, false, 'idempotent');
   gitIn(dir, ['commit', '-q', '-am', 'release notes [prompt-release-bot]']);
@@ -121,6 +121,6 @@ export async function runPromptReleaseChecks(tempRoot) {
   assert.equal(parsed.length, changelog.entries.length);
   assert.equal(web.findReleaseNote(parsed, changelog.entries[0].hash).title, changelog.entries[0].title);
   assert.equal(web.findReleaseNote(parsed, 'ffffffffffff'), null);
-  assert.equal(web.releaseNotificationText(null).title, 'নতুন প্রম্পট এসেছে');
+  assert.equal(web.releaseNotificationText(null).title, 'New prompt available');
   assert.deepEqual(web.parsePromptChangelog('nope'), []);
 }

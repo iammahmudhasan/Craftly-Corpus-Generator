@@ -43,7 +43,7 @@ function cleanHeading(raw) {
 /** Splits markdown into heading -> body, ignoring headings inside fenced code. */
 export function splitSections(md) {
   const sections = new Map();
-  let current = '(শুরুর অংশ)';
+  let current = '(Introduction)';
   let body = [];
   let inFence = false;
   const flush = () => {
@@ -56,7 +56,7 @@ export function splitSections(md) {
     const m = !inFence && /^(#{1,4})\s+(.+?)\s*#*\s*$/.exec(line);
     if (m) {
       flush();
-      current = cleanHeading(m[2]) || '(শিরোনামহীন অংশ)';
+      current = cleanHeading(m[2]) || '(Untitled section)';
       body = [];
     } else {
       body.push(line);
@@ -82,14 +82,14 @@ export function diffSections(oldMd, newMd) {
 
 export function autoChangesFromDiff(diff) {
   const items = [
-    ...diff.changed.map((h) => `বদলানো অংশ: ${h}`),
-    ...diff.added.map((h) => `নতুন অংশ: ${h}`),
-    ...diff.removed.map((h) => `বাদ দেওয়া অংশ: ${h}`),
+    ...diff.changed.map((h) => `Updated section: ${h}`),
+    ...diff.added.map((h) => `New section: ${h}`),
+    ...diff.removed.map((h) => `Removed section: ${h}`),
   ];
-  if (items.length === 0) return ['ছোটখাটো সংশোধন (লেখা বা ফরম্যাট)।'];
+  if (items.length === 0) return ['Minor wording and formatting fixes.'];
   if (items.length > MAX_AUTO_ITEMS) {
     const rest = items.length - (MAX_AUTO_ITEMS - 1);
-    return [...items.slice(0, MAX_AUTO_ITEMS - 1), `আরও ${toBnDigits(String(rest))}টি অংশ বদলেছে।`];
+    return [...items.slice(0, MAX_AUTO_ITEMS - 1), `${rest} more sections changed.`];
   }
   return items;
 }
@@ -121,16 +121,12 @@ export function parseCommitNotes(message) {
 // Changelog file
 // ---------------------------------------------------------------------------
 
-export function toBnDigits(s) {
-  return s.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
-}
-
-/** YYYY-MM-DD and a Bangla date label in Bangladesh time. */
+/** YYYY-MM-DD and an English date label (e.g. "Dec 16, 2026") in Bangladesh time. */
 export function dhakaDate(date = new Date()) {
   const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(date);
   const [y, mo, d] = iso.split('-').map(Number);
-  const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
-  return { iso, label: `${toBnDigits(String(d))} ${months[mo - 1]} ${toBnDigits(String(y))}` };
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return { iso, label: `${months[mo - 1]} ${d}, ${y}` };
 }
 
 export function emptyChangelog() {
@@ -183,7 +179,7 @@ export function buildEntry({ hash, changes, title, source, commit, date = new Da
   return {
     hash,
     date: d.iso,
-    title: title || `প্রম্পট আপডেট — ${d.label}`,
+    title: title || `Prompt update — ${d.label}`,
     changes,
     source,
     ...(commit ? { commit } : {}),
@@ -279,7 +275,7 @@ export function ensureChangelog(cwd, base, head) {
   let source = 'commit';
   if (changes.length === 0) {
     const previous = from ? showFile(cwd, from, PUBLIC_PROMPT) ?? showFile(cwd, from, ROOT_PROMPT) : null;
-    changes = previous === null ? ['নতুন prompt প্রকাশিত হয়েছে।'] : autoChangesFromDiff(diffSections(previous, current));
+    changes = previous === null ? ['New prompt published.'] : autoChangesFromDiff(diffSections(previous, current));
     source = 'auto';
   }
   let commit = '';

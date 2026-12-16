@@ -1,7 +1,7 @@
 // Craftly prompt-update notifications: local alerts from the page and Web Push from the
 // prompt-push edge function. No caching and no fetch handling: the site is always loaded live.
-const DEFAULT_TITLE = 'নতুন প্রম্পট এসেছে';
-const DEFAULT_BODY = 'নতুন Corpus Generator Prompt এসেছে। Download করে তারপর corpus বানান।';
+const DEFAULT_TITLE = 'New prompt available';
+const DEFAULT_BODY = 'A new Corpus Generator prompt is available. Download it before your next batch.';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));

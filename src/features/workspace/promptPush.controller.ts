@@ -59,7 +59,7 @@ export function usePromptPush(permission: PromptNotifyPermission, autoSync: bool
     try {
       await fn();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'কিছু একটা ভুল হয়েছে — আবার চেষ্টা করুন।');
+      setMessage(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -70,7 +70,7 @@ export function usePromptPush(permission: PromptNotifyPermission, autoSync: bool
       run(async () => {
         const ok = await subscribeToPromptPush();
         setState(ok ? 'on' : 'off');
-        if (!ok) setMessage('এই device-এ background notification চালু করা যায়নি।');
+        if (!ok) setMessage('Could not turn on background notifications on this device.');
       }),
     [run]
   );

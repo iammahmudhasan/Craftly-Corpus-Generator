@@ -36,7 +36,7 @@ export function parsePromptChangelog(raw: unknown): PromptReleaseNote[] {
     out.push({
       hash,
       date: cleanText(r.date, 10),
-      title: cleanText(r.title, 120) || 'প্রম্পট আপডেট',
+      title: cleanText(r.title, 120) || 'Prompt update',
       changes,
       source: cleanText(r.source, 20) || 'manual',
     });
@@ -52,7 +52,7 @@ export function findReleaseNote(notes: readonly PromptReleaseNote[], hash: strin
 /** One-line notification text for a prompt version, with or without notes. */
 export function releaseNotificationText(note: PromptReleaseNote | null): { title: string; body: string } {
   if (!note) {
-    return { title: 'নতুন প্রম্পট এসেছে', body: 'নতুন Corpus Generator Prompt এসেছে। Download করে তারপর corpus বানান।' };
+    return { title: 'New prompt available', body: 'A new Corpus Generator prompt is available. Download it before your next batch.' };
   }
-  return { title: note.title, body: `${note.changes[0]} নতুন prompt download করে তারপর corpus বানান।` };
+  return { title: note.title, body: `${note.changes[0]} Download the new prompt before your next batch.` };
 }

@@ -4,13 +4,13 @@
     {
       "hash": "2128592831ef",
       "date": "2026-12-16",
-      "title": "প্রম্পট আপডেট — ১৬ ডিসেম্বর ২০২৬",
+      "title": "Prompt update — Dec 16, 2026",
       "changes": [
-        "শুধু review.verdict = \"approved\" case upload হবে; needs_fix, needs_revision বা rejected case আটকে যাবে।",
-        "Citation, passage আর noise শুধু source exhibit থেকে হুবহু quote করতে হবে (char/byte offset মিলিয়ে)।",
-        "নিজের লেখা slide heading (\"স্লাইড ১: …\") বা deliverable cite করা যাবে না।",
-        "Exhibit text file-এ BOM থাকা যাবে না।",
-        "Prompt-এর pre_zip_hard_gate() এখন এই নতুন নিয়মগুলোও যাচাই করে।"
+        "Only cases with review.verdict = \"approved\" can be uploaded; needs_fix, needs_revision and rejected cases are blocked.",
+        "Citations, passages and noise must quote a source exhibit exactly, with matching character and byte offsets.",
+        "Your own slide headings (e.g. \"Slide 1: …\") and deliverables can no longer be cited.",
+        "Exhibit text files must not start with a BOM.",
+        "The prompt's pre_zip_hard_gate() now checks all of these rules before the ZIP is written."
       ],
       "source": "manual",
       "commit": "7ae2fa5"

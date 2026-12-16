@@ -27,13 +27,13 @@ describe the wrong prompt.
 - `sync-copies` makes the root and `public/` copies identical; the copy edited in the push wins
   (if both differ, the served `public/` copy wins).
 - `changelog` adds an entry for the new hash if none exists. Text comes from a block in the
-  commit message, otherwise from the changed markdown sections ("বদলানো অংশ: …"):
+  commit message, otherwise from the changed markdown sections ("Updated section: …"). Notes are written in English:
 
   ```text
-  Prompt-Title: প্রম্পট আপডেট — ১৭ ডিসেম্বর ২০২৬   (optional)
+  Prompt-Title: Prompt update — Dec 17, 2026   (optional)
   Prompt-Changelog:
-  - প্রথম পরিবর্তন
-  - দ্বিতীয় পরিবর্তন
+  - First change
+  - Second change
   ```
 
 - A hand-written entry already in the push is kept as-is. A broken JSON file is rebuilt, never
