@@ -26,8 +26,11 @@ const Svg: React.FC<TabIconProps & { shape: IconShape }> = ({ active, className,
   </svg>
 );
 
-/** Inner details turn white on a filled icon so they stay readable. */
-const detail = (active: boolean) => (active ? 'white' : 'currentColor');
+/**
+ * Inner details on a filled icon take the surface colour so they stay
+ * readable; a dark surface sets `--tab-icon-detail` to its own colour.
+ */
+const detail = (active: boolean) => (active ? 'var(--tab-icon-detail, white)' : 'currentColor');
 
 const homeShape: IconShape = (active) => (
   <path

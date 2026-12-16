@@ -2,12 +2,8 @@ import React from 'react';
 import {
   Bell,
   Bot,
-  Briefcase,
-  Building2,
   Headphones,
-  Home,
   LogOut,
-  MessageSquare,
   Send,
   Settings,
 } from 'lucide-react';
@@ -16,6 +12,7 @@ import {
   type WorkspacePrimaryNavSection,
   type WorkspaceSection,
 } from '../lib/workspaceNav';
+import { ChatTabIcon, DepartmentTabIcon, HomeTabIcon, WorkTabIcon } from '../features/workspace';
 import { UserAvatar } from './UserAvatar';
 
 interface WorkspaceSidebarProps {
@@ -27,16 +24,23 @@ interface WorkspaceSidebarProps {
   onSignOut: () => void;
 }
 
-const SECTION_ICONS: Record<WorkspacePrimaryNavSection, React.FC<{ className?: string }>> = {
-  home: Home,
-  work: Briefcase,
-  notifications: Bell,
-  chat: MessageSquare,
-  department: Building2,
-  support: Headphones,
-  training: Settings,
-  agent: Bot,
-  feedback: Send,
+type SidebarIcon = React.FC<{ className?: string; active: boolean }>;
+
+/** Lucide icons have no filled state; they ignore `active`. */
+const lucide = (Icon: React.FC<{ className?: string; strokeWidth?: number }>): SidebarIcon => ({ className }) => (
+  <Icon className={className} strokeWidth={1.75} />
+);
+
+const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
+  home: HomeTabIcon,
+  work: WorkTabIcon,
+  notifications: lucide(Bell),
+  chat: ChatTabIcon,
+  department: DepartmentTabIcon,
+  support: lucide(Headphones),
+  training: lucide(Settings),
+  agent: lucide(Bot),
+  feedback: lucide(Send),
 };
 
 function ProfileAvatarChip({
@@ -103,8 +107,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-white' : 'text-zinc-600'
+                  active={isActive}
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    isActive ? 'text-white [--tab-icon-detail:#09090B]' : 'text-zinc-600'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>

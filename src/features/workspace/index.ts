@@ -11,4 +11,5 @@ export * from './promptChangelog.model';
 export { useWorkspaceAppController } from './workspace.controller';
 export { MobileTopBar } from './components/mobile/MobileTopBar';
 export { MobileTabBar } from './components/mobile/MobileTabBar';
+export { ChatTabIcon, DepartmentTabIcon, HomeTabIcon, WorkTabIcon } from './components/mobile/MobileTabIcons';
 export { ProfileHubSection } from './components/mobile/ProfileHubSection';
