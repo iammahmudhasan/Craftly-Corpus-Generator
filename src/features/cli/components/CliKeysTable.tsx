@@ -15,6 +15,14 @@ interface CliKeysTableProps {
   onDeleteKey: (keyItem: CliApiKey) => void;
 }
 
+const formatKeyCreated = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+const formatKeyLastUsed = (iso: string | null | undefined) =>
+  iso
+    ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : 'Never used';
+
 /** Table listing all admin CLI keys with owner-scoped copy, revoke, and delete actions. */
 export const CliKeysTable: React.FC<CliKeysTableProps> = ({
   keys,
@@ -126,21 +134,10 @@ export const CliKeysTable: React.FC<CliKeysTableProps> = ({
                       )}
                     </td>
                     <td className="hidden lg:table-cell py-3 px-3.5 font-mono text-zinc-600 text-[11px] whitespace-nowrap">
-                      {new Date(k.created_at).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
+                      {formatKeyCreated(k.created_at)}
                     </td>
                     <td className="hidden xl:table-cell py-3 px-3.5 font-mono text-zinc-500 text-[11px] whitespace-nowrap">
-                      {k.last_used_at
-                        ? new Date(k.last_used_at).toLocaleString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : 'Never used'}
+                      {formatKeyLastUsed(k.last_used_at)}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <CliKeyActions
@@ -199,6 +196,18 @@ const CliKeyCards: React.FC<CliKeysTableProps> = ({ keys, loadingKeys, currentUs
                 <span className="truncate">{ownerLabel}</span>
               </span>
             </div>
+            <dl className="grid grid-cols-2 gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-[11px]">
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-[0.1em] text-zinc-400">Created</dt>
+                <dd className="mt-0.5 truncate tabular-nums text-zinc-700">{formatKeyCreated(k.created_at)}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-[0.1em] text-zinc-400">Last used</dt>
+                <dd className={`mt-0.5 truncate tabular-nums ${k.last_used_at ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                  {formatKeyLastUsed(k.last_used_at)}
+                </dd>
+              </div>
+            </dl>
             {isOwner ? (
               <CliKeyActions
                 keyItem={k}
