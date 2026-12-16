@@ -70,12 +70,15 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
             </div>
           )}
 
-          <PromptDownloadButton
-            hasUpdate={promptUpdate.hasUpdate}
-            statusKind={promptUpdate.statusKind}
-            shortVersionTag={promptUpdate.shortVersionTag}
-            onDownloaded={promptUpdate.markPromptDownloaded}
-          />
+          {/* Phones download from the prompt notice below. */}
+          <div className="hidden sm:block">
+            <PromptDownloadButton
+              hasUpdate={promptUpdate.hasUpdate}
+              statusKind={promptUpdate.statusKind}
+              shortVersionTag={promptUpdate.shortVersionTag}
+              onDownloaded={promptUpdate.markPromptDownloaded}
+            />
+          </div>
         </div>
       </div>
 

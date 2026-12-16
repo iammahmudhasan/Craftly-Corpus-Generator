@@ -94,17 +94,19 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
               aria-hidden="true"
             />
           </button>
-          {hasUpdate && (
-            <a
-              href={PROMPT_DOWNLOAD_URL}
-              download={PROMPT_DOWNLOAD_FILENAME}
-              onClick={onDownloaded}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white transition-colors hover:bg-zinc-800"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Download
-            </a>
-          )}
+          <a
+            href={PROMPT_DOWNLOAD_URL}
+            download={PROMPT_DOWNLOAD_FILENAME}
+            onClick={onDownloaded}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              hasUpdate
+                ? 'bg-[#09090B] text-white hover:bg-zinc-800'
+                : 'border border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-black sm:hidden'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Download
+          </a>
         </div>
       </div>
 
