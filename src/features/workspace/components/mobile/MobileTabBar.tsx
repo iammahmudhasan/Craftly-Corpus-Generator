@@ -1,7 +1,7 @@
 import React from 'react';
-import { Briefcase, Building2, Home, MessageSquare } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { UserAvatar } from '../../../../components/UserAvatar';
+import { ChatTabIcon, DepartmentTabIcon, HomeTabIcon, WorkTabIcon, type TabIconProps } from './MobileTabIcons';
 import { MOBILE_TABS, activeMobileTab, type MobileTabId } from '../../mobileNav.model';
 
 interface MobileTabBarProps {
@@ -11,11 +11,11 @@ interface MobileTabBarProps {
   avatarUrl?: string | null;
 }
 
-const TAB_ICONS: Record<Exclude<MobileTabId, 'menu'>, React.FC<{ className?: string; strokeWidth?: number }>> = {
-  home: Home,
-  work: Briefcase,
-  department: Building2,
-  chat: MessageSquare,
+const TAB_ICONS: Record<Exclude<MobileTabId, 'menu'>, React.FC<TabIconProps>> = {
+  home: HomeTabIcon,
+  work: WorkTabIcon,
+  department: DepartmentTabIcon,
+  chat: ChatTabIcon,
 };
 
 /** Fixed bottom navigation on phones and tablets. */
@@ -36,22 +36,24 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ activeSection, onSel
                 type="button"
                 onClick={() => onSelectSection(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex h-full w-full flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-black' : 'text-zinc-500 active:text-black'
+                className={`group flex h-full w-full flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  active ? 'text-black' : 'text-zinc-500'
                 }`}
               >
                 <span
-                  className={`absolute top-0 h-0.5 w-8 rounded-full bg-black transition-opacity ${active ? 'opacity-100' : 'opacity-0'}`}
-                  aria-hidden="true"
-                />
-                {Icon ? (
-                  <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.25 : 1.75} />
-                ) : (
-                  <span className={`rounded-full ${active ? 'ring-2 ring-black ring-offset-1' : ''}`}>
-                    <UserAvatar name={displayName} avatarUrl={avatarUrl} size="xs" tone="dark" />
-                  </span>
-                )}
-                <span className={`text-[10.5px] leading-none ${active ? 'font-semibold' : 'font-medium'}`}>{tab.label}</span>
+                  className={`flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,transform] duration-200 ease-out motion-reduce:transition-none ${
+                    active ? 'bg-zinc-100' : 'bg-transparent group-active:scale-95 group-active:bg-zinc-100/70'
+                  }`}
+                >
+                  {Icon ? (
+                    <Icon active={active} className="h-6 w-6" />
+                  ) : (
+                    <span className={`rounded-full transition-shadow ${active ? 'ring-2 ring-black ring-offset-1 ring-offset-zinc-100' : ''}`}>
+                      <UserAvatar name={displayName} avatarUrl={avatarUrl} size="xs" tone="dark" />
+                    </span>
+                  )}
+                </span>
+                <span className={`text-[11px] leading-none tracking-[0.01em] ${active ? 'font-semibold' : 'font-medium'}`}>{tab.label}</span>
               </button>
             </li>
           );
