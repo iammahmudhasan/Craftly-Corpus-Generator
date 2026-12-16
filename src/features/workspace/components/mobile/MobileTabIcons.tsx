@@ -38,10 +38,9 @@ const homeShape: IconShape = (active) => (
 
 const workShape: IconShape = (active) => (
   <>
-    <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
-    <rect x="3.25" y="7" width="17.5" height="13" rx="2.5" fill={active ? 'currentColor' : 'none'} />
-    <path d="M3.5 12.25h17" stroke={detail(active)} strokeWidth={1.5} />
-    <rect x="10.5" y="11" width="3" height="2.5" rx="0.75" fill={active ? 'currentColor' : 'white'} stroke={detail(active)} strokeWidth={1.4} />
+    <path d="M8.75 7.25V5.6c0-.88.72-1.6 1.6-1.6h3.3c.88 0 1.6.72 1.6 1.6v1.65" />
+    <rect x="3.25" y="7.25" width="17.5" height="12.75" rx="3.25" fill={active ? 'currentColor' : 'none'} />
+    <path d="M3.6 12.1c5.4 2.1 11.4 2.1 16.8 0" stroke={detail(active)} strokeWidth={1.5} />
   </>
 );
 
@@ -60,13 +59,17 @@ const departmentShape: IconShape = (active) => (
   </>
 );
 
+const CHAT_DOTS = [8.4, 12, 15.6];
+
 const chatShape: IconShape = (active) => (
   <>
     <path
-      d="M4 6a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6v8.5a2.5 2.5 0 0 1-2.5 2.5H9.25l-4.4 3.4a.5.5 0 0 1-.85-.4z"
+      d="M12 3.75c4.7 0 8.25 3.2 8.25 7.25S16.7 18.25 12 18.25c-1.03 0-2.02-.15-2.93-.43l-3.68 1.75a.6.6 0 0 1-.84-.66l.62-3.1C4.2 14.6 3.75 12.9 3.75 11c0-4.05 3.55-7.25 8.25-7.25z"
       fill={active ? 'currentColor' : 'none'}
     />
-    <path d="M8.25 8.75h7.5M8.25 12.25h4.5" stroke={detail(active)} strokeWidth={1.6} />
+    {CHAT_DOTS.map((cx) => (
+      <circle key={cx} cx={cx} cy="11" r="1.1" fill={detail(active)} stroke="none" />
+    ))}
   </>
 );
 
