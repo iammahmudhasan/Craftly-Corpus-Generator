@@ -9,7 +9,8 @@ export type WorkspacePrimaryNavSection =
   | 'agent'
   | 'feedback';
 
-export type WorkspaceSection = WorkspacePrimaryNavSection | 'account';
+/** 'menu' is the Profile tab on phones: a hub linking to the sections not in the tab bar. */
+export type WorkspaceSection = WorkspacePrimaryNavSection | 'account' | 'menu';
 
 export type TrainingSubOption = 'corpus-generator';
 
@@ -58,6 +59,9 @@ export function resolveWorkspaceSectionFromHash(hash: string | null | undefined)
   }
   if (normalized === 'account' || normalized === 'profile') {
     return 'account';
+  }
+  if (normalized === 'menu') {
+    return 'menu';
   }
   if (SECTION_SET.has(normalized)) {
     return normalized as WorkspaceSection;

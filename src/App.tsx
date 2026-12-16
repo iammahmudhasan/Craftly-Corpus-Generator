@@ -22,7 +22,13 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
-import { PromptUpdateWatcher, useWorkspaceAppController } from './features/workspace';
+import {
+  MobileTabBar,
+  MobileTopBar,
+  ProfileHubSection,
+  PromptUpdateWatcher,
+  useWorkspaceAppController,
+} from './features/workspace';
 
 export const App: React.FC = () => {
   const {
@@ -92,9 +98,22 @@ export const App: React.FC = () => {
             avatarUrl={displayAvatarUrl}
             onSignOut={signOut}
           />
+          <MobileTopBar activeSection={activeSection} onSelectSection={handleSelectSection} />
 
           <main className="flex-1 min-w-0 bg-white">
-            <div className="w-full max-w-[1260px] mx-auto px-5 sm:px-7 lg:px-10 py-8 sm:py-10 min-w-0 animate-in fade-in duration-200">
+            <div className="w-full max-w-[1260px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:pt-8 lg:py-10 min-w-0 animate-in fade-in duration-200">
+              {activeSection === 'menu' && (
+                <ProfileHubSection
+                  displayName={displayName}
+                  roleTitle={roleTitle}
+                  email={user?.email ?? null}
+                  avatarUrl={displayAvatarUrl}
+                  onSelectSection={handleSelectSection}
+                  onEditProfile={() => setShowProfileModal(true)}
+                  onSignOut={signOut}
+                />
+              )}
+
               {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
               {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
@@ -187,6 +206,12 @@ export const App: React.FC = () => {
               )}
             </div>
           </main>
+          <MobileTabBar
+            activeSection={activeSection}
+            onSelectSection={handleSelectSection}
+            displayName={displayName}
+            avatarUrl={displayAvatarUrl}
+          />
         </div>
       )}
 

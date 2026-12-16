@@ -69,74 +69,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 }) => {
   return (
     <>
-      {/* Mobile / Tablet Top Brand + Horizontal Monochrome Nav */}
-      <header className="lg:hidden sticky top-0 z-30 w-full bg-[#F7F7F7] border-b border-zinc-200 px-4 pt-3 pb-2.5">
-        <div className="flex items-center justify-between gap-3 mb-2.5">
-          <div className="flex items-baseline gap-2 select-none min-w-0">
-            <span className="font-pacifico text-[22px] leading-none text-black">Craftly</span>
-            <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-zinc-700 truncate">
-              WORKSPACE
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onSelectSection('account')}
-              aria-current={activeSection === 'account' ? 'page' : undefined}
-              title="Open Account Profile"
-              className={`flex items-center gap-2 min-w-0 rounded-lg px-2 py-1 transition-colors cursor-pointer ${
-                activeSection === 'account'
-                  ? 'bg-[#09090B] text-white'
-                  : 'hover:bg-zinc-200/60 text-black'
-              }`}
-            >
-              <ProfileAvatarChip
-                name={displayName}
-                avatarUrl={avatarUrl}
-                inverted={activeSection === 'account'}
-              />
-              <span className="hidden sm:inline text-xs font-semibold max-w-[120px] truncate">
-                {displayName}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="w-8 h-8 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-black hover:border-black transition-colors flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <nav aria-label="Workspace navigation" className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
-          {WORKSPACE_NAV_ITEMS.map((item) => {
-            const Icon = SECTION_ICONS[item.id];
-            const isActive = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectSection(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-[#09090B] text-white font-medium'
-                    : 'text-zinc-700 hover:text-black hover:bg-zinc-200/60 font-medium'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </header>
-
-      {/* Desktop Full-Height Monochrome Sidebar Matching Reference */}
+      {/* Desktop (phones use MobileTopBar + MobileTabBar) Full-Height Monochrome Sidebar Matching Reference */}
       <aside
         aria-label="Workspace sidebar"
         className="hidden lg:flex lg:flex-col lg:w-[232px] xl:w-[244px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#F7F7F7] border-r border-zinc-200/90"

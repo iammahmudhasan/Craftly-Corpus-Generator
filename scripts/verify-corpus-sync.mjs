@@ -5300,6 +5300,7 @@ async function runTests() {
     // -------------------------------------------------------------------------
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#account'), 'account');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#profile'), 'account');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#menu'), 'menu');
 
     const accountLibBundle = path.join(tempRoot, 'accountProfile.mjs');
     await esbuild({

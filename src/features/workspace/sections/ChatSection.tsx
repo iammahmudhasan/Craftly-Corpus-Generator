@@ -59,7 +59,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
   });
 
   return (
-    <div className="min-w-0 flex flex-col rounded-2xl border border-zinc-200 bg-white overflow-hidden h-[calc(100vh-140px)] min-h-[540px]">
+    <div className="min-w-0 flex flex-col rounded-2xl border border-zinc-200 bg-white overflow-hidden h-[calc(100dvh-13.5rem)] min-h-[420px] lg:h-[calc(100vh-140px)] lg:min-h-[540px]">
       {/* Hierarchical Unit Header */}
       <div className="px-6 py-4 border-b border-zinc-200 bg-white flex items-start justify-between gap-4 shrink-0">
         <div className="min-w-0">
