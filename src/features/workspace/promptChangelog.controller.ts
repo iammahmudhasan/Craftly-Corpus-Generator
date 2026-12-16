@@ -3,24 +3,27 @@ import { CHANGELOG_REFRESH_MS } from './promptRelease.constants';
 import { findReleaseNote, type PromptReleaseNote } from './promptChangelog.model';
 import { fetchPromptChangelog } from './promptChangelog.service';
 
+export interface PromptReleaseHistory {
+  /** All published release notes, newest first. */
+  notes: PromptReleaseNote[];
+  /** Notes for the prompt being served, or null while they are not published yet. */
+  current: PromptReleaseNote | null;
+}
+
 /**
- * Release notes for the prompt being served. Notes can land a few minutes after the prompt
+ * Release history for the served prompt. Notes can land a few minutes after the prompt
  * (the prompt-release workflow writes them), so this keeps checking until they appear.
  */
-export function usePromptReleaseNote(activeHash: string): PromptReleaseNote | null {
-  const [note, setNote] = useState<PromptReleaseNote | null>(null);
+export function usePromptReleaseHistory(activeHash: string): PromptReleaseHistory {
+  const [notes, setNotes] = useState<PromptReleaseNote[]>([]);
   useEffect(() => {
-    if (!activeHash) {
-      setNote(null);
-      return;
-    }
     const controller = new AbortController();
     let timer: number | undefined;
     const load = async () => {
-      const found = findReleaseNote(await fetchPromptChangelog(controller.signal), activeHash);
+      const list = await fetchPromptChangelog(controller.signal);
       if (controller.signal.aborted) return;
-      setNote(found);
-      if (!found) timer = window.setTimeout(load, CHANGELOG_REFRESH_MS);
+      setNotes(list);
+      if (activeHash && !findReleaseNote(list, activeHash)) timer = window.setTimeout(load, CHANGELOG_REFRESH_MS);
     };
     void load();
     return () => {
@@ -28,5 +31,11 @@ export function usePromptReleaseNote(activeHash: string): PromptReleaseNote | nu
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [activeHash]);
-  return note;
+  return { notes, current: findReleaseNote(notes, activeHash) };
+}
+
+/** Release notes for one prompt version only (used for notifications). */
+export function usePromptReleaseNote(activeHash: string): PromptReleaseNote | null {
+  const { current } = usePromptReleaseHistory(activeHash);
+  return activeHash ? current : null;
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { PromptDownloadButton } from '../components/PromptDownloadButton';
 import { usePromptUpdateStatus } from '../promptVersion.controller';
 import { usePromptNotifyPermission } from '../promptNotify.controller';
-import { usePromptReleaseNote } from '../promptChangelog.controller';
+import { usePromptReleaseHistory } from '../promptChangelog.controller';
 import { usePromptPush } from '../promptPush.controller';
 import { PromptUpdateNotice } from '../components/PromptUpdateNotice';
 
@@ -23,7 +23,7 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
 }) => {
   const promptUpdate = usePromptUpdateStatus();
   const promptNotify = usePromptNotifyPermission();
-  const releaseNote = usePromptReleaseNote(promptUpdate.activeHash);
+  const releaseHistory = usePromptReleaseHistory(promptUpdate.activeHash);
   const push = usePromptPush(promptNotify.permission, false);
   const enableNotifications = async () => {
     if ((await promptNotify.enable()) === 'granted') await push.enable();
@@ -82,7 +82,8 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
       <PromptUpdateNotice
         hasUpdate={promptUpdate.hasUpdate}
         statusKind={promptUpdate.statusKind}
-        note={releaseNote}
+        activeHash={promptUpdate.activeHash}
+        history={releaseHistory}
         shortVersionTag={promptUpdate.shortVersionTag}
         onDownloaded={promptUpdate.markPromptDownloaded}
         notifyPermission={promptNotify.permission}
