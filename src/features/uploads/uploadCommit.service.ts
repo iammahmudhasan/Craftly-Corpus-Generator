@@ -21,10 +21,41 @@ import type {
 export type { CommitBatchContext } from './uploadCommit.model';
 export { shouldCleanupFailedStagingPath } from './uploadCommit.model';
 
-/** Delete orphaned staging objects from storage in batches of 100. */
-export async function cleanupStagedStorageObjects(paths: string[]): Promise<void> {
-  if (paths.length === 0) return;
+/**
+ * Return the subset of paths that no corpus_uploads row references.
+ * Returns null when the check cannot be completed, so callers delete nothing.
+ */
+async function filterUnreferencedPaths(paths: string[]): Promise<string[] | null> {
+  const referenced = new Set<string>();
   for (const chunk of chunkArray(paths, 100)) {
+    try {
+      const res = await withUploadTimeout(
+        supabase.from('corpus_uploads').select('storage_path').in('storage_path', chunk),
+        15000,
+        'Cleanup reference check timed out'
+      );
+      if (res.error) return null;
+      for (const row of (res.data || []) as { storage_path?: string | null }[]) {
+        if (row.storage_path) referenced.add(row.storage_path);
+      }
+    } catch {
+      return null;
+    }
+  }
+  return paths.filter((p) => !referenced.has(p));
+}
+
+/**
+ * Delete orphaned staging objects from storage in batches of 100.
+ * Never deletes a path that a corpus_uploads row still points to: a retried commit
+ * can report a duplicate for a row that an earlier, timed-out attempt already wrote.
+ */
+export async function cleanupStagedStorageObjects(paths: string[]): Promise<void> {
+  const unique = [...new Set(paths.filter(Boolean))];
+  if (unique.length === 0) return;
+  const deletable = await filterUnreferencedPaths(unique);
+  if (!deletable || deletable.length === 0) return;
+  for (const chunk of chunkArray(deletable, 100)) {
     await supabase.storage.from(BUCKET_NAME).remove(chunk).catch(() => {});
   }
 }

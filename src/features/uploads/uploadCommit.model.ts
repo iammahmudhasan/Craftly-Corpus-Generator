@@ -32,10 +32,8 @@ export function isAmbiguousCommitError(msg: string): boolean {
     lower.includes('timed out') ||
     lower.includes('timeout') ||
     lower.includes('deadlock') ||
-    lower.includes('500') ||
-    lower.includes('502') ||
-    lower.includes('503') ||
-    lower.includes('504') ||
+    // Match standalone HTTP 5xx codes only, never digits inside sizes, UUIDs or paths.
+    /(?<![\w.-])50[0-4](?![\w.-])/.test(lower) ||
     lower.includes('network') ||
     lower.includes('fetch') ||
     lower.includes('connection') ||
