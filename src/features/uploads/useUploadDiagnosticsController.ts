@@ -81,10 +81,14 @@ export function useUploadDiagnosticsController(params: {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const recentlyUpdatedRef = useRef<Map<string, { status: UploadDiagnosticStatus; ts: number }>>(new Map());
 
+  // Only the newest request may write rows: tab switches and realtime reloads overlap.
+  const loadSeqRef = useRef(0);
   const loadDiagnostics = useCallback(async (silent = false) => {
     if (!isAdmin) return;
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     const res = await fetchUploadDiagnostics({ status: statusFilter, limit: 40 });
+    if (seq !== loadSeqRef.current) return;
     const now = Date.now();
     for (const [k, v] of recentlyUpdatedRef.current.entries()) {
       if (now - v.ts > 10_000) recentlyUpdatedRef.current.delete(k);
@@ -98,7 +102,8 @@ export function useUploadDiagnosticsController(params: {
     setRows(filteredRows);
     setOpenCount(res.openCount);
     setError(res.error);
-    if (!silent) setLoading(false);
+    // The newest request always clears the spinner, even when an older one started it.
+    setLoading(false);
   }, [isAdmin, statusFilter]);
 
   useEffect(() => {

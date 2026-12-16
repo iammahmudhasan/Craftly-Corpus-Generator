@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { computeSequentialSerialMap, sortUploadsForDisplay } from '../lib/bulkDelete';
 import { useAuditWorkbenchController } from '../features/uploads/useAuditWorkbenchController';
@@ -52,6 +52,17 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
     adminFilterMineOnly,
     refreshTrigger,
   });
+
+  // Any filter change alters which archives are visible, so a bulk trash/delete must never
+  // act on rows selected under the previous filter.
+  const { setMatchingSelectionHint, setSelectedIds } = dataCtrl;
+  const clearSelectionForFilterChange = useCallback(() => {
+    setMatchingSelectionHint(null);
+    setSelectedIds(new Set());
+  }, [setMatchingSelectionHint, setSelectedIds]);
+  useEffect(() => {
+    clearSelectionForFilterChange();
+  }, [adminFilterMineOnly, clearSelectionForFilterChange]);
 
   const derived = useUploadsDerivedState({
     uploads: dataCtrl.uploads,
@@ -190,7 +201,7 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
         onSearchChange={(next) => {
           dataCtrl.setSearchQuery(next);
           dataCtrl.setCurrentPage(0);
-          dataCtrl.setMatchingSelectionHint(null);
+          clearSelectionForFilterChange();
         }}
         onToggleContributorMenu={() => {
           const willOpen = !viewport.isContributorMenuOpen;
@@ -200,7 +211,7 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
         onSelectContributor={(id) => {
           dataCtrl.setContributorFilter(id);
           dataCtrl.setCurrentPage(0);
-          dataCtrl.setMatchingSelectionHint(null);
+          clearSelectionForFilterChange();
           viewport.setIsContributorMenuOpen(false);
         }}
         onToggleSortOrder={() => {
@@ -212,14 +223,14 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
         onSelectStatusFilter={(val) => {
           dataCtrl.setStatusFilter(val);
           dataCtrl.setCurrentPage(0);
-          dataCtrl.setMatchingSelectionHint(null);
+          clearSelectionForFilterChange();
           viewport.setIsStatusMenuOpen(false);
         }}
         onToggleDatasetMenu={() => viewport.setIsDatasetMenuOpen((open) => !open)}
         onSelectDatasetFilter={(ds) => {
           dataCtrl.setDatasetFilter(ds);
           dataCtrl.setCurrentPage(0);
-          dataCtrl.setMatchingSelectionHint(null);
+          clearSelectionForFilterChange();
           viewport.setIsDatasetMenuOpen(false);
         }}
       />
@@ -287,7 +298,7 @@ export const UploadsTable = React.memo<UploadsTableProps>(function UploadsTable(
           dataCtrl.setStatusFilter('all');
           dataCtrl.setDatasetFilter('all');
           dataCtrl.setCurrentPage(0);
-          dataCtrl.setMatchingSelectionHint(null);
+          clearSelectionForFilterChange();
         }}
         onToggleRowSelection={viewport.handleToggleRowSelection}
         onOpenRowStatusMenu={viewport.handleOpenRowStatusMenu}

@@ -309,7 +309,13 @@ export function useUploadsDataController(params: {
     ]
   );
 
-  const fetchUploads = useCallback(() => fetchUploadsCore(false), [fetchUploadsCore]);
+  // Long-running bulk actions call fetchUploads when they finish; always run the latest
+  // fetch so a stale closure cannot overwrite rows for filters the admin has since changed.
+  const fetchUploadsCoreRef = useRef(fetchUploadsCore);
+  useEffect(() => {
+    fetchUploadsCoreRef.current = fetchUploadsCore;
+  }, [fetchUploadsCore]);
+  const fetchUploads = useCallback(() => fetchUploadsCoreRef.current(false), []);
   const handleManualRefresh = useCallback(() => {
     void fetchUploadsCore(true);
   }, [fetchUploadsCore]);
@@ -323,12 +329,12 @@ export function useUploadsDataController(params: {
   }, [canManageTraining, currentUserId, effectiveViewScope, fetchUploadsCore, loading, uploads]);
 
   useEffect(() => {
-    fetchUploads();
+    void fetchUploadsCore(false);
     return subscribeCorpusUploadsRealtime({
       onUploadsChanged: () => void fetchUploadsCore(true),
       onProfilesChanged: () => void refreshContributorsDirectory(true),
     });
-  }, [fetchUploads, fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
+  }, [fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {
