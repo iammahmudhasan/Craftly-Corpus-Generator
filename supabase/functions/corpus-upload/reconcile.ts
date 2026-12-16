@@ -414,7 +414,12 @@ export async function runBoundedReconcile(
     hasMore && lastProcessed
       ? encodeReconcileCursor(lastProcessed.corpus_seq, lastProcessed.created_at, lastProcessed.id)
       : null;
-  const nextOffset = hasMore && !decodedCursor ? offset + (processedCount - reconciledCount) : null;
+  // A timed-out item may still commit after we stop waiting, shrinking the unindexed list.
+  // Step back by the deferred count so such a shift revisits an item instead of skipping one.
+  const nextOffset =
+    hasMore && !decodedCursor
+      ? Math.max(offset, offset + (processedCount - reconciledCount) - deferred.length)
+      : null;
   const actualIndexedCount = params.indexedCountBefore + reconciledCount;
 
   let nextStatus: 'ready' | 'partial' | 'stale' = 'ready';

@@ -28,6 +28,11 @@ export interface DeleteBatchResult {
 export interface DeleteHandlerAdapter {
   fetchTargetUploads(uploadIds: string[]): Promise<DeleteTargetRow[]>;
   removeStorageObjects(paths: string[]): Promise<{ removedCount: number; error: string | null }>;
+  /**
+   * Paths (of those given) that a row outside excludeIds still references. null when the
+   * check could not run, in which case no storage object is removed.
+   */
+  findPathsHeldByOtherRows?(paths: string[], excludeIds: string[]): Promise<Set<string> | null>;
   deleteDbUploads(
     uploadIds: string[],
     actorId: string
@@ -148,6 +153,31 @@ export async function runBatchDeleteUploads(
       });
     } else {
       rowsWithPath.push({ ...row, storage_path: cleanPath });
+    }
+  }
+
+  // Never remove an object another (surviving) row still points to: the DB row is deleted,
+  // the shared file stays with its other owner.
+  if (rowsWithPath.length > 0 && adapter.findPathsHeldByOtherRows) {
+    const sharedPaths = await adapter
+      .findPathsHeldByOtherRows(
+        Array.from(new Set(rowsWithPath.map((r) => r.storage_path!))),
+        authorizedRows.map((r) => r.id)
+      )
+      .catch(() => null);
+    if (sharedPaths === null) {
+      for (const row of rowsWithPath) {
+        failedIds.push(row.id);
+        errors.push({ id: row.id, reason: 'Could not verify storage path ownership; nothing deleted.' });
+      }
+      rowsWithPath.length = 0;
+    } else if (sharedPaths.size > 0) {
+      for (let idx = rowsWithPath.length - 1; idx >= 0; idx--) {
+        if (sharedPaths.has(rowsWithPath[idx].storage_path!)) {
+          dbDeletableIds.push(rowsWithPath[idx].id);
+          rowsWithPath.splice(idx, 1);
+        }
+      }
     }
   }
 

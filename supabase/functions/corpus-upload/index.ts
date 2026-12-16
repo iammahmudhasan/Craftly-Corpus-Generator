@@ -1292,6 +1292,21 @@ function createSupabaseDeleteAdapter(
       }
       return (data ?? []) as DeleteTargetRow[];
     },
+    async findPathsHeldByOtherRows(paths: string[], excludeIds: string[]) {
+      const held = new Set<string>();
+      const exclude = new Set(excludeIds.map((id) => id.toLowerCase()));
+      for (let i = 0; i < paths.length; i += 100) {
+        const { data, error } = await supabaseAdmin
+          .from('corpus_uploads')
+          .select('id, storage_path')
+          .in('storage_path', paths.slice(i, i + 100));
+        if (error) return null;
+        for (const row of (data ?? []) as { id: string; storage_path: string | null }[]) {
+          if (row.storage_path && !exclude.has(String(row.id).toLowerCase())) held.add(row.storage_path);
+        }
+      }
+      return held;
+    },
     async removeStorageObjects(paths: string[]) {
       if (paths.length === 0) return { removedCount: 0, error: null };
       const { data, error } = await supabaseAdmin.storage.from('corpus-archives').remove(paths);
@@ -2634,7 +2649,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const uploadIds = Array.from(
         new Set(
           rawItems
-            .map((it) => String(it?.upload_id ?? it?.uploadId ?? '').trim())
+            .map((it) => String((it as Record<string, unknown>)?.upload_id ?? (it as Record<string, unknown>)?.uploadId ?? '').trim())
             .filter((id) => UUID_REGEX.test(id))
         )
       ).slice(0, 100);
@@ -3226,7 +3241,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } catch (err) {
       const reason = err instanceof Error ? err.message : `Invalid ${R12_FORMAT_VERSION} ZIP archive`;
       await captureServerUploadFailure(supabaseAdmin, caller, {
-        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
         stage: 'preflight',
         errorCode: 'invalid_archive',
         fileName: originalFilename,
@@ -3424,7 +3439,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     if (stageArcErr) {
       await captureServerUploadFailure(supabaseAdmin, caller, {
-        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
         stage: 'storage',
         errorCode: 'archive_stage_failed',
         fileName: originalFilename,
@@ -3454,10 +3469,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         dimensions: Array.from(
           new Set(
             screened.cases.flatMap((c) => [
-              ...(c.novelty_signals.decision ? [`decision:${c.novelty_signals.decision}`] : []),
-              ...c.novelty_signals.sources_of_authority.map((a) => `authority:${a}`),
-              ...c.novelty_signals.evidence_conflicts.map((e) => `conflict:${e}`),
-              ...c.novelty_signals.verification_methods.map((m) => `method:${m}`),
+              ...(c.novelty_signals?.decision ? [`decision:${c.novelty_signals.decision}`] : []),
+              ...(c.novelty_signals?.sources_of_authority ?? []).map((a) => `authority:${a}`),
+              ...(c.novelty_signals?.evidence_conflicts ?? []).map((e) => `conflict:${e}`),
+              ...(c.novelty_signals?.verification_methods ?? []).map((m) => `method:${m}`),
             ])
           )
         ),
@@ -3501,7 +3516,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // only if no row references it.
       console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
       await captureServerUploadFailure(supabaseAdmin, caller, {
-        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
         stage: 'db_commit',
         errorCode: 'atomic_commit_failed',
         fileName: originalFilename,
@@ -3582,7 +3597,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (pubErrMsg) {
       await captureServerUploadFailure(supabaseAdmin, caller, {
-        source: caller.authMethod === 'api_key' ? 'cli' : 'server',
+        source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
         stage: 'storage',
         errorCode: 'publish_interrupted',
         fileName: originalFilename,

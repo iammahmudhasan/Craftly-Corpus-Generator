@@ -635,6 +635,8 @@ export interface CaseProjection {
     sources_of_authority: string[];
     evidence_conflicts: string[];
     verification_methods: string[];
+    /** Format-specific extras (e.g. r12 check_type / has_tools). */
+    [extra: string]: unknown;
   };
   raw_sha256: string;
   norm_sha256: string;

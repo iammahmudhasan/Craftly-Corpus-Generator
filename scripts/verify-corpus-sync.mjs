@@ -1282,6 +1282,45 @@ async function runTests() {
       },
     };
 
+    // A storage object still referenced by a surviving row is never removed
+    {
+      const removedPaths = [];
+      const deletedDbIds = [];
+      const sharedAdapter = {
+        async fetchTargetUploads(ids) {
+          return [{ id: ids[0], uploaded_by: contribA, storage_path: `${contribA}/corpus_000042.zip` }];
+        },
+        async findPathsHeldByOtherRows(paths) {
+          return new Set(paths); // another active row owns the same slot
+        },
+        async removeStorageObjects(paths) {
+          removedPaths.push(...paths);
+          return { removedCount: paths.length, error: null };
+        },
+        async deleteDbUploads(ids) {
+          deletedDbIds.push(...ids);
+          return { deletedIds: ids, dbDeletedCount: ids.length, indexBatchesDeletedCount: 0 };
+        },
+      };
+      const sharedRes = await deleteMod.runBatchDeleteUploads(sharedAdapter, {
+        uploadIds: ['11111111-1111-4111-8111-111111111109'],
+        callerUserId: contribA,
+        isAdmin: true,
+      });
+      assert.equal(sharedRes.httpStatus, 200);
+      assert.equal(removedPaths.length, 0, 'shared storage object must survive delete');
+      assert.equal(deletedDbIds.length, 1);
+
+      const unverifiedAdapter = { ...sharedAdapter, async findPathsHeldByOtherRows() { return null; } };
+      const unverifiedRes = await deleteMod.runBatchDeleteUploads(unverifiedAdapter, {
+        uploadIds: ['11111111-1111-4111-8111-111111111109'],
+        callerUserId: contribA,
+        isAdmin: true,
+      });
+      assert.equal(unverifiedRes.body.failedIds.length, 1);
+      assert.equal(removedPaths.length, 0, 'no storage removal when ownership cannot be verified');
+    }
+
     // Non-admin cannot delete ANY upload (neither another user's nor their own)
     const forbiddenDel = await deleteMod.runBatchDeleteUploads(mockAdapter, {
       uploadIds: ['22222222-2222-4222-8222-222222222201'],

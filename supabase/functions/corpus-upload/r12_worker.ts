@@ -1478,6 +1478,11 @@ export async function screenR12Archive(
       domain: task.split('.')[0] || 'general',
       keywords: [task],
       novelty_signals: {
+        // Standard signals every receipt/diversity consumer expects.
+        decision: null,
+        sources_of_authority: [],
+        evidence_conflicts: [],
+        verification_methods: [],
         check_type: chkType,
         has_tools: hasToolCall,
         has_failure_recovery: hasToolFailureMsg,
@@ -1533,6 +1538,7 @@ export async function screenR12Archive(
   return {
     format_version: R12_FORMAT_VERSION,
     batch_id: batchId,
+    defects: [],
     source_sha256: sourceSha,
     candidate_sha256: sourceSha,
     repaired_bytes: repairedRawBytes,
