@@ -25,6 +25,7 @@ import {
   type AuthContextType,
   type UpdateProfileParams,
 } from '../features/auth';
+import { clearUserScopedLocalCaches } from '../lib/userScopedCaches';
 
 export { normalizeRole };
 
@@ -56,6 +57,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const targetId = userIdForCleanup ?? activeUserIdRef.current;
     clearCachedProfile(targetId);
     clearUploadsSnapshots(targetId);
+    clearUserScopedLocalCaches();
+    inFlightProfileFetchRef.current = null;
     activeUserIdRef.current = null;
     setUser(null);
     setSession(null);
@@ -96,14 +99,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const hasExisting = profileRef.current?.id === currentUser.id;
         const resolved = await fetchUserProfileFromDb(currentUser, hasExisting);
-        if (resolved && isMounted.current) updateProfileState(resolved);
+        // Drop the result if another user signed in (or this one signed out) meanwhile.
+        if (resolved && isMounted.current && activeUserIdRef.current === currentUser.id) {
+          updateProfileState(resolved);
+        }
       } catch (err) {
         console.error('Profile fetch error:', err);
       } finally {
         if (inFlightProfileFetchRef.current?.userId === currentUser.id) {
           inFlightProfileFetchRef.current = null;
         }
-        if (isMounted.current) setIsProfileLoading(false);
+        if (isMounted.current && activeUserIdRef.current === currentUser.id) setIsProfileLoading(false);
       }
     })();
     inFlightProfileFetchRef.current = { userId: currentUser.id, promise: run };

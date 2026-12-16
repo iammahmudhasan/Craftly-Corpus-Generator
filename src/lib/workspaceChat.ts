@@ -58,7 +58,7 @@ export interface ChatTeamProfileRow {
   reports_to?: string | null;
 }
 
-const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';
+export const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';
 
 export function buildUnitMembersSummaryText(members: ReadonlyArray<ChatUnitMember>): string {
   const names = members.map((m) =>

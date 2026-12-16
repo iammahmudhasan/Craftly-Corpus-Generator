@@ -169,8 +169,8 @@ export interface DepartmentShiftRequest {
 }
 
 const NODE_PREF_KEY = 'craftly_decentralized_node_enabled';
-const KEY_META_STORAGE_KEY = 'craftly_active_private_key_meta_v1';
-const SHIFT_CACHE_KEY = 'craftly_department_shift_requests_v1';
+export const KEY_META_STORAGE_KEY = 'craftly_active_private_key_meta_v1';
+export const SHIFT_CACHE_KEY = 'craftly_department_shift_requests_v1';
 
 export function readDecentralizedNodeEnabled(): boolean {
   try {

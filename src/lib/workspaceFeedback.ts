@@ -183,7 +183,7 @@ export function applyFeedbackRealtimeEvent(
   return sortFeedbackNewestFirst(updated);
 }
 
-const FEEDBACK_CACHE_KEY = 'craftly_workspace_feedback_cache_v1';
+export const FEEDBACK_CACHE_KEY = 'craftly_workspace_feedback_cache_v1';
 
 export function readFeedbackCache(): WorkspaceFeedbackItem[] {
   try {
