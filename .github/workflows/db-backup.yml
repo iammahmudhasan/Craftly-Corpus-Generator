@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: '41 20 * * *'
   workflow_dispatch:
+    inputs:
+      archive_label:
+        description: 'Optional: also keep this backup forever under db-backups/archive/ (e.g. legacy-v21)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -50,4 +55,5 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: craftly-corpus-archives
           RESTORE_TEST_URL: postgresql://postgres:restore-test@localhost:5432/postgres
+          ARCHIVE_LABEL: ${{ inputs.archive_label }}
         run: scripts/db-backup.sh

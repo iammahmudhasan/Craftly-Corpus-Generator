@@ -51,6 +51,15 @@ table and can write nothing. Its random password is kept in vault.
 4. Start the workflow once by hand (**Actions → Nightly database backup → Run workflow**). Then
    check the run summary and that the file appears in R2.
 
+## Permanent copies
+
+Daily copies are kept 14 days and weekly copies 8 weeks. To keep one backup for good (for
+example before removing old data), run the workflow by hand and fill in **archive_label**
+(3–40 lowercase letters, digits or dashes, e.g. `legacy-v21`). The run summary then lists
+`db-backups/archive/craftly-YYYY-MM-DD-<label>.dump.gpg`. Retention only ever deletes
+`daily/` and `weekly/` keys, so archive copies stay until you delete them in the Cloudflare
+dashboard. They restore exactly like a daily copy.
+
 ## Restoring
 
 Most often you need a few rows back, such as an accidentally deleted upload or lost reviews. Do

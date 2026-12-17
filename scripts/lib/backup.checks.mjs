@@ -40,4 +40,15 @@ export async function runBackupChecks() {
   assert.ok(sh.indexOf('== Restore test') < sh.indexOf('== Encrypt'), 'restore test runs before upload');
   assert.match(sh, /\^db-backups\/\(daily\|weekly\)\/craftly-\(\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\)\\\.dump\\\.gpg\(\\\.sha256\)\?\$/, 'retention deletes only dated backup keys');
   assert.equal((sh.match(/delete-object/g) || []).length, 1, 'one delete site, inside the guarded retention loop');
+
+  // Permanent copies: label validated, kept outside the pruned folders, passed via env (no inline input).
+  assert.match(wf, /archive_label:/);
+  assert.match(wf, /ARCHIVE_LABEL: \$\{\{ inputs\.archive_label \}\}/);
+  assert.equal(/run:[^\n]*inputs\./.test(wf), false, 'inputs are never interpolated into a run script');
+  assert.match(sh, /\[\[ "\$ARCHIVE_LABEL" =~ \^\[a-z0-9\]\[a-z0-9-\]\{2,39\}\$ \]\]/);
+  assert.match(sh, /ARCHIVE_KEY="\$PREFIX\/archive\/craftly-\$STAMP-\$ARCHIVE_LABEL\.dump\.gpg"/);
+  assert.ok(sh.indexOf('ARCHIVE_KEY="$PREFIX/archive/') < sh.indexOf('== Retention'), 'archive upload happens before retention');
+  for (const t of ['public.corpus_index_cases', 'public.corpus_role_targets']) {
+    assert.equal(sh.includes(t), true, `restore test counts ${t}`);
+  }
 }

@@ -11,6 +11,8 @@
 #   KEEP_DAILY (14), KEEP_WEEKLY (8)
 #   R2_ENDPOINT           override of https://<account>.r2.cloudflarestorage.com (tests)
 #   MIN_DUMP_BYTES        smallest acceptable dump (1000000; tests lower it)
+#   ARCHIVE_LABEL         also keep this dump forever under db-backups/archive/
+#                         (lowercase letters, digits and dashes; set by hand-run input)
 set -euo pipefail
 
 for name in BACKUP_DB_URL BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
@@ -19,6 +21,11 @@ for name in BACKUP_DB_URL BACKUP_PASSPHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SE
     exit 1
   fi
 done
+ARCHIVE_LABEL="${ARCHIVE_LABEL:-}"
+if [ -n "$ARCHIVE_LABEL" ] && ! [[ "$ARCHIVE_LABEL" =~ ^[a-z0-9][a-z0-9-]{2,39}$ ]]; then
+  echo "::error::ARCHIVE_LABEL must be 3-40 lowercase letters, digits or dashes."
+  exit 1
+fi
 if [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
   echo "::error::BACKUP_PASSPHRASE must be at least 20 characters."
   exit 1
@@ -32,7 +39,8 @@ WORK="${RUNNER_TEMP:-/tmp}/craftly-backup"
 DUMP="$WORK/craftly-$STAMP.dump"
 ENC="$DUMP.gpg"
 SCHEMAS=(public private auth storage cron supabase_migrations)
-CHECK_TABLES=(public.corpus_uploads public.profiles public.corpus_r2_objects public.case_reviews auth.users)
+CHECK_TABLES=(public.corpus_uploads public.profiles public.corpus_r2_objects public.case_reviews auth.users
+  public.corpus_index_cases public.corpus_role_targets)
 mkdir -p "$WORK"
 
 export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
@@ -139,6 +147,13 @@ if [ "$(date -u +%u)" = "7" ]; then
   upload "$ENC" "$WEEKLY_KEY"
   upload "$ENC.sha256" "$WEEKLY_KEY.sha256"
 fi
+ARCHIVE_KEY=""
+if [ -n "$ARCHIVE_LABEL" ]; then
+  # Retention below only ever deletes daily/ and weekly/ keys, so this copy stays.
+  ARCHIVE_KEY="$PREFIX/archive/craftly-$STAMP-$ARCHIVE_LABEL.dump.gpg"
+  upload "$ENC" "$ARCHIVE_KEY"
+  upload "$ENC.sha256" "$ARCHIVE_KEY.sha256"
+fi
 
 echo "== Retention"
 prune() { # folder keep_days
@@ -161,6 +176,7 @@ prune weekly "$(( KEEP_WEEKLY * 7 ))"
   echo "### Database backup $STAMP"
   echo "- Encrypted dump: \`$DAILY_KEY\` ($ENC_BYTES bytes)"
   echo "- SHA-256: \`$SHA\`"
+  if [ -n "$ARCHIVE_KEY" ]; then echo "- Permanent copy: \`$ARCHIVE_KEY\`"; fi
   if [ -n "${RESTORE_TEST_URL:-}" ]; then echo "- Restore test: passed (${RESTORE_ERRORS} expected extension errors)"; else echo "- Restore test: skipped"; fi
   for t in "${CHECK_TABLES[@]}"; do echo "- $t: ${BEFORE[$t]} rows"; done
 } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
