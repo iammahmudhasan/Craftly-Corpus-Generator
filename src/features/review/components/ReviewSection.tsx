@@ -1,18 +1,20 @@
 import React, { useCallback, useState } from 'react';
 import { ClipboardCheck, ShieldAlert } from 'lucide-react';
+import { TrainingSetPanel } from '../../training';
 import { ContributorQualityPanel } from './ContributorQualityPanel';
 import { DisputesPanel } from './DisputesPanel';
 import { FlaggedArchivesSection } from './FlaggedArchivesSection';
 import { ReviewerQualityPanel } from './ReviewerQualityPanel';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
-type ReviewTab = 'queue' | 'disputes' | 'reviewers' | 'contributors';
+type ReviewTab = 'queue' | 'disputes' | 'reviewers' | 'contributors' | 'training';
 
 const TABS: readonly { id: ReviewTab; label: string }[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'disputes', label: 'Disputes' },
   { id: 'reviewers', label: 'Reviewer quality' },
   { id: 'contributors', label: 'Contributors' },
+  { id: 'training', label: 'Training set' },
 ];
 
 /** Admin-only human QA: score sampled cases on a rubric and track contributor quality. */
@@ -73,6 +75,7 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
       </div>
       {tab === 'disputes' && <DisputesPanel refreshKey={refreshKey} onResolved={bump} />}
       {tab === 'reviewers' && <ReviewerQualityPanel refreshKey={refreshKey} />}
+      {tab === 'training' && <TrainingSetPanel />}
       {tab === 'contributors' && (
         <div className="space-y-5">
           <FlaggedArchivesSection refreshKey={refreshKey} />

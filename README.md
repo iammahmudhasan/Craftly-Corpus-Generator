@@ -46,6 +46,13 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Contributor feedback:** contributors see a **Review results** card on the Data Generation page with the final verdict, defects, notes and flagged passages for their reviewed cases (reviewers stay anonymous).
 - Design: [`docs/decisions/0003-admin-case-review.md`](docs/decisions/0003-admin-case-review.md) and [`docs/decisions/0004-review-pipeline.md`](docs/decisions/0004-review-pipeline.md).
 
+### 3b. Training Set (quality-filtered exports)
+
+- **Admins only:** Case Review → **Training set**. Choose a minimum score for reviewed cases, archive formats, which contributor tiers' unreviewed cases to keep and their weights, and whether to drop flagged archives. The database previews the result live.
+- **Freeze export:** saves the decision for every archive so a training run can be repeated exactly. Download the manifest from the website or page it with the CLI (`corpus-cli?action=training_manifest&export_id=…`).
+- **Train:** `python static-suite/r12_sft_export.py zips/ --out-dir out/ --quality-manifest manifest.json` drops excluded cases and adds a `weight` to each row.
+- Design: [`docs/decisions/0005-training-selection.md`](docs/decisions/0005-training-selection.md).
+
 ### 4. High-Contrast Dark-Mode Design
 - Deep dark backgrounds (`#090d16`, `#0f172a`), emerald/cyan neon accents, crisp borders (`border-zinc-800`), and Lucide icons.
 - Built-in Supabase SQL Schema Viewer modal for easy one-click database setup.
