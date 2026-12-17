@@ -59,3 +59,15 @@ export async function applyOutcomes(
 }
 
 
+/** Every notification-enabled device of the given accounts, whatever topics they chose. */
+export async function loadSubscriptionsForUsers(admin: Admin, userIds: string[]): Promise<StoredSubscription[]> {
+  if (!userIds.length) return [];
+  const { data, error } = await admin
+    .from('push_subscriptions')
+    .select('id, endpoint, p256dh, auth, failure_count')
+    .in('user_id', userIds)
+    .order('created_at', { ascending: true })
+    .limit(500);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as StoredSubscription[];
+}

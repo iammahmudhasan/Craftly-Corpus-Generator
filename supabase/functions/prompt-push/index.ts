@@ -8,12 +8,14 @@ import {
 } from './release.ts';
 import { sendPushToAll, type VapidConfig } from './push.ts';
 import { applyOutcomes, loadSubscriptions, type Admin } from './subscriptions.ts';
+import { handleHealth } from './health_handler.ts';
 
 /**
  * prompt-push: Web Push for prompt updates.
  *   GET  ?action=config    public VAPID key for browsers
  *   POST ?action=test      signed-in user: test notification to their own devices
  *   POST ?action=dispatch  pg_cron (x-dispatch-secret): announce a new live prompt once
+ *   POST ?action=health    pg_cron (x-dispatch-secret): hourly ops watchdog, alerts admin devices
  */
 const PROMPT_FILE = 'Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md';
 const CHANGELOG_FILE = 'prompt-changelog.json';
@@ -142,11 +144,11 @@ Deno.serve(async (req: Request) => {
   });
 
   try {
-    if (action === 'dispatch' && req.method === 'POST') {
+    if ((action === 'dispatch' || action === 'health') && req.method === 'POST') {
       const secret = req.headers.get('x-dispatch-secret') ?? '';
       const { data: valid } = await admin.rpc('verify_prompt_push_dispatch_secret', { p_secret: secret });
       if (valid !== true) return json({ error: 'Forbidden' }, 403);
-      return await dispatch(admin, vapid);
+      return action === 'dispatch' ? await dispatch(admin, vapid) : json(await handleHealth(admin, vapid));
     }
     if (action === 'test' && req.method === 'POST') return await sendTest(admin, vapid, req);
   } catch (err) {
