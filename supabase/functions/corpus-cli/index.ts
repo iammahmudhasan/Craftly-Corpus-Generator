@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { handleTrainingAction } from './training.ts';
 import { archiveStorage } from '../_shared/archive_storage.ts';
+import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -171,7 +172,7 @@ async function ensurePublishedSeqsAssigned(
   }
 }
 
-Deno.serve(async (req: Request): Promise<Response> => {
+Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -544,4 +545,4 @@ Deno.serve(async (req: Request): Promise<Response> => {
     console.error('[corpus-cli] Unexpected error:', err);
     return jsonResponse({ error: 'Unexpected server error' }, 500);
   }
-});
+}));

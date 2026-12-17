@@ -9,6 +9,7 @@ import {
 import { sendPushToAll, type VapidConfig } from './push.ts';
 import { applyOutcomes, loadSubscriptions, type Admin } from './subscriptions.ts';
 import { handleHealth } from './health_handler.ts';
+import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 
 /**
  * prompt-push: Web Push for prompt updates.
@@ -129,7 +130,7 @@ async function sendTest(admin: Admin, vapid: VapidConfig, req: Request): Promise
   return json({ devices: subs.length, ...(await applyOutcomes(admin, subs, outcomes)) });
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   const action = new URL(req.url).searchParams.get('action') ?? '';
   const vapid = vapidConfig();
@@ -155,4 +156,4 @@ Deno.serve(async (req: Request) => {
     return json({ error: err instanceof Error ? err.message : 'Internal error' }, 500);
   }
   return json({ error: 'Unknown action' }, 404);
-});
+}));

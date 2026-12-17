@@ -71,6 +71,8 @@ const LABELS: Record<string, string> = {
   index_status: 'ইনডেক্স অসম্পূর্ণ',
   db_size: 'ডাটাবেস সীমার কাছে',
   storage_size: 'ফাইল স্টোরেজ সীমার কাছে',
+  edge_errors: 'সার্ভারে error (5xx)',
+  edge_boot: 'Edge function চালু হচ্ছে না',
   upload_system_errors: 'আপলোডে সিস্টেম error',
   staged_needs_attention: 'আপলোড উদ্ধার আটকে আছে',
   backup_fresh: 'নাইটলি ব্যাকআপ পাওয়া যায়নি',

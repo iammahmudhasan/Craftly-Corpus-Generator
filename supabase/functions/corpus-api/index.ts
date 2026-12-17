@@ -5,6 +5,7 @@ import {
   parseZipMembers,
 } from './audit_metrics.mjs';
 import { archiveStorage } from '../_shared/archive_storage.ts';
+import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -458,7 +459,7 @@ async function repairMissingAndDuplicateSerials(
   return { repairedSerials: rpcRepaired + repairedSerials, rows: allRows };
 }
 
-Deno.serve(async (req: Request): Promise<Response> => {
+Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
   }
@@ -2399,4 +2400,4 @@ Deno.serve(async (req: Request): Promise<Response> => {
     console.error('[corpus-api] Unexpected error:', err);
     return jsonResponse({ error: 'Unexpected server error' }, 500);
   }
-});
+}));

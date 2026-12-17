@@ -7848,6 +7848,8 @@ async function runTests() {
     await runHealthChecks(tempRoot);
     const { runLegacyChecks } = await import(pathToFileURL(path.resolve('scripts/lib/legacy.checks.mjs')).href);
     await runLegacyChecks();
+    const { runEdgeErrorChecks } = await import(pathToFileURL(path.resolve('scripts/lib/edge-errors.checks.mjs')).href);
+    await runEdgeErrorChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper

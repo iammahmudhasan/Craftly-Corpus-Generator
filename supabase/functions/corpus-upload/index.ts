@@ -43,9 +43,10 @@ import {
   handleRecoverStaged,
   handleDiscardStaged,
 } from './storage_ops_routes.ts';
+import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 
 
-Deno.serve(async (req: Request): Promise<Response> => {
+Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
   }
@@ -343,4 +344,4 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     return jsonResponse({ error: 'Unexpected server error', training_authorized: false }, 500);
   }
-});
+}));
