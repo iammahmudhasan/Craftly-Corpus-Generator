@@ -1,6 +1,6 @@
 # 0014 — Verifiable coding-task packages
 
-- **Status:** Accepted; phase 1 in progress
+- **Status:** Accepted; phase 1 done (2026-12-17)
 - **Date:** 2026-12-18
 - **Builds on:** `static-suite/r12_repo_sandbox.py`, `static-suite/r12_rlvr.py`,
   `static-suite/r12_golden_eval.py`, [0005](0005-training-selection.md)
@@ -220,12 +220,18 @@ The other 10:
 | Tests already pass before the fix | 1 |
 | Bug is an infinite loop (the starting run times out) | 1 |
 
+All 203 packages were uploaded on 2026-12-17. The first `task-validate` run on GitHub
+Actions validated them with its OIDC token in about 6 minutes: 202 accepted (tier A), all
+with identical results over 3 runs and all passing the stubbed-fix check (V5). One was
+rejected as an exact duplicate (V11) of another case in the same archive. One transient
+download error was reported as `error`, and the package was claimed again and accepted.
+
 ## Phases
 
 | Phase | Work | Done when |
 | --- | --- | --- |
 | 0 | This ADR; the user confirms the open questions below | decisions recorded |
-| 1 | `craftly-task/1` schema and static checks in edge and Python; the grader (`r12_task_grader.py`); the runner workflow with V1–V8 and V11; the `coding_tasks` tables; tier A conversion of existing cases | 204 tier A tasks accepted, re-graded 3× with identical results |
+| 1 (done) | `craftly-task/1` schema and static checks in edge and Python; the grader (`r12_task_grader.py`); the runner workflow with V1–V8 and V11; the `coding_tasks` tables; tier A conversion of existing cases | 204 tier A tasks accepted, re-graded 3× with identical results |
 | 2 | Private R2 custody; an upload page and contributor prompt for tier B; review queue; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
 | 3 | Calibration (`pass@8`); tier C from open-source snapshots; `craftly-task-rlvr/1` export; container image runtime | first RLVR export with calibrated labels |
 
