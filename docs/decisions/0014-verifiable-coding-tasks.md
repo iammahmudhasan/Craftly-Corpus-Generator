@@ -1,6 +1,6 @@
 # 0014 — Verifiable coding-task packages
 
-- **Status:** Proposed (design only; nothing in this ADR is built yet)
+- **Status:** Accepted; phase 1 in progress
 - **Date:** 2026-12-18
 - **Builds on:** `static-suite/r12_repo_sandbox.py`, `static-suite/r12_rlvr.py`,
   `static-suite/r12_golden_eval.py`, [0005](0005-training-selection.md)
@@ -52,8 +52,8 @@ contributor, exporter or model can read it.
 task.json                 # spec, see below
 repo/                     # starting snapshot: the buggy or incomplete code (no .git)
 env/requirements.lock     # optional; pinned, hashed wheels (phase 2)
-tests/visible/            # tests the model may read and run
-tests/hidden/             # grader-only tests; never exported to training
+tests/visible/            # tests the model may read and run, overlaid onto the repo root
+tests/hidden/             # grader-only tests, overlaid onto the repo root; never exported
 solution/patch.diff       # reference fix, unified diff against repo/
 trajectory.jsonl          # optional: one solved agent transcript (existing R12 message format)
 ```
@@ -71,11 +71,11 @@ trajectory.jsonl          # optional: one solved agent transcript (existing R12 
   "statement_language": "en | bn",
   "grader": {
     "runner": "python-unittest | pytest",
-    "fail_to_pass": ["tests/hidden/test_x.py::TestA::test_escape"],
-    "pass_to_pass": ["tests/visible/test_y.py::TestB::test_basic"],
+    "fail_to_pass": ["test_x.py::TestA::test_escape"],
+    "pass_to_pass": ["test_y.py::TestB::test_basic"],
     "timeout_sec": 120
   },
-  "protected_paths": ["tests/"],
+  "protected_paths": [],
   "provenance": {
     "origin": "original | open-source",
     "upstream_url": null, "upstream_commit": null, "spdx_licence": null
@@ -84,21 +84,29 @@ trajectory.jsonl          # optional: one solved agent transcript (existing R12 
 }
 ```
 
+A test file at `tests/visible/pkg/test_y.py` runs as `pkg/test_y.py` in the repo, and a test id
+names that path (`pkg/test_y.py::Class::method`). Every overlaid test path is protected
+automatically; `protected_paths` adds more (for example fixtures). The tier is computed by the
+validator, never claimed. Phase 1 supports `python-unittest` on Python 3.11, 3.12 and 3.13 with
+the standard library only. The rules live in `static-suite/task_package.py`.
+
 ### 2. The grader contract (reward = 1 or 0)
 
 The grader takes the starting repo, applies the candidate's final repo state, and then:
 
-1. **Restores every `protected_paths` file** from the package. A policy that edits or deletes
-   tests gains nothing.
-2. Copies `tests/hidden/` in. The candidate never had it.
-3. Runs the runner offline in a fresh sandbox, with the CPU, memory and file-size limits of
-   the receipt audit (`unshare -rn`, rlimits, fixed `PYTHONHASHSEED`).
-4. Reads results per test through a JSON reporter, never from the exit code alone.
+1. **Drops every protected path** from the candidate's state and overlays the package's
+   visible and hidden tests. A policy that edits, deletes or adds tests gains nothing.
+2. Runs the tests offline in a fresh sandbox (`unshare -rn`, CPU, memory, file-size and
+   wall-clock limits, fixed `PYTHONHASHSEED`). It refuses to run at all without `unshare`.
+3. Reads results per test from a harness that reports with a nonce it read before any task
+   code was imported. The harness also checks that `unittest.TestCase` was not monkeypatched.
+   Candidate code shares that process, so this is a deterrent, not a proof; out-of-process
+   reporting is phase 2.
 
 **Reward is 1 only if every `fail_to_pass` test passes and every `pass_to_pass` test still
 passes.** Otherwise it is 0, and the grader returns the failing test ids for diagnostics. This
-is the SWE-bench FAIL_TO_PASS / PASS_TO_PASS shape. It extends `score_rlvr_rollout` in
-`r12_rlvr.py` rather than replacing it.
+is the SWE-bench FAIL_TO_PASS / PASS_TO_PASS shape. Code: `static-suite/task_grader.py`
+(`grade`), sandbox `task_sandbox.py`.
 
 ### 3. Ingest validation
 
@@ -128,8 +136,13 @@ Supabase, in two stages:
 - **Later:** the same script runs on a self-hosted machine
   ([runbook](../runbooks/self-host-mac-mini.md)) when volume grows.
 
-The edge function only stores the upload, runs cheap static checks (layout, `task.json`
-schema, sizes, V4, V9) and queues the package.
+The edge function checks only transport limits (ZIP size, `task.json` present, `format`,
+`task_id`), stores the upload and queues it. Every format rule, V4 and V9 included, runs in the
+runner from `static-suite/task_package.py`, so the rules have one source of truth. The
+validator (`task_validate.py`) also checks that results are identical over 3 runs (check `D`).
+Its report holds ids and counts only, never test or solution source, because the repository
+and its Actions logs are public. Phase 1 does exact duplicates (V11) by fingerprint; near
+duplicates and V10 come in phase 2.
 
 ### 4. Hidden-test custody
 
@@ -207,13 +220,17 @@ review queue as defects.
 | 2 | Private R2 custody; an upload page and contributor prompt for tier B; review queue; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
 | 3 | Calibration (`pass@8`); tier C from open-source snapshots; `craftly-task-rlvr/1` export; container image runtime | first RLVR export with calibrated labels |
 
-## Open questions for the maintainer
+## Decisions and open questions
 
-1. **Separate format:** should coding tasks be a separate `craftly-task/1` upload (recommended)
-   or a new case kind inside `r12.1-zip/1`? A separate format keeps the 10% coding cap and
-   the chat-case screening untouched.
-2. **Runner host:** phase 1 uses GitHub Actions minutes (free for public repos, limited for
-   private ones). Is that acceptable, or should the runner start on the Mac mini?
+Decided on 2026-12-18:
+
+1. **Separate format:** coding tasks are a separate `craftly-task/1` upload, not a case kind
+   inside `r12.1-zip/1`.
+2. **Runner host:** phase 1 runs on GitHub Actions. The repository is public, so the minutes
+   are free; it also means nothing private may reach a log.
+
+Still open:
+
 3. **Open-source snapshots (tier C):** should contributors be allowed to bring real
    open-source repos at a pinned commit, with only permissive licences?
 4. **Calibration model:** which open-weights model, and where it runs (phase 3).

@@ -63,8 +63,12 @@ jobs:
           node-version: 26
       - name: Sync prompt copies (as the prompt-release workflow will)
         run: node scripts/prompt-release.mjs sync-copies --base "${{ github.event.before || github.event.pull_request.base.sha }}"
+      - name: Allow unprivileged user namespaces (coding-task sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: python -m unittest discover -v
         working-directory: static-suite
+        env:
+          CRAFTLY_REQUIRE_SANDBOX: '1'
 
   sync:
     runs-on: ubuntu-latest

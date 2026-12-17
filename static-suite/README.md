@@ -37,3 +37,12 @@ Use a bounded, network-isolated private worker for parsing. Enforce the V21 limi
 Local originals and derived ZIPs are immutable hash-named objects. The index serializes final checks and inserts in one transaction. In a hosted backend, keep one durable writer or port that transaction to PostgreSQL; stage immutable objects before committing their index and publication outbox. Deliver publication events idempotently. If an upload dies between staging and commit, retry against the same bytes. Reconcile staged objects and committed receipts independently. A duplicate response for a baselined item does not authorize a new publish. A static PASS is independent of corpus ownership, native execution validation and training admission.
 
 See **TEAM-LEAD-HANDOFF.md** for the integration request and **VERIFICATION.md** for the measured scope.
+
+## Coding-task packages (`craftly-task/1`)
+
+`task_package.py` (format rules), `task_diff.py` (strict unified diffs), `task_sandbox.py`,
+`task_grader.py` (0/1 reward) and `task_validate.py` (ingest checks V0–V11) implement ADR 0014.
+Unlike the screening above, these modules **do run** the package's code, but only inside
+`unshare -rn` with no network and with CPU, memory, file-size and time limits. They refuse to
+run when `unshare` is unavailable. CI enables unprivileged user namespaces and sets
+`CRAFTLY_REQUIRE_SANDBOX=1`, so the sandbox tests fail instead of skipping there.
