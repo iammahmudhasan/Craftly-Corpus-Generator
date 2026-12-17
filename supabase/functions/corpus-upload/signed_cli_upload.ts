@@ -286,6 +286,18 @@ export async function handleCliCommitSignedUpload(
     return { httpStatus: 409, body: { code: 'identity_conflict', error: 'Batch identity conflict.' } };
   }
 
+  // Re-check against live uploads with the screened (authoritative) hashes before commit.
+  const commitDup = await adapter.findDuplicateUpload({
+    batchId: screened.batch_id,
+    sourceSha: screened.source_sha256,
+    contentSha: screened.content_sha256 ?? null,
+    caseRawHashes: screened.cases.map((c) => c.raw_sha256).filter((h) => typeof h === 'string' && h.length > 0),
+  });
+  if (commitDup) {
+    await adapter.removeObject(pendingPath);
+    return { httpStatus: 409, body: { code: 'skipped_duplicate', error: commitDup } };
+  }
+
   const { existingCases, existingRoles } = await adapter.loadDiversityContext();
   const diversity = adapter.assessDiversity(screened, existingCases, existingRoles, caller.userId, allowMatchIds);
   if (diversity.decision !== 'PASS') {

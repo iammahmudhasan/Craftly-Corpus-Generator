@@ -32,4 +32,13 @@ export async function runLegacyChecks() {
   }
   assert.match(dup, /SET statement_timeout = '30s'/);
   assert.match(dup, /GRANT EXECUTE ON FUNCTION public\.check_corpus_duplicates_batch\(JSONB\) TO authenticated, service_role;/);
+
+  // Edge intake no longer pulls the legacy index (view_json, role targets) into memory.
+  const edge = read('supabase/functions/corpus-upload/index.ts');
+  assert.equal(/from\('corpus_role_targets'\)/.test(edge), false, 'role targets are not loaded');
+  assert.equal(/select\([^)]*view_json/.test(edge), false, 'view_json is not loaded');
+  assert.match(edge, /rpc\('find_active_case_hash_upload', \{ p_hashes: caseHashes \}\)/, 'API upload checks case hashes in the database');
+  const signed = read('supabase/functions/corpus-upload/signed_cli_upload.ts');
+  const commitDup = signed.indexOf('const commitDup = await adapter.findDuplicateUpload(');
+  assert.ok(commitDup > 0 && commitDup < signed.indexOf('await adapter.loadDiversityContext()'), 'signed commit re-checks duplicates before the diversity check');
 }

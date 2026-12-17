@@ -3161,21 +3161,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         },
         sha256HexBytes: (data) => sha256Hex(data),
         screenR12Bytes: (rawBytes, limitBytes) => screenR12Archive(rawBytes, limitBytes),
+        // The legacy V21 index (view_json, role targets) is no longer loaded: it held only
+        // archives up to 2026-12-10 and did not fit in edge memory. Exact duplicates are
+        // checked against corpus_case_hashes (findDuplicateUpload and the insert trigger);
+        // assessDiversity still compares the cases of the upload with each other.
         async loadDiversityContext() {
-          const [existingCases, existingRoles, existingBatchMeta] = await Promise.all([
-            fetchAllRows<ExistingCaseIndexRecord>((from, to) =>
-              supabaseAdmin.from('corpus_index_cases').select('cid, batch_id, root_cid, is_root, raw_sha256, norm_sha256, view_json').range(from, to)
-            ),
-            fetchAllRows<{ input_sha256: string; target_sha256: string; batch_id: string }>((from, to) =>
-              supabaseAdmin.from('corpus_role_targets').select('input_sha256, target_sha256, batch_id').range(from, to)
-            ),
-            fetchAllRows<{ batch_id: string; uploaded_by: string | null }>((from, to) =>
-              supabaseAdmin.from('corpus_index_batches').select('batch_id, uploaded_by').range(from, to)
-            ),
-          ]);
-          const owners = new Map(existingBatchMeta.map((b) => [b.batch_id, b.uploaded_by]));
-          for (const c of existingCases) c.uploaded_by = owners.get(c.batch_id) ?? null;
-          return { existingCases, existingRoles };
+          return { existingCases: [] as ExistingCaseIndexRecord[], existingRoles: [] };
         },
         assessDiversity: (screened, existingCases, existingRoles, callerId, allowMatch) =>
           assessDiversityAgainstIndex(screened, existingCases, existingRoles, callerId, allowMatch),
@@ -3375,21 +3366,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // Check existing index & role targets persistently in Postgres
-    const [existingCases, existingRoles] = await Promise.all([
-      fetchAllRows<ExistingCaseIndexRecord>((from, to) =>
-        supabaseAdmin
-          .from('corpus_index_cases')
-          .select('cid, batch_id, root_cid, is_root, raw_sha256, norm_sha256, view_json')
-          .range(from, to)
-      ),
-      fetchAllRows<{ input_sha256: string; target_sha256: string; batch_id: string }>((from, to) =>
-        supabaseAdmin
-          .from('corpus_role_targets')
-          .select('input_sha256, target_sha256, batch_id')
-          .range(from, to)
-      ),
-    ]);
+    // Exact duplicates against live uploads (corpus_case_hashes). The legacy V21 index
+    // (view_json, role targets) is no longer loaded into memory; see loadDiversityContext.
+    const existingCases: ExistingCaseIndexRecord[] = [];
+    const existingRoles: { input_sha256: string; target_sha256: string; batch_id: string }[] = [];
 
     // Check fast idempotent replay before similarity checks using safe parameterized queries
     if (!SAFE_BATCH_ID_REGEX.test(screened.batch_id)) {
@@ -3453,12 +3433,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const batchOwners = new Map<string, string | null>();
-    const existingBatchMeta = await fetchAllRows<{ batch_id: string; uploaded_by: string | null }>((from, to) =>
-      supabaseAdmin.from('corpus_index_batches').select('batch_id, uploaded_by').range(from, to)
-    );
-    for (const row of existingBatchMeta) batchOwners.set(row.batch_id, row.uploaded_by);
-    for (const c of existingCases) c.uploaded_by = batchOwners.get(c.batch_id) ?? null;
+    const caseHashes = screened.cases.map((c) => c.raw_sha256).filter((h) => typeof h === 'string' && h.length > 0);
+    if (caseHashes.length > 0) {
+      const { data: dupSeq } = await supabaseAdmin.rpc('find_active_case_hash_upload', { p_hashes: caseHashes });
+      if (typeof dupSeq === 'number') {
+        return jsonResponse(
+          {
+            code: 'repeated_workflow',
+            decision: 'REJECT',
+            message: REPEAT_AUTHOR_MESSAGE,
+            batch_id: screened.batch_id,
+            source_sha256: screened.source_sha256,
+            duplicate_of_corpus_seq: dupSeq,
+            next_generation_hint: GENERATION_TIP,
+            training_authorized: false,
+          },
+          409
+        );
+      }
+    }
 
     const allowMatchIds =
       caller.isAdmin && req.headers.get('X-Allow-Match-Ids') !== 'false';
