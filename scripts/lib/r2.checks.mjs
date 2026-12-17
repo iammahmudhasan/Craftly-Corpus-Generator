@@ -210,4 +210,15 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
     const text = fs.readFileSync(path.resolve(f), 'utf8');
     assert.equal(/\.from\((BUCKET_NAME|'corpus-archives')\)\s*\.(download|createSignedUrls?)\(/.test(text), false, `${f} reads archives through the provider-aware path`);
   }
+
+  // Faster cadence: every 3 minutes, existing job altered in place, batch size unchanged.
+  const fast = fs.readFileSync(path.resolve('supabase/migrations/20261218008000_faster_r2_offload.sql'), 'utf8');
+  assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(fast.trim()), true, 'schema.sql must contain the faster_r2_offload migration verbatim');
+  assert.match(fast, /'r2-archive-offload',\s+'\*\/3 \* \* \* \*'/, 'new environments schedule every 3 minutes');
+  assert.match(fast, /cron\.alter_job\(jobid, schedule := '\*\/3 \* \* \* \*'\)\s+FROM cron\.job\s+WHERE jobname = 'r2-archive-offload'/);
+  assert.match(fast, /timeout_milliseconds := 140000/, 'HTTP timeout stays below the 180 s gap');
+  assert.match(fast, /REVOKE ALL ON FUNCTION public\.schedule_r2_archive_offload\(TEXT\) FROM PUBLIC, anon, authenticated;/);
+  const offload = fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r2_offload.ts'), 'utf8');
+  assert.match(offload, /const TIME_BUDGET_MS = 110_000;/, 'a run stops starting copies well before the next one');
+  assert.match(offload, /scheduled \? 150 : 20/, 'scheduled batch size is unchanged');
 }
