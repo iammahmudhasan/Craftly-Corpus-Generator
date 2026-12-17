@@ -3075,8 +3075,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
             if (bHit) return `Duplicate batch ID matching #${bHit.corpus_seq}`;
           }
           if (caseRawHashes && caseRawHashes.length > 0) {
-            const { data: caseHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').overlaps('v21_case_raw_hashes', caseRawHashes.slice(0, 100)).limit(1).maybeSingle();
-            if (caseHit) return `Duplicate inner case payload matching #${caseHit.corpus_seq}`;
+            // Btree lookup table (fast_intake_lookups); the GIN overlap index is gone.
+            const { data: caseSeq } = await supabaseAdmin.rpc('find_active_case_hash_upload', { p_hashes: caseRawHashes });
+            if (typeof caseSeq === 'number') return `Duplicate inner case payload matching #${caseSeq}`;
           }
           return null;
         },

@@ -267,7 +267,7 @@ npm run test:sync
 - `supabase/` — schema, migrations, edge functions (incl. `prompt-push` Web Push)
 - `src/features/review/` — blind admin case review (claims, double review, gold, disputes) contributor feedback, and creation-quality coaching (defect trends, exemplars, focus areas); SQL in the `case_reviews`, `review_pipeline`, `review_feedback` and `creation_quality` migrations
 - `src/features/training/` — admin training-set policy, live preview and frozen exports; SQL in the `training_selection` migration, CLI in `supabase/functions/corpus-cli/training.ts`
-- `supabase/functions/corpus-upload/staged_recovery*.ts` — recovers browser uploads whose database commit failed after the ZIP was stored; SQL (case-hash lookup table, recovery log, cron) in the `durable_upload_intake` migration; owner cleanup of staging objects in `staging_cleanup`
+- `supabase/functions/corpus-upload/staged_recovery*.ts` — recovers browser uploads whose database commit failed after the ZIP was stored; SQL (case-hash lookup table, recovery log, cron) in the `durable_upload_intake` migration; owner cleanup of staging objects in `staging_cleanup`; compact case-hash key, warm-index cron and batch hash sync in `fast_intake_lookups` and `fast_batch_insert`
 - `public/prompt-changelog.json` — prompt release notes, keyed by prompt hash
 - `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis

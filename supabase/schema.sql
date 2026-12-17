@@ -13676,3 +13676,207 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.record_staged_upload_recovery(TEXT, UUID, BIGINT, TEXT, TEXT, TEXT, UUID, INTEGER, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.record_staged_upload_recovery(TEXT, UUID, BIGINT, TEXT, TEXT, TEXT, UUID, INTEGER, TIMESTAMPTZ) TO service_role;
+
+-- ============================================================================
+-- 30. Fast intake lookups: compact case-hash key, no GIN overlap index, warm indexes
+-- ============================================================================
+-- Upload intake lookups that stay fast on a small instance.
+-- Design: docs/decisions/0009-fast-intake-lookups.md
+--
+-- The database (872 MB) is larger than the instance's memory (0.5 GB, 224 MB
+-- shared buffers). A duplicate check probes ~900 random case hashes; when the
+-- index it probes has been pushed out of memory, the first check after a quiet
+-- spell took 0.2-0.9 s instead of 3-5 ms. Three changes:
+--   1. corpus_case_hashes is keyed by a 64-bit hash of the case hash
+--      (hkey BIGINT): the primary key shrinks from 13 MB of 64-char text to a
+--      few MB, so far fewer pages are touched per check. The full hash is still
+--      compared, so a 64-bit collision cannot cause a false duplicate.
+--   2. The GIN index on corpus_uploads.v21_case_raw_hashes (15 MB) is dropped.
+--      Duplicate checks stopped using it in 20261217190000; the last caller
+--      (signed CLI upload) now uses find_active_case_hash_upload(). Every insert
+--      no longer pays for ~45 GIN entries.
+--   3. pg_cron job warm-intake-indexes reloads the intake lookup indexes into
+--      shared buffers every 5 minutes (pg_prewarm), so they stay in memory.
+
+-- ----------------------------------------------------------------------------
+-- 1. Compact key for corpus_case_hashes
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.corpus_case_hashes
+  ADD COLUMN IF NOT EXISTS hkey BIGINT GENERATED ALWAYS AS (hashtextextended(hash, 0)) STORED;
+
+ALTER TABLE public.corpus_case_hashes DROP CONSTRAINT IF EXISTS corpus_case_hashes_pkey;
+ALTER TABLE public.corpus_case_hashes ADD CONSTRAINT corpus_case_hashes_pkey PRIMARY KEY (hkey, upload_id);
+ANALYZE public.corpus_case_hashes;
+
+-- Hashes from p_hashes that an active (not trashed, not failed) upload already holds.
+CREATE OR REPLACE FUNCTION private.active_case_hash_matches(p_hashes TEXT[], p_exclude_upload UUID)
+RETURNS TEXT[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  -- Probe the compact 64-bit key, then compare the full hash. Join on unnest,
+  -- not "= ANY(array)": with ~1,000 keys the planner otherwise picks a bitmap scan.
+  SELECT COALESCE(array_agg(DISTINCT x.hash), ARRAY[]::TEXT[])
+  FROM unnest(p_hashes) AS k(hash)
+  JOIN public.corpus_case_hashes x ON x.hkey = hashtextextended(k.hash, 0) AND x.hash = k.hash
+  JOIN public.corpus_uploads u ON u.id = x.upload_id
+  WHERE u.is_trashed = false
+    AND u.status <> 'failed'
+    AND (p_exclude_upload IS NULL OR u.id <> p_exclude_upload);
+$$;
+REVOKE ALL ON FUNCTION private.active_case_hash_matches(TEXT[], UUID) FROM PUBLIC, anon, authenticated;
+
+-- First active archive holding any of p_hashes (signed CLI upload duplicate check).
+CREATE OR REPLACE FUNCTION public.find_active_case_hash_upload(p_hashes TEXT[])
+RETURNS INTEGER
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT u.corpus_seq
+  FROM unnest(p_hashes) AS k(hash)
+  JOIN public.corpus_case_hashes x ON x.hkey = hashtextextended(k.hash, 0) AND x.hash = k.hash
+  JOIN public.corpus_uploads u ON u.id = x.upload_id
+  WHERE u.is_trashed = false
+    AND u.status <> 'failed'
+  ORDER BY u.corpus_seq NULLS LAST
+  LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.find_active_case_hash_upload(TEXT[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.find_active_case_hash_upload(TEXT[]) TO service_role;
+
+-- ----------------------------------------------------------------------------
+-- 2. The GIN overlap index has no readers left
+-- ----------------------------------------------------------------------------
+DROP INDEX IF EXISTS public.idx_corpus_uploads_active_v21_case_hashes;
+
+-- ----------------------------------------------------------------------------
+-- 3. Keep the intake lookup indexes in memory
+-- ----------------------------------------------------------------------------
+CREATE EXTENSION IF NOT EXISTS pg_prewarm WITH SCHEMA extensions;
+
+CREATE OR REPLACE FUNCTION private.warm_intake_indexes()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_rel TEXT;
+  v_blocks INTEGER := 0;
+BEGIN
+  FOREACH v_rel IN ARRAY ARRAY[
+    'public.corpus_case_hashes_pkey',
+    'public.corpus_uploads_pkey',
+    'public.idx_corpus_uploads_active_sha256',
+    'public.idx_corpus_uploads_active_content_sha256',
+    'public.idx_corpus_uploads_active_v21_batch_id',
+    'public.idx_corpus_uploads_storage_path',
+    'public.uq_corpus_uploads_corpus_seq',
+    'public.idx_corpus_index_cases_raw',
+    'public.corpus_index_batches_source_sha256_key',
+    'public.corpus_index_batches_pkey'
+  ] LOOP
+    IF to_regclass(v_rel) IS NOT NULL THEN
+      v_blocks := v_blocks + extensions.pg_prewarm(to_regclass(v_rel), 'buffer');
+    END IF;
+  END LOOP;
+  RETURN v_blocks;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.warm_intake_indexes() FROM PUBLIC, anon, authenticated;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'warm-intake-indexes';
+    PERFORM cron.schedule('warm-intake-indexes', '*/5 * * * *', 'SELECT private.warm_intake_indexes()');
+  END IF;
+END;
+$$;
+SELECT private.warm_intake_indexes();
+
+-- ============================================================================
+-- 31. Fast batch insert: statement-level case-hash sync, no per-hash foreign key
+-- ============================================================================
+-- A 20-file commit spends its time in the INSERT, not in duplicate checks.
+-- Design: docs/decisions/0009-fast-intake-lookups.md
+--
+-- EXPLAIN ANALYZE of a 20-row submit insert (live data, rolled back):
+--   trg_sync_corpus_case_hashes      34 ms  one DELETE + one INSERT per row, and a
+--                                           foreign-key check with a row lock for
+--                                           each of the ~900 hashes
+--   trg_verify_corpus_storage_exists 26 ms  storage lookup per row; inside submit the
+--                                           same pages were just read, so it stays
+-- Changes:
+--   1. New rows are synced by one statement-level trigger on the transition
+--      table; edits to v21_case_raw_hashes keep the per-row trigger.
+--   2. corpus_case_hashes drops its foreign key. Only these triggers write it;
+--      a statement-level AFTER DELETE trigger replaces ON DELETE CASCADE.
+
+-- ----------------------------------------------------------------------------
+-- 1. Batch sync of case hashes on insert
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION private.sync_corpus_case_hashes_on_insert()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO public.corpus_case_hashes (hash, upload_id)
+  SELECT DISTINCT h, n.id
+  FROM new_rows n, LATERAL unnest(n.v21_case_raw_hashes) AS h
+  WHERE n.v21_case_raw_hashes IS NOT NULL
+    AND NULLIF(trim(h), '') IS NOT NULL
+  ON CONFLICT DO NOTHING;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.sync_corpus_case_hashes_on_insert() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_sync_corpus_case_hashes ON public.corpus_uploads;
+DROP TRIGGER IF EXISTS trg_sync_corpus_case_hashes_ins ON public.corpus_uploads;
+CREATE TRIGGER trg_sync_corpus_case_hashes_ins
+  AFTER INSERT ON public.corpus_uploads
+  REFERENCING NEW TABLE AS new_rows
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.sync_corpus_case_hashes_on_insert();
+CREATE TRIGGER trg_sync_corpus_case_hashes
+  AFTER UPDATE OF v21_case_raw_hashes ON public.corpus_uploads
+  FOR EACH ROW
+  EXECUTE FUNCTION private.sync_corpus_case_hashes();
+
+-- ----------------------------------------------------------------------------
+-- 2. No per-hash foreign-key check; deletes clean up in one statement
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.corpus_case_hashes DROP CONSTRAINT IF EXISTS corpus_case_hashes_upload_id_fkey;
+
+CREATE OR REPLACE FUNCTION private.delete_corpus_case_hashes_on_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  DELETE FROM public.corpus_case_hashes x
+  USING old_rows o
+  WHERE x.upload_id = o.id;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.delete_corpus_case_hashes_on_delete() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_delete_corpus_case_hashes ON public.corpus_uploads;
+CREATE TRIGGER trg_delete_corpus_case_hashes
+  AFTER DELETE ON public.corpus_uploads
+  REFERENCING OLD TABLE AS old_rows
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.delete_corpus_case_hashes_on_delete();
+
+-- Rows whose upload is already gone (none expected; the foreign key held until now).
+DELETE FROM public.corpus_case_hashes x
+WHERE NOT EXISTS (SELECT 1 FROM public.corpus_uploads u WHERE u.id = x.upload_id);

@@ -155,6 +155,30 @@ export async function runRecoveryChecks(tempRoot) {
   assert.match(cleanupSql, /CREATE INDEX IF NOT EXISTS idx_corpus_uploads_storage_path/);
   assert.match(cleanupSql, /REVOKE ALL ON FUNCTION public\.list_recoverable_staged_uploads\(INTEGER, INTEGER, BOOLEAN\) FROM PUBLIC, anon, authenticated;/);
 
+  // Fast intake: compact case-hash key, no GIN overlap, batch sync on insert.
+  const fastSql = fs.readFileSync(path.resolve('supabase/migrations/20261217210000_fast_intake_lookups.sql'), 'utf8');
+  const batchSql = fs.readFileSync(path.resolve('supabase/migrations/20261217220000_fast_batch_insert.sql'), 'utf8');
+  const schemaText = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
+  for (const [name, text] of [['fast_intake_lookups', fastSql], ['fast_batch_insert', batchSql]]) {
+    assert.equal(schemaText.includes(text.trim()), true, `schema.sql must contain the ${name} migration verbatim`);
+  }
+  assert.match(fastSql, /hkey BIGINT GENERATED ALWAYS AS \(hashtextextended\(hash, 0\)\) STORED/);
+  assert.match(fastSql, /PRIMARY KEY \(hkey, upload_id\)/);
+  assert.match(fastSql, /DROP INDEX IF EXISTS public\.idx_corpus_uploads_active_v21_case_hashes;/);
+  for (const fn of ['private.active_case_hash_matches', 'public.find_active_case_hash_upload']) {
+    const body = fastSql.slice(fastSql.indexOf(`FUNCTION ${fn}(`));
+    assert.match(body.slice(0, body.indexOf('$$;')), /x\.hkey = hashtextextended\(k\.hash, 0\) AND x\.hash = k\.hash/, `${fn} must probe hkey and compare the full hash`);
+  }
+  assert.match(fastSql, /REVOKE ALL ON FUNCTION public\.find_active_case_hash_upload\(TEXT\[\]\) FROM PUBLIC, anon, authenticated;/);
+  assert.match(fastSql, /cron\.schedule\('warm-intake-indexes', '\*\/5 \* \* \* \*'/);
+  assert.match(batchSql, /REFERENCING NEW TABLE AS new_rows\s+FOR EACH STATEMENT\s+EXECUTE FUNCTION private\.sync_corpus_case_hashes_on_insert\(\)/);
+  assert.match(batchSql, /AFTER UPDATE OF v21_case_raw_hashes ON public\.corpus_uploads\s+FOR EACH ROW/, 'edits keep the per-row sync');
+  assert.match(batchSql, /REFERENCING OLD TABLE AS old_rows\s+FOR EACH STATEMENT\s+EXECUTE FUNCTION private\.delete_corpus_case_hashes_on_delete\(\)/, 'deletes replace ON DELETE CASCADE');
+  assert.equal(/verify_corpus_upload_storage_object/.test(batchSql.replace(/^--.*$/gm, '')), false, 'the storage existence check is not weakened');
+  const edgeIndex = fs.readFileSync(path.resolve('supabase/functions/corpus-upload/index.ts'), 'utf8');
+  assert.equal(edgeIndex.includes(".overlaps('v21_case_raw_hashes'"), false, 'no reader of the dropped GIN index');
+  assert.match(edgeIndex, /rpc\('find_active_case_hash_upload'/);
+
   // SQL guarantees.
   const sql = fs.readFileSync(path.resolve('supabase/migrations/20261217190000_durable_upload_intake.sql'), 'utf8');
   const schema = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
