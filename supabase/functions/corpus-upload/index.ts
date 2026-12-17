@@ -1,22 +1,11 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { IntakeError, MAX_CRAFTLY_UPLOAD_BYTES } from './static_worker.ts';
-import { listAdminCliKeys } from './cli_keys_handler.ts';
-import { listCliBugReports, submitCliBugReport, updateCliBugReportStatus } from './cli_bug_reports.ts';
-import {
-  captureServerUploadFailure,
-  listUploadDiagnostics,
-  submitUploadDiagnostic,
-  updateUploadDiagnosticStatus,
-} from './upload_diagnostics.ts';
-import { handleDiscardStagedUploads, handleRecoverStagedUploads } from './staged_recovery_handler.ts';
-import { r2HealthCheck } from '../_shared/r2_store.ts';
+import { captureServerUploadFailure } from './upload_diagnostics.ts';
+import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';
 import { handleOffloadArchivesToR2 } from './r2_offload.ts';
-import { handleArchiveLinks } from './archive_links_handler.ts';
 import { corsHeaders, jsonResponse } from './upload_http.ts';
 import { authenticateCaller } from './caller_auth.ts';
-import { listContributorsSummary, listPublicLeaderboardEntries } from './contributors_summary.ts';
 import { finalizeForRecovery } from './status_adapters.ts';
-import { createSupabaseCliKeysAdapter } from './cli_keys_adapter.ts';
 import { type RouteContext } from './route_context.ts';
 import { handleAuditReference } from './audit_reference_route.ts';
 import { handleGenerationPlan } from './generation_plan_route.ts';
@@ -38,6 +27,22 @@ import { handleFinalizeSerialStorageBatch } from './serial_finalize_batch_route.
 import { readApiZipBody } from './api_zip_body.ts';
 import { screenApiZip } from './api_zip_screen.ts';
 import { publishApiZip } from './api_zip_publish.ts';
+import {
+  handleCliKeysList,
+  handleContributors,
+  handleLeaderboard,
+  handleCliBugReportsList,
+  handleCliBugReportSubmit,
+  handleUploadDiagnosticsList,
+  handleUploadDiagnosticsWrite,
+} from './directory_routes.ts';
+import {
+  handleR2Health,
+  handleOffloadArchives,
+  handleArchiveLinksRoute,
+  handleRecoverStaged,
+  handleDiscardStaged,
+} from './storage_ops_routes.ts';
 
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -112,36 +117,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // GET /functions/v1/corpus-upload?action=cli_keys -> Admin CLI key list (owner flags, no secrets)
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'cli_keys') {
-      if (!caller.isAdmin || caller.authMethod !== 'jwt') {
-        return jsonResponse(
-          { error: 'Forbidden: CLI key management requires an authenticated admin user session.' },
-          403
-        );
-      }
-      const res = await listAdminCliKeys(createSupabaseCliKeysAdapter(supabaseAdmin), {
-        callerUserId: caller.userId,
-        isAdmin: caller.isAdmin,
-      });
-      return jsonResponse(res.body, res.httpStatus);
+      return await handleCliKeysList(ctx);
     }
 
     // -------------------------------------------------------------------------
     // GET /functions/v1/corpus-upload?action=contributors -> Admin contributor directory
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'contributors') {
-      if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: contributor directory requires admin role.' }, 403);
-      }
-      const contributors = await listContributorsSummary(supabaseAdmin);
-      return jsonResponse({ contributors });
+      return await handleContributors(ctx);
     }
 
     // -------------------------------------------------------------------------
     // GET /functions/v1/corpus-upload?action=leaderboard -> Live corpus leaderboard (all authenticated users)
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'leaderboard') {
-      const entries = await listPublicLeaderboardEntries(supabaseAdmin);
-      return jsonResponse({ entries });
+      return await handleLeaderboard(ctx);
     }
 
     // -------------------------------------------------------------------------
@@ -149,32 +139,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Corpus CLI bug submission, listing, and admin/CEO status triage backed by workspace_feedback
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'cli_bug_reports') {
-      const status = url.searchParams.get('status');
-      const limit = Number(url.searchParams.get('limit') || '25');
-      const includeAll = url.searchParams.get('all') === '1' || url.searchParams.get('all') === 'true';
-      const res = await listCliBugReports(supabaseAdmin, { status, limit, includeAll });
-      return jsonResponse(res.body, res.httpStatus);
+      return await handleCliBugReportsList(ctx);
     }
 
     if (req.method === 'POST' && (action === 'cli_bug_report' || action === 'cli_bug_report_update')) {
-      let bodyParams: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) {
-          const parsed = JSON.parse(text);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            bodyParams = parsed as Record<string, unknown>;
-          }
-        }
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-
-      const res =
-        action === 'cli_bug_report'
-          ? await submitCliBugReport(supabaseAdmin, caller, bodyParams)
-          : await updateCliBugReportStatus(supabaseAdmin, caller, bodyParams);
-      return jsonResponse(res.body, res.httpStatus);
+      return await handleCliBugReportSubmit(ctx);
     }
 
     // -------------------------------------------------------------------------
@@ -182,37 +151,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // Automated upload failure telemetry & admin triage queue
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'upload_diagnostics') {
-      const res = await listUploadDiagnostics(supabaseAdmin, caller, {
-        status: url.searchParams.get('status'),
-        stage: url.searchParams.get('stage'),
-        source: url.searchParams.get('source'),
-        limit: Number(url.searchParams.get('limit') || '30'),
-      });
-      return jsonResponse(res.body, res.httpStatus);
+      return await handleUploadDiagnosticsList(ctx);
     }
 
     if (
       req.method === 'POST' &&
       (action === 'upload_diagnostics_report' || action === 'upload_diagnostics_update')
     ) {
-      let bodyParams: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) {
-          const parsed = JSON.parse(text);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            bodyParams = parsed as Record<string, unknown>;
-          }
-        }
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-
-      const res =
-        action === 'upload_diagnostics_report'
-          ? await submitUploadDiagnostic(supabaseAdmin, caller, bodyParams)
-          : await updateUploadDiagnosticStatus(supabaseAdmin, caller, bodyParams);
-      return jsonResponse(res.body, res.httpStatus);
+      return await handleUploadDiagnosticsWrite(ctx);
     }
 
     // -------------------------------------------------------------------------
@@ -333,83 +279,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // -------------------------------------------------------------------------
     // POST ?action=r2_health -> admin self-test of the Cloudflare R2 secrets and bucket
     if (action === 'r2_health') {
-      if (req.method !== 'POST') {
-        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-      }
-      if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: R2 health check requires admin role.' }, 403);
-      }
-      return jsonResponse(await r2HealthCheck('https://craftly-corpus-generator.vercel.app'), 200);
+      return await handleR2Health(ctx);
     }
 
     // POST ?action=offload_archives_to_r2 -> admin run of the R2 move job (dry_run defaults to true)
     if (action === 'offload_archives_to_r2') {
-      if (req.method !== 'POST') {
-        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-      }
-      if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: moving archives to R2 requires admin role.' }, 403);
-      }
-      let body: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) body = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-      return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, body, false), 200);
+      return await handleOffloadArchives(ctx);
     }
 
     // POST ?action=archive_links -> signed download links (own folder, or any for admins)
     if (action === 'archive_links') {
-      if (req.method !== 'POST') {
-        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-      }
-      let body: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) body = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-      const links = await handleArchiveLinks(supabaseAdmin, caller, body);
-      return jsonResponse(links.body, links.status);
+      return await handleArchiveLinksRoute(ctx);
     }
 
     // POST ?action=recover_staged_uploads -> admin run (dry_run defaults to true)
     if (action === 'recover_staged_uploads') {
-      if (req.method !== 'POST') {
-        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-      }
-      if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: staged upload recovery requires admin role.' }, 403);
-      }
-      let body: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) body = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-      return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), body, false), 200);
+      return await handleRecoverStaged(ctx);
     }
 
     // POST ?action=discard_staged_uploads -> admin removes needs_attention staged objects (dry_run defaults to true)
     if (action === 'discard_staged_uploads') {
-      if (req.method !== 'POST') {
-        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-      }
-      if (!caller.isAdmin) {
-        return jsonResponse({ error: 'Forbidden: discarding staged uploads requires admin role.' }, 403);
-      }
-      let body: Record<string, unknown> = {};
-      try {
-        const text = (await req.text()).trim();
-        if (text) body = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
-      }
-      return jsonResponse(await handleDiscardStagedUploads(supabaseAdmin, body), 200);
+      return await handleDiscardStaged(ctx);
     }
 
     if (action === 'cleanup_orphaned_storage') {

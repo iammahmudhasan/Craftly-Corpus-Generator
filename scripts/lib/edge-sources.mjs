@@ -27,6 +27,8 @@ export const CORPUS_UPLOAD_SPLIT_MODULES = [
   'api_zip_body.ts',
   'api_zip_screen.ts',
   'api_zip_publish.ts',
+  'directory_routes.ts',
+  'storage_ops_routes.ts',
 ];
 
 export function readCorpusUploadSource() {
