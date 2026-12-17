@@ -1,5 +1,5 @@
 import { computeZipContentSha256, sha256Hex } from './static_worker.ts';
-import { isR12ArchiveBytes, R12_FORMAT_VERSION, screenR12Archive } from './r12_worker.ts';
+import { isR12ArchiveBytes, R12_FORMAT_VERSION, readArchiveIdentity, screenR12Archive } from './r12_worker.ts';
 import {
   clampRecoveryOptions,
   recoverStagedUploads,
@@ -17,10 +17,11 @@ export function createStagedRecoveryAdapter(
   finalize: StagedRecoveryAdapter['finalize']
 ): StagedRecoveryAdapter {
   return {
-    async listRecoverable(minAgeMinutes, limit) {
+    async listRecoverable(minAgeMinutes, limit, recheck) {
       const { data, error } = await supabaseAdmin.rpc('list_recoverable_staged_uploads', {
         p_min_age_minutes: minAgeMinutes,
         p_limit: limit,
+        p_include_needs_attention: recheck,
       });
       if (error) throw new Error(error.message || 'Listing staged uploads failed');
       return (data ?? []) as RecoverableObject[];
@@ -43,6 +44,25 @@ export function createStagedRecoveryAdapter(
         .limit(1)
         .maybeSingle();
       return data ? { upload_id: String(data.id), corpus_seq: data.corpus_seq ?? null } : null;
+    },
+    identify: (bytes) => readArchiveIdentity(bytes, MAX_RECOVERY_BYTES),
+    async findActiveByIdentity(identity) {
+      const lookups: { column: string; value: string; match: 'batch_id' | 'content' }[] = [];
+      if (identity.batch_id) lookups.push({ column: 'v21_batch_id', value: identity.batch_id, match: 'batch_id' });
+      if (identity.content_sha256) lookups.push({ column: 'content_sha256', value: identity.content_sha256, match: 'content' });
+      for (const l of lookups) {
+        const { data } = await supabaseAdmin
+          .from('corpus_uploads')
+          .select('id, corpus_seq')
+          .eq(l.column, l.value)
+          .eq('is_trashed', false)
+          .neq('status', 'failed')
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (data) return { upload_id: String(data.id), corpus_seq: data.corpus_seq ?? null, match: l.match };
+      }
+      return null;
     },
     async findOriginalFilename(sha) {
       const { data } = await supabaseAdmin
@@ -83,6 +103,17 @@ export function createStagedRecoveryAdapter(
         corpus_seq: typeof row.corpus_seq === 'number' ? row.corpus_seq : null,
       };
     },
+    async removeUnreferenced(path) {
+      const { data: ref } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id')
+        .eq('storage_path', path)
+        .limit(1)
+        .maybeSingle();
+      if (ref) return false;
+      const { data, error } = await supabaseAdmin.storage.from('corpus-archives').remove([path]);
+      return !error && Array.isArray(data) && data.length > 0;
+    },
     finalize,
     async record(o) {
       const { error } = await supabaseAdmin.rpc('record_staged_upload_recovery', {
@@ -117,6 +148,7 @@ export async function handleRecoverStagedUploads(
   const options = clampRecoveryOptions({
     ...body,
     dry_run: fromCron ? false : body.dry_run ?? true,
+    recheck: fromCron ? false : body.recheck,
   });
   return recoverStagedUploads(createStagedRecoveryAdapter(supabaseAdmin, finalize), options);
 }

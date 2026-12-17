@@ -547,6 +547,33 @@ export async function isR12ArchiveBytes(rawBytes: Uint8Array, maxBytes = MAX_CRA
   }
 }
 
+/**
+ * Cheap identity of an archive without running the gate: the manifest's batch_id
+ * (r12 `manifest.json` or legacy `MANIFEST.json`) and the member-content hash.
+ * Lets recovery tell a re-zipped or edited copy of an archive already in the corpus
+ * from a genuinely new one, even when it no longer passes today's gate.
+ */
+export async function readArchiveIdentity(
+  rawBytes: Uint8Array,
+  maxBytes = MAX_CRAFTLY_UPLOAD_BYTES
+): Promise<{ batch_id: string | null; content_sha256: string | null }> {
+  let batchId: string | null = null;
+  try {
+    const { members: rawMembers } = await readZipMembers(rawBytes, maxBytes, { requireV21Roots: false });
+    const { members } = unwrapR12Members(rawMembers);
+    const manifestBytes = members.get('manifest.json') ?? members.get('MANIFEST.json');
+    if (manifestBytes) {
+      const parsed = JSON.parse(new TextDecoder().decode(manifestBytes).replace(/^\uFEFF/, ''));
+      const raw = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>).batch_id : null;
+      if (typeof raw === 'string' && raw.trim()) batchId = raw.trim().slice(0, 200);
+    }
+  } catch {
+    batchId = null;
+  }
+  const contentSha = await computeZipContentSha256(rawBytes, maxBytes).catch(() => null);
+  return { batch_id: batchId, content_sha256: contentSha };
+}
+
 export async function screenR12Archive(
   rawBytes: Uint8Array,
   maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES,

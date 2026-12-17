@@ -57,7 +57,13 @@ export async function cleanupStagedStorageObjects(paths: string[]): Promise<void
   const deletable = await filterUnreferencedPaths(unique);
   if (!deletable || deletable.length === 0) return;
   for (const chunk of chunkArray(deletable, 100)) {
-    await supabase.storage.from(BUCKET_NAME).remove(chunk).catch(() => {});
+    // Storage answers a delete that RLS refused with success and an empty list, so
+    // count what went. Anything left is picked up by server-side staged recovery.
+    const res = await supabase.storage.from(BUCKET_NAME).remove(chunk).catch(() => null);
+    const removed = Array.isArray(res?.data) ? res.data.length : 0;
+    if (removed < chunk.length) {
+      console.warn(`Staging cleanup removed ${removed}/${chunk.length} objects; recovery will handle the rest.`);
+    }
   }
 }
 

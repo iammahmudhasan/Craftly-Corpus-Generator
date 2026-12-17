@@ -8,11 +8,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build as esbuild } from 'esbuild';
+import { build as esbuild, transform } from 'esbuild';
 
 function fakeAdapter(objects, opts = {}) {
   const records = [];
   const submitted = [];
+  const removed = [];
   let clock = 0;
   const adapter = {
     listRecoverable: async () => objects,
@@ -23,6 +24,12 @@ function fakeAdapter(objects, opts = {}) {
     sha256Hex: async (b) => `sha:${new TextDecoder().decode(b)}`,
     findActiveBySha: async (sha) => opts.active?.[sha] ?? null,
     findOriginalFilename: async (sha) => opts.names?.[sha] ?? null,
+    identify: async (b) => ({ batch_id: `m-${new TextDecoder().decode(b)}`, content_sha256: null }),
+    findActiveByIdentity: async (id) => opts.sameBatch?.[id.batch_id] ?? null,
+    removeUnreferenced: async (p) => {
+      removed.push(p);
+      return true;
+    },
     screen: async (b) => {
       const s = new TextDecoder().decode(b);
       if (s.includes('bad')) throw new Error('Case x: untraced number');
@@ -39,7 +46,7 @@ function fakeAdapter(objects, opts = {}) {
     randomUuid: () => '00000000-0000-4000-8000-000000000000',
     now: () => (clock += opts.tick ?? 1),
   };
-  return { adapter, records, submitted };
+  return { adapter, records, submitted, removed };
 }
 
 const obj = (p) => ({ storage_path: `o1/.staging_${p}.zip`, owner_id: 'o1', size_bytes: 10, object_created_at: 't', attempts: 0 });
@@ -48,13 +55,15 @@ export async function runRecoveryChecks(tempRoot) {
   const outfile = path.join(tempRoot, 'staged-recovery.mjs');
   await esbuild({ entryPoints: [path.resolve('supabase/functions/corpus-upload/staged_recovery.ts')], outfile, bundle: true, platform: 'node', format: 'esm' });
   const m = await import(pathToFileURL(outfile).href);
-  const opts = { dryRun: false, minAgeMinutes: 20, limit: 10, budgetMs: 1000 };
+  const opts = { dryRun: false, minAgeMinutes: 20, limit: 10, budgetMs: 1000, recheck: false };
 
   // Happy path, retry copy in the same run, copy of a committed archive, gate failure, failed commit.
-  const objects = [obj('a'), obj('a2'), obj('c'), obj('bad'), obj('throw'), obj('dupcontent'), obj('nofin')];
+  // An edited re-zip of an archive already in the corpus (same manifest batch_id) that fails today's gate.
+  const objects = [obj('a'), obj('a2'), obj('c'), obj('bad'), obj('throw'), obj('dupcontent'), obj('nofin'), obj('badedit')];
   const f = fakeAdapter(objects, {
     bytes: { [objects[1].storage_path]: objects[0].storage_path },
     active: { [`sha:${objects[2].storage_path}`]: { upload_id: 'u-old', corpus_seq: 42 } },
+    sameBatch: { [`m-${objects[7].storage_path}`]: { upload_id: 'u-7', corpus_seq: 7651, match: 'batch_id' } },
     names: { [`sha:${objects[0].storage_path}`]: 'corpus (462).zip' },
   });
   const s = await m.recoverStagedUploads(f.adapter, opts);
@@ -66,6 +75,10 @@ export async function runRecoveryChecks(tempRoot) {
   assert.equal(by['a2.zip'].status, 'duplicate_copy', 'second staged copy of the same bytes');
   assert.equal(by['c.zip'].status, 'duplicate_copy');
   assert.equal(by['c.zip'].corpus_seq, 42);
+  assert.match(by['c.zip'].detail, /extra copy removed/);
+  assert.deepEqual(f.removed, [objects[2].storage_path], 'only a byte-identical copy of an active archive is deleted');
+  assert.equal(by['badedit.zip'].status, 'duplicate_copy', 'edited copy of an archive in the corpus is not a lost upload');
+  assert.match(by['badedit.zip'].detail, /#7651 \(same manifest batch_id/);
   assert.equal(by['bad.zip'].status, 'needs_attention');
   assert.match(by['bad.zip'].detail, /untraced number/);
   assert.equal(by['throw.zip'].status, 'failed');
@@ -76,10 +89,10 @@ export async function runRecoveryChecks(tempRoot) {
   assert.equal(f.submitted.some((i) => i.storage_path.includes('bad') || i.storage_path.includes('a2')), false);
 
   // Dry run writes nothing.
-  const d = fakeAdapter([obj('a'), obj('bad')]);
+  const d = fakeAdapter([obj('a'), obj('bad'), obj('c')], { active: { [`sha:${obj('c').storage_path}`]: { upload_id: 'u', corpus_seq: 1 } } });
   const ds = await m.recoverStagedUploads(d.adapter, { ...opts, dryRun: true });
-  assert.deepEqual(ds.results.map((r) => r.status), ['would_recover', 'needs_attention']);
-  assert.equal(d.records.length + d.submitted.length, 0);
+  assert.deepEqual(ds.results.map((r) => r.status), ['would_recover', 'needs_attention', 'duplicate_copy']);
+  assert.equal(d.records.length + d.submitted.length + d.removed.length, 0);
 
   // Download failure and time budget.
   const t = fakeAdapter([obj('x'), obj('y'), obj('z')], { downloadFails: new Set([obj('x').storage_path]), tick: 600 });
@@ -89,10 +102,16 @@ export async function runRecoveryChecks(tempRoot) {
   assert.ok(ts.examined < 3);
 
   // Options are clamped; admins get a dry run unless they ask otherwise (handler).
-  assert.deepEqual(m.clampRecoveryOptions({ min_age_minutes: 1, limit: 999 }), { dryRun: false, minAgeMinutes: 15, limit: 50, budgetMs: 90000 });
+  assert.deepEqual(m.clampRecoveryOptions({ min_age_minutes: 1, limit: 999 }), { dryRun: false, minAgeMinutes: 15, limit: 50, budgetMs: 90000, recheck: false });
+  assert.equal(m.clampRecoveryOptions({ recheck: true }).recheck, true);
   const handler = fs.readFileSync(path.resolve('supabase/functions/corpus-upload/staged_recovery_handler.ts'), 'utf8');
   assert.match(handler, /dry_run: fromCron \? false : body\.dry_run \?\? true/);
-  assert.equal(/storage\.from\('corpus-archives'\)\.remove/.test(handler + fs.readFileSync(path.resolve('supabase/functions/corpus-upload/staged_recovery.ts'), 'utf8')), false, 'recovery must never delete objects');
+  assert.match(handler, /recheck: fromCron \? false : body\.recheck/, 'cron never re-examines needs_attention objects');
+  const removeAt = handler.indexOf('async removeUnreferenced(');
+  assert.ok(removeAt > 0);
+  const removeBody = handler.slice(removeAt, handler.indexOf('finalize,', removeAt));
+  assert.ok(removeBody.indexOf(".eq('storage_path', path)") < removeBody.indexOf('.remove([path])'), 'reference check precedes delete');
+  assert.equal((handler.match(/\.remove\(/g) || []).length, 1, 'the handler deletes in one place only');
 
   // Browser: a timed-out commit tells the contributor the file is saved, never to upload again.
   const cmOut = path.join(tempRoot, 'upload-commit-model.mjs');
@@ -103,6 +122,34 @@ export async function runRecoveryChecks(tempRoot) {
   assert.equal(/re-select|upload it again\b(?! )/.test(msg.replace('do not need to upload it again', '')), false);
   const commitSvc = fs.readFileSync(path.resolve('src/features/uploads/uploadCommit.service.ts'), 'utf8');
   assert.match(commitSvc, /ambiguous \? formatSavedPendingCommitReason\(finalErrMsg\)/);
+
+  // Browser: staging paths are keyed by file hash, so a retry reuses the object.
+  const stage = fs.readFileSync(path.resolve('src/features/uploads/uploadStage.service.ts'), 'utf8');
+  assert.match(stage, /stagingPathFor\(userId, stagingPrefix, resolvedSha256, batchId\)/);
+  assert.match(stage, /if \(resolvedSha256\) \{[\s\S]{0,300}storageError = null;/, 'an existing object at a hash path is reused');
+  const smOut = path.join(tempRoot, 'upload-stage.mjs');
+  const stageFn = stage.slice(stage.indexOf('export function stagingPathFor('), stage.indexOf('/** Upload a single ZIP'));
+  fs.writeFileSync(smOut, (await transform(stageFn, { loader: 'ts', format: 'esm' })).code);
+  const sm = await import(pathToFileURL(smOut).href);
+  const hex = 'a'.repeat(64);
+  assert.equal(sm.stagingPathFor('u', '.staging_', hex, 'b1'), `u/.staging_${hex}.zip`);
+  assert.equal(sm.stagingPathFor('u', '.staging_', hex, 'b2'), sm.stagingPathFor('u', '.staging_', hex, 'b1'), 'same file, same path');
+  assert.equal(sm.stagingPathFor('u', '.staging_', null, 'b1'), 'u/.staging_b1.zip');
+  assert.equal(sm.stagingPathFor('u', '.staging_', '../x', 'b1'), 'u/.staging_b1.zip');
+
+  // SQL guarantees: owners may delete only their own unreferenced staging objects.
+  const cleanupSql = fs.readFileSync(path.resolve('supabase/migrations/20261217200000_staging_cleanup.sql'), 'utf8');
+  assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(cleanupSql.trim()), true, 'schema.sql must contain the staging_cleanup migration verbatim');
+  const policy = cleanupSql.slice(cleanupSql.indexOf('CREATE POLICY "Owners delete own unreferenced staging objects"'));
+  const using = policy.slice(0, policy.indexOf(');') + 2);
+  assert.match(using, /FOR DELETE/);
+  assert.match(using, /storage\.foldername\(name\)\)\[1\]\) = lower\(\(SELECT auth\.uid\(\)\)::text\)/, 'own folder only');
+  assert.match(using, /private\.is_unreferenced_staging_object\(name\)/);
+  const helper = cleanupSql.slice(cleanupSql.indexOf('FUNCTION private.is_unreferenced_staging_object('), cleanupSql.indexOf('$$;'));
+  assert.match(helper, /\\\.staging_\[\^\/\]\+\\\.zip\$/, 'only .staging_ objects, never archives');
+  assert.match(helper, /NOT EXISTS \(SELECT 1 FROM public\.corpus_uploads u WHERE u\.storage_path = p_name\)/);
+  assert.match(cleanupSql, /CREATE INDEX IF NOT EXISTS idx_corpus_uploads_storage_path/);
+  assert.match(cleanupSql, /REVOKE ALL ON FUNCTION public\.list_recoverable_staged_uploads\(INTEGER, INTEGER, BOOLEAN\) FROM PUBLIC, anon, authenticated;/);
 
   // SQL guarantees.
   const sql = fs.readFileSync(path.resolve('supabase/migrations/20261217190000_durable_upload_intake.sql'), 'utf8');

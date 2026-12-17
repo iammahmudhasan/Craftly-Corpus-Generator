@@ -10,12 +10,12 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Zero Configuration for Contributors:** Team members never have to rename files, look up IDs, or pick subfolders manually.
 - **Drag-and-Drop + File Picker:** Restricted strictly to `.zip` archives (`application/zip`, `application/x-zip-compressed`).
 - **Subtle Metadata Accordion:** Pre-fills `dataset_name: "default-corpus"` and `model_version: "v1.0"` by default in a collapsed section, allowing one-click uploads directly upon file selection.
-- **Automated RLS-Compliant Storage Path:** The browser first stores each ZIP at `${user.id}/.staging_<batch>.zip`, commits its row with `submit_corpus_uploads_batch`, then renames it to its permanent serial file `${user.id}/corpus_NNNNNN.zip`. The first folder is always the uploader's id, which Supabase Storage RLS requires:
+- **Automated RLS-Compliant Storage Path:** The browser first stores each ZIP at `${user.id}/.staging_<sha256>.zip` (one object per file, so a retry reuses it), commits its row with `submit_corpus_uploads_batch`, then renames it to its permanent serial file `${user.id}/corpus_NNNNNN.zip`. The first folder is always the uploader's id, which Supabase Storage RLS requires:
   ```sql
   (storage.foldername(name))[1] = auth.uid()::text
   ```
 - **Automatic Ingestion Record:** Each committed upload gets a `public.corpus_uploads` row (`uploaded_by`, `original_filename`, `storage_path`, `file_size_bytes`, hashes, `r12_summary`, `status: 'queued'`) and a permanent `corpus_seq`.
-- **No lost uploads:** If the commit times out after the ZIP is stored, the file is kept and `corpus-upload?action=recover_staged_uploads` (pg_cron, every 15 minutes) screens it and adds it for its owner, so contributors never re-upload. Orphan cleanup deletes a staging file only when it is a byte-identical copy of an archive already in the corpus. Design: [`docs/decisions/0007-durable-upload-intake.md`](docs/decisions/0007-durable-upload-intake.md).
+- **No lost uploads:** If the commit times out after the ZIP is stored, the file is kept and `corpus-upload?action=recover_staged_uploads` (pg_cron, every 15 minutes) screens it and adds it for its owner, so contributors never re-upload. Recovery and orphan cleanup delete a staging file only when it is a byte-identical copy of an archive already in the corpus; contributors may delete only their own staging files that no row references. Design: [`docs/decisions/0007-durable-upload-intake.md`](docs/decisions/0007-durable-upload-intake.md), [`docs/decisions/0008-staging-cleanup.md`](docs/decisions/0008-staging-cleanup.md).
 
 ### 2. Multi-Tenant Role-Based Access Control & Top Bar
 - **Role Detection:** Dynamically resolves the user's role (`contributor` vs `admin`) from `public.profiles`.

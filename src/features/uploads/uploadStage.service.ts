@@ -13,6 +13,24 @@ import type {
   StagedUploadCandidate,
 } from './uploadZone.types';
 
+const isAlreadyExistsError = (err: { message: string }) =>
+  err.message.toLowerCase().includes('already exists') ||
+  (err as { statusCode?: string }).statusCode === '409';
+
+/**
+ * Staging path for one file. Keyed by the file's SHA-256 when known, so a retry of
+ * the same file after a failed commit reuses the object instead of leaving a copy.
+ */
+export function stagingPathFor(
+  userId: string,
+  stagingPrefix: string,
+  sha256: string | null,
+  batchId: string
+): string {
+  const key = sha256 && /^[0-9a-f]{64}$/.test(sha256) ? sha256 : batchId;
+  return `${userId}/${stagingPrefix}${key}.zip`;
+}
+
 /** Upload a single ZIP archive into a temporary staging path in Supabase Storage. */
 export async function stageSingleQueueItem(params: {
   item: QueueItem;
@@ -64,7 +82,7 @@ export async function stageSingleQueueItem(params: {
   try {
     const safeMimeType = normalizeZipMimeType(memoryFile.type);
     const batchId = crypto.randomUUID();
-    let storagePath = `${userId}/${stagingPrefix}${batchId}.zip`;
+    let storagePath = stagingPathFor(userId, stagingPrefix, resolvedSha256, batchId);
 
     const attemptStorageUpload = async (targetPath: string) =>
       withUploadTimeout(
@@ -79,15 +97,16 @@ export async function stageSingleQueueItem(params: {
 
     let { error: storageError } = await attemptStorageUpload(storagePath);
 
-    if (
-      !cancelRequestedRef.current &&
-      storageError &&
-      (storageError.message.toLowerCase().includes('already exists') ||
-        (storageError as { statusCode?: string }).statusCode === '409')
-    ) {
-      storagePath = `${userId}/${stagingPrefix}${batchId}_${Date.now()}.zip`;
-      const retryRes = await attemptStorageUpload(storagePath);
-      storageError = retryRes.error;
+    if (!cancelRequestedRef.current && storageError && isAlreadyExistsError(storageError)) {
+      if (resolvedSha256) {
+        // The path is keyed by this file's hash, so the object there is this file,
+        // left by an earlier attempt whose commit failed: commit that one, add no copy.
+        storageError = null;
+      } else {
+        storagePath = `${userId}/${stagingPrefix}${batchId}_${Date.now()}.zip`;
+        const retryRes = await attemptStorageUpload(storagePath);
+        storageError = retryRes.error;
+      }
     }
 
     if (

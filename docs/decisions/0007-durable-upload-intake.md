@@ -78,7 +78,7 @@ Migration `20261217190000_durable_upload_intake.sql` (`schema.sql` section 28):
   owner, under the original file name from the upload diagnostics. It then renames the object to
   `corpus_NNNNNN.zip`.
 - **Resolves** open `db_commit` diagnostics once every file in them is in the corpus.
-- **Never deletes** an object.
+- **Never deletes** an object. Superseded by [0008](0008-staging-cleanup.md), which deletes byte-identical copies.
 
 Admins can run the action themselves. It defaults to a dry run:
 `POST corpus-upload?action=recover_staged_uploads {"dry_run": false}`.
@@ -92,7 +92,8 @@ upload again" (`formatSavedPendingCommitReason`).
   - 8 recovered as #9316–#9323: the archives from 2026-12-15.
   - 90 were copies of archives already in the corpus.
   - 29 marked `needs_attention`. 24 are from 2026-12-12 and lack `rights_status`, which the
-    2026-12-13 gate requires. 5 are legacy pre-r12 archives.
+    2026-12-13 gate requires. 5 are legacy pre-r12 archives. Their causes are in
+    [0008](0008-staging-cleanup.md).
 - A file that passed the gate when it was uploaded can fail a stricter gate later. It then waits in
   `needs_attention` instead of entering the corpus unchecked.
 - Maintenance that locks `corpus_uploads` (large migrations, storage repair) still delays commits.
