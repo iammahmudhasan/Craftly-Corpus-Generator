@@ -42,7 +42,7 @@ archive was committed (`created_at`):
 | Staged before the commit, 0.5–65 min | 73 | Earlier attempt timed out; a retry committed under a new path. For example, one contributor's 11 files on 2026-12-13 were staged at 19:30:51, staged again at 19:32:03 and committed at 19:41:35. |
 | Staged after the commit, 2–53 min | 10 | A commit that the browser saw time out had succeeded on the server. The re-upload was caught as a duplicate, and its cleanup was refused (cause 1). |
 
-The other 7 are Jayeed's retry copies from 2026-12-15 18:14 of the 8 archives recovered in 0007.
+The other 7 are retry copies, from 2026-12-15 18:14, of the 8 archives recovered in 0007.
 
 Commits were slow enough to time out because of the GIN duplicate check fixed in 0007. Commits of
 20 files took 40–60 s on 2026-12-12, against the 45 s client limit.
@@ -52,13 +52,13 @@ Commits were slow enough to time out because of the GIN duplicate check fixed in
 A dry run with the new identity check (below) re-examined all 29. None matched an archive in the
 corpus by manifest `batch_id` or member content, so none is a re-zipped copy.
 
-- **24 from Jayeed, 2026-12-12 19:31.** That run staged 84 files. Three commit batches of 20
+- **24 from one contributor, 2026-12-12 19:31.** That run staged 84 files. Three commit batches of 20
   landed at 19:31:23, 19:32:25 and 19:33:07. The remaining 24 never committed, which fits the same
   slow-commit timeout. There were no upload diagnostics before 2026-12-13, so no report exists.
-  On 2026-12-13 he selected the files again, but the new `rights_status` rule rejected them in the
+  On 2026-12-13 the contributor selected the files again, but the new `rights_status` rule rejected them in the
   browser. These are genuine lost uploads that fail only a rule introduced after they were made.
-- **5 legacy (pre-r12) archives.** These are from Al Walee (2 files, each staged twice: at 07:33
-  and again at 07:41 on 2026-12-10) and Ishrak (1 file, 2026-12-09). Legacy uploads were still
+- **5 legacy (pre-r12) archives.** These are from two contributors: 2 files, each staged twice
+  (07:33 and 07:41 on 2026-12-10), and 1 file from 2026-12-09. Legacy uploads were still
   accepted then. They were never committed, and today's gate refuses the legacy format.
 
 ## Decision
@@ -100,7 +100,9 @@ Recovery (`staged_recovery.ts`):
 - **The 90 existing copies stay for now.** Recovery has already recorded them, so it will not
   re-examine or delete them. `list_orphaned_corpus_storage_objects` (admin `cleanup_orphaned_storage`)
   can remove them.
-- **The 29 need an admin decision.** Their owners can be asked to fix and re-upload, or an admin can
-  accept them under the rules in force when they were uploaded. Recovery will not force them in.
+- **The 29 were discarded** on 2026-12-17 by admin decision, with
+  `corpus-upload?action=discard_staged_uploads`. This removed the objects and their recovery
+  records, and nobody was asked to re-upload. The action only touches `needs_attention` objects
+  that no row references, and it is a dry run unless `{"dry_run": false}`.
 - **A cancelled upload is now actually deleted.** Before this change it was left behind and, after
   0007, would have been committed by recovery.

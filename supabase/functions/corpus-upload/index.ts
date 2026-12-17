@@ -80,7 +80,7 @@ import {
   handleCliPrepareSignedUpload,
   type SignedCliUploadAdapter,
 } from './signed_cli_upload.ts';
-import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';
+import { handleDiscardStagedUploads, handleRecoverStagedUploads } from './staged_recovery_handler.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -2918,6 +2918,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
       return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), body, false), 200);
+    }
+
+    // POST ?action=discard_staged_uploads -> admin removes needs_attention staged objects (dry_run defaults to true)
+    if (action === 'discard_staged_uploads') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: discarding staged uploads requires admin role.' }, 403);
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      return jsonResponse(await handleDiscardStagedUploads(supabaseAdmin, body), 200);
     }
 
     if (action === 'cleanup_orphaned_storage') {

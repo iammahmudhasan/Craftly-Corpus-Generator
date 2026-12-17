@@ -111,7 +111,11 @@ export async function runRecoveryChecks(tempRoot) {
   assert.ok(removeAt > 0);
   const removeBody = handler.slice(removeAt, handler.indexOf('finalize,', removeAt));
   assert.ok(removeBody.indexOf(".eq('storage_path', path)") < removeBody.indexOf('.remove([path])'), 'reference check precedes delete');
-  assert.equal((handler.match(/\.remove\(/g) || []).length, 1, 'the handler deletes in one place only');
+  assert.equal((handler.match(/\.remove\(/g) || []).length, 2, 'the handler deletes in two places only: byte-identical copies and admin discards');
+  const discard = handler.slice(handler.indexOf('export async function handleDiscardStagedUploads('));
+  assert.match(discard, /\.eq\('status', 'needs_attention'\)/, 'admin discard only touches needs_attention objects');
+  assert.match(discard, /const dryRun = body\.dry_run !== false;/, 'admin discard is a dry run unless asked');
+  assert.ok(discard.indexOf(".eq('storage_path', storage_path)") < discard.indexOf('.remove([storage_path])'), 'discard checks references before deleting');
 
   // Browser: a timed-out commit tells the contributor the file is saved, never to upload again.
   const cmOut = path.join(tempRoot, 'upload-commit-model.mjs');

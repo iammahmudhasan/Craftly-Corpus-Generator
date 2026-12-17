@@ -152,3 +152,47 @@ export async function handleRecoverStagedUploads(
   });
   return recoverStagedUploads(createStagedRecoveryAdapter(supabaseAdmin, finalize), options);
 }
+
+/**
+ * POST ?action=discard_staged_uploads (admin). Permanently removes staged objects an
+ * admin has decided not to recover: only those recorded as needs_attention, only
+ * while no corpus_uploads row points at them. Deletes the object and its recovery
+ * record. Dry run unless {"dry_run": false}.
+ */
+export async function handleDiscardStagedUploads(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any,
+  body: Record<string, unknown>
+): Promise<{ ok: true; dry_run: boolean; matched: number; discarded: number; skipped: { storage_path: string; reason: string }[] }> {
+  const dryRun = body.dry_run !== false;
+  const only = Array.isArray(body.storage_paths) ? new Set(body.storage_paths.map(String)) : null;
+  const { data, error } = await supabaseAdmin
+    .from('staged_upload_recoveries')
+    .select('storage_path')
+    .eq('status', 'needs_attention')
+    .limit(500);
+  if (error) throw new Error(error.message || 'Listing needs_attention uploads failed');
+  const rows = ((data ?? []) as { storage_path: string }[]).filter((r) => !only || only.has(r.storage_path));
+  const skipped: { storage_path: string; reason: string }[] = [];
+  let discarded = 0;
+  for (const { storage_path } of rows) {
+    const { data: ref } = await supabaseAdmin.from('corpus_uploads').select('id').eq('storage_path', storage_path).limit(1).maybeSingle();
+    if (ref) {
+      skipped.push({ storage_path, reason: 'an upload row references it' });
+      continue;
+    }
+    if (dryRun) continue;
+    const { error: rmErr } = await supabaseAdmin.storage.from('corpus-archives').remove([storage_path]);
+    if (rmErr) {
+      skipped.push({ storage_path, reason: rmErr.message || 'storage delete failed' });
+      continue;
+    }
+    const { error: delErr } = await supabaseAdmin.from('staged_upload_recoveries').delete().eq('storage_path', storage_path).eq('status', 'needs_attention');
+    if (delErr) {
+      skipped.push({ storage_path, reason: delErr.message || 'record delete failed' });
+      continue;
+    }
+    discarded += 1;
+  }
+  return { ok: true, dry_run: dryRun, matched: rows.length, discarded, skipped };
+}
