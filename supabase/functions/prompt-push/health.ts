@@ -70,6 +70,7 @@ const LABELS: Record<string, string> = {
   archives_missing: 'আর্কাইভ পাওয়া যাচ্ছে না',
   index_status: 'ইনডেক্স অসম্পূর্ণ',
   db_size: 'ডাটাবেস সীমার কাছে',
+  storage_size: 'ফাইল স্টোরেজ সীমার কাছে',
   upload_system_errors: 'আপলোডে সিস্টেম error',
   staged_needs_attention: 'আপলোড উদ্ধার আটকে আছে',
   backup_fresh: 'নাইটলি ব্যাকআপ পাওয়া যায়নি',

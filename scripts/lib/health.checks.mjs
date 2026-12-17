@@ -201,4 +201,18 @@ export async function runHealthChecks(tempRoot) {
   const idx = read('supabase/functions/prompt-push/index.ts');
   assert.match(idx, /action === 'dispatch' \|\| action === 'health'/);
   assert.match(idx, /verify_prompt_push_dispatch_secret/);
+
+  // File storage check (ops_health_storage_check): replaces the report with all nine checks.
+  const st = read('supabase/migrations/20261218009000_ops_health_storage_check.sql');
+  assert.equal(read('supabase/schema.sql').includes(st.trim()), true, 'schema.sql must contain the ops_health_storage_check migration verbatim');
+  const stCode = st.replace(/^\s*--.*$/gm, '');
+  for (const id of ['cron_failed', 'cron_silent', 'job_http_errors', 'archives_missing', 'index_status', 'db_size', 'upload_system_errors', 'staged_needs_attention', 'storage_size']) {
+    assert.match(stCode, new RegExp(`'id', '${id}'`), `updated report keeps check ${id}`);
+  }
+  assert.equal(h.checkLabel('storage_size') !== 'storage_size', true, 'storage_size has a notification label');
+  assert.match(stCode, /FROM storage\.objects o;/);
+  assert.match(stCode, /v_storage_bytes > 900 \* 1024 \* 1024 THEN 'fail'\s+WHEN v_storage_bytes > 700 \* 1024 \* 1024 THEN 'warn'/);
+  assert.match(stCode, /SET search_path = ''/);
+  assert.match(stCode, /REVOKE ALL ON FUNCTION public\.get_ops_health_report\(\) FROM PUBLIC, anon, authenticated;/);
+  assert.equal(/TO (anon|authenticated)\b/.test(stCode), false, 'storage check SQL is service-only');
 }

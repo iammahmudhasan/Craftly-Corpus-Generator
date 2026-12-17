@@ -275,7 +275,7 @@ npm run test:sync
 - `.github/workflows/ci.yml` — CI (five checks)
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
 - `.github/workflows/db-backup.yml`, `scripts/db-backup.sh` — nightly encrypted, restore-tested `pg_dump` to R2 as the read-only `craftly_backup` role (`backup_role` migration); runbook `docs/runbooks/db-backup.md`
-- `supabase/functions/prompt-push/health*.ts`, `subscriptions.ts` — hourly ops health watchdog (`action=health`, cron `ops-health-watchdog`) that pushes alerts to admin devices; SQL (`get_ops_health_report`, `ops_health_state`) in the `ops_health_watchdog` migration; checks in `scripts/lib/health.checks.mjs`
+- `supabase/functions/prompt-push/health*.ts`, `subscriptions.ts` — hourly ops health watchdog (`action=health`, cron `ops-health-watchdog`) that pushes alerts to admin devices; SQL (`get_ops_health_report`, `ops_health_state`) in the `ops_health_watchdog` and `ops_health_storage_check` migrations; checks in `scripts/lib/health.checks.mjs`
 
 ---
 
