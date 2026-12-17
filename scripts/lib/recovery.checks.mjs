@@ -179,6 +179,16 @@ export async function runRecoveryChecks(tempRoot) {
   assert.equal(edgeIndex.includes(".overlaps('v21_case_raw_hashes'"), false, 'no reader of the dropped GIN index');
   assert.match(edgeIndex, /rpc\('find_active_case_hash_upload'/);
 
+  // The write-only case-key table is retired: nothing writes or reads it.
+  const keysSql = fs.readFileSync(path.resolve('supabase/migrations/20261217230000_retire_case_keys.sql'), 'utf8');
+  assert.equal(schemaText.includes(keysSql.trim()), true, 'schema.sql must contain the retire_case_keys migration verbatim');
+  const keysCode = keysSql.replace(/^--.*$/gm, '');
+  assert.equal(/INSERT INTO public\.corpus_index_keys/.test(keysCode), false, 'the commit RPC no longer writes case keys');
+  assert.match(keysCode, /TRUNCATE TABLE public\.corpus_index_keys;/);
+  assert.equal(/TRUNCATE[^;]*CASCADE/i.test(keysCode), false, 'emptying the key table must not cascade');
+  assert.match(keysCode, /GRANT EXECUTE ON FUNCTION public\.commit_screened_corpus_batch\(JSONB\) TO service_role;/);
+  assert.equal(/corpus_index_keys/.test(edgeIndex), false, 'no edge reader of corpus_index_keys');
+
   // SQL guarantees.
   const sql = fs.readFileSync(path.resolve('supabase/migrations/20261217190000_durable_upload_intake.sql'), 'utf8');
   const schema = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
