@@ -80,6 +80,7 @@ import {
   handleCliPrepareSignedUpload,
   type SignedCliUploadAdapter,
 } from './signed_cli_upload.ts';
+import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -1139,6 +1140,15 @@ function createSupabaseQualityStatusAdapter(
   };
 }
 
+/** Renames a recovered upload to its serial file name (staged-upload recovery). */
+// deno-lint-ignore no-explicit-any
+function finalizeForRecovery(supabaseAdmin: any) {
+  return async (uploadId: string) => {
+    const r = await finalizeSerialStorageObject(createSupabaseSerialStorageAdapter(supabaseAdmin), uploadId);
+    return { ok: r.ok, corpus_seq: r.corpus_seq, error: r.error };
+  };
+}
+
 function createSupabaseSerialStorageAdapter(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
@@ -1506,6 +1516,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     activeAdmin = supabaseAdmin;
+
+    // pg_cron: recover browser uploads whose commit never happened (no user session).
+    const recoverySecret = req.headers.get('x-recovery-secret');
+    if (
+      req.method === 'POST' &&
+      recoverySecret &&
+      new URL(req.url).searchParams.get('action') === 'recover_staged_uploads'
+    ) {
+      const { data: valid } = await supabaseAdmin.rpc('verify_staged_recovery_secret', { p_secret: recoverySecret });
+      if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
+      return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), {}, true), 200);
+    }
 
     const caller = await authenticateCaller(req, supabaseAdmin);
     if (caller instanceof Response) return caller;
@@ -2880,6 +2902,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // POST /functions/v1/corpus-upload?action=cleanup_orphaned_storage -> Admin
     // safe pruning of unreferenced, aged leftover objects in corpus-archives
     // -------------------------------------------------------------------------
+    // POST ?action=recover_staged_uploads -> admin run (dry_run defaults to true)
+    if (action === 'recover_staged_uploads') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: staged upload recovery requires admin role.' }, 403);
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), body, false), 200);
+    }
+
     if (action === 'cleanup_orphaned_storage') {
       if (req.method !== 'POST') {
         return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);

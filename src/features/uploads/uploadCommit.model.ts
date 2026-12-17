@@ -54,3 +54,13 @@ export function shouldCleanupFailedStagingPath(opts: {
   if (opts.ambiguous) return false;
   return opts.verifiedAbsent;
 }
+
+/**
+ * Reason shown when a commit timed out after the ZIP reached storage. The bytes are
+ * kept, and server-side recovery (corpus-upload?action=recover_staged_uploads, every
+ * 15 minutes) adds them for their owner, so the contributor must not be told to upload again.
+ */
+export function formatSavedPendingCommitReason(rawMessage: string): string {
+  const raw = String(rawMessage || 'Database commit timed out').trim();
+  return `${raw} — your file is saved on the server and will be added to the corpus automatically within about 30 minutes. You do not need to upload it again.`;
+}

@@ -2,6 +2,7 @@ import { BUCKET_NAME, supabase } from '../../lib/supabase';
 import { chunkArray, formatUploadFailureReason } from '../../lib/uploadDedupe';
 import {
   type CommitBatchContext,
+  formatSavedPendingCommitReason,
   isAmbiguousCommitError,
   shouldCleanupFailedStagingPath,
 } from './uploadCommit.model';
@@ -194,7 +195,7 @@ export async function commitStagedBatchToDb(
 
   const patches = new Map<string, Partial<QueueItem>>();
   const cleanupAdded: string[] = [];
-  const errReason = formatUploadFailureReason(finalErrMsg);
+  const errReason = ambiguous ? formatSavedPendingCommitReason(finalErrMsg) : formatUploadFailureReason(finalErrMsg);
   ctx.recordFailureBurst(chunk.length);
   for (const cand of chunk) {
     if (
