@@ -37,4 +37,19 @@ export async function runHardeningChecks() {
   assert.match(auditCode, /ORDER BY u\.created_at ASC, u\.id/);
   assert.match(auditCode, /GRANT EXECUTE ON FUNCTION public\.run_corpus_storage_and_index_audit\(\) TO service_role;/);
   assert.equal(/TO (anon|authenticated)/.test(auditCode), false, 'the audit stays service-only');
+
+  // list_non_canonical_storage_uploads writes the canonical path inline (the
+  // helper is not inlinable); the inline formula must match the helper's.
+  const scan = read('supabase/migrations/20261218002000_fast_canonical_scan.sql');
+  assert.equal(read('supabase/schema.sql').includes(scan.trim()), true, 'schema.sql must contain the fast_canonical_scan migration verbatim');
+  const scanCode = scan.replace(/^\s*--.*$/gm, '');
+  assert.equal(scanCode.includes('canonical_corpus_storage_path('), false, 'no per-row helper call in the scan');
+  assert.equal((scanCode.match(/CASE WHEN length\(u\.corpus_seq::TEXT\) >= 6 THEN u\.corpus_seq::TEXT\s+ELSE lpad\(u\.corpus_seq::TEXT, 6, '0'\) END \|\| '\.zip'\)/g) || []).length, 2);
+  assert.match(scanCode, /SET search_path = ''/);
+  assert.equal(/TO (anon|authenticated)/.test(scanCode), false, 'the scan stays service-only');
+  const helper = read('supabase/schema.sql');
+  assert.match(helper, /WHEN length\(p_seq::text\) >= 6 THEN 'corpus_' \|\| p_seq::text \|\| '\.zip'\s+ELSE 'corpus_' \|\| lpad\(p_seq::text, 6, '0'\) \|\| '\.zip'/, 'helper formula unchanged (inline copy depends on it)');
+  const fmt = (seq) => (String(seq).length >= 6 ? String(seq) : String(seq).padStart(6, '0'));
+  assert.equal(`corpus_${fmt(42)}.zip`, 'corpus_000042.zip');
+  assert.equal(`corpus_${fmt(1234567)}.zip`, 'corpus_1234567.zip');
 }
