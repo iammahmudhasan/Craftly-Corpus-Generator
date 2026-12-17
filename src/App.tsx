@@ -10,7 +10,7 @@ import { CliAccessCard } from './components/CliAccessCard';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
-import { MyReviewFeedbackCard, ReviewSection } from './features/review';
+import { ExemplarLibraryCard, MyReviewFeedbackCard, ReviewSection, UploadFeedbackNotice } from './features/review';
 import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
@@ -140,6 +140,8 @@ export const App: React.FC = () => {
                   adminViewMode={adminViewMode}
                   onAdminViewModeChange={setAdminViewMode}
                 >
+                  <UploadFeedbackNotice />
+
                   <section aria-label="Upload Corpus Archive">
                     <UploadZone onUploadSuccess={handleUploadSuccess} />
                   </section>
@@ -161,6 +163,8 @@ export const App: React.FC = () => {
                   </section>
 
                   <MyReviewFeedbackCard />
+
+                  <ExemplarLibraryCard />
 
                   {isAdmin && adminViewMode !== 'mine' && (
                     <section aria-label="Live Upload Failure Diagnostics">

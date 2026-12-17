@@ -265,7 +265,7 @@ npm run test:sync
 - `scripts/` — Node verification/maintenance scripts
 - `static-suite/` — Python reference suite
 - `supabase/` — schema, migrations, edge functions (incl. `prompt-push` Web Push)
-- `src/features/review/` — blind admin case review (claims, double review, gold, disputes) and contributor feedback; SQL in the `case_reviews`, `review_pipeline` and `review_feedback` migrations
+- `src/features/review/` — blind admin case review (claims, double review, gold, disputes) contributor feedback, and creation-quality coaching (defect trends, exemplars, focus areas); SQL in the `case_reviews`, `review_pipeline`, `review_feedback` and `creation_quality` migrations
 - `src/features/training/` — admin training-set policy, live preview and frozen exports; SQL in the `training_selection` migration, CLI in `supabase/functions/corpus-cli/training.ts`
 - `public/prompt-changelog.json` — prompt release notes, keyed by prompt hash
 - `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator

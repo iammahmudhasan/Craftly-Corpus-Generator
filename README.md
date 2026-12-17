@@ -53,6 +53,12 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Train:** `python static-suite/r12_sft_export.py zips/ --out-dir out/ --quality-manifest manifest.json` drops excluded cases and adds a `weight` to each row.
 - Design: [`docs/decisions/0005-training-selection.md`](docs/decisions/0005-training-selection.md).
 
+### 3c. Creation Quality (coaching)
+
+- **Admins:** Case Review → **Coaching** shows the defect rate by week, task and contributor, with a suggested prompt rule for each common defect, and lets admins feature human-approved cases scored 4.5+ as anonymous examples.
+- **Contributors:** a notice above the upload area when review results need attention, **Focus areas** with how-to-fix advice in Review results, and an **Example cases** library filtered by task.
+- Design: [`docs/decisions/0006-creation-quality.md`](docs/decisions/0006-creation-quality.md).
+
 ### 4. High-Contrast Dark-Mode Design
 - Deep dark backgrounds (`#090d16`, `#0f172a`), emerald/cyan neon accents, crisp borders (`border-zinc-800`), and Lucide icons.
 - Built-in Supabase SQL Schema Viewer modal for easy one-click database setup.

@@ -204,6 +204,9 @@ const ERROR_MESSAGES: readonly [string, string][] = [
   ['not_disputed', 'This case is no longer disputed.'],
   ['invalid_overall', 'The overall score must be between 1 and 5.'],
   ['invalid_score', 'Score every criterion from 1 to 5.'],
+  ['not_exemplar_quality', 'Only approved cases scoring 4.5 or more can be featured.'],
+  ['invalid_exemplar_content', 'The case content could not be saved as an exemplar.'],
+  ['exemplar_too_large', 'This case is too large to feature.'],
 ];
 
 /** Maps database error codes to readable messages. */

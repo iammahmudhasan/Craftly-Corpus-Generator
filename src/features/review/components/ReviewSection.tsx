@@ -1,19 +1,21 @@
 import React, { useCallback, useState } from 'react';
 import { ClipboardCheck, ShieldAlert } from 'lucide-react';
 import { TrainingSetPanel } from '../../training';
+import { CoachingPanel } from './CoachingPanel';
 import { ContributorQualityPanel } from './ContributorQualityPanel';
 import { DisputesPanel } from './DisputesPanel';
 import { FlaggedArchivesSection } from './FlaggedArchivesSection';
 import { ReviewerQualityPanel } from './ReviewerQualityPanel';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
-type ReviewTab = 'queue' | 'disputes' | 'reviewers' | 'contributors' | 'training';
+type ReviewTab = 'queue' | 'disputes' | 'reviewers' | 'contributors' | 'coaching' | 'training';
 
 const TABS: readonly { id: ReviewTab; label: string }[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'disputes', label: 'Disputes' },
   { id: 'reviewers', label: 'Reviewer quality' },
   { id: 'contributors', label: 'Contributors' },
+  { id: 'coaching', label: 'Coaching' },
   { id: 'training', label: 'Training set' },
 ];
 
@@ -75,6 +77,7 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
       </div>
       {tab === 'disputes' && <DisputesPanel refreshKey={refreshKey} onResolved={bump} />}
       {tab === 'reviewers' && <ReviewerQualityPanel refreshKey={refreshKey} />}
+      {tab === 'coaching' && <CoachingPanel refreshKey={refreshKey} />}
       {tab === 'training' && <TrainingSetPanel />}
       {tab === 'contributors' && (
         <div className="space-y-5">

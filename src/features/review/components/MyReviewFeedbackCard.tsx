@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCheck, ChevronDown, ClipboardCheck } from 'lucide-react';
 import { ERROR_TAG_LABELS, VERDICT_LABELS } from '../review.constants';
+import { focusAreas } from '../reviewCoaching.model';
 import { useMyCaseFeedback } from '../reviewFeedback.controller';
 import type { CaseFeedback } from '../reviewFeedback.types';
 
@@ -119,14 +120,19 @@ export const MyReviewFeedbackCard: React.FC = () => {
       </div>
 
       {summary.topTags.length > 0 && (
-        <p className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 px-4 py-3 text-[12px] text-zinc-600">
-          Most common:
-          {summary.topTags.map((t) => (
-            <span key={t.tag} className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-              {ERROR_TAG_LABELS[t.tag] ?? t.tag} × {t.count}
-            </span>
-          ))}
-        </p>
+        <div className="border-t border-zinc-100 px-4 py-3">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">Focus areas</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {focusAreas(summary.topTags).map((a) => (
+              <li key={a.tag} className="text-[12px] leading-snug text-zinc-600">
+                <span className="font-semibold text-rose-700">
+                  {ERROR_TAG_LABELS[a.tag] ?? a.tag} × {a.count}
+                </span>{' '}
+                — {a.fix}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <ul className="divide-y divide-zinc-100 border-t border-zinc-100">

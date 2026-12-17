@@ -76,3 +76,9 @@ export const FAST_REVIEW_SECONDS = 20;
 
 /** Claimed cases expire after this long (same as SQL). */
 export const CLAIM_MINUTES = 45;
+
+/** Minimum final score for a featured exemplar (same as private.exemplar_min_overall()). */
+export const EXEMPLAR_MIN_OVERALL = 4.5;
+
+/** Exhibits in an exemplar snapshot are cut to this many characters. */
+export const EXEMPLAR_EXHIBIT_CHARS = 6000;
