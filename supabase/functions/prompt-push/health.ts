@@ -45,6 +45,25 @@ export function backupCheck(
   return { id: 'backup_fresh', status: 'ok', detail: { key, size: head.size } };
 }
 
+/** Edge functions the watchdog probes each run; prompt-push answers the run itself. */
+export const PROBED_FUNCTIONS = ['corpus-upload', 'corpus-api', 'corpus-cli'];
+
+export interface BootProbe {
+  fn: string;
+  status: number | null;
+  error?: string;
+}
+
+/** A function that answers OPTIONS with 5xx, or not at all, failed to start (e.g. a broken import). */
+export function probeIsDown(p: BootProbe): boolean {
+  return p.status === null || p.status >= 500;
+}
+
+export function edgeBootCheck(probes: BootProbe[]): HealthCheck {
+  const down = probes.filter(probeIsDown);
+  return { id: 'edge_boot', status: down.length > 0 ? 'fail' : 'ok', detail: { probed: probes.map((p) => p.fn), down } };
+}
+
 export function overallStatus(checks: HealthCheck[]): CheckStatus {
   if (checks.some((c) => c.status === 'fail')) return 'fail';
   if (checks.some((c) => c.status === 'warn')) return 'warn';

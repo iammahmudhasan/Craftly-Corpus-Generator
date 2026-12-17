@@ -115,12 +115,23 @@ export async function runHealthChecks(tempRoot) {
   const realFetch = globalThis.fetch;
   let backupExists = true;
   const pushed = [];
-  globalThis.Deno = { env: { get: (n) => ({ R2_ACCOUNT_ID: 'c'.repeat(32), R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'SECRET', R2_BUCKET: 'craftly-corpus-archives' })[n] } };
+  globalThis.Deno = { env: { get: (n) => ({ R2_ACCOUNT_ID: 'c'.repeat(32), R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'SECRET', R2_BUCKET: 'craftly-corpus-archives', SUPABASE_URL: 'https://proj.example' })[n] } };
+  const bootStatus = { 'corpus-upload': [204], 'corpus-api': [204], 'corpus-cli': [204] };
+  const probed = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof URL ? input : input.url ?? input);
     if (url.includes('.r2.cloudflarestorage.com/')) {
       assert.equal(init.method, 'HEAD');
       return backupExists ? new Response(null, { status: 200, headers: { 'content-length': '4000000' } }) : new Response(null, { status: 404 });
+    }
+    if (url.startsWith('https://proj.example/functions/v1/')) {
+      assert.equal(init.method, 'OPTIONS', 'boot probe uses OPTIONS');
+      const fn = url.split('/').pop();
+      probed.push(fn);
+      const queue = bootStatus[fn];
+      const status = queue.length > 1 ? queue.shift() : queue[0];
+      if (status === 'net') throw new Error('connection reset');
+      return new Response(null, { status });
     }
     if (url.startsWith('https://push.example/')) {
       pushed.push({ url, body: JSON.parse(new TextDecoder().decode(init.body)) });
@@ -174,6 +185,24 @@ export async function runHealthChecks(tempRoot) {
     assert.equal(r.alert.kind, 'recovered');
     assert.equal(pushed.length, 1);
     assert.equal(admin.db.state.alert_fingerprint, '');
+
+    // Boot probe: all three functions probed; a blip is retried; a down function alerts.
+    assert.deepEqual([...new Set(probed)].sort(), ['corpus-api', 'corpus-cli', 'corpus-upload']);
+    assert.equal(r.checks.find((c) => c.id === 'edge_boot').status, 'ok');
+    bootStatus['corpus-cli'] = ['net', 204];
+    r = await handler.handleHealth(admin, vapid, night + 11_000_000);
+    assert.equal(r.checks.find((c) => c.id === 'edge_boot').status, 'ok', 'one failed probe is retried');
+    bootStatus['corpus-upload'] = [503];
+    pushed.length = 0;
+    r = await handler.handleHealth(admin, vapid, night + 12_000_000);
+    const boot = r.checks.find((c) => c.id === 'edge_boot');
+    assert.equal(boot.status, 'fail');
+    assert.deepEqual(boot.detail.down.map((p) => [p.fn, p.status]), [['corpus-upload', 503]]);
+    assert.equal(r.alert.kind, 'problem');
+    assert.equal(pushed[0].body.body.includes(h.checkLabel('edge_boot')), true, 'the alert names the check');
+    bootStatus['corpus-upload'] = [204];
+    r = await handler.handleHealth(admin, vapid, night + 13_000_000);
+    assert.equal(r.alert.kind, 'recovered');
 
     // No device takes the alert: the fingerprint is kept so the next run retries.
     const lonely = fakeAdmin({ dbChecks: () => [{ id: 'db_size', status: 'warn', detail: {} }], adminIds: ['admin-1'], subs: [] });

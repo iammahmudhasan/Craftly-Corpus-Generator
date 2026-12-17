@@ -7,9 +7,13 @@ import {
   backupKey,
   buildAlertPayload,
   decideAlert,
+  edgeBootCheck,
   fingerprint,
   overallStatus,
+  PROBED_FUNCTIONS,
+  probeIsDown,
   type AlertState,
+  type BootProbe,
   type HealthCheck,
 } from './health.ts';
 
@@ -28,6 +32,30 @@ async function checkBackup(nowMs: number): Promise<HealthCheck> {
   return last as HealthCheck;
 }
 
+const PROBE_TIMEOUT_MS = 10_000;
+
+async function probeOnce(baseUrl: string, fn: string): Promise<BootProbe> {
+  try {
+    const res = await fetch(`${baseUrl}/functions/v1/${fn}`, { method: 'OPTIONS', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    await res.body?.cancel().catch(() => null);
+    return { fn, status: res.status };
+  } catch (err) {
+    return { fn, status: null, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** OPTIONS needs no auth and runs no handler code, but only answers if the function boots.
+ * A failed probe is retried once so a single network blip does not alert. */
+async function checkEdgeBoot(): Promise<HealthCheck> {
+  const baseUrl = Deno.env.get('SUPABASE_URL');
+  if (!baseUrl) return { id: 'edge_boot', status: 'warn', detail: { error: 'SUPABASE_URL is not set' } };
+  const probes = await Promise.all(PROBED_FUNCTIONS.map(async (fn) => {
+    const first = await probeOnce(baseUrl, fn);
+    return probeIsDown(first) ? await probeOnce(baseUrl, fn) : first;
+  }));
+  return edgeBootCheck(probes);
+}
+
 /** Hourly watchdog: gathers checks, stores the report, and pushes to admin devices on change. */
 export async function handleHealth(admin: Admin, vapid: VapidConfig, nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
@@ -35,7 +63,8 @@ export async function handleHealth(admin: Admin, vapid: VapidConfig, nowMs = Dat
   const dbChecks: HealthCheck[] = error
     ? [{ id: 'health_report', status: 'fail', detail: { error: error.message } }]
     : ((report?.checks ?? []) as HealthCheck[]);
-  const checks = [...dbChecks, await checkBackup(nowMs)];
+  const [backup, edgeBoot] = await Promise.all([checkBackup(nowMs), checkEdgeBoot()]);
+  const checks = [...dbChecks, backup, edgeBoot];
   const status = overallStatus(checks);
   const current = fingerprint(checks);
 
