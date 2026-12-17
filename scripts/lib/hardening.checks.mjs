@@ -52,4 +52,16 @@ export async function runHardeningChecks() {
   const fmt = (seq) => (String(seq).length >= 6 ? String(seq) : String(seq).padStart(6, '0'));
   assert.equal(`corpus_${fmt(42)}.zip`, 'corpus_000042.zip');
   assert.equal(`corpus_${fmt(1234567)}.zip`, 'corpus_1234567.zip');
+
+  // index_status follows corpus_case_hashes, not the frozen legacy V21 index.
+  const idx = read('supabase/migrations/20261218003000_case_hash_index_audit.sql');
+  assert.equal(read('supabase/schema.sql').includes(idx.trim()), true, 'schema.sql must contain the case_hash_index_audit migration verbatim');
+  const idxCode = idx.replace(/^\s*--.*$/gm, '');
+  const unindexed = idxCode.slice(idxCode.indexOf('SELECT COALESCE(ARRAY('), idxCode.indexOf('INTO v_unindexed_batches'));
+  assert.match(unindexed, /NOT EXISTS \(SELECT 1 FROM public\.corpus_case_hashes h WHERE h\.upload_id = u\.id\)/);
+  assert.equal(unindexed.includes('corpus_index_batches'), false, 'unindexed no longer reads the legacy index');
+  assert.match(idxCode, /INTO v_removed_batches/, 'legacy rows whose upload is gone still count as drift');
+  assert.match(idxCode, /jsonb_array_length\(v_missing_from_storage\) > 0 THEN 'partial'/);
+  assert.match(idxCode, /SET search_path = ''/);
+  assert.equal(/TO (anon|authenticated)/.test(idxCode), false);
 }
