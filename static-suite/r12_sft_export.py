@@ -19,6 +19,7 @@ except ModuleNotFoundError:  # pragma: no cover
     import r12_golden_eval
     import r12_reasoning
 import r12_validator as r12
+from r12_quality_manifest import QualityManifest, load_manifest
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -65,6 +66,7 @@ def export_sft_dataset(
     reasoning_style: str = "preserve",
     holdout_jsonl: str | Path | None = None,
     include_evaluation_split: bool = False,
+    quality_manifest: str | Path | QualityManifest | None = None,
     seed: int = 202612,
 ) -> dict:
     """Export validated r12.1-zip/1 cases + optional general/safety mix into family-grouped train.jsonl / val.jsonl."""
@@ -84,9 +86,16 @@ def export_sft_dataset(
     dropped_holdout_leaks = 0
     total_tool_turns = 0
     reasoned_tool_turns = 0
+    quality = load_manifest(quality_manifest) if isinstance(quality_manifest, (str, Path)) else quality_manifest
+    archives_not_in_export: list[str] = []
+    dropped_by_quality: Counter = Counter()
 
     for zp in zip_paths:
         raw = zp.read_bytes()
+        quality_item = quality.archive(raw) if quality is not None else None
+        if quality is not None and quality_item is None:
+            archives_not_in_export.append(zp.name)
+            continue
         if validate_archives:
             vres = r12.validate_r12_zip_bytes(
                 raw,
@@ -110,6 +119,14 @@ def export_sft_dataset(
             for c in parsed_batch_objs:
                 if not include_evaluation_split and c.get("split") == "evaluation":
                     continue
+                weight = 1.0
+                quality_reason = None
+                if quality is not None:
+                    decision = QualityManifest.decide(quality_item, str(c.get("case_id") or ""))
+                    if not decision.include:
+                        dropped_by_quality[decision.reason] += 1
+                        continue
+                    weight, quality_reason = decision.weight, decision.reason
                 if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", c["messages"], holdout_fps):
                     dropped_holdout_leaks += 1
                     continue
@@ -159,6 +176,8 @@ def export_sft_dataset(
                     "difficulty": c["difficulty"],
                     "variant_of": c.get("variant_of"),
                     "group_key": root_group,
+                    "weight": weight,
+                    "quality": quality_reason,
                     "messages": _format_messages_for_sft(c["messages"], reasoning_style),
                 })
 
@@ -183,6 +202,7 @@ def export_sft_dataset(
                 "difficulty": int(row.get("difficulty") or 2),
                 "variant_of": None,
                 "group_key": f"{label}:{idx}",
+                "weight": 1.0,
                 "messages": row["messages"],
             })
         return len(chosen)
@@ -219,6 +239,9 @@ def export_sft_dataset(
         "total_tool_turns": total_tool_turns,
         "reasoned_tool_turns": reasoned_tool_turns,
         "tool_reasoning_pct": round(reasoned_tool_turns * 100 / max(total_tool_turns, 1), 1) if total_tool_turns else 0.0,
+        "quality_export_id": (quality.export or {}).get("id") if quality is not None else None,
+        "archives_not_in_export": archives_not_in_export,
+        "dropped_by_quality": dict(dropped_by_quality),
         "general_helpful_added": gen_added,
         "safety_refusal_added": saf_added,
         "train_count": len(train_rows),
@@ -245,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--require-tool-reasoning", action="store_true", help="Skip/reject archives that lack grounded tool-call reasoning")
     ap.add_argument("--reasoning-style", choices=["preserve", "think_tag"], default="preserve", help="Keep original messages or wrap tool-call reasoning in <thinking> blocks")
     ap.add_argument("--holdout-jsonl", help="Private Golden Holdout JSONL to quarantine from SFT exports")
+    ap.add_argument("--quality-manifest", help="Merged training manifest from the website (r12_quality_manifest.py); drops and weights cases by human review")
     ap.add_argument("--seed", type=int, default=202612)
     args = ap.parse_args(argv)
 
@@ -261,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         require_tool_reasoning=args.require_tool_reasoning,
         reasoning_style=args.reasoning_style,
         holdout_jsonl=args.holdout_jsonl,
+        quality_manifest=args.quality_manifest,
         seed=args.seed,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))

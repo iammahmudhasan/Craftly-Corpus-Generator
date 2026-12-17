@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { handleTrainingAction } from './training.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -404,6 +405,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
     }
 
+    const trainingResponse = await handleTrainingAction(action, url, supabaseAdmin, expiresIn, corsHeaders);
+    if (trainingResponse) return trainingResponse;
+
     let archiveQuery = supabaseAdmin
       .from('corpus_uploads')
       .select(CORPUS_UPLOAD_SELECT_FIELDS)
@@ -436,7 +440,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .limit(1);
     } else {
       return jsonResponse(
-        { error: 'Unsupported action. Use latest, list, or download.' },
+        { error: 'Unsupported action. Use latest, list, download, training_exports or training_manifest.' },
         400
       );
     }
