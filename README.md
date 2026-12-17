@@ -30,7 +30,8 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Real-Time Data Table:** Uploads sorted by `created_at` descending, with Supabase real-time channel subscriptions (`postgres_changes`).
 - **Contributor View:** Contributors automatically see only their own uploads via Postgres RLS.
 - **Admin View:** Admins have cross-contributor visibility with contributor profile details, dataset tags, model versions, exact file sizes, and pipeline status badges.
-- **Temporary Signed URL Downloads:** Authorized users and admins can download ZIP archives via `supabase.storage.from('corpus-archives').createSignedUrl(storage_path, 60)`, generating a temporary 60-second cryptographic signed link and triggering instant browser download.
+- **Temporary Signed URL Downloads:** Authorized users and admins download ZIP archives through `corpus-upload?action=archive_links`, which returns short-lived signed links (60 s for one archive, 300 s for bulk downloads) from whichever store holds the archive. The rule is the bucket's read policy: your own folder, or any folder for admins.
+- **Archives in Cloudflare R2:** Uploads land in Supabase Storage as before. Every 10 minutes the `r2-archive-offload` job (`corpus-upload?action=offload_archives_to_r2`) copies finalized archives to the private R2 bucket under the same key. R2 verifies the SHA-256 of every upload. The job then records the copy in `corpus_r2_objects`, sets the row's `storage_provider` to `r2`, and only then deletes the Supabase copy. It needs four Edge Function secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`. `?action=r2_health` (admin) tests them. See `docs/decisions/0011-r2-archive-store.md`.
 - **Search & Filter:** Instant search by archive filename, batch ID, or contributor, with status and dataset filters.
 
 ### 3a. Admin Case Review (human QA)

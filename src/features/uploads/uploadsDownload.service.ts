@@ -1,5 +1,6 @@
 import type { UploadViewScope } from '../../lib/bulkDelete';
-import { BUCKET_NAME, supabase, supabaseUrl } from '../../lib/supabase';
+import { supabase, supabaseUrl } from '../../lib/supabase';
+import { createArchiveLink, createArchiveLinks } from './archiveLinks.service';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../../lib/zipBundle';
 import type { CorpusUpload, TrainingStatus } from '../../types/database';
 
@@ -35,15 +36,9 @@ export async function downloadSingleCorpusArchive(params: {
     throw new Error('Blocked unsafe or unauthorized archive path.');
   }
 
-  const { data, error } = await supabase.storage
-    .from(BUCKET_NAME)
-    .createSignedUrl(storagePath, 60);
+  const signedUrl = await createArchiveLink(storagePath, 60);
 
-  if (error || !data?.signedUrl) {
-    throw new Error(error?.message || 'Failed to generate signed download URL');
-  }
-
-  const response = await fetch(data.signedUrl);
+  const response = await fetch(signedUrl);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} while downloading archive`);
   }
@@ -146,14 +141,8 @@ export async function downloadAllMatchingCorpusArchives(params: {
     const chunkPaths = Array.from(
       new Set(targets.slice(i, i + SIGN_CHUNK).map((t) => t.storage_path))
     );
-    const { data: signedList, error: signErr } = await supabase.storage
-      .from(BUCKET_NAME)
-      .createSignedUrls(chunkPaths, 300);
-
-    if (signErr) {
-      throw new Error(signErr.message || 'Failed to generate signed download URLs');
-    }
-    for (const item of signedList || []) {
+    const signedList = await createArchiveLinks(chunkPaths, 300);
+    for (const item of signedList) {
       if (item.path && item.signedUrl) {
         signedUrlByPath.set(item.path, item.signedUrl);
       } else if (item.path) {

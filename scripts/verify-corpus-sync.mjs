@@ -7852,6 +7852,8 @@ async function runTests() {
     await runCoachingChecks(tempRoot);
     const { runRecoveryChecks } = await import(pathToFileURL(path.resolve('scripts/lib/recovery.checks.mjs')).href);
     await runRecoveryChecks(tempRoot);
+    const { runR2Checks } = await import(pathToFileURL(path.resolve('scripts/lib/r2.checks.mjs')).href);
+    await runR2Checks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper

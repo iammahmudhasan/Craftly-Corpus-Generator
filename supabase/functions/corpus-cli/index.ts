@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { handleTrainingAction } from './training.ts';
+import { archiveStorage } from '../_shared/archive_storage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -485,8 +486,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         : null;
 
     if (!resolvedSha256) {
-      const { data: blobData, error: blobError } = await supabaseAdmin.storage
-        .from('corpus-archives')
+      const { data: blobData, error: blobError } = await archiveStorage(supabaseAdmin)
         .download(archive.storage_path);
       if (!blobError && blobData) {
         const buffer = await blobData.arrayBuffer();
@@ -499,8 +499,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
     }
 
-    const { data: signedData, error: signedError } = await supabaseAdmin.storage
-      .from('corpus-archives')
+    const { data: signedData, error: signedError } = await archiveStorage(supabaseAdmin)
       .createSignedUrl(archive.storage_path, expiresIn);
 
     if (signedError || !signedData?.signedUrl) {

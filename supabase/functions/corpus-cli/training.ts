@@ -2,6 +2,8 @@
 // (public.create_training_export). The selection rule lives in SQL only; this
 // file just pages through a frozen export. See docs/decisions/0005-training-selection.md.
 
+import { archiveStorage } from '../_shared/archive_storage.ts';
+
 // deno-lint-ignore no-explicit-any
 type Admin = any;
 
@@ -70,9 +72,7 @@ export async function handleTrainingAction(
   }));
 
   if (withUrls && items.length > 0) {
-    const { data: signed, error: signError } = await admin.storage
-      .from('corpus-archives')
-      .createSignedUrls(items.map((i: { storage_path: string }) => i.storage_path), expiresIn);
+    const { data: signed, error: signError } = await archiveStorage(admin).createSignedUrls(items.map((i: { storage_path: string }) => i.storage_path), expiresIn);
     if (signError) return json({ error: 'Failed to sign download URLs.' }, 500, headers);
     // deno-lint-ignore no-explicit-any
     const byPath = new Map((signed ?? []).map((s: any) => [s.path, s.signedUrl]));

@@ -4,6 +4,7 @@ import {
   inspectArchiveBytes,
   parseZipMembers,
 } from './audit_metrics.mjs';
+import { archiveStorage } from '../_shared/archive_storage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -1143,8 +1144,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const newContentSha256 = await computeCanonicalZipContentSha256(zipBytes);
 
       // Keep the current bytes so a failed metadata update can be undone.
-      const { data: previousBlob, error: previousErr } = await supabaseAdmin.storage
-        .from('corpus-archives')
+      const { data: previousBlob, error: previousErr } = await archiveStorage(supabaseAdmin)
         .download(targetRow.storage_path);
       if (previousErr || !previousBlob) {
         return jsonResponse(
@@ -1154,13 +1154,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const previousBytes = new Uint8Array(await previousBlob.arrayBuffer());
       const restorePrevious = () =>
-        supabaseAdmin.storage
-          .from('corpus-archives')
+        archiveStorage(supabaseAdmin)
           .upload(targetRow.storage_path, previousBytes, { contentType: 'application/zip', upsert: true })
           .catch(() => null);
 
-      const { error: uploadErr } = await supabaseAdmin.storage
-        .from('corpus-archives')
+      const { error: uploadErr } = await archiveStorage(supabaseAdmin)
         .upload(targetRow.storage_path, zipBytes, {
           contentType: 'application/zip',
           upsert: true,
@@ -1265,8 +1263,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           while (shaCursor < targetShaRows.length) {
             const row = targetShaRows[shaCursor++];
             if (!row) continue;
-            let { data: blob, error: dlErr } = await supabaseAdmin.storage
-              .from('corpus-archives')
+            let { data: blob, error: dlErr } = await archiveStorage(supabaseAdmin)
               .download(row.storage_path);
             let resolvedPath = row.storage_path;
             if ((dlErr || !blob) && row.uploaded_by && typeof row.corpus_seq === 'number' && row.corpus_seq > 0) {
@@ -1284,7 +1281,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 const slotOwnedByOther = Boolean(holderErr) || (otherHolders ?? []).length > 0;
                 const retryDl = slotOwnedByOther
                   ? { data: null, error: null }
-                  : await supabaseAdmin.storage.from('corpus-archives').download(canonicalPath);
+                  : await archiveStorage(supabaseAdmin).download(canonicalPath);
                 if (!retryDl.error && retryDl.data) {
                   blob = retryDl.data;
                   dlErr = null;
@@ -1915,8 +1912,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
         if (paths.length > 0) {
           try {
-            const { data: signedEntries } = await supabaseAdmin.storage
-              .from('corpus-archives')
+            const { data: signedEntries } = await archiveStorage(supabaseAdmin)
               .createSignedUrls(paths, expiresIn);
             if (Array.isArray(signedEntries)) {
               for (const entry of signedEntries as { path?: string | null; signedUrl?: string | null }[]) {
@@ -2155,8 +2151,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 file_size_bytes: row.file_size_bytes,
                 created_at: row.created_at,
               };
-              const { data: blobData, error: dlErr } = await supabaseAdmin.storage
-                .from('corpus-archives')
+              const { data: blobData, error: dlErr } = await archiveStorage(supabaseAdmin)
                 .download(row.storage_path);
               if (dlErr || !blobData) {
                 return inspectArchiveBytes(new Uint8Array(0), meta, { sampleLimit: 3 }).then((r) => ({
@@ -2351,8 +2346,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         : null;
 
     if (!resolvedSha256) {
-      const { data: blobData, error: blobError } = await supabaseAdmin.storage
-        .from('corpus-archives')
+      const { data: blobData, error: blobError } = await archiveStorage(supabaseAdmin)
         .download(archive.storage_path);
       if (!blobError && blobData) {
         resolvedSha256 = await sha256BytesHex(await blobData.arrayBuffer());
@@ -2363,8 +2357,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
     }
 
-    const { data: signedData, error: signedError } = await supabaseAdmin.storage
-      .from('corpus-archives')
+    const { data: signedData, error: signedError } = await archiveStorage(supabaseAdmin)
       .createSignedUrl(archive.storage_path, expiresIn);
 
     if (signedError || !signedData?.signedUrl) {

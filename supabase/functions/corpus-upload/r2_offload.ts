@@ -1,0 +1,158 @@
+// Moves finalized corpus archives from Supabase Storage to Cloudflare R2.
+// Order per archive: download from Supabase, check size and SHA-256 against the
+// row, PUT to R2 (R2 rejects bytes that do not match the SHA-256), HEAD-verify,
+// record the copy and flip the row to R2 in one RPC, then delete the Supabase
+// copy. A failure at any step leaves the archive readable where it was.
+
+import { sha256Hex } from '../_shared/r2_sigv4.ts';
+import { r2Configured, r2PutVerified } from '../_shared/r2_store.ts';
+
+const BUCKET = 'corpus-archives';
+const TIME_BUDGET_MS = 110_000;
+
+interface Candidate {
+  id: string;
+  storage_path: string;
+  file_size_bytes: number | null;
+  sha256: string | null;
+}
+
+export interface OffloadItemResult {
+  upload_id: string;
+  storage_path: string;
+  ok: boolean;
+  reason?: string;
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+// deno-lint-ignore no-explicit-any
+async function removeRedundantCopies(supabaseAdmin: any, limit: number): Promise<{ removed: number; error?: string }> {
+  const { data, error } = await supabaseAdmin.rpc('list_r2_redundant_supabase_copies', { p_limit: limit });
+  if (error) return { removed: 0, error: error.message };
+  const names = ((data ?? []) as { name: string }[]).map((r) => r.name);
+  let removed = 0;
+  for (let i = 0; i < names.length; i += 100) {
+    const res = await supabaseAdmin.storage.from(BUCKET).remove(names.slice(i, i + 100));
+    removed += Array.isArray(res?.data) ? res.data.length : 0;
+  }
+  return { removed };
+}
+
+/**
+ * body: { dry_run?: boolean (default true for admin calls), limit?: 1..500,
+ *         concurrency?: 1..8, min_age_minutes?: 5..10080 }
+ * Scheduled runs pass dry_run=false.
+ */
+// deno-lint-ignore no-explicit-any
+export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record<string, unknown>, scheduled: boolean) {
+  const started = Date.now();
+  if (!r2Configured()) return { ok: false, error: 'R2 is not configured' };
+  const dryRun = scheduled ? false : body.dry_run !== false;
+  const limit = clampInt(body.limit, 1, 500, scheduled ? 150 : 20);
+  const concurrency = clampInt(body.concurrency, 1, 8, 4);
+  const minAgeMinutes = clampInt(body.min_age_minutes, 5, 10080, 30);
+
+  const { data: rows, error } = await supabaseAdmin.rpc('list_r2_offload_candidates', {
+    p_limit: limit,
+    p_min_age: `${minAgeMinutes} minutes`,
+  });
+  if (error) return { ok: false, error: `candidate listing failed: ${error.message}` };
+  const candidates = (rows ?? []) as Candidate[];
+
+  const results: OffloadItemResult[] = [];
+  const verified: { upload_id: string; storage_path: string; size_bytes: number; sha256: string }[] = [];
+  let cursor = 0;
+  let bytesCopied = 0;
+
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      if (Date.now() - started > TIME_BUDGET_MS) return;
+      const c = candidates[cursor++];
+      const base = { upload_id: c.id, storage_path: c.storage_path };
+      try {
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage.from(BUCKET).download(c.storage_path);
+        if (dlErr || !blob) {
+          results.push({ ...base, ok: false, reason: `download failed: ${dlErr?.message ?? 'no data'}` });
+          continue;
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (Number(c.file_size_bytes) > 0 && bytes.byteLength !== Number(c.file_size_bytes)) {
+          results.push({ ...base, ok: false, reason: `size differs from row (${bytes.byteLength} vs ${c.file_size_bytes})` });
+          continue;
+        }
+        const sha = await sha256Hex(bytes);
+        if (c.sha256 && /^[0-9a-f]{64}$/.test(c.sha256) && c.sha256 !== sha) {
+          results.push({ ...base, ok: false, reason: 'stored bytes do not match the row sha256' });
+          continue;
+        }
+        if (dryRun) {
+          results.push({ ...base, ok: true, reason: 'dry_run: verified locally, not copied' });
+          continue;
+        }
+        const put = await r2PutVerified(c.storage_path, bytes);
+        if (!put.ok || put.sha256 !== sha) {
+          results.push({ ...base, ok: false, reason: `r2 copy failed: ${put.error ?? 'checksum changed'}` });
+          continue;
+        }
+        bytesCopied += bytes.byteLength;
+        verified.push({ upload_id: c.id, storage_path: c.storage_path, size_bytes: bytes.byteLength, sha256: sha });
+      } catch (err) {
+        results.push({ ...base, ok: false, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(candidates.length, 1)) }, worker));
+
+  let marked = 0;
+  const switched: string[] = [];
+  if (verified.length > 0) {
+    const { data: markRes, error: markErr } = await supabaseAdmin.rpc('mark_corpus_uploads_in_r2', { p_items: verified });
+    if (markErr) {
+      // R2 holds verified copies but the rows still read from Supabase: nothing is lost,
+      // the next run re-copies (idempotent PUT) and marks again.
+      for (const v of verified) results.push({ upload_id: v.upload_id, storage_path: v.storage_path, ok: false, reason: `mark failed: ${markErr.message}` });
+    } else {
+      const byId = new Map(verified.map((v) => [v.upload_id, v]));
+      for (const r of (markRes ?? []) as { upload_id: string; ok: boolean; reason?: string }[]) {
+        const v = byId.get(String(r.upload_id));
+        if (!v) continue;
+        if (r.ok) {
+          marked++;
+          switched.push(v.storage_path);
+          results.push({ upload_id: v.upload_id, storage_path: v.storage_path, ok: true });
+        } else {
+          results.push({ upload_id: v.upload_id, storage_path: v.storage_path, ok: false, reason: `not switched: ${r.reason}` });
+        }
+      }
+    }
+  }
+
+  // Supabase copies go only after their rows read from R2; the RPC lists exactly those.
+  const cleanup = dryRun ? { removed: 0 } : await removeRedundantCopies(supabaseAdmin, Math.max(200, switched.length));
+
+  const { count: remaining } = await supabaseAdmin
+    .from('corpus_uploads')
+    .select('id', { count: 'exact', head: true })
+    .eq('storage_provider', 'supabase');
+
+  const failures = results.filter((r) => !r.ok);
+  return {
+    ok: failures.length === 0,
+    dry_run: dryRun,
+    candidates: candidates.length,
+    processed: results.length,
+    moved: marked,
+    bytes_copied: bytesCopied,
+    supabase_copies_removed: cleanup.removed,
+    cleanup_error: 'error' in cleanup ? cleanup.error : undefined,
+    failed: failures.length,
+    failures: failures.slice(0, 50),
+    remaining_in_supabase: remaining ?? null,
+    ms: Date.now() - started,
+    ...(dryRun ? { sample: results.slice(0, 5) } : {}),
+  };
+}

@@ -81,6 +81,10 @@ import {
   type SignedCliUploadAdapter,
 } from './signed_cli_upload.ts';
 import { handleDiscardStagedUploads, handleRecoverStagedUploads } from './staged_recovery_handler.ts';
+import { r2HealthCheck } from '../_shared/r2_store.ts';
+import { handleOffloadArchivesToR2 } from './r2_offload.ts';
+import { handleArchiveLinks } from './archive_links_handler.ts';
+import { archiveStorage } from '../_shared/archive_storage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -584,9 +588,7 @@ async function runSliceReconcile(
       indexedCountBefore: slice.indexedCountBefore,
       adapter: {
         downloadArchive: async (storagePath: string) => {
-          const { data: blob, error: dlErr } = await supabaseAdmin.storage
-            .from('corpus-archives')
-            .download(storagePath);
+          const { data: blob, error: dlErr } = await archiveStorage(supabaseAdmin).download(storagePath);
           if (dlErr || !blob) {
             return { bytes: null, error: dlErr?.message || 'Missing storage object' };
           }
@@ -1319,7 +1321,7 @@ function createSupabaseDeleteAdapter(
     },
     async removeStorageObjects(paths: string[]) {
       if (paths.length === 0) return { removedCount: 0, error: null };
-      const { data, error } = await supabaseAdmin.storage.from('corpus-archives').remove(paths);
+      const { data, error } = await archiveStorage(supabaseAdmin).remove(paths);
       if (error) {
         return { removedCount: 0, error: error.message || 'Storage remove failed' };
       }
@@ -1519,13 +1521,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     // pg_cron: recover browser uploads whose commit never happened (no user session).
     const recoverySecret = req.headers.get('x-recovery-secret');
+    const scheduledAction = new URL(req.url).searchParams.get('action');
     if (
       req.method === 'POST' &&
       recoverySecret &&
-      new URL(req.url).searchParams.get('action') === 'recover_staged_uploads'
+      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2')
     ) {
       const { data: valid } = await supabaseAdmin.rpc('verify_staged_recovery_secret', { p_secret: recoverySecret });
       if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
+      if (scheduledAction === 'offload_archives_to_r2') {
+        return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, {}, true), 200);
+      }
       return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), {}, true), 200);
     }
 
@@ -2570,7 +2576,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             .eq('id', targetRow.id)
             .maybeSingle();
 
-          const { data: blob } = await supabaseAdmin.storage.from('corpus-archives').download(finalPath);
+          const { data: blob } = await archiveStorage(supabaseAdmin).download(finalPath);
           if (blob) {
             const rawBytes = new Uint8Array(await blob.arrayBuffer());
             if (!targetRow.sha256 && !/^[a-f0-9]{64}$/.test(providedSha)) {
@@ -2902,6 +2908,51 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // POST /functions/v1/corpus-upload?action=cleanup_orphaned_storage -> Admin
     // safe pruning of unreferenced, aged leftover objects in corpus-archives
     // -------------------------------------------------------------------------
+    // POST ?action=r2_health -> admin self-test of the Cloudflare R2 secrets and bucket
+    if (action === 'r2_health') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: R2 health check requires admin role.' }, 403);
+      }
+      return jsonResponse(await r2HealthCheck('https://craftly-corpus-generator.vercel.app'), 200);
+    }
+
+    // POST ?action=offload_archives_to_r2 -> admin run of the R2 move job (dry_run defaults to true)
+    if (action === 'offload_archives_to_r2') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      if (!caller.isAdmin) {
+        return jsonResponse({ error: 'Forbidden: moving archives to R2 requires admin role.' }, 403);
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, body, false), 200);
+    }
+
+    // POST ?action=archive_links -> signed download links (own folder, or any for admins)
+    if (action === 'archive_links') {
+      if (req.method !== 'POST') {
+        return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        const text = (await req.text()).trim();
+        if (text) body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+      const links = await handleArchiveLinks(supabaseAdmin, caller, body);
+      return jsonResponse(links.body, links.status);
+    }
+
     // POST ?action=recover_staged_uploads -> admin run (dry_run defaults to true)
     if (action === 'recover_staged_uploads') {
       if (req.method !== 'POST') {

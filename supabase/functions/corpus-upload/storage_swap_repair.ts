@@ -54,6 +54,8 @@ export async function repairSwappedAndAuditMissingStorage(
       .select('id, batch_id, uploaded_by, corpus_seq, original_filename, storage_path, file_size_bytes, sha256')
       .eq('is_trashed', false)
       .neq('status', 'failed')
+      // Archives in R2 are not in this bucket and are never moved.
+      .eq('storage_provider', 'supabase')
       .gte('corpus_seq', opts.minSeq)
       .lte('corpus_seq', opts.maxSeq)
       .order('corpus_seq', { ascending: true })

@@ -1,4 +1,5 @@
-import { BUCKET_NAME, supabase } from '../../lib/supabase';
+import { supabase } from '../../lib/supabase';
+import { createArchiveLink } from '../uploads';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { describeReviewError, parseArchiveCases } from './review.model';
 import type { ReviewAssignmentRef, ReviewCase, ReviewSubmission, ReviewTask } from './review.types';
@@ -36,9 +37,13 @@ export async function skipReviewArchive(uploadId: string, reason: string): Promi
 
 /** Downloads an archive through a short-lived signed URL and reads its cases. */
 export async function loadArchiveCases(storagePath: string): Promise<ReviewCase[]> {
-  const { data, error } = await supabase.storage.from(BUCKET_NAME).createSignedUrl(storagePath, 60);
-  if (error || !data?.signedUrl) fail(error?.message || 'Could not open the archive.');
-  const response = await fetch(data!.signedUrl);
+  let signedUrl = '';
+  try {
+    signedUrl = await createArchiveLink(storagePath, 60);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : 'Could not open the archive.');
+  }
+  const response = await fetch(signedUrl);
   if (!response.ok) fail(`HTTP ${response.status} while downloading the archive.`);
   const entries = await extractNormalizedZipEntries(new Uint8Array(await response.arrayBuffer()));
   if (!entries) fail('The archive could not be unzipped.');

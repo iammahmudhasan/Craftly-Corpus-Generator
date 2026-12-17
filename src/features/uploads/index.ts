@@ -8,3 +8,4 @@ export * from './uploadsBatch.service';
 export * from './uploadDiagnostics.types';
 export * from './uploadDiagnostics.model';
 export { UploadDiagnosticsCard } from './components/UploadDiagnosticsCard';
+export { createArchiveLink, createArchiveLinks, type ArchiveLink } from './archiveLinks.service';
