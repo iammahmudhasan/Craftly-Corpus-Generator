@@ -44,6 +44,8 @@ import {
   handleDiscardStaged,
 } from './storage_ops_routes.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } from './coding_task_routes.ts';
+import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
 
 
 Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
@@ -91,6 +93,14 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
       return jsonResponse(await handleRecoverStagedUploads(supabaseAdmin, finalizeForRecovery(supabaseAdmin), {}, true), 200);
     }
 
+    // Coding-task runner: GitHub Actions OIDC token, no user session (ADR 0014).
+    const bearer = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (scheduledAction && TASK_RUNNER_ACTIONS.includes(scheduledAction) && looksLikeGithubOidc(bearer)) {
+      const oidc = await verifyGithubOidc(bearer);
+      if (!oidc.ok) return jsonResponse({ code: 'runner_unauthorized', error: oidc.reason }, 401);
+      return await handleTaskQueue(req, supabaseAdmin, scheduledAction, { via: 'github_oidc', claims: oidc.claims });
+    }
+
     const caller = await authenticateCaller(req, supabaseAdmin);
     if (caller instanceof Response) return caller;
     activeCaller = caller;
@@ -112,6 +122,11 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
         { code: 'method_not_allowed', allow: ['GET', 'POST'], training_authorized: false },
         405
       );
+    }
+
+    // Coding-task packages (ADR 0014): admin upload, status and queue.
+    if (TASK_ACTIONS.includes(action)) {
+      return await handleTaskRoute(ctx);
     }
 
     // -------------------------------------------------------------------------
