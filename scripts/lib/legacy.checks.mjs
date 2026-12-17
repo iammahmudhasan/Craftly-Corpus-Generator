@@ -41,4 +41,20 @@ export async function runLegacyChecks() {
   const signed = read('supabase/functions/corpus-upload/signed_cli_upload.ts');
   const commitDup = signed.indexOf('const commitDup = await adapter.findDuplicateUpload(');
   assert.ok(commitDup > 0 && commitDup < signed.indexOf('await adapter.loadDiversityContext()'), 'signed commit re-checks duplicates before the diversity check');
+
+  // Legacy projections retired: the commit RPC stops writing them and the data is dropped.
+  const retirePath = 'supabase/migrations/20261218007000_retire_legacy_projections.sql';
+  assert.equal(schema.includes(read(retirePath).trim()), true, 'schema.sql must contain the retire_legacy_projections migration verbatim');
+  const retire = code(retirePath);
+  const commitFn = retire.slice(retire.indexOf('CREATE OR REPLACE FUNCTION public.commit_screened_corpus_batch'), retire.indexOf('ALTER TABLE public.corpus_index_cases'));
+  assert.ok(commitFn.length > 1000, 'commit_screened_corpus_batch is redefined');
+  for (const gone of ['view_json', 'novelty_signals', 'corpus_role_targets', 'role_pairs']) {
+    assert.equal(commitFn.includes(gone), false, `commit_screened_corpus_batch no longer uses ${gone}`);
+  }
+  assert.match(commitFn, /c\.cid = v_case->>'cid'\s+OR c\.raw_sha256 = v_case->>'raw_sha256'\s+OR c\.norm_sha256 = v_case->>'norm_sha256'/, 'the legacy duplicate guard stays');
+  assert.match(commitFn, /'repeated_workflow'/);
+  assert.match(retire, /DROP COLUMN IF EXISTS view_json,\s+DROP COLUMN IF EXISTS novelty_signals;/);
+  assert.match(retire, /TRUNCATE TABLE public\.corpus_role_targets;/);
+  assert.equal(/CASCADE|DROP TABLE|corpus_index_batches/.test(retire.slice(retire.indexOf('ALTER TABLE public.corpus_index_cases'))), false, 'nothing else is removed');
+  assert.match(read('docs/decisions/0013-retire-legacy-projections.md'), /craftly-2026-12-17-legacy-v21\.dump\.gpg/, 'the ADR names the permanent copy');
 }
