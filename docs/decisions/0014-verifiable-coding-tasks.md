@@ -68,7 +68,7 @@ trajectory.jsonl          # optional: one solved agent transcript (existing R12 
   "language": "python",
   "runtime": { "python": "3.12", "image": null, "network": false },
   "statement": "Issue text the model sees, written as a user or bug report would write it.",
-  "statement_language": "en | bn",
+  "statement_language": "en | bn | mixed",
   "grader": {
     "runner": "python-unittest | pytest",
     "fail_to_pass": ["test_x.py::TestA::test_escape"],
@@ -205,11 +205,20 @@ validation (`_group_split` in `r12_rlvr.py`).
 
 ### 7. Converting existing cases
 
-The 204 convertible `code.debug` cases become **tier A** tasks automatically. Their tests
-become `pass_to_pass`/`fail_to_pass` from the before and after runs. They have no hidden tests,
-so they are labelled `hidden_tests: none`. They can serve only as warm-up or curriculum tasks
-and never count toward the hidden-test RL set. The 4 cases whose stored files fail go to the
-review queue as defects.
+`static-suite/task_convert.py` turns `code.debug` cases into **tier A** tasks. Their tests
+become `fail_to_pass` and `pass_to_pass` from the before and after runs, and the case
+transcript becomes `trajectory.jsonl`. They have no hidden tests, so they serve only as warm-up
+or curriculum tasks and never count toward the hidden-test RL set.
+
+On the 396-archive sample, 203 of 213 cases converted, and all 203 passed validation locally.
+The other 10:
+
+| Reason | Cases |
+| --- | --- |
+| Stored fix does not pass its own tests (data defect) | 4 |
+| `file.edit` calls cannot be undone | 4 |
+| Tests already pass before the fix | 1 |
+| Bug is an infinite loop (the starting run times out) | 1 |
 
 ## Phases
 

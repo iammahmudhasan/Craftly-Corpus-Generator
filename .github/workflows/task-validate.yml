@@ -1,0 +1,40 @@
+name: Validate coding tasks
+
+# Claims queued craftly-task/1 packages from corpus-upload, validates each one offline
+# in the static-suite sandbox and reports the result (ADR 0014). It authenticates with
+# this workflow's GitHub OIDC token, which corpus-upload pins to this repository, main
+# and this file, so no secret is stored. The repository is public: the runner logs ids,
+# outcomes and failing check ids only, never package contents.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: task-validate
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.11
+            3.13
+            3.12
+      - name: Allow unprivileged user namespaces (task sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Validate queued packages
+        run: >-
+          python -I static-suite/task_runner.py
+          --endpoint https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/corpus-upload
+          --time-budget 1800

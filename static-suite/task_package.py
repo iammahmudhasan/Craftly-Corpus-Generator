@@ -28,7 +28,7 @@ SUPPORTED_RUNNERS = ("python-unittest",)
 KINDS = ("bugfix", "feature", "refactor", "test-writing")
 ORIGINS = ("original", "open-source")
 DIFFICULTY_CLAIMS = ("easy", "medium", "hard")
-STATEMENT_LANGUAGES = ("en", "bn")
+STATEMENT_LANGUAGES = ("en", "bn", "mixed")
 SPDX_ALLOWED = ("MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0")
 
 TASK_ID_RE = re.compile(r"^ct-[a-z0-9][a-z0-9-]{2,78}$")

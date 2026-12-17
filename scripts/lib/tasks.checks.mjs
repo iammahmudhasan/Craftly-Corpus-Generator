@@ -134,6 +134,15 @@ export async function runTaskChecks(tempRoot) {
   assert.match(routes, /if \(!\(await r2Delete\(String\(row\.package_key\)\)\)\) return jsonResponse\(\{ code: 'storage_delete_failed' \}, 502\);/, 'task_delete removes the package before the row');
   assert.match(routes, /if \(!caller\.isAdmin\) return jsonResponse\(\{ error: 'Forbidden: coding-task actions require admin role\.' \}, 403\);/);
 
+  // Workflow: OIDC only, no stored secrets, sandbox enabled, path matches the pinned workflow_ref.
+  const wf = read('.github/workflows/task-validate.yml');
+  assert.match(read('supabase/functions/corpus-upload/github_oidc.ts'), /TASK_RUNNER_WORKFLOW = '\.github\/workflows\/task-validate\.yml'/);
+  assert.match(wf, /permissions:\n\s+contents: read\n\s+id-token: write/);
+  assert.doesNotMatch(wf, /secrets\./, 'the task runner uses no stored secrets');
+  assert.doesNotMatch(wf, /pull_request/, 'never runs on pull requests');
+  assert.match(wf, /sudo sysctl -w kernel\.apparmor_restrict_unprivileged_userns=0/);
+  assert.match(wf, /python -I static-suite\/task_runner\.py\n\s+--endpoint https:\/\/vtvxsofkpbtreuzprfxg\.supabase\.co\/functions\/v1\/corpus-upload/);
+
   // SQL: service-role only, token-checked reports, duplicate fingerprints refused.
   const sql = read('supabase/migrations/20261218011000_coding_tasks.sql');
   assert.ok(read('supabase/schema.sql').includes(sql.trim()), 'schema.sql carries the coding_tasks migration verbatim');
