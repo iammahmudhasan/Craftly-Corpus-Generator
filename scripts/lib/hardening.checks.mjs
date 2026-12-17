@@ -1,7 +1,8 @@
 /**
  * Checks for the backend hardening migration: trigger functions are not
  * callable as RPCs, RLS policies evaluate auth helpers once per statement,
- * and no table keeps two permissive policies for the same command.
+ * no table keeps two permissive policies for the same command, and the
+ * reconcile audit uses hashable anti-joins.
  * Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
@@ -26,4 +27,14 @@ export async function runHardeningChecks() {
   const indexes = [...code.matchAll(/CREATE INDEX IF NOT EXISTS (\w+) ON public\.(\w+) \((\w+)\)/g)];
   assert.equal(indexes.length, 22, 'one covering index per previously unindexed foreign key');
   assert.equal(/\b(DELETE FROM|TRUNCATE|DROP TABLE|DROP INDEX)\b/i.test(code), false, 'hardening changes no data and drops no index');
+
+  const audit = read('supabase/migrations/20261218001000_fast_reconcile_audit.sql');
+  assert.equal(read('supabase/schema.sql').includes(audit.trim()), true, 'schema.sql must contain the fast_reconcile_audit migration verbatim');
+  const auditCode = audit.replace(/^\s*--.*$/gm, '');
+  assert.equal(/NOT EXISTS\s*\([^()]*\bOR\b/.test(auditCode), false, 'no NOT EXISTS over OR-ed keys (forces a nested loop)');
+  assert.equal((auditCode.match(/NOT EXISTS/g) || []).length, 6, 'one anti-join per key');
+  assert.match(auditCode, /SET search_path = ''/);
+  assert.match(auditCode, /ORDER BY u\.created_at ASC, u\.id/);
+  assert.match(auditCode, /GRANT EXECUTE ON FUNCTION public\.run_corpus_storage_and_index_audit\(\) TO service_role;/);
+  assert.equal(/TO (anon|authenticated)/.test(auditCode), false, 'the audit stays service-only');
 }
