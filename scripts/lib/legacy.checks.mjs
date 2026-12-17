@@ -21,4 +21,15 @@ export async function runLegacyChecks() {
   assert.match(backfill, /COALESCE\(u\.v21_case_raw_hashes, ARRAY\[\]::TEXT\[\]\) \|\| l\.hashes/, 'existing hashes are kept');
   assert.equal(/\b(DELETE|TRUNCATE|DROP)\b/i.test(backfill), false, 'the backfill removes nothing');
   assert.equal(/corpus_seq\s*=/.test(backfill.replace(/corpus_seq IS NOT NULL/g, '')), false, 'serials are never written');
+
+  const dupPath = 'supabase/migrations/20261218006000_duplicate_check_case_hashes.sql';
+  assert.equal(schema.includes(read(dupPath).trim()), true, 'schema.sql must contain the duplicate_check_case_hashes migration verbatim');
+  const dup = code(dupPath);
+  assert.equal(dup.includes('corpus_index_cases'), false, 'duplicate checks no longer read the legacy case table');
+  assert.match(dup, /private\.active_case_hash_matches\(v_all_case_hashes, NULL\)/);
+  for (const t of ["'sha256'", "'content_sha256'", "'v21_batch_id'", "'v21_case_content'", "'indexed_batch_sha'", "'indexed_batch_id'"]) {
+    assert.equal(dup.includes(`THEN ${t}`), true, `match type ${t} is kept`);
+  }
+  assert.match(dup, /SET statement_timeout = '30s'/);
+  assert.match(dup, /GRANT EXECUTE ON FUNCTION public\.check_corpus_duplicates_batch\(JSONB\) TO authenticated, service_role;/);
 }
