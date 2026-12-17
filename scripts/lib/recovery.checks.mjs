@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build as esbuild, transform } from 'esbuild';
+import { readCorpusUploadSource } from './edge-sources.mjs';
 
 function fakeAdapter(objects, opts = {}) {
   const records = [];
@@ -175,7 +176,7 @@ export async function runRecoveryChecks(tempRoot) {
   assert.match(batchSql, /AFTER UPDATE OF v21_case_raw_hashes ON public\.corpus_uploads\s+FOR EACH ROW/, 'edits keep the per-row sync');
   assert.match(batchSql, /REFERENCING OLD TABLE AS old_rows\s+FOR EACH STATEMENT\s+EXECUTE FUNCTION private\.delete_corpus_case_hashes_on_delete\(\)/, 'deletes replace ON DELETE CASCADE');
   assert.equal(/verify_corpus_upload_storage_object/.test(batchSql.replace(/^--.*$/gm, '')), false, 'the storage existence check is not weakened');
-  const edgeIndex = fs.readFileSync(path.resolve('supabase/functions/corpus-upload/index.ts'), 'utf8');
+  const edgeIndex = readCorpusUploadSource();
   assert.equal(edgeIndex.includes(".overlaps('v21_case_raw_hashes'"), false, 'no reader of the dropped GIN index');
   assert.match(edgeIndex, /rpc\('find_active_case_hash_upload'/);
 

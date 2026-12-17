@@ -1,0 +1,25 @@
+/**
+ * Source text of the corpus-upload edge function for static checks.
+ * index.ts was split into modules; the checks read the router together with
+ * the modules moved out of it, so they see the same code as before the split.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const CORPUS_UPLOAD_SPLIT_MODULES = [
+  'index.ts',
+  'upload_http.ts',
+  'caller_auth.ts',
+  'storage_inventory.ts',
+  'index_reconcile_slice.ts',
+  'contributors_summary.ts',
+  'status_adapters.ts',
+  'storage_adapters.ts',
+  'cli_keys_adapter.ts',
+];
+
+export function readCorpusUploadSource() {
+  return CORPUS_UPLOAD_SPLIT_MODULES
+    .map((f) => fs.readFileSync(path.resolve('supabase/functions/corpus-upload', f), 'utf8'))
+    .join('\n');
+}

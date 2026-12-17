@@ -29,6 +29,7 @@ import {
   runApiHealthCheck,
 } from './check-api-health.mjs';
 import { runCorpusMaintenance } from './maintain-corpus.mjs';
+import { readCorpusUploadSource } from './lib/edge-sources.mjs';
 import {
   compareArchiveGroups,
   inspectArchiveBytes,
@@ -2206,10 +2207,7 @@ async function runTests() {
     assert.equal(corpusApiSrc.includes(".from('corpus_uploads')\n        .select('*')"), false);
     assert.equal(corpusApiSrc.includes('storage_path: archive.storage_path'), false);
 
-    const corpusUploadSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
-      'utf8'
-    );
+    const corpusUploadSrc = readCorpusUploadSource();
     assert.equal(corpusUploadSrc.includes('SAFE_BATCH_ID_REGEX'), true);
     assert.equal(corpusUploadSrc.includes('Only .zip corpus archives are accepted.'), true);
 
@@ -3693,10 +3691,7 @@ async function runTests() {
       ),
       'utf8'
     );
-    const corpusUploadLatestSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
-      'utf8'
-    );
+    const corpusUploadLatestSrc = readCorpusUploadSource();
     assert.equal(authContextLatestSrc.includes('clearUploadsSnapshots'), true);
     assert.equal(authContextLatestSrc.includes('if (hasCachedProfile)'), true);
     assert.equal(uploadsTableLatestSrc.includes('readUploadsSnapshot'), true);
@@ -4253,10 +4248,7 @@ async function runTests() {
       path.resolve(process.cwd(), 'src/components/UploadZone.tsx'),
       'utf8'
     );
-    const corpusUploadLatestSrc2 = fs.readFileSync(
-      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
-      'utf8'
-    );
+    const corpusUploadLatestSrc2 = readCorpusUploadSource();
     assert.equal(serialMigrationSql.includes('canonical_corpus_storage_path'), true);
     assert.equal(serialMigrationSql.includes('update_corpus_serial_storage_path'), true);
     assert.equal(schemaLatestSrc.includes('canonical_corpus_storage_path'), true);
@@ -4765,10 +4757,7 @@ async function runTests() {
     });
     assert.equal(offlineFailOpen.leaked, false);
     assert.equal(offlineFailOpen.checked, false);
-    const latestUploadFnSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'supabase/functions/corpus-upload/index.ts'),
-      'utf8'
-    );
+    const latestUploadFnSrc = readCorpusUploadSource();
     assert.equal(latestUploadFnSrc.includes('auto_drain'), true);
 
     // -------------------------------------------------------------------------
@@ -5823,10 +5812,7 @@ async function runTests() {
     assert.equal(leaderboardMountIdx > 0, true);
     assert.equal(adminCliMountIdx > leaderboardMountIdx, true);
 
-    const edgeFnLeaderboardSrc = fs.readFileSync(
-      path.resolve('supabase/functions/corpus-upload/index.ts'),
-      'utf8'
-    );
+    const edgeFnLeaderboardSrc = readCorpusUploadSource();
     assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);
     assert.equal(edgeFnLeaderboardSrc.includes('listPublicLeaderboardEntries'), true);
     assert.equal(edgeFnLeaderboardSrc.includes("req.method === 'GET' && action"), true);

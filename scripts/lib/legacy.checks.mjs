@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCorpusUploadSource } from './edge-sources.mjs';
 
 const read = (p) => fs.readFileSync(path.resolve(p), 'utf8');
 const code = (p) => read(p).replace(/^\s*--.*$/gm, '');
@@ -34,7 +35,7 @@ export async function runLegacyChecks() {
   assert.match(dup, /GRANT EXECUTE ON FUNCTION public\.check_corpus_duplicates_batch\(JSONB\) TO authenticated, service_role;/);
 
   // Edge intake no longer pulls the legacy index (view_json, role targets) into memory.
-  const edge = read('supabase/functions/corpus-upload/index.ts');
+  const edge = readCorpusUploadSource();
   assert.equal(/from\('corpus_role_targets'\)/.test(edge), false, 'role targets are not loaded');
   assert.equal(/select\([^)]*view_json/.test(edge), false, 'view_json is not loaded');
   assert.match(edge, /rpc\('find_active_case_hash_upload', \{ p_hashes: caseHashes \}\)/, 'API upload checks case hashes in the database');
