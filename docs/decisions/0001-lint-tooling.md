@@ -6,9 +6,9 @@
 ## Context
 
 We evaluated adding ESLint + Prettier to CI. The project currently uses
-TypeScript `7.0.2` (range `^7.0.2`).
+TypeScript `7.1.2` (range `^7.1.2`).
 
-The latest published versions at evaluation time were:
+The latest published versions at evaluation time (2026-12-09) were:
 
 | Package | Version | TypeScript support |
 | --- | --- | --- |
@@ -20,6 +20,9 @@ The latest published versions at evaluation time were:
 
 `typescript-eslint` has no released version that supports TypeScript 6.1+ or 7.
 Forcing it with `--legacy-peer-deps` is unsupported and unstable.
+
+Re-checked 2026-12-18 with TypeScript `7.1.2`: the latest `typescript-eslint`
+(`8.76.0`) still declares `typescript >=4.8.4 <6.1.0`.
 
 ## Decision
 
@@ -37,6 +40,6 @@ The CI baseline is the five checks currently on `main`:
 ## Consequences
 
 - No lint gate yet; rely on `tsc` strictness (`tsc --noEmit` and `tsc -b`) and
-  code review while on TypeScript `^7.0.2`.
+  code review while on TypeScript `^7.1.2`.
 - Revisit when a `typescript-eslint` release declares TypeScript 7 support.
   Alternatives if that is delayed: Biome or oxlint (independent parsers).
