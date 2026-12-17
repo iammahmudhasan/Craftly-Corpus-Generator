@@ -274,6 +274,7 @@ npm run test:sync
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
 - `.github/workflows/ci.yml` — CI (five checks)
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
+- `.github/workflows/db-backup.yml`, `scripts/db-backup.sh` — nightly encrypted, restore-tested `pg_dump` to R2 as the read-only `craftly_backup` role (`backup_role` migration); runbook `docs/runbooks/db-backup.md`
 
 ---
 
