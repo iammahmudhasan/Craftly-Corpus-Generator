@@ -24,6 +24,9 @@ export const CORPUS_UPLOAD_SPLIT_MODULES = [
   'maintenance_routes.ts',
   'serial_finalize_route.ts',
   'serial_finalize_batch_route.ts',
+  'api_zip_body.ts',
+  'api_zip_screen.ts',
+  'api_zip_publish.ts',
 ];
 
 export function readCorpusUploadSource() {

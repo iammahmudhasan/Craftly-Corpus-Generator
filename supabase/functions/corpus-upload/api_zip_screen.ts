@@ -1,0 +1,241 @@
+import { type ApiZipBody } from './api_zip_body.ts';
+import { auditStorageAndIndexReadOnly } from './index_reconcile_slice.ts';
+import { R12_FORMAT_VERSION, screenR12Archive } from './r12_worker.ts';
+import { type RouteContext } from './route_context.ts';
+import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, GENERATION_TIP, REPEAT_AUTHOR_MESSAGE, sha256Hex } from './static_worker.ts';
+import { loadCoverageContext } from './storage_inventory.ts';
+import { captureServerUploadFailure } from './upload_diagnostics.ts';
+import { formatSerialFilename, jsonResponse, SAFE_BATCH_ID_REGEX } from './upload_http.ts';
+
+export type ScreenedR12Archive = Awaited<ReturnType<typeof screenR12Archive>>;
+
+/** Result of screening: the archive passed every intake gate and may be published. */
+export interface ApiZipScreened {
+  screened: ScreenedR12Archive;
+  sourceSha: string;
+  origStagePath: string;
+}
+
+export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise<ApiZipScreened | Response> {
+  const { req, caller, supabaseAdmin, maxUploadBytes } = ctx;
+  const { rawBytes, originalFilename, datasetName, modelVersion } = body;
+  // Check reconciliation gate before staging/admitting
+  await auditStorageAndIndexReadOnly(supabaseAdmin);
+  const { stateRow: preState } = await loadCoverageContext(supabaseAdmin);
+  if (preState.index_status !== 'ready') {
+    return jsonResponse(
+      {
+        code: 'index_incomplete',
+        index_status: preState.index_status,
+        last_reconciled_at: preState.last_reconciled_at,
+        publication_withheld: true,
+        training_authorized: false,
+        error: 'Publication withheld while corpus index scan is partial or stale.',
+      },
+      503
+    );
+  }
+
+  // Stream/store immutable original bytes to private corpus-staging bucket
+  const sourceSha = await sha256Hex(rawBytes);
+  const origStagePath = `originals/${sourceSha}.zip`;
+  await supabaseAdmin.storage
+    .from('corpus-staging')
+    .upload(origStagePath, rawBytes, { contentType: 'application/zip', upsert: false });
+
+  await supabaseAdmin.from('corpus_staging').insert({
+    uploaded_by: caller.userId,
+    source_sha256: sourceSha,
+    storage_path: origStagePath,
+    file_size_bytes: rawBytes.length,
+    status: 'staged',
+  });
+
+  // Optional external Python static-suite sidecar bridge if configured
+  const staticWorkerUrl = Deno.env.get('CRAFTLY_STATIC_WORKER_URL')?.trim();
+  if (staticWorkerUrl) {
+    await fetch(`${staticWorkerUrl.replace(/\/+$/, '')}/health`).catch(() => null);
+  }
+
+  // Screen r12.1-zip/1 archive deterministically (legacy formats rejected)
+  let screened;
+  try {
+    screened = await screenR12Archive(rawBytes, maxUploadBytes);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : `Invalid ${R12_FORMAT_VERSION} ZIP archive`;
+    await captureServerUploadFailure(supabaseAdmin, caller, {
+      source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
+      stage: 'preflight',
+      errorCode: 'invalid_archive',
+      fileName: originalFilename,
+      fileSizeBytes: rawBytes.length,
+      fileSha256: sourceSha,
+      errorMessage: reason,
+      diagnostics: { dataset_name: datasetName, model_version: modelVersion },
+    });
+    return jsonResponse(
+      {
+        code: 'invalid_archive',
+        decision: 'REVIEW',
+        message: `Archive failed ${R12_FORMAT_VERSION} validation.`,
+        defects: [reason],
+        source_sha256: sourceSha,
+        training_authorized: false,
+        next_action: `Correct the listed defect and package strictly as ${R12_FORMAT_VERSION} (manifest.json + cases.jsonl + exhibits/ + programs/).`,
+      },
+      422
+    );
+  }
+
+  // Exact duplicates against live uploads (corpus_case_hashes). The legacy V21 index
+  // (view_json, role targets) is no longer loaded into memory; see loadDiversityContext.
+  const existingCases: ExistingCaseIndexRecord[] = [];
+  const existingRoles: { input_sha256: string; target_sha256: string; batch_id: string }[] = [];
+
+  // Check fast idempotent replay before similarity checks using safe parameterized queries
+  if (!SAFE_BATCH_ID_REGEX.test(screened.batch_id)) {
+    return jsonResponse(
+      {
+        code: 'invalid_archive',
+        decision: 'REVIEW',
+        message: 'Manifest batch_id contains invalid characters.',
+        training_authorized: false,
+      },
+      422
+    );
+  }
+  const [{ data: existingByBatchId }, { data: existingBySha }] = await Promise.all([
+    supabaseAdmin
+      .from('corpus_index_batches')
+      .select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq')
+      .eq('batch_id', screened.batch_id)
+      .eq('indexed_active', true)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('corpus_index_batches')
+      .select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq')
+      .eq('source_sha256', screened.source_sha256)
+      .eq('indexed_active', true)
+      .maybeSingle(),
+  ]);
+  const existingBatch = existingByBatchId ?? existingBySha;
+
+  if (existingBatch) {
+    if (
+      existingBatch.batch_id === screened.batch_id &&
+      existingBatch.source_sha256 === screened.source_sha256 &&
+      existingBatch.projection_hash === screened.projection_hash
+    ) {
+      const { coverage } = await loadCoverageContext(supabaseAdmin);
+      return jsonResponse(
+        {
+          ...(existingBatch.receipt as Record<string, unknown>),
+          code: 'already_indexed',
+          decision: 'EXISTING',
+          idempotent: true,
+          corpus_seq: existingBatch.published_corpus_seq,
+          filename: formatSerialFilename(existingBatch.published_corpus_seq),
+          coverage,
+          training_authorized: false,
+        },
+        200
+      );
+    }
+    return jsonResponse(
+      {
+        code: 'identity_conflict',
+        decision: 'CONFLICT',
+        message: 'The batch identity conflicts with a previously registered archive.',
+        batch_id: screened.batch_id,
+        source_sha256: screened.source_sha256,
+        training_authorized: false,
+      },
+      409
+    );
+  }
+
+  const caseHashes = screened.cases.map((c) => c.raw_sha256).filter((h) => typeof h === 'string' && h.length > 0);
+  if (caseHashes.length > 0) {
+    const { data: dupSeq } = await supabaseAdmin.rpc('find_active_case_hash_upload', { p_hashes: caseHashes });
+    if (typeof dupSeq === 'number') {
+      return jsonResponse(
+        {
+          code: 'repeated_workflow',
+          decision: 'REJECT',
+          message: REPEAT_AUTHOR_MESSAGE,
+          batch_id: screened.batch_id,
+          source_sha256: screened.source_sha256,
+          duplicate_of_corpus_seq: dupSeq,
+          next_generation_hint: GENERATION_TIP,
+          training_authorized: false,
+        },
+        409
+      );
+    }
+  }
+
+  const allowMatchIds =
+    caller.isAdmin && req.headers.get('X-Allow-Match-Ids') !== 'false';
+  const diversity = assessDiversityAgainstIndex(
+    screened,
+    existingCases,
+    existingRoles,
+    caller.userId,
+    allowMatchIds
+  );
+
+  if (diversity.decision !== 'PASS') {
+    const { coverage } = await loadCoverageContext(supabaseAdmin);
+    if (diversity.decision === 'REJECT') {
+      return jsonResponse(
+        {
+          code: 'repeated_workflow',
+          decision: 'REJECT',
+          message: REPEAT_AUTHOR_MESSAGE,
+          batch_id: screened.batch_id,
+          source_sha256: screened.source_sha256,
+          affected_cases: diversity.exactMatches.map((m) => m.submitted_case_id),
+          overlap: {
+            exact_case_count: diversity.exactMatches.length,
+            near_case_count: diversity.nearMatches.length,
+            exact: diversity.exactMatches,
+            near: diversity.nearMatches,
+          },
+          repairs: screened.events.filter((e) => e.level === 'repair'),
+          next_generation_hint: GENERATION_TIP,
+          coverage,
+          training_authorized: false,
+        },
+        409
+      );
+    }
+
+    return jsonResponse(
+      {
+        code: diversity.roleConflicts.length > 0 && diversity.nearMatches.length === 0
+          ? 'conflicting_role_targets'
+          : 'similar_workflow',
+        decision: 'REVIEW',
+        message:
+          diversity.roleConflicts.length > 0 && diversity.nearMatches.length === 0
+            ? 'Identical visible EXTRACT or TRACE input has conflicting targets.'
+            : 'Submitted cases resemble indexed work or swap parameters. Review overlap signals and offer method difference for review.',
+        batch_id: screened.batch_id,
+        source_sha256: screened.source_sha256,
+        overlap: {
+          exact_case_count: 0,
+          near_case_count: diversity.nearMatches.length,
+          exact: [],
+          near: diversity.nearMatches,
+        },
+        role_target_conflict: diversity.roleConflicts.length > 0 ? diversity.roleConflicts : undefined,
+        repairs: screened.events.filter((e) => e.level === 'repair'),
+        next_generation_hint: GENERATION_TIP,
+        coverage,
+        training_authorized: false,
+      },
+      422
+    );
+  }
+  return { screened, sourceSha, origStagePath };
+}
