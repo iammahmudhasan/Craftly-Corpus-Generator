@@ -16,6 +16,14 @@ export const CORPUS_UPLOAD_SPLIT_MODULES = [
   'status_adapters.ts',
   'storage_adapters.ts',
   'cli_keys_adapter.ts',
+  'route_context.ts',
+  'audit_reference_route.ts',
+  'generation_plan_route.ts',
+  'cli_routes.ts',
+  'status_routes.ts',
+  'maintenance_routes.ts',
+  'serial_finalize_route.ts',
+  'serial_finalize_batch_route.ts',
 ];
 
 export function readCorpusUploadSource() {
