@@ -53,6 +53,7 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 - **Admins only:** Case Review → **Training set**. Choose a minimum score for reviewed cases, archive formats, which contributor tiers' unreviewed cases to keep and their weights, and whether to drop flagged archives. The database previews the result live.
 - **Freeze export:** saves the decision for every archive so a training run can be repeated exactly. Download the manifest from the website or page it with the CLI (`corpus-cli?action=training_manifest&export_id=…`).
 - **Train:** `python static-suite/r12_sft_export.py zips/ --out-dir out/ --quality-manifest manifest.json` drops excluded cases and adds a `weight` to each row.
+- **Older archives:** run `python static-suite/r12_legacy_backfill.py --input-dir zips/ --output-dir filled/` (fills missing metadata on copies; archives that already pass are copied unchanged; a lost drafting tool becomes `unrecorded-legacy-tool`, a missing mix tag `legacy_untagged`, and `rights_status` or a review is only written when you pass `--rights-status` / `--reviewer`), then `python static-suite/r12_case_prune.py --input-dir filled/ --output-dir ready/` (drops only the cases that fail the validator), and export from `ready/`. Both write `provenance.json`, so the quality manifest still finds each copy by its original SHA-256. The stored archives are never changed.
 - Design: [`docs/decisions/0005-training-selection.md`](docs/decisions/0005-training-selection.md).
 
 ### 3c. Creation Quality (coaching)

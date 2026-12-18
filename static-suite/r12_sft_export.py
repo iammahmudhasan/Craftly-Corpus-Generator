@@ -20,6 +20,7 @@ except ModuleNotFoundError:  # pragma: no cover
     import r12_reasoning
 import r12_validator as r12
 from r12_quality_manifest import QualityManifest, load_manifest
+from r12_provenance import load_provenance
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -92,7 +93,7 @@ def export_sft_dataset(
 
     for zp in zip_paths:
         raw = zp.read_bytes()
-        quality_item = quality.archive(raw) if quality is not None else None
+        quality_item = quality.archive(raw, load_provenance(zp.parent).get(zp.name)) if quality is not None else None
         if quality is not None and quality_item is None:
             archives_not_in_export.append(zp.name)
             continue

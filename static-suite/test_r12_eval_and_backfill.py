@@ -118,7 +118,8 @@ class R12EvalAndBackfillTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(res_full["upgraded_bytes"]), "r") as zf:
             up_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             self.assertEqual(up_manifest["tools_used"], [{"name": "gemini-2.5-pro", "purpose": "drafting"}])
-            self.assertEqual(up_manifest["target_mix_tag"], "balanced_frontier")
+            self.assertEqual(up_manifest["target_mix_tag"], "legacy_untagged")
+            self.assertEqual(up_manifest["legacy_backfill"]["filled"], ["case.review", "case.tools_used", "rights_status", "target_mix_tag"])
             up_case = json.loads(zf.read("cases.jsonl").decode("utf-8").splitlines()[0])
             self.assertIn("execution_receipt", up_case["messages"][2])
             res_g = validate_case_grounding_and_offsets("leg-1", up_case, {"e1": ex_bytes.decode("utf-8")})

@@ -37,8 +37,9 @@ class QualityManifest:
     def __len__(self) -> int:
         return len(self._by_sha)
 
-    def archive(self, zip_bytes: bytes) -> dict | None:
-        return self._by_sha.get(hashlib.sha256(zip_bytes).hexdigest())
+    def archive(self, zip_bytes: bytes, source_sha256: str | None = None) -> dict | None:
+        """Export decision for an archive; source_sha256 names the original of a rewritten copy."""
+        return self._by_sha.get(source_sha256 or hashlib.sha256(zip_bytes).hexdigest())
 
     @staticmethod
     def decide(item: dict | None, case_id: str) -> CaseDecision:

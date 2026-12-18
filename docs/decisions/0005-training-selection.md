@@ -60,6 +60,10 @@ when their archive is excluded.
   export is skipped; each kept row gets `weight` and `quality` (e.g. `human_approved`,
   `unreviewed_trusted`). `r12_quality_manifest.py pages*.json -o manifest.json` merges CLI pages.
   The summary reports `archives_not_in_export` and `dropped_by_quality`.
+- **Older archives:** `r12_legacy_backfill.py` and `r12_case_prune.py` prepare local copies
+  (metadata backfill, then dropping only the cases that fail `r12_validator`). Their
+  `provenance.json` (file name → SHA-256 of the original ZIP, kept outside the archives so it
+  cannot be forged by a contributor) lets `r12_sft_export.py` match the copies to the export.
 
 ## Consequences
 

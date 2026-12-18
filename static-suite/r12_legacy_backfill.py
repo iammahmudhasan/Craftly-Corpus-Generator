@@ -9,16 +9,48 @@ from pathlib import Path
 import re
 import zipfile
 
-from r12_attribution import (
-    CRAFTLY_ATTRIBUTION_REPLACEMENT,
-    sanitize_r12_attribution_bytes,
-)
+from r12_attribution import sanitize_r12_attribution_bytes
 from r12_grounding import (
     PLACEHOLDER_RIGHTS_RE,
+    PLACEHOLDER_TOOL_NAME_RE,
     make_calc_receipt,
     populate_offsets_and_grounding,
     run_python_code_sandbox,
 )
+from r12_provenance import write_provenance
+from r12_traceback import same_traceback_output
+
+# Honest markers for metadata an old archive never recorded. The upload-time attribution
+# sanitizer replaced model names with the Craftly team line, so the real drafting tool is lost.
+UNRECORDED_TOOL_NAME = "unrecorded-legacy-tool"
+LEGACY_MIX_TAG = "legacy_untagged"
+
+
+def _honest_tools(tools: object) -> tuple[list, bool]:
+    """Swap placeholder tool names for the unrecorded marker; True when anything changed."""
+    if not isinstance(tools, list):
+        return tools, False
+    out: list = []
+    changed = False
+    for t in tools:
+        name = t.strip() if isinstance(t, str) else str((t or {}).get("name") or "").strip() if isinstance(t, dict) else ""
+        if PLACEHOLDER_TOOL_NAME_RE.match(name):
+            changed = True
+            entry = {"name": UNRECORDED_TOOL_NAME, "purpose": "drafting"}
+            if entry not in out:
+                out.append(entry)
+        else:
+            out.append(t)
+    return out, changed
+
+
+def _live_matches_record(live: dict, recorded: str) -> bool:
+    """A recorded tool output agrees with a fresh run: same stdout, or the same traceback."""
+    rec = recorded.strip()
+    if live["exit_code"] == 0:
+        return not rec or live["stdout"].strip() == rec
+    combined = str(live.get("combined") or live["stdout"])
+    return bool(rec) and (rec == combined.strip() or rec in combined or same_traceback_output(recorded, combined))
 
 TASK_DEFAULT_SKILL: dict[str, str] = {
     "research.web": "research",
@@ -165,11 +197,17 @@ def backfill_r12_archive_bytes(
     sha_map = dict(manifest.get(hash_field) or {})
     batch_id = str(manifest.get("batch_id") or "legacy")
 
+    filled: set[str] = set()
     manifest_rights = str(manifest.get("rights_status") or "").strip()
     if cleared_rights_status and (not manifest_rights or PLACEHOLDER_RIGHTS_RE.match(manifest_rights)):
         manifest["rights_status"] = cleared_rights_status
         manifest_rights = cleared_rights_status
+        filled.add("rights_status")
 
+    m_tools, tools_changed = _honest_tools(manifest.get("tools_used"))
+    if tools_changed:
+        manifest["tools_used"] = m_tools
+        filled.add("tools_used")
     needs_human_clearance = not manifest_rights or bool(PLACEHOLDER_RIGHTS_RE.match(manifest_rights))
     python_mismatch_cases: list[str] = []
     ungrounded_cases: list[str] = []
@@ -208,10 +246,17 @@ def backfill_r12_archive_bytes(
 
         if not c.get("tools_used"):
             m_tools = manifest.get("tools_used")
-            c["tools_used"] = json.loads(json.dumps(m_tools)) if isinstance(m_tools, list) and m_tools else [{"name": CRAFTLY_ATTRIBUTION_REPLACEMENT, "purpose": "drafting"}]
+            c["tools_used"] = json.loads(json.dumps(m_tools)) if isinstance(m_tools, list) and m_tools else [{"name": UNRECORDED_TOOL_NAME, "purpose": "drafting"}]
+            filled.add("case.tools_used")
+        else:
+            c_tools, c_changed = _honest_tools(c["tools_used"])
+            if c_changed:
+                c["tools_used"] = c_tools
+                filled.add("case.tools_used")
 
         if human_reviewer and review_date and not c.get("review"):
             c["review"] = {"reviewer": human_reviewer, "date": review_date, "verdict": "approved"}
+            filled.add("case.review")
         elif not isinstance(c.get("review"), dict):
             needs_human_clearance = True
 
@@ -240,7 +285,7 @@ def backfill_r12_archive_bytes(
                 elif tname == "python.run":
                     live = run_python_code_sandbox(str(args.get("code") or ""))
                     recorded = str(tm.get("content") or "")
-                    if live["exit_code"] == 0 and (not recorded.strip() or live["stdout"].strip() == recorded.strip()):
+                    if _live_matches_record(live, recorded):
                         live["tool_call_id"] = tc.get("id")
                         tm["execution_receipt"] = live
                     else:
@@ -257,7 +302,10 @@ def backfill_r12_archive_bytes(
     manifest[hash_field] = sha_map
     manifest["case_count"] = len(upgraded_cases)
     if not str(manifest.get("target_mix_tag") or "").strip():
-        manifest["target_mix_tag"] = "balanced_frontier"
+        manifest["target_mix_tag"] = LEGACY_MIX_TAG
+        filled.add("target_mix_tag")
+    if filled:
+        manifest["legacy_backfill"] = {"tool": "r12_legacy_backfill", "filled": sorted(filled)}
     members["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
     buf = io.BytesIO()
@@ -276,8 +324,18 @@ def backfill_r12_archive_bytes(
         "needs_human_clearance": needs_human_clearance,
         "python_mismatch_cases": sorted(set(python_mismatch_cases)),
         "ungrounded_cases": sorted(set(ungrounded_cases)),
+        "filled": sorted(filled),
         "upgraded_bytes": buf.getvalue(),
     }
+
+
+def _passes_validator(raw: bytes) -> bool:
+    import r12_validator  # imported lazily: the validator imports this module's siblings
+
+    try:
+        return not (r12_validator.validate_r12_zip_bytes(raw).get("defects") or [])
+    except Exception:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -288,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rights-status", default="", help="Explicit cleared rights_status after human review (e.g. cleared_original_work)")
     parser.add_argument("--reviewer", default="", help="Human reviewer ID to record on unreviewed cases")
     parser.add_argument("--review-date", default="", help="ISO review date YYYY-MM-DD (required with --reviewer)")
+    parser.add_argument("--rewrite-valid", action="store_true", help="Also rewrite archives that already pass r12_validator")
     parser.add_argument("--no-verify-python", action="store_true", help="Skip live Python sandbox verification")
     args = parser.parse_args(argv)
 
@@ -297,7 +356,15 @@ def main(argv: list[str] | None = None) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
 
     results = []
+    originals: dict[str, bytes] = {}
     for zp in sorted(in_dir.glob("*.zip")):
+        originals[zp.name] = zp.read_bytes()
+        if not args.rewrite_valid and _passes_validator(zp.read_bytes()):
+            # Already passes today's gate: keep the original bytes (and SHA) untouched.
+            if out_dir:
+                (out_dir / zp.name).write_bytes(zp.read_bytes())
+            results.append({"file": zp.name, "status": "unchanged_valid"})
+            continue
         res = backfill_r12_archive_bytes(
             zp.read_bytes(),
             verify_python=not args.no_verify_python,
@@ -309,7 +376,14 @@ def main(argv: list[str] | None = None) -> int:
             (out_dir / zp.name).write_bytes(res["upgraded_bytes"])
         results.append({k: v for k, v in res.items() if k != "upgraded_bytes"} | {"file": zp.name})
 
-    summary = {"total": len(results), "upgraded": sum(1 for r in results if r["status"] == "upgraded"), "files": results}
+    if out_dir:
+        write_provenance(in_dir, out_dir, {n: originals[n] for n in originals if (out_dir / n).is_file()})
+    summary = {
+        "total": len(results),
+        "upgraded": sum(1 for r in results if r["status"] == "upgraded"),
+        "unchanged_valid": sum(1 for r in results if r["status"] == "unchanged_valid"),
+        "files": results,
+    }
     if args.report:
         Path(args.report).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
