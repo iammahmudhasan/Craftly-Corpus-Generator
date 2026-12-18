@@ -6,6 +6,7 @@ import {
   LEAKED_PASSWORD_ERROR_MESSAGE,
   resolveAuthScreenMode,
   validateNewPasswordPair,
+  MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
@@ -113,8 +114,10 @@ export function useAuthScreenController(
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
+    // Existing accounts may still have shorter passwords, so the length rule
+    // applies to new passwords only; the server enforces the same minimum.
+    if (isSignUp && password.length < MIN_PASSWORD_LENGTH) {
+      setErrorMessage(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 

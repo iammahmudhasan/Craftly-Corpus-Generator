@@ -259,3 +259,4 @@ instead of Supabase Cloud, follow the self-hosting runbook:
 1. **Storage RLS:** Contributor uploads can *only* write to `corpus-archives/<their-user-id>/...`. Attempting to write into another user's folder triggers immediate RLS rejection by Supabase Storage.
 2. **Database RLS:** Non-admin contributors can only read and insert records corresponding to their own `auth.uid()`. Admins have explicit query permissions over all records.
 3. **Download Links:** Signed URLs have a strict 60-second TTL to avoid persistent or leaked public URLs.
+4. **Passwords:** new passwords need at least 12 characters (`password_min_length` in the Supabase auth settings, `MIN_PASSWORD_LENGTH` in `src/lib/authHelpers.ts`); sign-up also checks the password against Have I Been Pwned from the browser, because the server-side check needs the Supabase Pro plan. Users are emailed when their password or a sign-in factor changes.

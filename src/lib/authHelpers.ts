@@ -46,6 +46,9 @@ export function isRecoveryCallbackUrl(urlOrSearchHash: string): boolean {
   return false;
 }
 
+/** Must match `password_min_length` in the Supabase auth settings. */
+export const MIN_PASSWORD_LENGTH = 12;
+
 export function validateNewPasswordPair(
   password: string,
   confirmPassword: string
@@ -53,8 +56,8 @@ export function validateNewPasswordPair(
   if (!password) {
     return 'Please enter a new password.';
   }
-  if (password.length < 6) {
-    return 'Password must be at least 6 characters.';
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
   if (password !== confirmPassword) {
     return 'Passwords do not match. Please re-enter them.';

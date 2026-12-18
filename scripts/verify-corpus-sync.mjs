@@ -2063,14 +2063,15 @@ async function runTests() {
       'Please enter a new password.'
     );
     assert.equal(
-      authHelpers.validateNewPasswordPair('12345', '12345'),
-      'Password must be at least 6 characters.'
+      authHelpers.validateNewPasswordPair('12345678901', '12345678901'),
+      'Password must be at least 12 characters.'
     );
     assert.equal(
-      authHelpers.validateNewPasswordPair('secret12', 'secret13'),
+      authHelpers.validateNewPasswordPair('long-secret-12', 'long-secret-13'),
       'Passwords do not match. Please re-enter them.'
     );
-    assert.equal(authHelpers.validateNewPasswordPair('secret12', 'secret12'), null);
+    assert.equal(authHelpers.validateNewPasswordPair('long-secret-12', 'long-secret-12'), null);
+    assert.equal(authHelpers.MIN_PASSWORD_LENGTH, 12);
 
     assert.equal(
       authHelpers.resolveAuthScreenMode({ isPasswordRecovery: true, requestedMode: 'signin' }),
