@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { TASK_STATUS_LABELS } from '../tasks.constants';
+import { REVIEW_STATUS_LABELS, REVIEW_STATUS_TONE } from '../tasksAdmin.constants';
 import { taskFixHints } from '../tasks.model';
 import type { MyCodingTask } from '../tasks.types';
 
@@ -37,6 +38,11 @@ export const CodingTaskRow: React.FC<{ task: MyCodingTask }> = ({ task }) => {
               {TASK_STATUS_LABELS[task.status] ?? task.status}
             </span>
             {task.tier && <span className="rounded-full bg-black px-2 py-0.5 text-[10.5px] font-semibold text-white">Tier {task.tier}</span>}
+            {task.status === 'accepted' && task.review_status && (
+              <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${REVIEW_STATUS_TONE[task.review_status]}`}>
+                {task.review_status === 'unreviewed' ? 'Waiting for review' : REVIEW_STATUS_LABELS[task.review_status]}
+              </span>
+            )}
           </div>
           <p className="mt-0.5 text-[11.5px] text-zinc-500">
             {tests}
@@ -44,6 +50,13 @@ export const CodingTaskRow: React.FC<{ task: MyCodingTask }> = ({ task }) => {
             {' · '}
             {new Date(task.created_at).toLocaleString()}
           </p>
+          {task.status === 'accepted' && task.review_note && (
+            <div className={`mt-1.5 rounded-lg px-2.5 py-1.5 text-[12px] ${task.review_status === 'approved' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
+              <p className="font-semibold">Reviewer note</p>
+              <p className="whitespace-pre-wrap">{task.review_note}</p>
+              {task.review_status === 'needs_fix' && <p className="mt-1 text-[11.5px]">Fix it and upload a new package with the same task_id.</p>}
+            </div>
+          )}
           {hints.length > 0 && !open && (
             <p className="mt-1 text-[12px] text-rose-700">
               {hints.length} check{hints.length > 1 ? 's' : ''} failed: {hints.map((h) => h.id).join(', ')}. Open for fixes.

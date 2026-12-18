@@ -1,6 +1,6 @@
 # 0014 — Verifiable coding-task packages
 
-- **Status:** Accepted; phase 1 done (2026-12-17); phase 2a done (2026-12-18)
+- **Status:** Accepted; phase 1 done (2026-12-17); phase 2a and the review queue done (2026-12-18)
 - **Date:** 2026-12-18
 - **Builds on:** `static-suite/r12_repo_sandbox.py`, `static-suite/r12_rlvr.py`,
   `static-suite/r12_golden_eval.py`, [0005](0005-training-selection.md)
@@ -233,7 +233,8 @@ download error was reported as `error`, and the package was claimed again and ac
 | 0 | This ADR; the user confirms the open questions below | decisions recorded |
 | 1 (done) | `craftly-task/1` schema and static checks in edge and Python; the grader (`task_grader.py`); the runner workflow with V1–V9 and V11 (exact); the `coding_tasks` tables; tier A conversion of existing cases | 202 tier A tasks accepted from 203 conversions, each run 3× with identical results |
 | 2a (done) | Contributor self-service: the generator prompt `public/Craftly-Task-Generator-Prompt.md`; the local author check `static-suite/task_check.py` (same checks, fix hints from `task_check_hints.json`, `--make-patch`, `--trust-local-code` for macOS only); CLI `--task-check` / `--task-upload`; upload and *My coding tasks* results on the Training page; upload-only CLI keys for every contributor (`contributor_upload_keys` migration) | contributors can build, check, upload and fix tasks without an admin |
-| 2 | Private R2 custody; review queue; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
+| 2b (done) | Admin review: *Review → Coding tasks* lists every task with per-contributor counts, opens a package (code, visible and hidden tests, fix, transcript), and records approved / needs_fix / rejected with a six-question checklist and a note (`coding_task_reviews`, `coding_task_review` migration). A needs_fix task may be re-uploaded under the same id; a new package clears the review; nobody reviews their own upload except R12-converted tasks | admins can judge every validated task in the website |
+| 2 | Private R2 custody; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
 | 3 | Calibration (`pass@8`); tier C from open-source snapshots; `craftly-task-rlvr/1` export; container image runtime | first RLVR export with calibrated labels |
 
 ## Decisions and open questions

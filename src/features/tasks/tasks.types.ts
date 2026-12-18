@@ -23,11 +23,15 @@ export interface MyCodingTask {
   duplicate_of: string | null;
   created_at: string;
   validated_at: string | null;
+  review_status?: 'unreviewed' | 'approved' | 'needs_fix' | 'rejected';
+  review_note?: string | null;
+  reviewed_at?: string | null;
   checks: CodingTaskCheck[];
 }
 
 export interface MyCodingTasksResponse {
   by_status: Partial<Record<CodingTaskStatus, number>>;
+  by_review?: Partial<Record<string, number>>;
   tasks: MyCodingTask[];
 }
 

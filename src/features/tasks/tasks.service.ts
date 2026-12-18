@@ -2,9 +2,9 @@ import { supabase, supabaseUrl } from '../../lib/supabase';
 import { uploadErrorMessage, uploadSuccessMessage } from './tasks.model';
 import type { MyCodingTasksResponse, TaskUploadResult } from './tasks.types';
 
-const uploadUrl = () => `${supabaseUrl}/functions/v1/corpus-upload`;
+export const uploadUrl = () => `${supabaseUrl}/functions/v1/corpus-upload`;
 
-async function accessToken(): Promise<string> {
+export async function accessToken(): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (error || !token || !supabaseUrl) throw new Error('Your session has expired. Please sign in again.');

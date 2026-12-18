@@ -87,10 +87,11 @@ export const MyCodingTasksCard: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-px bg-zinc-100 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-px bg-zinc-100 sm:grid-cols-5">
         {[
-          { label: 'Accepted', value: by.accepted ?? 0, tone: 'text-emerald-700' },
-          { label: 'Needs a fix', value: by.rejected ?? 0, tone: 'text-rose-700' },
+          { label: 'Passed checks', value: by.accepted ?? 0, tone: 'text-sky-700' },
+          { label: 'Approved', value: data?.by_review?.approved ?? 0, tone: 'text-emerald-700' },
+          { label: 'Failed checks', value: by.rejected ?? 0, tone: 'text-rose-700' },
           { label: 'Checking', value: by.validating ?? 0, tone: 'text-violet-700' },
           { label: 'Waiting', value: by.pending ?? 0 },
         ].map((t) => (
