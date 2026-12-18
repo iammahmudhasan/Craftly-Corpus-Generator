@@ -264,7 +264,7 @@ def export_rlvr_dataset(
     for zp in zip_paths:
         raw = zp.read_bytes()
         if validate_archives:
-            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=False, require_repo_grounding=False, require_course_correction=False)
+            vres = r12.validate_r12_zip_bytes(raw, require_tool_reasoning=False, require_repo_grounding=False, require_course_correction=False, training_mode=True)
             if not vres.get("ok"):
                 skipped_zips.append(zp.name)
                 continue

@@ -1,6 +1,5 @@
 """Deterministic verifier-safe backfill helper for older r12.1-zip/1 corpus archives."""
 from __future__ import annotations
-
 import argparse
 import hashlib
 import io
@@ -13,6 +12,7 @@ from r12_attribution import sanitize_r12_attribution_bytes
 from r12_grounding import (
     PLACEHOLDER_RIGHTS_RE,
     PLACEHOLDER_TOOL_NAME_RE,
+    UNREVIEWED_LEGACY_VERDICT,
     make_calc_receipt,
     populate_offsets_and_grounding,
     run_python_code_sandbox,
@@ -20,16 +20,14 @@ from r12_grounding import (
 from r12_provenance import write_provenance
 from r12_traceback import same_traceback_output
 
-# Honest markers for metadata an old archive never recorded. The upload-time attribution
-# sanitizer replaced model names with the Craftly team line, so the real drafting tool is lost.
+# Honest markers for metadata an old archive never recorded (the upload sanitizer erased tool names).
 UNRECORDED_TOOL_NAME = "unrecorded-legacy-tool"
 LEGACY_MIX_TAG = "legacy_untagged"
 
 
 def _honest_tools(tools: object) -> tuple[list, bool]:
     """Swap placeholder tool names for the unrecorded marker; True when anything changed."""
-    if not isinstance(tools, list):
-        return tools, False
+    if not isinstance(tools, list): return tools, False
     out: list = []
     changed = False
     for t in tools:
@@ -177,6 +175,7 @@ def backfill_r12_archive_bytes(
     human_reviewer: str | None = None,
     review_date: str | None = None,
     cleared_rights_status: str | None = None,
+    mark_unreviewed_legacy: bool = False,
 ) -> dict:
     """Safely upgrade legacy r12.1-zip/1 archives using only deterministic facts and live Python execution."""
     cleaned_raw = sanitize_r12_attribution_bytes(raw_bytes) or raw_bytes
@@ -214,6 +213,7 @@ def backfill_r12_archive_bytes(
 
     raw_cases = [json.loads(ln) for ln in members["cases.jsonl"].decode("utf-8").splitlines() if ln.strip()]
     upgraded_cases: list[dict] = []
+    by_id = {str(x.get("case_id") or ""): x for x in raw_cases}  # variants share the parent's family
 
     for c in raw_cases:
         cid = str(c.get("case_id") or "")
@@ -229,7 +229,8 @@ def backfill_r12_archive_bytes(
         skill = str(c.get("skill") or "") or _infer_skill(c)
         c["skill"] = skill
         c["split"] = str(c.get("split") or "train")
-        c["family_id"] = str(c.get("family_id") or f"legacy-{batch_id[:16]}-{cid}")
+        root = str(c.get("variant_of") or "").strip() or cid
+        c["family_id"] = str(c.get("family_id") or by_id.get(root, {}).get("family_id") or f"legacy-{batch_id[:16]}-{root}")
         c["template_id"] = str(c.get("template_id") or f"legacy-tpl-{skill}")
         if not c.get("approach"):
             app, why = _infer_approach(c, skill)
@@ -257,6 +258,9 @@ def backfill_r12_archive_bytes(
         if human_reviewer and review_date and not c.get("review"):
             c["review"] = {"reviewer": human_reviewer, "date": review_date, "verdict": "approved"}
             filled.add("case.review")
+        elif not isinstance(c.get("review"), dict) and mark_unreviewed_legacy:
+            c["review"] = {"verdict": UNREVIEWED_LEGACY_VERDICT, "note": "legacy archive, no human review recorded"}
+            filled.add("case.review_unreviewed_legacy")
         elif not isinstance(c.get("review"), dict):
             needs_human_clearance = True
 
@@ -333,7 +337,7 @@ def _passes_validator(raw: bytes) -> bool:
     import r12_validator  # imported lazily: the validator imports this module's siblings
 
     try:
-        return not (r12_validator.validate_r12_zip_bytes(raw).get("defects") or [])
+        return not (r12_validator.validate_r12_zip_bytes(raw, training_mode=True).get("defects") or [])
     except Exception:
         return False
 
@@ -346,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rights-status", default="", help="Explicit cleared rights_status after human review (e.g. cleared_original_work)")
     parser.add_argument("--reviewer", default="", help="Human reviewer ID to record on unreviewed cases")
     parser.add_argument("--review-date", default="", help="ISO review date YYYY-MM-DD (required with --reviewer)")
+    parser.add_argument("--mark-unreviewed-legacy", action="store_true", help="Mark unreviewed cases review.verdict=unreviewed_legacy (training exports only) instead of inventing a reviewer")
     parser.add_argument("--rewrite-valid", action="store_true", help="Also rewrite archives that already pass r12_validator")
     parser.add_argument("--no-verify-python", action="store_true", help="Skip live Python sandbox verification")
     args = parser.parse_args(argv)
@@ -371,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
             human_reviewer=args.reviewer.strip() or None,
             review_date=args.review_date.strip() or None,
             cleared_rights_status=args.rights_status.strip() or None,
+            mark_unreviewed_legacy=args.mark_unreviewed_legacy,
         )
         if out_dir and res.get("upgraded_bytes"):
             (out_dir / zp.name).write_bytes(res["upgraded_bytes"])

@@ -53,7 +53,7 @@ def drop_case(raw: bytes, case_id: str) -> bytes:
 
 def prune_archive(raw: bytes, *, max_drops: int = 5, validate=None) -> dict:
     """Drop failing cases until the archive validates. status: valid | pruned | rejected."""
-    validate = validate or (lambda b: r12_validator.validate_r12_zip_bytes(b).get("defects") or [])
+    validate = validate or (lambda b: r12_validator.validate_r12_zip_bytes(b, training_mode=True).get("defects") or [])
     dropped: list[str] = []
     while True:
         defects = validate(raw)

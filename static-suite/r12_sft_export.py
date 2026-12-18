@@ -103,6 +103,7 @@ def export_sft_dataset(
                 require_tool_reasoning=require_tool_reasoning,
                 require_repo_grounding=require_tool_reasoning,
                 require_course_correction=require_tool_reasoning,
+                training_mode=True,
             )
             if not vres.get("ok"):
                 skipped_invalid_zips.append(zp.name)

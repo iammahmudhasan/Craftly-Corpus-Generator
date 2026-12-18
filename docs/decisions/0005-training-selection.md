@@ -64,6 +64,11 @@ when their archive is excluded.
   (metadata backfill, then dropping only the cases that fail `r12_validator`). Their
   `provenance.json` (file name → SHA-256 of the original ZIP, kept outside the archives so it
   cannot be forged by a contributor) lets `r12_sft_export.py` match the copies to the export.
+- **Training mode:** the exporters (`r12_sft_export.py`, `r12_rlvr.py`, `r12_dpo_export.py`)
+  and both prepare tools call `validate_r12_zip_bytes(..., training_mode=True)`. Per-case checks,
+  train/evaluation leakage and variant families stay; upload batch-composition rules are skipped;
+  `review.verdict = unreviewed_legacy` (written by `r12_legacy_backfill.py --mark-unreviewed-legacy`
+  for old archives no one reviewed) is accepted. The upload gate never uses training mode.
 
 ## Consequences
 

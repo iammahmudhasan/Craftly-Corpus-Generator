@@ -325,11 +325,18 @@ def validate_case_grounding_and_offsets(
     }
 
 
+# Review marker r12_legacy_backfill.py writes on old cases nobody reviewed. Only the
+# training exporters accept it (training_mode); the upload gate still demands a review.
+UNREVIEWED_LEGACY_VERDICT = "unreviewed_legacy"
+
+
 def validate_case_course_metadata(
     cid: str,
     case: dict,
     last_assistant_text: str,
     exhibit_texts: dict[str, str] | None = None,
+    *,
+    allow_unreviewed_legacy: bool = False,
 ) -> dict:
     """Validate family/template/split, skill, presentation/explanation, rights, review, tools, and approach."""
     family_id = str(case.get("family_id") or "").strip()
@@ -356,14 +363,15 @@ def validate_case_course_metadata(
     rev = case.get("review")
     if not isinstance(rev, dict):
         raise ValueError(f"Case {cid}: human review object is required")
-    if not str(rev.get("reviewer") or "").strip():
+    if allow_unreviewed_legacy and str(rev.get("verdict") or "").strip() == UNREVIEWED_LEGACY_VERDICT:
+        pass
+    elif not str(rev.get("reviewer") or "").strip():
         raise ValueError(f"Case {cid}: review.reviewer is required")
-    if not ISO_DATE_ONLY_RE.fullmatch(str(rev.get("date") or "").strip()):
+    elif not ISO_DATE_ONLY_RE.fullmatch(str(rev.get("date") or "").strip()):
         raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD")
-    if str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
+    elif str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
         raise ValueError(f"Case {cid}: review.verdict must be approved | needs_fix | needs_revision | rejected")
-    verdict = str(rev.get("verdict")).strip()
-    if verdict != "approved":
+    elif (verdict := str(rev.get("verdict")).strip()) != "approved":
         raise ValueError(f"Case {cid}: review.verdict is \"{verdict}\"; only approved cases may be uploaded (fix it or hold it back)")
 
     ctools = case.get("tools_used")
@@ -627,14 +635,8 @@ def _has_custom_or_search_read_tool(case: dict, declared_tools: set[str] | None)
     return bool(s_idxs and r_idxs and any(r > s_idxs[0] for r in r_idxs))
 
 
-def validate_batch_course_mix(
-    cases: list[dict],
-    case_meta: list[dict],
-    stats: dict,
-) -> None:
-    """Enforce course-correction ratios and anti-leakage rules across an uploaded archive."""
-    n = len(cases)
-    splits = {m["split"] for m in case_meta}
+def validate_batch_integrity(cases: list[dict], case_meta: list[dict]) -> None:
+    """Rules that keep a batch's splits and variant families consistent (training exports too)."""
     fam_splits: dict[str, set[str]] = {}
     fam_by_cid: dict[str, str] = {}
     for c, m in zip(cases, case_meta):
@@ -645,7 +647,6 @@ def validate_batch_course_mix(
     mixed_fams = [f for f, s in fam_splits.items() if len(s) > 1]
     if mixed_fams:
         raise ValueError(f"Train/evaluation leakage: family_id '{mixed_fams[0]}' appears in both splits")
-
     for i, (c, m) in enumerate(zip(cases, case_meta)):
         cid = str(c.get("case_id") or f"#{i + 1}")
         v_of = str(c.get("variant_of") or "").strip()
@@ -653,6 +654,17 @@ def validate_batch_course_mix(
             raise ValueError(
                 f"Case {cid}: variant_of '{v_of}' belongs to family '{fam_by_cid[v_of]}' != '{m['family_id']}'"
             )
+
+
+def validate_batch_course_mix(
+    cases: list[dict],
+    case_meta: list[dict],
+    stats: dict,
+) -> None:
+    """Enforce course-correction ratios and anti-leakage rules across an uploaded archive."""
+    validate_batch_integrity(cases, case_meta)
+    n = len(cases)
+    splits = {m["split"] for m in case_meta}
 
     def _check_universal_quality() -> None:
         if n < 10:

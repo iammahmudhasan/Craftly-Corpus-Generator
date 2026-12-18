@@ -78,3 +78,19 @@ class ProvenanceTests(unittest.TestCase):
             self.assertEqual(load_provenance(c), {"z.zip": want})
             self.assertEqual(source_sha(c, "z.zip", b"pruned"), want)
             self.assertEqual(source_sha(a, "y.zip", b"raw"), hashlib.sha256(b"raw").hexdigest())
+
+
+class BackfillVariantFamilyTests(unittest.TestCase):
+    def test_variant_gets_parent_family(self):
+        from r12_legacy_backfill import backfill_r12_archive_bytes
+
+        cases = [{"case_id": "p1", "task": "abstain", "messages": []}, {"case_id": "v1", "variant_of": "p1", "task": "abstain", "messages": []}]
+        cb = ("\n".join(json.dumps(c) for c in cases) + "\n").encode()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"format_version": "r12.1-zip/1", "batch_id": "b1", "sha256": {}}))
+            zf.writestr("cases.jsonl", cb)
+        res = backfill_r12_archive_bytes(buf.getvalue(), verify_python=False)
+        with zipfile.ZipFile(io.BytesIO(res["upgraded_bytes"])) as zf:
+            fams = [json.loads(l)["family_id"] for l in zf.read("cases.jsonl").splitlines() if l.strip()]
+        self.assertEqual(fams[0], fams[1])

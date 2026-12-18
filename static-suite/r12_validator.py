@@ -673,8 +673,15 @@ def validate_r12_zip_bytes(
     require_tool_reasoning: bool = True,
     require_repo_grounding: bool = True,
     require_course_correction: bool = True,
+    training_mode: bool = False,
 ) -> dict:
-    """Validate an r12.1-zip/1 archive in bytes and return structured report."""
+    """Validate an r12.1-zip/1 archive in bytes and return structured report.
+
+    training_mode (training exporters only, never the upload gate) keeps every per-case
+    check but skips the batch-composition rules a contributor must meet when uploading
+    (case-count range, skill/approach mix, batch tool-reasoning share) and accepts the
+    unreviewed_legacy review marker that r12_legacy_backfill.py writes.
+    """
     try:
         members, wrapper_prefix = _read_zip_members(raw, max_bytes=max_bytes)
 
@@ -739,9 +746,10 @@ def validate_r12_zip_bytes(
                 )
 
         case_count = manifest.get("case_count")
-        if type(case_count) is not int or case_count < MIN_CASES_PER_ZIP or case_count > MAX_CASES_PER_ZIP:
+        min_cases = 1 if training_mode else MIN_CASES_PER_ZIP
+        if type(case_count) is not int or case_count < min_cases or case_count > MAX_CASES_PER_ZIP:
             raise R12ValidationError(
-                f"manifest.json: case_count must be {MIN_CASES_PER_ZIP}-{MAX_CASES_PER_ZIP} cases per zip"
+                f"manifest.json: case_count must be {min_cases}-{MAX_CASES_PER_ZIP} cases per zip"
             )
         if BENCHMARK_MARKERS.search(str(manifest.get("licence") or "")):
             raise R12ValidationError("manifest.json: benchmark dataset licences are forbidden")
@@ -1374,7 +1382,9 @@ def validate_r12_zip_bytes(
             if require_course_correction:
                 try:
                     g_res = r12_grounding.validate_case_grounding_and_offsets(cid, c, exhibit_texts)
-                    m_res = r12_grounding.validate_case_course_metadata(cid, c, last_assistant_text, exhibit_texts)
+                    m_res = r12_grounding.validate_case_course_metadata(
+                        cid, c, last_assistant_text, exhibit_texts, allow_unreviewed_legacy=training_mode
+                    )
                     prog_prefix = f"programs/{cid}/"
                     case_prog_files = {k[len(prog_prefix):]: v for k, v in members.items() if k.startswith(prog_prefix)}
                     r_res = r12_grounding.validate_case_receipts_doc_read_and_numbers(
@@ -1415,14 +1425,19 @@ def validate_r12_zip_bytes(
             ]
             case_hashes.append(_sha256_hex(json.dumps([task, vis, exhibit_hashes, c["answer"]], sort_keys=False, ensure_ascii=False)))
 
-        if require_tool_reasoning:
+        if require_tool_reasoning and not training_mode:
             batch_r_err = r12_reasoning.validate_batch_tool_reasoning(total_tool_turns, reasoned_tool_turns)
             if batch_r_err:
                 raise R12ValidationError(batch_r_err)
         open_seed_err = r12_anti_repetition.check_anti_repetition_open_seeds(open_web_urls)
         if open_seed_err:
             raise R12ValidationError(open_seed_err)
-        if require_course_correction:
+        if require_course_correction and training_mode:
+            try:
+                r12_grounding.validate_batch_integrity(parsed_cases, case_meta_list)
+            except ValueError as bi_exc:
+                raise R12ValidationError(str(bi_exc)) from bi_exc
+        elif require_course_correction:
             try:
                 r12_grounding.validate_batch_course_mix(
                     parsed_cases,
