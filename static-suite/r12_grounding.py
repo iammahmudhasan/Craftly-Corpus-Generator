@@ -12,6 +12,12 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
+try:
+    from r12_traceback import same_traceback_output
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from r12_traceback import same_traceback_output
+
 VALID_SPLITS = frozenset({"train", "evaluation"})
 VALID_SKILLS = frozenset({
     "report",
@@ -503,7 +509,14 @@ def validate_case_receipts_doc_read_and_numbers(
                             _norm_unittest_timing_text(live.get("combined", live["stdout"])),
                         }
                         if r_out not in live_variants and norm_r_out not in live_variants:
-                            if not (live["exit_code"] != 0 and r_out.strip() and r_out.strip() in live.get("combined", "")):
+                            if not (
+                                live["exit_code"] != 0
+                                and r_out.strip()
+                                and (
+                                    r_out.strip() in live.get("combined", "")
+                                    or same_traceback_output(r_out, live.get("combined", live["stdout"]))
+                                )
+                            ):
                                 raise ValueError(f"Case {cid}: python.run live sandbox output mismatch vs execution_receipt")
                 else:
                     expr = str(args.get("expression") or "")
