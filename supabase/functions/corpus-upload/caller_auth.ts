@@ -1,4 +1,5 @@
 import { sha256Hex } from './static_worker.ts';
+import { sessionAssuranceLevel } from './session_aal.ts';
 import { jsonResponse } from './upload_http.ts';
 
 export async function authenticateCaller(
@@ -75,6 +76,7 @@ export async function authenticateCaller(
     .select('role, is_ceo, position_title')
     .eq('id', authData.user.id)
     .maybeSingle();
-  const isAdmin = isProfileAdminOrCeo(profile);
+  // Same rule as private.is_current_user_admin(): admin powers need two-step sign-in.
+  const isAdmin = isProfileAdminOrCeo(profile) && sessionAssuranceLevel(token) === 'aal2';
   return { userId: authData.user.id, isAdmin, authMethod: 'jwt', uploadOnly: false };
 }

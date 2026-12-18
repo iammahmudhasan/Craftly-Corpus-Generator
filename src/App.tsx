@@ -2,6 +2,7 @@ import React from 'react';
 import { BootScreen, useBootPhase } from './components/BootScreen';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
+import { MfaGateScreen, useMfaGate } from './features/mfa';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
@@ -57,9 +58,13 @@ export const App: React.FC = () => {
     sharedSectionProps,
   } = useWorkspaceAppController();
 
-  const bootPhase = useBootPhase(loading);
-  if (loading || bootPhase === 'show') {
+  const mfa = useMfaGate(user && !isPasswordRecovery ? user.id : null, isAdmin, !isResolvingProfile);
+  const bootPhase = useBootPhase(loading || mfa.loading);
+  if (loading || mfa.loading || bootPhase === 'show') {
     return <BootScreen />;
+  }
+  if (mfa.gate !== 'none') {
+    return <MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} onDone={mfa.refresh} onSignOut={signOut} />;
   }
 
   const isAuthView = !user || isPasswordRecovery;

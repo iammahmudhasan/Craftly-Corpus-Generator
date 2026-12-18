@@ -2,7 +2,8 @@
  * Checks for the security hardening: no corpus function is callable signed-out,
  * every CLI/API key expires (admin 90 days, upload-only 365 days) and expired
  * keys are refused and not counted, and every download link issued to a caller
- * is logged so the watchdog can alert on bulk downloads. Run from verify-corpus-sync.
+ * is logged so the watchdog can alert on bulk downloads, and admin powers need
+ * two-step sign-in (aal2) in the database, the upload function and the website. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,6 +65,34 @@ export async function runSecurityChecks(tempRoot) {
     assert.equal(signing.length, n, `${f} signing sites`);
     assert.equal(signing.every((m) => m[1]), true, `${f}: every link it signs for a caller is logged`);
   }
+
+  const mfaSql = migration('20261218018000_admin_requires_mfa.sql');
+  assert.match(mfaSql, /CREATE OR REPLACE FUNCTION private\.is_current_user_admin\(\)/);
+  assert.match(mfaSql, /SELECT COALESCE\(\(SELECT auth\.jwt\(\) ->> 'aal'\), 'aal1'\) = 'aal2'\s+AND EXISTS/);
+  assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /const isAdmin = isProfileAdminOrCeo\(profile\) && sessionAssuranceLevel\(token\) === 'aal2';/);
+  const aalOut = path.join(tempRoot, 'sessionAal.mjs');
+  await esbuild({ entryPoints: [path.resolve('supabase/functions/corpus-upload/session_aal.ts')], outfile: aalOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
+  const { sessionAssuranceLevel } = await import(pathToFileURL(aalOut).href);
+  const jwt = (claims) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+  assert.equal(sessionAssuranceLevel(jwt({ sub: 'u', aal: 'aal2' })), 'aal2');
+  assert.equal(sessionAssuranceLevel(jwt({ sub: 'u', aal: 'aal1', name: 'é?>' })), 'aal1');
+  assert.equal(sessionAssuranceLevel(jwt({ sub: 'u' })), 'aal1', 'a token without aal is not two-step');
+  assert.equal(sessionAssuranceLevel('garbage'), 'aal1');
+
+  const mfaOut = path.join(tempRoot, 'mfaModel.mjs');
+  await esbuild({ entryPoints: [path.resolve('src/features/mfa/mfa.model.ts')], outfile: mfaOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
+  const mfa = await import(pathToFileURL(mfaOut).href);
+  const st = (currentLevel, nextLevel, factorId = null) => ({ currentLevel, nextLevel, factorId });
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f'), false), 'challenge', 'anyone with an authenticator enters a code');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f'), true), 'challenge');
+  assert.equal(mfa.decideMfaGate(st('aal2', 'aal2', 'f'), true), 'none');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), true), 'setup', 'an admin without an authenticator must set one up');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), false), 'none', 'contributors are not forced');
+  assert.equal(mfa.normalizeTotpCode(' 123 456 7'), '123456');
+  assert.equal(mfa.groupSecret('JBSWY3DPEHPK3PXP'), 'JBSW Y3DP EHPK 3PXP');
+  const app = read('src/App.tsx');
+  assert.match(app, /useMfaGate\(user && !isPasswordRecovery \? user\.id : null, isAdmin, !isResolvingProfile\)/);
+  assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);
 
   const out = path.join(tempRoot, 'cliModel.mjs');
   await esbuild({ entryPoints: [path.resolve('src/features/cli/cli.model.ts')], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
