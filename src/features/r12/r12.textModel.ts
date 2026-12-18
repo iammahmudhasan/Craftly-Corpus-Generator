@@ -247,11 +247,6 @@ export function convertProseDigitsInText(text: string, toBn: boolean): string {
   });
 }
 
-/** Converts bare ASCII digits in Bangla prose to `০–৯` while preserving protected tokens. */
-export function normalizeBnMixedDigitsInText(text: string): string {
-  return convertProseDigitsInText(text, true);
-}
-
 /** Rejects mixing Bangla and Western numerals in pure `en`/`bn` prose. */
 export function checkConsistentDigits(proseSegments: string[], language: string, caseId: string): string | null {
   if (language === 'mixed') return null;

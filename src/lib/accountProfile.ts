@@ -168,52 +168,8 @@ export interface DepartmentShiftRequest {
   updated_at: string;
 }
 
-const NODE_PREF_KEY = 'craftly_decentralized_node_enabled';
 export const KEY_META_STORAGE_KEY = 'craftly_active_private_key_meta_v1';
 export const SHIFT_CACHE_KEY = 'craftly_department_shift_requests_v1';
-
-export function readDecentralizedNodeEnabled(): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    return window.localStorage.getItem(NODE_PREF_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-export function writeDecentralizedNodeEnabled(enabled: boolean): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(NODE_PREF_KEY, enabled ? 'true' : 'false');
-  } catch {
-    // Ignore localStorage limits
-  }
-}
-
-export interface StoredKeyFingerprintMeta {
-  keyId: string;
-  fingerprintSha256: string;
-  issuedAt: string;
-}
-
-export function readActivePrivateKeyMeta(): StoredKeyFingerprintMeta | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(KEY_META_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredKeyFingerprintMeta) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeActivePrivateKeyMeta(meta: StoredKeyFingerprintMeta): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(KEY_META_STORAGE_KEY, JSON.stringify(meta));
-  } catch {
-    // Ignore localStorage limits
-  }
-}
 
 export function readDepartmentShiftCache(): DepartmentShiftRequest[] {
   try {
