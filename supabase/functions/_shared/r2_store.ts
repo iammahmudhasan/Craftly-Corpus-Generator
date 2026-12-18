@@ -133,8 +133,13 @@ export async function r2Delete(key: string): Promise<boolean> {
   return res.ok || res.status === 404;
 }
 
-/** Time-limited download link, the R2 counterpart of createSignedUrl. */
+/** Prefix of objects that must never get a download link. */
+export const PRIVATE_PREFIX = 'tasks-private/';
+
+/** Time-limited download link, the R2 counterpart of createSignedUrl. Refuses private objects. */
 export async function r2SignedUrl(key: string, expiresSeconds: number, downloadName?: string): Promise<string> {
+  // Grader bundles (hidden tests and fixes, ADR 0014) are read server-side only, never linked.
+  if (key.startsWith(PRIVATE_PREFIX)) throw new Error('refusing to sign a private object');
   const cfg = requireConfig();
   const url = objectUrl(cfg, key);
   if (downloadName) {

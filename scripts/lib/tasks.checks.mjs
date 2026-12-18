@@ -108,7 +108,7 @@ async function headerChecks(m) {
   assert.match(await err({ 'task.json': JSON.stringify({ ...spec, task_id: 'Bad' }), 'solution/patch.diff': '' }), /task_id/);
   assert.match(await err({ 'task.json': JSON.stringify(spec) }), /patch\.diff is missing/);
   assert.match((await m.readTaskHeader(new Uint8Array([1, 2, 3]))).error, /not a readable package ZIP/);
-  assert.deepEqual(m.TASK_RUNNER_ACTIONS, ['task_queue_claim', 'task_queue_report']);
+  assert.deepEqual(m.TASK_RUNNER_ACTIONS, ['task_queue_claim', 'task_queue_report', 'task_custody_sweep']);
   assert.ok(m.TASK_RUNNER_ACTIONS.every((a) => m.TASK_ACTIONS.includes(a)));
 }
 

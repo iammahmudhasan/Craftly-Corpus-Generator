@@ -1,6 +1,6 @@
 # 0014 — Verifiable coding-task packages
 
-- **Status:** Accepted; phase 1 done (2026-12-17); phase 2a and the review queue done (2026-12-18)
+- **Status:** Accepted; phase 1 done (2026-12-17); phase 2a, the review queue and hidden-test custody done (2026-12-18)
 - **Date:** 2026-12-18
 - **Builds on:** `static-suite/r12_repo_sandbox.py`, `static-suite/r12_rlvr.py`,
   `static-suite/r12_golden_eval.py`, [0005](0005-training-selection.md)
@@ -146,11 +146,17 @@ duplicates and V10 come in phase 2.
 
 ### 4. Hidden-test custody
 
-- After a package is accepted, `tests/hidden/` and `solution/` are split out. They go to a
-  private R2 prefix, `tasks-private/<task_id>/`, which no signed-URL action may serve.
-  `archive_links` must refuse that prefix.
-- The public part is `task.json`, `repo/`, `tests/visible/` and `env/`. It is stored the same
-  way as archives are today (ADR 0011).
+- After a package is accepted, `tests/hidden/` and `solution/` are split out into the
+  **grader bundle**, `tasks-private/<task_id>/grader-<sha256>.zip`. `r2SignedUrl` refuses any key
+  under `tasks-private/`, so no download link can name it, and `archive_links`' path rule
+  cannot either. Only the edge function reads it, for admin review.
+- The rest (`task.json`, `repo/`, `tests/visible/`, `env/`, a transcript) is the **environment
+  bundle**, `tasks/<task_id>/env-<sha256>.zip`; `package_key` then points at it. The full upload
+  is deleted. `package_sha256` keeps the upload's hash; `env_sha256` and `grader_sha256` hash
+  the bundles (`coding_task_custody` migration).
+- The split (`corpus-upload/coding_task_custody.ts`, action `task_custody_sweep`) runs at the
+  end of every task-runner run, so a task is split within about 10 minutes of acceptance. The
+  runner prints counts only. A replaced or deleted task also loses its grader bundle.
 - The contributor wrote the hidden tests, so "hidden" means hidden from models and exports,
   not from the author. To stop authors from leaking their own tests, near-duplicate checks
   (V10) also compare new uploads' statements and repos against all hidden tests.
@@ -234,7 +240,8 @@ download error was reported as `error`, and the package was claimed again and ac
 | 1 (done) | `craftly-task/1` schema and static checks in edge and Python; the grader (`task_grader.py`); the runner workflow with V1–V9 and V11 (exact); the `coding_tasks` tables; tier A conversion of existing cases | 202 tier A tasks accepted from 203 conversions, each run 3× with identical results |
 | 2a (done) | Contributor self-service: the generator prompt `public/Craftly-Task-Generator-Prompt.md`; the local author check `static-suite/task_check.py` (same checks, fix hints from `task_check_hints.json`, `--make-patch`, `--trust-local-code` for macOS only); CLI `--task-check` / `--task-upload`; upload and *My coding tasks* results on the Training page; upload-only CLI keys for every contributor (`contributor_upload_keys` migration) | contributors can build, check, upload and fix tasks without an admin |
 | 2b (done) | Admin review: *Review → Coding tasks* lists every task with per-contributor counts, opens a package (code, visible and hidden tests, fix, transcript), and records approved / needs_fix / rejected with a six-question checklist and a note (`coding_task_reviews`, `coding_task_review` migration). A needs_fix task may be re-uploaded under the same id; a new package clears the review; nobody reviews their own upload except R12-converted tasks | admins can judge every validated task in the website |
-| 2 | Private R2 custody; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
+| 2c (done) | Hidden-test custody: accepted packages are split into the environment bundle and the private grader bundle (§4); the 202 existing tasks were split and checked file for file against the originals | no accepted task keeps its hidden part outside `tasks-private/` |
+| 2 | `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
 | 3 | Calibration (`pass@8`); tier C from open-source snapshots; `craftly-task-rlvr/1` export; container image runtime | first RLVR export with calibrated labels |
 
 ## Decisions and open questions

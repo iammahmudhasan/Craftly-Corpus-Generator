@@ -7,12 +7,14 @@
 //   POST ?action=task_queue_claim    task runner (GitHub OIDC) or admin; leases pending packages
 //                                    and returns short-lived R2 download links.
 //   POST ?action=task_queue_report   task runner or admin; records one validation report.
-//   POST ?action=task_delete         admin; {task_id}: removes the row, its reports and its package.
+//   POST ?action=task_delete         admin; {task_id}: removes the row, its reports and its bundles.
+//   POST ?action=task_custody_sweep  task runner or admin; splits accepted packages, see coding_task_custody.ts.
 //   task_admin_list, task_package, task_review: admin review, see coding_task_review_routes.ts.
 //
 // Every format rule lives in static-suite/task_package.py and runs in the task runner.
-// tasks/ keys never match archive_links' path rule, so packages (hidden tests included)
-// cannot be opened through download links.
+// tasks/ keys never match archive_links' path rule, so packages cannot be opened through
+// download links; once accepted, hidden tests and the fix move to tasks-private/, which
+// r2SignedUrl refuses to sign at all.
 
 import { sha256Hex } from '../_shared/r2_sigv4.ts';
 import { r2Delete, r2PutVerified, r2SignedUrl } from '../_shared/r2_store.ts';
@@ -20,6 +22,7 @@ import { type RunnerClaims } from './github_oidc.ts';
 import { readZipMembers } from './static_worker.ts';
 import { jsonResponse } from './upload_http.ts';
 import { TASK_REVIEW_ACTIONS, handleTaskReviewRoute } from './coding_task_review_routes.ts';
+import { sweepCustody } from './coding_task_custody.ts';
 
 export const TASK_FORMAT = 'craftly-task/1';
 export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;
@@ -31,10 +34,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const TASK_ACTIONS = [
   'task_upload', 'task_mine', 'task_status', 'task_delete', 'task_queue_claim', 'task_queue_report',
-  'task_admin_list', 'task_package', 'task_review',
+  'task_admin_list', 'task_package', 'task_review', 'task_custody_sweep',
 ];
 export const TASK_DAILY_LIMIT = 300;
-export const TASK_RUNNER_ACTIONS = ['task_queue_claim', 'task_queue_report'];
+export const TASK_RUNNER_ACTIONS = ['task_queue_claim', 'task_queue_report', 'task_custody_sweep'];
 
 export type TaskRunner = { via: 'github_oidc'; claims: RunnerClaims } | { via: 'admin'; userId: string };
 
@@ -131,6 +134,7 @@ export async function handleTaskUpload(req: Request, supabaseAdmin: any, userId:
   if (data.code === 'replaced' && typeof data.previous_package_key === 'string' && data.previous_package_key !== key) {
     await r2Delete(data.previous_package_key);
   }
+  if (data.code === 'replaced' && typeof data.previous_grader_key === 'string') await r2Delete(data.previous_grader_key);
   return jsonResponse({ code: data.code, task_id: header.task_id, status: data.status, package_sha256: sha }, data.code === 'created' ? 201 : 200);
 }
 
@@ -166,6 +170,14 @@ export async function handleTaskQueue(req: Request, supabaseAdmin: any, action: 
   if (req.method !== 'POST') return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
   const body = await readJson(req, MAX_REPORT_BYTES + 4096);
   if (body instanceof Response) return body;
+
+  if (action === 'task_custody_sweep') {
+    const { results, error: sweepError } = await sweepCustody(supabaseAdmin, Math.min(20, Math.max(1, Math.floor(Number(body.limit) || 10))));
+    if (sweepError) return jsonResponse({ code: 'custody_failed', error: sweepError }, 500);
+    const counts: Record<string, number> = {};
+    for (const r of results) counts[r.result] = (counts[r.result] ?? 0) + 1;
+    return jsonResponse({ processed: results.length, by_result: counts, results }, 200);
+  }
 
   if (action === 'task_queue_claim') {
     const limit = Math.min(50, Math.max(1, Math.floor(Number(body.limit) || 10)));
@@ -252,10 +264,11 @@ async function handleTaskDelete(req: Request, supabaseAdmin: any): Promise<Respo
   if (body instanceof Response) return body;
   const taskId = body.task_id;
   if (typeof taskId !== 'string' || !TASK_ID_RE.test(taskId)) return jsonResponse({ code: 'invalid_task_id' }, 400);
-  const { data: row, error } = await supabaseAdmin.from('coding_tasks').select('package_key').eq('task_id', taskId).maybeSingle();
+  const { data: row, error } = await supabaseAdmin.from('coding_tasks').select('package_key, grader_key').eq('task_id', taskId).maybeSingle();
   if (error) return jsonResponse({ code: 'lookup_failed', error: error.message }, 500);
   if (!row) return jsonResponse({ code: 'not_found' }, 404);
   if (!(await r2Delete(String(row.package_key)))) return jsonResponse({ code: 'storage_delete_failed' }, 502);
+  if (row.grader_key && !(await r2Delete(String(row.grader_key)))) return jsonResponse({ code: 'storage_delete_failed' }, 502);
   const { error: delErr } = await supabaseAdmin.from('coding_tasks').delete().eq('task_id', taskId);
   if (delErr) return jsonResponse({ code: 'delete_failed', error: delErr.message }, 500);
   return jsonResponse({ task_id: taskId, deleted: true }, 200);

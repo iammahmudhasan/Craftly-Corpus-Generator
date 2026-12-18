@@ -22,11 +22,15 @@ class FakeQueue:
         self.raw = raw
         self.tasks = [{"task_id": "ct-test-clamp-1", "claim_token": "t", "url": "u", "package_sha256": sha or hashlib.sha256(raw).hexdigest()}]
         self.reports: list[dict] = []
+        self.sweeps = 0
 
     def post(self, endpoint, action, body):
         if action == "task_queue_claim":
             out, self.tasks = self.tasks, []
             return {"tasks": out}
+        if action == "task_custody_sweep":
+            self.sweeps += 1
+            return {"processed": 1, "by_result": {"split": 1}} if self.sweeps == 1 else {"processed": 0, "by_result": {}}
         self.reports.append(body)
         return {"status": body["report"]["outcome"]}
 
@@ -44,6 +48,7 @@ class TestRunner(unittest.TestCase):
         task_runner._download = lambda url: q.raw
         self.assertEqual(task_runner.main(["--endpoint", "https://x.test", "--runs", "2"]), 0)
         self.assertEqual(len(q.reports), 1)
+        self.assertEqual(q.sweeps, 2)  # custody runs after validation until nothing is left
         return q.reports[0]
 
     def test_accepts_and_reports_without_source(self):

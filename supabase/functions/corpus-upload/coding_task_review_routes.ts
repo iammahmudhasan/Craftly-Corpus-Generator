@@ -87,16 +87,23 @@ export async function handleTaskReviewRoute(req: Request, action: string, userId
     const { data: detail, error } = await supabaseAdmin.rpc('get_coding_task_admin_detail', { p_task_id: taskId });
     if (error) return jsonResponse({ code: 'lookup_failed', error: error.message }, 500);
     if (!detail) return jsonResponse({ code: 'not_found' }, 404);
-    const bytes = await r2Get(String(detail.package_key));
-    if (!bytes) return jsonResponse({ code: 'package_missing' }, 404);
-    const intact = (await sha256Hex(bytes)) === detail.package_sha256;
-    let members: Map<string, Uint8Array>;
-    try {
-      ({ members } = await readZipMembers(bytes, MAX_TASK_PACKAGE_BYTES, { requireV21Roots: false }));
-    } catch (err) {
-      return jsonResponse({ code: 'unreadable_package', error: err instanceof Error ? err.message : String(err) }, 422);
+    // Before custody the upload holds everything; after it, the environment and grader bundles together.
+    const parts: [string, string][] = [[String(detail.package_key), String(detail.custody_at ? detail.env_sha256 : detail.package_sha256)]];
+    if (detail.grader_key) parts.push([String(detail.grader_key), String(detail.grader_sha256)]);
+    let intact = true;
+    const members = new Map<string, Uint8Array>();
+    for (const [key, sha] of parts) {
+      const bytes = await r2Get(key);
+      if (!bytes) return jsonResponse({ code: 'package_missing' }, 404);
+      if ((await sha256Hex(bytes)) !== sha) intact = false;
+      try {
+        const read = await readZipMembers(bytes, MAX_TASK_PACKAGE_BYTES, { requireV21Roots: false });
+        for (const [name, data] of read.members) members.set(name, data);
+      } catch (err) {
+        return jsonResponse({ code: 'unreadable_package', error: err instanceof Error ? err.message : String(err) }, 422);
+      }
     }
-    const { package_key: _key, uploaded_by, source_ref, ...rest } = detail;
+    const { package_key: _key, grader_key: _grader, uploaded_by, source_ref, ...rest } = detail;
     const ownTask = uploaded_by === userId && !String(source_ref ?? '').startsWith('r12:');
     return jsonResponse({ ...rest, source_ref, own_task: ownTask, intact, ...packageFiles(members) }, 200);
   }

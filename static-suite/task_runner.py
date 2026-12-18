@@ -127,7 +127,24 @@ def main(argv: list[str] | None = None) -> int:
             counts[status] = counts.get(status, 0) + 1
             done += 1
     print(json.dumps({"processed": done, "by_status": counts, "seconds": round(time.monotonic() - started, 1)}))
+    custody(args.endpoint, started, args.time_budget)
     return 0
+
+
+def custody(endpoint: str, started: float, budget: int) -> None:
+    """Ask the server to split accepted packages (hidden tests to private storage). Counts only."""
+    totals: dict[str, int] = {}
+    while time.monotonic() - started < budget:
+        try:
+            out = _post(endpoint, "task_custody_sweep", {"limit": 10})
+        except Exception as exc:  # the next run retries; validation already succeeded
+            print(f"custody sweep failed: {type(exc).__name__}", file=sys.stderr)
+            break
+        for k, v in (out.get("by_result") or {}).items():
+            totals[k] = totals.get(k, 0) + int(v)
+        if not out.get("processed") or set(out.get("by_result") or {}) - {"split", "nothing_private"}:
+            break
+    print(json.dumps({"custody": totals}))
 
 
 if __name__ == "__main__":
