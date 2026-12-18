@@ -27,6 +27,11 @@ export function groupSecret(secret: string): string {
   return secret.replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 ');
 }
 
+/** The key as an app expects it: no spaces, upper case. */
+export function manualKey(secret: string): string {
+  return secret.replace(/\s+/g, '').toUpperCase();
+}
+
 /** Plain-language message for a failed verify call. */
 export function describeMfaError(err: unknown): string {
   const raw = err instanceof Error ? err.message : err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';

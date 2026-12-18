@@ -90,6 +90,8 @@ export async function runSecurityChecks(tempRoot) {
   assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), false), 'none', 'contributors are not forced');
   assert.equal(mfa.normalizeTotpCode(' 123 456 7'), '123456');
   assert.equal(mfa.groupSecret('JBSWY3DPEHPK3PXP'), 'JBSW Y3DP EHPK 3PXP');
+  assert.equal(mfa.manualKey('zqph xkqd BH6O '), 'ZQPHXKQDBH6O', 'the copied key has no spaces');
+  assert.match(read('src/features/mfa/mfa.constants.ts'), /Time based/);
   const app = read('src/App.tsx');
   assert.match(app, /useMfaGate\(user && !isPasswordRecovery \? user\.id : null, isAdmin, !isResolvingProfile\)/);
   assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);

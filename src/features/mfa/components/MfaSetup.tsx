@@ -1,7 +1,7 @@
 import React from 'react';
-import { groupSecret } from '../mfa.model';
 import { useTotpSetup } from '../mfa.controller';
 import { MfaCodeInput } from './MfaCodeInput';
+import { MfaManualKey } from './MfaManualKey';
 import { MfaError, MfaFrame, MfaSubmit } from './MfaFrame';
 
 interface MfaSetupProps {
@@ -28,12 +28,7 @@ export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut }) => 
               <span className="text-[12px] text-zinc-400">{s.starting ? 'Loading…' : 'Not available'}</span>
             )}
           </div>
-          {s.enrollment && (
-            <p className="mt-2 text-[12px] text-zinc-500">
-              Can't scan? Enter this key in the app:
-              <code className="mt-1 block select-all font-mono text-[13px] tracking-wide text-zinc-800">{groupSecret(s.enrollment.secret)}</code>
-            </p>
-          )}
+          {s.enrollment && <MfaManualKey secret={s.enrollment.secret} />}
           {!s.enrollment && !s.starting && (
             <button type="button" onClick={() => void s.restart()} className="mt-2 text-[12px] font-medium underline cursor-pointer">
               Try again
