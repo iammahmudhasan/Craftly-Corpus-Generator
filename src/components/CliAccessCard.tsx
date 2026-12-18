@@ -51,7 +51,7 @@ export const CliAccessCard: React.FC = () => {
     isAdmin,
     keyScope,
     setKeyScope,
-    uploadOnlySteps,
+    contributorGuide,
     keys,
     loadingKeys,
     keyLabel,
@@ -101,8 +101,6 @@ export const CliAccessCard: React.FC = () => {
   if (!isAdmin) {
     return (
       <CliUploadAccessCard
-        userId={user.id}
-        userEmail={user.email}
         keys={keys}
         loadingKeys={loadingKeys}
         keyLabel={keyLabel}
@@ -117,8 +115,7 @@ export const CliAccessCard: React.FC = () => {
         copiedTarget={copiedTarget}
         errorMessage={errorMessage}
         clearError={() => setErrorMessage(null)}
-        steps={uploadOnlySteps}
-        onRefresh={() => void fetchKeys()}
+        guide={contributorGuide}
         onGenerate={handleGenerateKey}
         onCopyToken={handleCopyToken}
         onCopyKey={(item) => void handleCopyOwnedKey(item)}

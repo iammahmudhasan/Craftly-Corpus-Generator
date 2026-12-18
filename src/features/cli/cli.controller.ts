@@ -8,7 +8,7 @@ import {
   buildQuickStartGuideSteps,
   buildReferenceSteps,
   buildRestApiSteps,
-  buildUploadOnlyGuideSteps,
+  buildContributorGuide,
 } from './cli.constants';
 import { fetchAdminCliKeys } from './cli.service';
 import type { CliKeyAction, CliKeyScope, CliNetworkDeps } from './cli.types';
@@ -62,7 +62,7 @@ export function useCliAccessController({
   const referenceSteps = buildReferenceSteps(apiBaseUrl, uploadBaseUrl);
   const bugReportSteps = buildBugReportGuideSteps(apiBaseUrl, uploadBaseUrl);
   const guideSteps = buildQuickStartGuideSteps(apiBaseUrl);
-  const uploadOnlySteps = buildUploadOnlyGuideSteps(uploadBaseUrl);
+  const contributorGuide = buildContributorGuide(uploadBaseUrl);
   const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
   const modalSnippet = trainingWalkthroughSnippets.notebookPython;
 
@@ -253,7 +253,7 @@ export function useCliAccessController({
     isAdmin,
     keyScope,
     setKeyScope,
-    uploadOnlySteps,
+    contributorGuide,
     keys,
     loadingKeys,
     keyLabel,

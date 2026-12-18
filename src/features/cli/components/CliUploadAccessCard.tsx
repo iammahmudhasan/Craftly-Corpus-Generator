@@ -1,15 +1,13 @@
 import React from 'react';
-import { AlertCircle, RefreshCw, Upload, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import type { CliApiKey } from '../../../types/database';
 import type { CliGuideStep } from '../cli.types';
-import { CliGenerateKeyForm } from './CliGenerateKeyForm';
-import { CliGeneratedTokenBanner } from './CliGeneratedTokenBanner';
-import { CliGuideSteps } from './CliGuideSteps';
-import { CliKeysTable } from './CliKeysTable';
+import { activeKeyCount, MAX_CONTRIBUTOR_KEYS } from '../cli.model';
+import { ContributorKeyList } from './contributor/ContributorKeyList';
+import { ContributorNewKey } from './contributor/ContributorNewKey';
+import { ContributorQuickStart } from './contributor/ContributorQuickStart';
 
 interface CliUploadAccessCardProps {
-  userId: string;
-  userEmail: string | null | undefined;
   keys: CliApiKey[];
   loadingKeys: boolean;
   keyLabel: string;
@@ -24,8 +22,7 @@ interface CliUploadAccessCardProps {
   copiedTarget: string | null;
   errorMessage: string | null;
   clearError: () => void;
-  steps: CliGuideStep[];
-  onRefresh: () => void;
+  guide: CliGuideStep[];
   onGenerate: (e: React.FormEvent) => void;
   onCopyToken: () => void;
   onCopyKey: (k: CliApiKey) => void;
@@ -34,82 +31,75 @@ interface CliUploadAccessCardProps {
   onCopySnippet: (target: string, text: string) => void;
 }
 
-/** Contributor view: create and manage your own upload-only CLI keys (no corpus access). */
-export const CliUploadAccessCard: React.FC<CliUploadAccessCardProps> = (p) => (
-  <div className="w-full bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-7 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-    <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-zinc-100">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100">
-          <Upload className="w-4 h-4 text-black" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-bold tracking-tight text-black">CLI upload keys</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Upload R12 archives and coding tasks from a terminal or agent. These keys can only upload; they cannot
-            list, download or change anything.
-          </p>
+/** Contributor view: create personal keys, then the commands that use them. */
+export const CliUploadAccessCard: React.FC<CliUploadAccessCardProps> = (p) => {
+  const active = activeKeyCount(p.keys);
+  const full = active >= MAX_CONTRIBUTOR_KEYS;
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-zinc-200 bg-white px-5 py-5 sm:px-6">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-[15px] font-semibold text-black">Your keys</h2>
+          <span className="text-[12px] text-zinc-500">
+            {active} of {MAX_CONTRIBUTOR_KEYS} active
+          </span>
         </div>
-      </div>
-      <button
-        type="button"
-        onClick={p.onRefresh}
-        disabled={p.loadingKeys}
-        className="inline-flex h-9 w-9 sm:h-8 sm:w-auto items-center justify-center gap-1.5 sm:px-3 rounded-lg border border-zinc-200 bg-white text-xs font-medium text-zinc-700 hover:border-zinc-400 hover:text-black transition-colors shrink-0 cursor-pointer disabled:opacity-50"
-        aria-label="Refresh keys"
-      >
-        <RefreshCw className={`w-3.5 h-3.5 ${p.loadingKeys ? 'animate-spin text-black' : ''}`} />
-        <span className="hidden sm:inline">Refresh</span>
-      </button>
-    </div>
+        <p className="mt-1 text-[13px] text-zinc-500">
+          A key lets the CLI upload for you. It can't read, list or download anything.
+        </p>
 
-    {p.errorMessage && (
-      <div className="mb-5 p-3 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-black text-xs flex items-center justify-between gap-2">
-        <div className="flex items-center space-x-2 min-w-0">
-          <AlertCircle className="w-4 h-4 shrink-0 text-black" />
-          <span>{p.errorMessage}</span>
+        <form onSubmit={p.onGenerate} className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <label htmlFor="contributor-key-name" className="sr-only">Key name</label>
+          <input
+            id="contributor-key-name"
+            value={p.keyLabel}
+            onChange={(e) => p.setKeyLabel(e.target.value)}
+            placeholder="Key name, e.g. My laptop"
+            maxLength={60}
+            disabled={full}
+            className="h-10 w-full min-w-0 sm:flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-black placeholder:text-zinc-400 focus:border-black focus:outline-none disabled:bg-zinc-50"
+          />
+          <button
+            type="submit"
+            disabled={p.isGenerating || full || !p.keyLabel.trim()}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-black px-4 text-[13px] font-semibold text-white hover:bg-zinc-800 transition-colors disabled:opacity-40 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            {p.isGenerating ? 'Creating…' : 'Create key'}
+          </button>
+        </form>
+        {full && <p className="mt-2 text-[12px] text-zinc-500">You have {MAX_CONTRIBUTOR_KEYS} active keys. Revoke one to create another.</p>}
+
+        {p.errorMessage && (
+          <div className="mt-3 flex items-start justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-[12px] text-red-700">
+            <span>{p.errorMessage}</span>
+            <button type="button" onClick={p.clearError} className="cursor-pointer" aria-label="Dismiss">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {p.generatedToken && (
+          <div className="mt-4">
+            <ContributorNewKey token={p.generatedToken} copied={p.copiedToken} onCopy={p.onCopyToken} onDismiss={p.clearGeneratedToken} />
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-zinc-100">
+          <ContributorKeyList
+            keys={p.keys}
+            loading={p.loadingKeys}
+            actionId={p.actionId}
+            copyingKeyId={p.copyingKeyId}
+            copiedKeyId={p.copiedKeyId}
+            onCopy={p.onCopyKey}
+            onRevoke={p.onRevokeKey}
+            onDelete={p.onDeleteKey}
+          />
         </div>
-        <button type="button" onClick={p.clearError} className="text-zinc-500 hover:text-black cursor-pointer" aria-label="Dismiss error">
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-    )}
+      </section>
 
-    {p.generatedToken && (
-      <CliGeneratedTokenBanner
-        token={p.generatedToken}
-        userEmail={p.userEmail}
-        copiedToken={p.copiedToken}
-        onCopy={p.onCopyToken}
-        onDismiss={p.clearGeneratedToken}
-      />
-    )}
-
-    <CliGenerateKeyForm
-      idPrefix="cli-upload-key"
-      label="New upload key label"
-      placeholder="e.g. My laptop"
-      buttonLabel="Generate upload key"
-      keyLabel={p.keyLabel}
-      setKeyLabel={p.setKeyLabel}
-      isGenerating={p.isGenerating}
-      onGenerate={p.onGenerate}
-    />
-    <p className="-mt-4 mb-6 text-[11px] text-zinc-500">Up to 5 active keys. Revoke a key you no longer use.</p>
-
-    <CliKeysTable
-      keys={p.keys}
-      loadingKeys={p.loadingKeys}
-      currentUserId={p.userId}
-      copyingKeyId={p.copyingKeyId}
-      copiedKeyId={p.copiedKeyId}
-      actionId={p.actionId}
-      onCopyKey={p.onCopyKey}
-      onRevokeKey={p.onRevokeKey}
-      onDeleteKey={p.onDeleteKey}
-    />
-
-    <div className="mt-6">
-      <CliGuideSteps items={p.steps} copiedTarget={p.copiedTarget} onCopySnippet={p.onCopySnippet} />
+      <ContributorQuickStart guide={p.guide} copiedTarget={p.copiedTarget} onCopy={p.onCopySnippet} />
     </div>
-  </div>
-);
+  );
+};
