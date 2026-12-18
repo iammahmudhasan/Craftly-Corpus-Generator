@@ -96,6 +96,17 @@ export async function runSecurityChecks(tempRoot) {
   assert.match(app, /useMfaGate\(user && !isPasswordRecovery \? user\.id : null, isAdmin, !isResolvingProfile\)/);
   assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);
 
+  // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.
+  const ctx = read('src/context/AuthContext.tsx');
+  assert.match(ctx, /signInWithPassword\(\{ email, password, \.\.\.\(captchaToken \? \{ options: \{ captchaToken \} \} : \{\}\) \}\)/);
+  assert.match(ctx, /emailRedirectTo \} : \{\}\), \.\.\.\(captchaToken \? \{ captchaToken \} : \{\}\) \}/);
+  assert.match(ctx, /resetPasswordForEmail\(email\.trim\(\), \{ redirectTo, \.\.\.\(captchaToken \? \{ captchaToken \} : \{\}\) \}\)/);
+  const authCtl = read('src/features/auth/auth.controller.ts');
+  assert.match(authCtl, /if \(!captchaToken\) \{\s+setErrorMessage\(CAPTCHA_REQUIRED_MESSAGE\);/);
+  assert.equal((authCtl.match(/renewCaptcha\(\);/g) || []).length, 2, 'a used token is replaced after every attempt');
+  assert.match(read('src/features/auth/captcha.constants.ts'), /'0x4AAAAAAG1pNbu6br5HwqYn'/);
+  assert.match(read('src/components/AuthScreen.tsx'), /\{!isUpdatePassword && <TurnstileWidget onToken=\{setCaptchaToken\} resetSignal=\{captchaResetSignal\} \/>\}/);
+
   const out = path.join(tempRoot, 'cliModel.mjs');
   await esbuild({ entryPoints: [path.resolve('src/features/cli/cli.model.ts')], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
   const m = await import(pathToFileURL(out).href);

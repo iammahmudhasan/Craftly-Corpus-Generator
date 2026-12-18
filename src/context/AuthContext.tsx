@@ -215,12 +215,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, captchaToken?: string) => {
     isSigningInRef.current = true;
     isExplicitSignOutRef.current = false;
     try {
       const { data, error } = await withTimeout(
-        supabase.auth.signInWithPassword({ email, password }),
+        supabase.auth.signInWithPassword({ email, password, ...(captchaToken ? { options: { captchaToken } } : {}) }),
         SIGN_IN_TIMEOUT_MS,
         'Authentication request timed out (Supabase Auth service unreachable).'
       );
@@ -239,7 +239,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (email: string, password: string, fullName: string, captchaToken?: string) => {
     isSigningInRef.current = true;
     isExplicitSignOutRef.current = false;
     try {
@@ -251,7 +251,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { data, error } = await supabase.auth.signUp({
         email: payload.email,
         password,
-        options: { data: payload.metadata, ...(emailRedirectTo ? { emailRedirectTo } : {}) },
+        options: { data: payload.metadata, ...(emailRedirectTo ? { emailRedirectTo } : {}), ...(captchaToken ? { captchaToken } : {}) },
       });
       if (error) return { error };
       if (data.user && data.session) {
@@ -273,13 +273,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const requestPasswordReset = async (email: string) => {
+  const requestPasswordReset = async (email: string, captchaToken?: string) => {
     try {
       const redirectTo = resolveAuthRedirectOrigin({
         configuredSiteUrl: import.meta.env.VITE_PUBLIC_SITE_URL,
         windowOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
       });
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo, ...(captchaToken ? { captchaToken } : {}) });
       return error ? { error } : { error: null };
     } catch (err) {
       return { error: err as Error };

@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
-import { useAuthScreenController } from '../features/auth';
+import { TurnstileWidget, useAuthScreenController } from '../features/auth';
 
 function formatAuthError(err: unknown, fallback: string): string {
   const raw =
@@ -58,6 +58,8 @@ export const AuthScreen: React.FC = () => {
     switchMode,
     handleSubmit,
     cancelPasswordReset,
+    setCaptchaToken,
+    captchaResetSignal,
   } = useAuthScreenController(formatAuthError);
 
   return (
@@ -258,6 +260,8 @@ export const AuthScreen: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {!isUpdatePassword && <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaResetSignal} />}
 
             <button
               type="submit"

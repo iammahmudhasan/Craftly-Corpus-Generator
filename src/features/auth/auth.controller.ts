@@ -8,6 +8,7 @@ import {
   validateNewPasswordPair,
   MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
+import { CAPTCHA_REQUIRED_MESSAGE } from './captcha.constants';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
 export function useAuthScreenController(
@@ -33,6 +34,10 @@ export function useAuthScreenController(
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // Turnstile token for sign-in, sign-up and reset requests; each token works once.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
+  const renewCaptcha = () => setCaptchaResetSignal((n) => n + 1);
 
   const mode = resolveAuthScreenMode({ isPasswordRecovery, requestedMode });
   const isSignUp = mode === 'signup';
@@ -85,6 +90,11 @@ export function useAuthScreenController(
       return;
     }
 
+    if (!captchaToken) {
+      setErrorMessage(CAPTCHA_REQUIRED_MESSAGE);
+      return;
+    }
+
     if (isForgotPassword) {
       if (!email.trim()) {
         setErrorMessage('Please enter your email address.');
@@ -93,7 +103,7 @@ export function useAuthScreenController(
 
       setLoading(true);
       try {
-        const { error } = await requestPasswordReset(email.trim());
+        const { error } = await requestPasswordReset(email.trim(), captchaToken);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Could not send password reset email.'));
         } else {
@@ -104,6 +114,7 @@ export function useAuthScreenController(
       } catch (err) {
         setErrorMessage(formatAuthError(err, 'Failed to send password reset email.'));
       } finally {
+        renewCaptcha();
         setLoading(false);
       }
       return;
@@ -130,7 +141,7 @@ export function useAuthScreenController(
           setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
           return;
         }
-        const { error, user } = await signUp(email.trim(), password, fullName.trim());
+        const { error, user } = await signUp(email.trim(), password, fullName.trim(), captchaToken);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Failed to create account.'));
         } else {
@@ -142,7 +153,7 @@ export function useAuthScreenController(
           setRequestedMode('signin');
         }
       } else {
-        const { error } = await signIn(email.trim(), password);
+        const { error } = await signIn(email.trim(), password, captchaToken);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Invalid email or password.'));
         }
@@ -150,6 +161,7 @@ export function useAuthScreenController(
     } catch (err) {
       setErrorMessage(formatAuthError(err, 'Authentication failed.'));
     } finally {
+      renewCaptcha();
       setLoading(false);
     }
   };
@@ -179,5 +191,7 @@ export function useAuthScreenController(
     switchMode,
     handleSubmit,
     cancelPasswordReset,
+    setCaptchaToken,
+    captchaResetSignal,
   };
 }

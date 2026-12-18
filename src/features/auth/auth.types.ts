@@ -16,13 +16,14 @@ export interface AuthContextType {
   isPasswordRecovery: boolean;
   role: UserRole;
   isConfigured: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: Error | null }>;
   signUp: (
     email: string,
     password: string,
-    fullName: string
+    fullName: string,
+    captchaToken?: string
   ) => Promise<{ error: Error | null; user?: User | null }>;
-  requestPasswordReset: (email: string) => Promise<{ error: Error | null }>;
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<{ error: Error | null }>;
   completePasswordReset: (newPassword: string) => Promise<{ error: Error | null }>;
   cancelPasswordReset: () => Promise<void>;
   signOut: () => Promise<void>;

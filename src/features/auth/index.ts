@@ -23,3 +23,4 @@ export type {
   AuthContextType,
   UpdateProfileParams,
 } from './auth.types';
+export { TurnstileWidget } from './components/TurnstileWidget';
