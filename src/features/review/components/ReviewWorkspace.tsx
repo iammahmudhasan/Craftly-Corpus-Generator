@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useActiveSeconds } from '../review.controller';
 import { addHighlight } from '../review.model';
 import type { ReviewHighlight, ReviewItem, ReviewSubmission } from '../review.types';
@@ -12,12 +12,19 @@ export const ReviewWorkspace: React.FC<{
   item: ReviewItem;
   saving: boolean;
   onSubmit: (review: ReviewSubmission, seconds: number) => Promise<boolean>;
-}> = ({ item, saving, onSubmit }) => {
+  onSkipRequest: () => void;
+}> = ({ item, saving, onSubmit, onSkipRequest }) => {
   const [highlights, setHighlights] = useState<ReviewHighlight[]>([]);
   const timer = useActiveSeconds(item.assignmentId);
+  const top = useRef<HTMLDivElement>(null);
+  // A new case starts at its first message, not where the last one was scrolled to.
+  useEffect(() => {
+    const el = top.current;
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+  }, []);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+    <div ref={top} className="grid scroll-mt-4 gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
       <div className={cardClass}>
         <ReviewCaseViewer
           reviewCase={item.reviewCase}
@@ -32,6 +39,7 @@ export const ReviewWorkspace: React.FC<{
           highlights={highlights}
           onHighlightsChange={setHighlights}
           onSubmit={(review) => onSubmit(review, timer.read())}
+          onSkipRequest={onSkipRequest}
         />
       </div>
     </div>

@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Check, Clock, Loader2 } from 'lucide-react';
 import { FAST_REVIEW_SECONDS, REVIEW_NOTES_MAX, REVIEW_VERDICTS } from '../review.constants';
 import { overallScore, reviewFormError } from '../review.model';
 import { REVIEW_CRITERIA } from '../review.rubric';
+import { moveCriterion, nextUnscored } from '../reviewShortcuts.model';
+import { useReviewShortcuts } from '../reviewShortcuts.controller';
 import type { ReviewErrorTag, ReviewHighlight, ReviewScores, ReviewSubmission, ReviewVerdict } from '../review.types';
 import { ErrorTagPicker } from './ErrorTagPicker';
 import { HighlightList } from './HighlightList';
 import { ReviewScoreField } from './ReviewScoreField';
+import { ReviewShortcutHelp } from './ReviewShortcutHelp';
 
 interface ReviewRubricFormProps {
   saving: boolean;
@@ -14,6 +17,8 @@ interface ReviewRubricFormProps {
   highlights: ReviewHighlight[];
   onHighlightsChange: (list: ReviewHighlight[]) => void;
   onSubmit: (review: ReviewSubmission) => Promise<boolean>;
+  /** Opens the skip-archive choices (shortcut S). */
+  onSkipRequest: () => void;
 }
 
 const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
@@ -25,12 +30,36 @@ const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /** Anchored rubric (1–5 per criterion), verdict, defect tags, flagged passages and notes for one case. */
-export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seconds, highlights, onHighlightsChange, onSubmit }) => {
+export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seconds, highlights, onHighlightsChange, onSubmit, onSkipRequest }) => {
   const [scores, setScores] = useState<Partial<ReviewScores>>({});
   const [verdict, setVerdict] = useState<ReviewVerdict | null>(null);
   const [errorTags, setErrorTags] = useState<ReviewErrorTag[]>([]);
   const [notes, setNotes] = useState('');
   const [touched, setTouched] = useState(false);
+  const [active, setActive] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+
+  const score = (index: number, n: number) => {
+    const next = { ...scores, [REVIEW_CRITERIA[index].id]: n };
+    setScores(next);
+    setActive(nextUnscored(index, REVIEW_CRITERIA.map((c) => next[c.id] !== undefined)));
+  };
+
+  useReviewShortcuts(!saving, (s) => {
+    if (s.kind === 'score') score(active, s.score);
+    else if (s.kind === 'move') setActive((i) => moveCriterion(i, s.step, REVIEW_CRITERIA.length));
+    else if (s.kind === 'verdict') {
+      setVerdict(s.verdict);
+      // Needs fix and Reject need a note: put the cursor there.
+      if (s.verdict !== 'approved') window.setTimeout(() => notesRef.current?.focus(), 0);
+    } else if (s.kind === 'notes') notesRef.current?.focus();
+    else if (s.kind === 'blur') (document.activeElement as HTMLElement | null)?.blur();
+    else if (s.kind === 'submit') formRef.current?.requestSubmit();
+    else if (s.kind === 'skip') onSkipRequest();
+    else if (s.kind === 'help') setHelpOpen((o) => !o);
+  });
 
   const overall = overallScore(scores);
   const formError = reviewFormError(scores, verdict, notes, errorTags);
@@ -44,17 +73,24 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <div className="flex items-center justify-between text-[11.5px] text-zinc-500">
-        <span>Read the whole case before scoring.</span>
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+      <p className="text-[11.5px] text-zinc-500">Read the whole case before scoring.</p>
+      <div className="flex items-start justify-between text-[11.5px] text-zinc-500">
+        <ReviewShortcutHelp open={helpOpen} onToggle={() => setHelpOpen((o) => !o)} />
         <span className="inline-flex items-center gap-1 tabular-nums" title="Time on this case (only while the tab is open)">
           <Clock className="h-3.5 w-3.5" /> {formatClock(seconds)}
         </span>
       </div>
 
       <div className="space-y-3.5">
-        {REVIEW_CRITERIA.map((c) => (
-          <ReviewScoreField key={c.id} criterion={c} value={scores[c.id]} onChange={(n) => setScores((s) => ({ ...s, [c.id]: n }))} />
+        {REVIEW_CRITERIA.map((c, i) => (
+          <ReviewScoreField
+            key={c.id}
+            criterion={c}
+            value={scores[c.id]}
+            active={i === active}
+            onChange={(n) => score(i, n)}
+          />
         ))}
       </div>
 
@@ -95,6 +131,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
           <span className="text-[11px] font-normal text-zinc-400">{needsDetail ? 'Required' : 'Optional'}</span>
         </span>
         <textarea
+          ref={notesRef}
           value={notes}
           onChange={(e) => setNotes(e.target.value.slice(0, REVIEW_NOTES_MAX))}
           rows={4}
@@ -115,6 +152,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
       >
         {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
         Save review & next
+        <kbd className="ml-1 rounded border border-white/30 px-1 text-[10px] font-medium text-white/70">Ctrl ↵</kbd>
       </button>
     </form>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, RefreshCw, SkipForward } from 'lucide-react';
 import { CLAIM_MINUTES } from '../review.constants';
 import { useReviewQueue } from '../review.controller';
@@ -20,6 +20,10 @@ const SKIP_REASONS: readonly { id: string; label: string }[] = [
 export const ReviewQueuePanel: React.FC<{ onReviewSaved: () => void }> = ({ onReviewSaved }) => {
   const q = useReviewQueue();
   const [skipOpen, setSkipOpen] = useState(false);
+  const skipRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (skipOpen) skipRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [skipOpen]);
 
   if (q.loading && !q.currentItem) {
     return (
@@ -78,7 +82,7 @@ export const ReviewQueuePanel: React.FC<{ onReviewSaved: () => void }> = ({ onRe
             </button>
           </div>
           {skipOpen && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-3">
+            <div ref={skipRef} className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-3">
               <span className="mr-1 text-[12px] text-zinc-500">Why?</span>
               {SKIP_REASONS.map((r) => (
                 <button
@@ -114,6 +118,7 @@ export const ReviewQueuePanel: React.FC<{ onReviewSaved: () => void }> = ({ onRe
             if (ok) onReviewSaved();
             return ok;
           }}
+          onSkipRequest={() => setSkipOpen(true)}
         />
       )}
 

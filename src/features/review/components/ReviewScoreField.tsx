@@ -5,11 +5,18 @@ import type { RubricCriterion } from '../review.rubric';
 export const ReviewScoreField: React.FC<{
   criterion: RubricCriterion;
   value: number | undefined;
+  /** Highlighted as the criterion the 1–5 keys score. */
+  active?: boolean;
   onChange: (score: number) => void;
-}> = ({ criterion, value, onChange }) => {
+}> = ({ criterion, value, active = false, onChange }) => {
   const [hover, setHover] = React.useState<number | null>(null);
   const shown = hover ?? value ?? null;
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
   return (
+    <div ref={ref} className={`-mx-2 rounded-xl px-2 py-1.5 transition-colors ${active ? 'bg-zinc-50 ring-1 ring-zinc-300' : ''}`}>
     <fieldset>
       <legend className="flex w-full items-baseline justify-between gap-2">
         <span className="text-[13px] font-semibold text-black">{criterion.label}</span>
@@ -41,5 +48,6 @@ export const ReviewScoreField: React.FC<{
         {shown ? `${shown} — ${criterion.anchors[shown - 1]}` : 'Hover a score to see what it means.'}
       </p>
     </fieldset>
+    </div>
   );
 };
