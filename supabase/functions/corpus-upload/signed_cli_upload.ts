@@ -93,11 +93,11 @@ function formatSerialFilename(seq: number | null | undefined): string | null {
 
 export async function handleCliPrepareSignedUpload(
   adapter: SignedCliUploadAdapter,
-  caller: { userId: string; isAdmin: boolean },
+  caller: { userId: string; isAdmin: boolean; uploadOnly?: boolean },
   body: Record<string, unknown>
 ): Promise<SignedUploadResult> {
-  if (!caller.isAdmin) {
-    return { httpStatus: 403, body: { error: 'Forbidden: CLI signed uploads require an admin account or admin CLI key.' } };
+  if (!caller.isAdmin && !caller.uploadOnly) {
+    return { httpStatus: 403, body: { error: 'Forbidden: CLI signed uploads require an admin account or a CLI upload key.' } };
   }
 
   const originalFilename = sanitizeZipFilename(body.original_filename ?? body.filename);
@@ -173,12 +173,12 @@ export async function handleCliPrepareSignedUpload(
 
 export async function handleCliCommitSignedUpload(
   adapter: SignedCliUploadAdapter,
-  caller: { userId: string; isAdmin: boolean },
+  caller: { userId: string; isAdmin: boolean; uploadOnly?: boolean },
   body: Record<string, unknown>,
   allowMatchIds: boolean
 ): Promise<SignedUploadResult> {
-  if (!caller.isAdmin) {
-    return { httpStatus: 403, body: { error: 'Forbidden: CLI signed upload commit requires an admin account or admin CLI key.' } };
+  if (!caller.isAdmin && !caller.uploadOnly) {
+    return { httpStatus: 403, body: { error: 'Forbidden: CLI signed upload commit requires an admin account or a CLI upload key.' } };
   }
 
   const pendingPath = typeof body.pending_path === 'string' ? body.pending_path.trim() : '';

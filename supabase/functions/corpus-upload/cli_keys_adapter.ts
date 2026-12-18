@@ -8,7 +8,7 @@ export function createSupabaseCliKeysAdapter(
     async listKeys(): Promise<CliKeyRecord[]> {
       const { data, error } = await supabaseAdmin
         .from('cli_api_keys')
-        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at, scope')
         .order('created_at', { ascending: false });
       if (error) throw new Error(error.message || 'Failed to load CLI keys');
       return (data ?? []) as CliKeyRecord[];
@@ -85,10 +85,11 @@ export function createSupabaseCliKeysAdapter(
             key_prefix: params.key_prefix,
             key_hash: params.key_hash,
             created_by: params.created_by,
+            scope: params.scope,
             is_active: true,
           },
         ])
-        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at, scope')
         .single();
       if (error || !data) throw new Error(error?.message || 'Failed to insert CLI key');
       return data as CliKeyRecord;
@@ -106,7 +107,7 @@ export function createSupabaseCliKeysAdapter(
     async getKeyById(keyId: string): Promise<CliKeyRecord | null> {
       const { data, error } = await supabaseAdmin
         .from('cli_api_keys')
-        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at')
+        .select('id, name, key_prefix, created_by, is_active, last_used_at, expires_at, created_at, scope')
         .eq('id', keyId)
         .maybeSingle();
       if (error) throw new Error(error.message || 'Failed to lookup CLI key');

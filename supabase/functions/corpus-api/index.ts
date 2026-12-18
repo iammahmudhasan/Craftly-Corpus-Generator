@@ -539,7 +539,7 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
     const keyHash = await sha256Hex(token);
     const { data: keyRecord, error: keyError } = await supabaseAdmin
       .from('cli_api_keys')
-      .select('id, name, created_by, is_active, expires_at')
+      .select('id, name, created_by, is_active, expires_at, scope')
       .eq('key_hash', keyHash)
       .maybeSingle();
 
@@ -553,6 +553,11 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
 
     if (keyRecord.expires_at && new Date(keyRecord.expires_at).getTime() < Date.now()) {
       return jsonResponse({ error: 'CLI API key has expired' }, 401);
+    }
+
+    // Upload-only contributor keys may only upload through corpus-upload.
+    if ((keyRecord.scope ?? 'admin') !== 'admin') {
+      return jsonResponse({ code: 'upload_only_key', error: 'This CLI key can only upload. Reading the corpus needs an admin key.' }, 403);
     }
 
     // 2. Enforce that the key creator still holds Admin role in public.profiles

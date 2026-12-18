@@ -1,4 +1,7 @@
 import { sha256Hex } from './static_worker.ts';
+import { MAX_ACTIVE_UPLOAD_KEYS } from './upload_scope.ts';
+
+export type CliKeyScope = 'admin' | 'upload';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -11,6 +14,8 @@ export interface CliKeyRecord {
   last_used_at: string | null;
   expires_at: string | null;
   created_at: string;
+  /** 'admin' (all actions, admin owner) or 'upload' (uploads only). Missing means admin. */
+  scope?: CliKeyScope;
 }
 
 export interface CliKeyView extends CliKeyRecord {
@@ -29,6 +34,7 @@ export interface CliKeysAdapter {
     key_prefix: string;
     key_hash: string;
     created_by: string;
+    scope: CliKeyScope;
   }): Promise<CliKeyRecord>;
   insertKeySecret(params: {
     key_id: string;
@@ -112,14 +118,13 @@ export async function listAdminCliKeys(
   adapter: CliKeysAdapter,
   params: { callerUserId: string; isAdmin: boolean }
 ): Promise<{ httpStatus: number; body: { keys: CliKeyView[] } | { error: string } }> {
-  if (!params.isAdmin) {
-    return { httpStatus: 403, body: { error: 'Forbidden: admin role required.' } };
-  }
+  // Admins see every key; a contributor sees only their own (upload) keys.
 
-  const [keys, ownerSecretIds] = await Promise.all([
+  const [allKeys, ownerSecretIds] = await Promise.all([
     adapter.listKeys(),
     adapter.listOwnerSecretKeyIds(params.callerUserId),
   ]);
+  const keys = params.isAdmin ? allKeys : allKeys.filter((k) => k.created_by === params.callerUserId);
   const secretSet = new Set(ownerSecretIds);
   const ownerIds = Array.from(new Set(keys.map((k) => k.created_by).filter(Boolean)));
   const ownerDir = ownerIds.length > 0 ? await adapter.getOwnerDirectory(ownerIds) : new Map();
@@ -141,10 +146,21 @@ export async function listAdminCliKeys(
 
 export async function createAdminCliKey(
   adapter: CliKeysAdapter,
-  params: { callerUserId: string; isAdmin: boolean; name: unknown; secretSeed: string }
+  params: { callerUserId: string; isAdmin: boolean; name: unknown; secretSeed: string; scope?: unknown }
 ): Promise<{ httpStatus: number; body: { key: CliKeyView; token: string } | { error: string } }> {
+  // Admins choose (default admin); contributors may only create upload keys, a few at a time.
+  if (!params.isAdmin && params.scope === 'admin') {
+    return { httpStatus: 403, body: { error: 'Forbidden: only admins can create admin CLI keys.' } };
+  }
+  const scope: CliKeyScope = params.isAdmin && params.scope !== 'upload' ? 'admin' : 'upload';
   if (!params.isAdmin) {
-    return { httpStatus: 403, body: { error: 'Forbidden: admin role required.' } };
+    const active = (await adapter.listKeys()).filter((k) => k.created_by === params.callerUserId && k.is_active);
+    if (active.length >= MAX_ACTIVE_UPLOAD_KEYS) {
+      return {
+        httpStatus: 429,
+        body: { error: `You already have ${MAX_ACTIVE_UPLOAD_KEYS} active upload keys. Revoke one first.` },
+      };
+    }
   }
 
   const cleanName =
@@ -162,6 +178,7 @@ export async function createAdminCliKey(
     key_prefix: keyPrefix,
     key_hash: keyHash,
     created_by: params.callerUserId,
+    scope,
   });
 
   try {
@@ -199,9 +216,6 @@ async function resolveOwnedCliKey(
   params: { callerUserId: string; isAdmin: boolean; keyId: unknown },
   actionVerb: 'copy' | 'revoke' | 'delete'
 ): Promise<{ keyRow: CliKeyRecord } | { httpStatus: number; body: { error: string } }> {
-  if (!params.isAdmin) {
-    return { httpStatus: 403, body: { error: 'Forbidden: admin role required.' } };
-  }
   if (typeof params.keyId !== 'string' || !UUID_REGEX.test(params.keyId.trim())) {
     return { httpStatus: 400, body: { error: 'Valid keyId UUID is required.' } };
   }
@@ -212,12 +226,12 @@ async function resolveOwnedCliKey(
     return { httpStatus: 404, body: { error: 'CLI key not found.' } };
   }
 
-  // Strict cross-admin isolation: only the admin who created the key may copy, revoke, or delete it
+  // Strict isolation: only the person who created the key may copy, revoke, or delete it
   if (keyRow.created_by !== params.callerUserId) {
     return {
       httpStatus: 403,
       body: {
-        error: `Forbidden: only the admin who created this CLI key can ${actionVerb} it.`,
+        error: `Forbidden: only the person who created this CLI key can ${actionVerb} it.`,
       },
     };
   }

@@ -8,9 +8,9 @@ import { jsonResponse } from './upload_http.ts';
 
 export async function handleCliKeysList(ctx: RouteContext): Promise<Response> {
   const { caller, supabaseAdmin } = ctx;
-  if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+  if (caller.authMethod !== 'jwt') {
     return jsonResponse(
-      { error: 'Forbidden: CLI key management requires an authenticated admin user session.' },
+      { error: 'Forbidden: CLI keys are listed from a signed-in website session.' },
       403
     );
   }

@@ -46,6 +46,7 @@ import {
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } from './coding_task_routes.ts';
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
+import { UPLOAD_ONLY_FORBIDDEN, isUploadOnlyAction } from './upload_scope.ts';
 
 
 Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
@@ -62,7 +63,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
 
   // deno-lint-ignore no-explicit-any
   let activeAdmin: any = null;
-  let activeCaller: { userId: string; isAdmin: boolean; authMethod: string } | null = null;
+  let activeCaller: { userId: string; isAdmin: boolean; authMethod: string; uploadOnly: boolean } | null = null;
   let activeAction = '';
 
   try {
@@ -110,6 +111,11 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
     const action = url.searchParams.get('action')?.trim().toLowerCase() || '';
     activeAction = action;
     const ctx: RouteContext = { req, url, action, caller, supabaseAdmin, serviceRoleKey, maxUploadBytes };
+
+    // Upload-only contributor keys: uploads and nothing else.
+    if (caller.uploadOnly && !isUploadOnlyAction(req.method, action)) {
+      return jsonResponse(UPLOAD_ONLY_FORBIDDEN, 403);
+    }
 
     if (
       req.method === 'DELETE' &&

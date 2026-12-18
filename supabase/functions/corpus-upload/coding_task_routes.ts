@@ -1,7 +1,8 @@
 // craftly-task/1 coding-task packages (ADR 0014), phase 1.
 //
-//   POST ?action=task_upload         admin; body = package ZIP. Checks transport limits only,
+//   POST ?action=task_upload         anyone signed in or with a CLI key; body = package ZIP. Checks transport limits only,
 //                                    stores it in R2 under tasks/<task_id>/<sha256>.zip, queues it.
+//   GET  ?action=task_mine           website session; the caller's own tasks and their checks.
 //   GET  ?action=task_status         admin; counts by status and tier, recent rejections.
 //   POST ?action=task_queue_claim    task runner (GitHub OIDC) or admin; leases pending packages
 //                                    and returns short-lived R2 download links.
@@ -26,7 +27,8 @@ const TASK_ID_RE = /^ct-[a-z0-9][a-z0-9-]{2,78}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const TASK_ACTIONS = ['task_upload', 'task_status', 'task_delete', 'task_queue_claim', 'task_queue_report'];
+export const TASK_ACTIONS = ['task_upload', 'task_mine', 'task_status', 'task_delete', 'task_queue_claim', 'task_queue_report'];
+export const TASK_DAILY_LIMIT = 300;
 export const TASK_RUNNER_ACTIONS = ['task_queue_claim', 'task_queue_report'];
 
 export type TaskRunner = { via: 'github_oidc'; claims: RunnerClaims } | { via: 'admin'; userId: string };
@@ -75,7 +77,7 @@ export async function readTaskHeader(bytes: Uint8Array): Promise<TaskHeader | { 
 }
 
 // deno-lint-ignore no-explicit-any
-export async function handleTaskUpload(req: Request, supabaseAdmin: any, userId: string): Promise<Response> {
+export async function handleTaskUpload(req: Request, supabaseAdmin: any, userId: string, isAdmin = true): Promise<Response> {
   const declared = Number(req.headers.get('content-length') || '0');
   if (declared > MAX_TASK_PACKAGE_BYTES) return jsonResponse({ code: 'package_too_large', max_bytes: MAX_TASK_PACKAGE_BYTES }, 413);
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -85,6 +87,13 @@ export async function handleTaskUpload(req: Request, supabaseAdmin: any, userId:
   const header = await readTaskHeader(bytes);
   if ('error' in header) return jsonResponse({ code: 'invalid_package', error: header.error }, 422);
 
+  // A task id belongs to whoever first uploaded it; only they (or an admin) may replace it.
+  if (!isAdmin) {
+    const { data: existing } = await supabaseAdmin.from('coding_tasks').select('uploaded_by').eq('task_id', header.task_id).maybeSingle();
+    if (existing && existing.uploaded_by !== userId) {
+      return jsonResponse({ code: 'task_id_taken', task_id: header.task_id, error: 'Choose another task_id (use your own prefix).' }, 409);
+    }
+  }
   const sha = await sha256Hex(bytes);
   const key = `tasks/${header.task_id}/${sha}.zip`;
   const put = await r2PutVerified(key, bytes);
@@ -108,7 +117,11 @@ export async function handleTaskUpload(req: Request, supabaseAdmin: any, userId:
   }
   if (!data?.ok) {
     if (data?.code !== 'exists') await r2Delete(key);
-    return jsonResponse({ code: data?.code ?? 'register_failed', task_id: data?.task_id, status: data?.status }, 409);
+    // Contributors never learn another uploader's task id or status.
+    return jsonResponse(
+      isAdmin ? { code: data?.code ?? 'register_failed', task_id: data?.task_id, status: data?.status } : { code: data?.code ?? 'register_failed', task_id: header.task_id },
+      409
+    );
   }
   if (data.code === 'replaced' && typeof data.previous_package_key === 'string' && data.previous_package_key !== key) {
     await r2Delete(data.previous_package_key);
@@ -186,19 +199,39 @@ export async function handleTaskQueue(req: Request, supabaseAdmin: any, action: 
   return jsonResponse({ task_id: taskId, status: data.status, reason: data.reason ?? null }, 200);
 }
 
-/** Router entry for an authenticated (JWT or CLI key) caller. Admins only in phase 1. */
-export async function handleTaskRoute(
-  ctx: { req: Request; action: string; caller: { userId: string; isAdmin: boolean }; supabaseAdmin: unknown }
-): Promise<Response> {
+/** Router entry for an authenticated caller (website session or CLI key).
+ *  Everyone may upload (contributors up to TASK_DAILY_LIMIT a day) and, from the website,
+ *  read their own tasks; status, delete and the queue are for admins. */
+export async function handleTaskRoute(ctx: {
+  req: Request;
+  action: string;
+  caller: { userId: string; isAdmin: boolean; authMethod: string; uploadOnly: boolean };
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any;
+}): Promise<Response> {
   const { req, action, caller, supabaseAdmin } = ctx;
+  if (action === 'task_upload') {
+    if (req.method !== 'POST') return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
+    if (!caller.isAdmin) {
+      const { data: today, error } = await supabaseAdmin.rpc('coding_task_uploads_today', { p_user: caller.userId });
+      if (error) return jsonResponse({ code: 'limit_check_failed', error: error.message }, 500);
+      if (Number(today) >= TASK_DAILY_LIMIT) {
+        return jsonResponse({ code: 'daily_limit', error: `At most ${TASK_DAILY_LIMIT} task uploads per 24 hours.` }, 429);
+      }
+    }
+    return await handleTaskUpload(req, supabaseAdmin, caller.userId, caller.isAdmin);
+  }
+  if (action === 'task_mine') {
+    if (req.method !== 'GET') return jsonResponse({ code: 'method_not_allowed', allow: ['GET'] }, 405);
+    if (caller.authMethod !== 'jwt') return jsonResponse({ error: 'Forbidden: open My coding tasks on the website.' }, 403);
+    const { data, error } = await supabaseAdmin.rpc('get_my_coding_tasks', { p_user: caller.userId, p_limit: 200 });
+    if (error) return jsonResponse({ code: 'lookup_failed', error: error.message }, 500);
+    return jsonResponse(data, 200);
+  }
   if (!caller.isAdmin) return jsonResponse({ error: 'Forbidden: coding-task actions require admin role.' }, 403);
   if (action === 'task_status') {
     if (req.method !== 'GET') return jsonResponse({ code: 'method_not_allowed', allow: ['GET'] }, 405);
     return await handleTaskStatus(supabaseAdmin);
-  }
-  if (action === 'task_upload') {
-    if (req.method !== 'POST') return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
-    return await handleTaskUpload(req, supabaseAdmin, caller.userId);
   }
   if (action === 'task_delete') {
     if (req.method !== 'POST') return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);

@@ -5,7 +5,7 @@ export async function authenticateCaller(
   req: Request,
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
-): Promise<{ userId: string; isAdmin: boolean; authMethod: 'cli_key' | 'jwt' } | Response> {
+): Promise<{ userId: string; isAdmin: boolean; authMethod: 'cli_key' | 'jwt'; uploadOnly: boolean } | Response> {
   const authHeader = req.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   if (!token) {
@@ -26,12 +26,12 @@ export async function authenticateCaller(
     );
   };
 
-  // Path 1: Admin CLI API key (`cfk_...`)
+  // Path 1: CLI API key (`cfk_...`): an admin key, or a contributor's upload-only key
   if (token.startsWith('cfk_')) {
     const keyHash = await sha256Hex(token);
     const { data: keyRow, error: keyErr } = await supabaseAdmin
       .from('cli_api_keys')
-      .select('id, created_by, is_active, expires_at')
+      .select('id, created_by, is_active, expires_at, scope')
       .eq('key_hash', keyHash)
       .maybeSingle();
 
@@ -51,7 +51,8 @@ export async function authenticateCaller(
       .select('role, is_ceo, position_title')
       .eq('id', keyRow.created_by)
       .maybeSingle();
-    if (!isProfileAdminOrCeo(profile)) {
+    const uploadOnly = keyRow.scope === 'upload';
+    if (uploadOnly ? !profile : !isProfileAdminOrCeo(profile)) {
       return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin or CEO role.' }, 403);
     }
 
@@ -60,7 +61,7 @@ export async function authenticateCaller(
       .update({ last_used_at: new Date().toISOString() })
       .eq('id', keyRow.id);
 
-    return { userId: keyRow.created_by, isAdmin: true, authMethod: 'cli_key' };
+    return { userId: keyRow.created_by, isAdmin: !uploadOnly, authMethod: 'cli_key', uploadOnly };
   }
 
   // Path 2: Authenticated Supabase User JWT (Contributor or Admin)
@@ -75,5 +76,5 @@ export async function authenticateCaller(
     .eq('id', authData.user.id)
     .maybeSingle();
   const isAdmin = isProfileAdminOrCeo(profile);
-  return { userId: authData.user.id, isAdmin, authMethod: 'jwt' };
+  return { userId: authData.user.id, isAdmin, authMethod: 'jwt', uploadOnly: false };
 }

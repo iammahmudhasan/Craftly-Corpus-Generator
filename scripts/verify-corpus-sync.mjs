@@ -1412,6 +1412,7 @@ async function runTests() {
       async insertKey(p) {
         const row = {
           id: `dddd4444-4444-4444-8444-${String(seqKeyNum++).padStart(12, '0')}`,
+          scope: p.scope,
           name: p.name,
           key_prefix: p.key_prefix,
           key_hash: p.key_hash,
@@ -1522,12 +1523,30 @@ async function runTests() {
     });
     assert.equal(legacyCopy.httpStatus, 404);
 
-    // Non-admin user is blocked (403) on all CLI key management actions
-    const nonAdminList = await cliKeysMod.listAdminCliKeys(mockCliAdapter, {
-      callerUserId: adminA,
-      isAdmin: false,
+    // A contributor lists only their own keys and can create upload keys only (at most 5 active)
+    const contributorC = 'eeee5555-5555-4555-8555-555555555555';
+    const noAdminScope = await cliKeysMod.createAdminCliKey(mockCliAdapter, {
+      callerUserId: contributorC, isAdmin: false, name: 'C', secretSeed: testSecretSeed, scope: 'admin',
     });
-    assert.equal(nonAdminList.httpStatus, 403);
+    assert.equal(noAdminScope.httpStatus, 403);
+    const uploadKey = await cliKeysMod.createAdminCliKey(mockCliAdapter, {
+      callerUserId: contributorC, isAdmin: false, name: 'C upload', secretSeed: testSecretSeed,
+    });
+    assert.equal(uploadKey.httpStatus, 201);
+    assert.equal(storedKeys.find((k) => k.id === uploadKey.body.key.id).scope, 'upload');
+    assert.equal(storedKeys.find((k) => k.id === createdA.body.key.id).scope, 'admin', 'admin keys default to admin scope');
+    const nonAdminList = await cliKeysMod.listAdminCliKeys(mockCliAdapter, { callerUserId: contributorC, isAdmin: false });
+    assert.equal(nonAdminList.httpStatus, 200);
+    assert.deepEqual(nonAdminList.body.keys.map((k) => k.id), [uploadKey.body.key.id], 'contributors see only their own keys');
+    for (let i = 0; i < 4; i++) {
+      assert.equal((await cliKeysMod.createAdminCliKey(mockCliAdapter, { callerUserId: contributorC, isAdmin: false, name: `C${i}`, secretSeed: testSecretSeed })).httpStatus, 201);
+    }
+    assert.equal((await cliKeysMod.createAdminCliKey(mockCliAdapter, { callerUserId: contributorC, isAdmin: false, name: 'C6', secretSeed: testSecretSeed })).httpStatus, 429);
+    const contributorCrossRevoke = await cliKeysMod.revokeOwnedCliKey(mockCliAdapter, { callerUserId: contributorC, isAdmin: false, keyId: createdA.body.key.id });
+    assert.equal(contributorCrossRevoke.httpStatus, 403, 'a contributor cannot touch an admin key');
+    assert.equal((await cliKeysMod.revokeOwnedCliKey(mockCliAdapter, { callerUserId: contributorC, isAdmin: false, keyId: uploadKey.body.key.id })).httpStatus, 200);
+    const adminUpload = await cliKeysMod.createAdminCliKey(mockCliAdapter, { callerUserId: adminA, isAdmin: true, name: 'A upload', secretSeed: testSecretSeed, scope: 'upload' });
+    assert.equal(storedKeys.find((k) => k.id === adminUpload.body.key.id).scope, 'upload');
 
     // Cross-admin revoke & delete are blocked (403); owner revoke & delete succeed (200)
     const crossRevoke = await cliKeysMod.revokeOwnedCliKey(mockCliAdapter, {
@@ -7852,6 +7871,8 @@ async function runTests() {
     await runEdgeErrorChecks(tempRoot);
     const { runTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/tasks.checks.mjs')).href);
     await runTaskChecks(tempRoot);
+    const { runUploadScopeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-scope.checks.mjs')).href);
+    await runUploadScopeChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper

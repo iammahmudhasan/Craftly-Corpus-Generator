@@ -11,9 +11,9 @@ import { jsonResponse } from './upload_http.ts';
 
 export async function handleCliKeysCreate(ctx: RouteContext): Promise<Response> {
   const { req, caller, supabaseAdmin, serviceRoleKey } = ctx;
-  if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+  if (caller.authMethod !== 'jwt') {
     return jsonResponse(
-      { error: 'Forbidden: CLI key creation requires an authenticated admin user session.' },
+      { error: 'Forbidden: CLI keys are created from a signed-in website session.' },
       403
     );
   }
@@ -34,6 +34,7 @@ export async function handleCliKeysCreate(ctx: RouteContext): Promise<Response> 
     callerUserId: caller.userId,
     isAdmin: caller.isAdmin,
     name: bodyParams.name,
+    scope: bodyParams.scope,
     secretSeed,
   });
   return jsonResponse(res.body, res.httpStatus);
@@ -44,9 +45,9 @@ export async function handleCliKeysLifecycle(ctx: RouteContext): Promise<Respons
   if (action !== 'cli_keys_delete' && req.method !== 'POST') {
     return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
   }
-  if (!caller.isAdmin || caller.authMethod !== 'jwt') {
+  if (caller.authMethod !== 'jwt') {
     return jsonResponse(
-      { error: 'Forbidden: CLI key management requires an authenticated admin user session.' },
+      { error: 'Forbidden: CLI keys are managed from a signed-in website session.' },
       403
     );
   }
