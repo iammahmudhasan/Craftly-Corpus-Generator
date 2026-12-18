@@ -282,6 +282,7 @@ npm run test:sync
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
 - `.github/workflows/ci.yml` — CI (five checks)
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
+- `scripts/lib/auth-email-templates.mjs`, `scripts/auth-emails.mjs` — subjects, Bangla + English bodies and settings of all 13 Supabase Auth emails (30-minute links, security notices on), pushed with `--apply` through the Management API; checks in `scripts/lib/auth-email.checks.mjs`; SMTP and custom-domain steps in `docs/runbooks/auth-email.md`
 - `.github/workflows/db-backup.yml`, `scripts/db-backup.sh` — nightly encrypted, restore-tested `pg_dump` to R2 as the read-only `craftly_backup` role (`backup_role` migration); runbook `docs/runbooks/db-backup.md`
 - `supabase/functions/prompt-push/health*.ts`, `subscriptions.ts` — hourly ops health watchdog (`action=health`, cron `ops-health-watchdog`) that pushes alerts to admin devices; SQL (`get_ops_health_report`, `ops_health_state`) in the `ops_health_watchdog`, `ops_health_storage_check` and `ops_health_edge_errors` migrations; edge functions record their own 5xx responses through `supabase/functions/_shared/edge_errors.ts`, and the watchdog probes them with `OPTIONS` (`edge_boot`); checks in `scripts/lib/health.checks.mjs`
 
