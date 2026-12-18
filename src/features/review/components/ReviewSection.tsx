@@ -7,12 +7,14 @@ import { ContributorQualityPanel } from './ContributorQualityPanel';
 import { DisputesPanel } from './DisputesPanel';
 import { FlaggedArchivesSection } from './FlaggedArchivesSection';
 import { ReviewerQualityPanel } from './ReviewerQualityPanel';
+import { ReviewPriorityPanel } from './ReviewPriorityPanel';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
-type ReviewTab = 'queue' | 'tasks' | 'disputes' | 'reviewers' | 'contributors' | 'coaching' | 'training';
+type ReviewTab = 'queue' | 'priority' | 'tasks' | 'disputes' | 'reviewers' | 'contributors' | 'coaching' | 'training';
 
 const TABS: readonly { id: ReviewTab; label: string }[] = [
   { id: 'queue', label: 'Queue' },
+  { id: 'priority', label: 'Priority' },
   { id: 'tasks', label: 'Coding tasks' },
   { id: 'disputes', label: 'Disputes' },
   { id: 'reviewers', label: 'Reviewer quality' },
@@ -77,6 +79,7 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
       <div hidden={tab !== 'queue'}>
         <ReviewQueuePanel onReviewSaved={bump} />
       </div>
+      {tab === 'priority' && <ReviewPriorityPanel refreshKey={refreshKey} />}
       {tab === 'disputes' && <DisputesPanel refreshKey={refreshKey} onResolved={bump} />}
       {tab === 'reviewers' && <ReviewerQualityPanel refreshKey={refreshKey} />}
       {tab === 'coaching' && <CoachingPanel refreshKey={refreshKey} />}

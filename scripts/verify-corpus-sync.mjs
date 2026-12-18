@@ -7856,6 +7856,8 @@ async function runTests() {
     // Admin case review: see scripts/lib/review.checks.mjs
     const { runReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review.checks.mjs')).href);
     await runReviewChecks(tempRoot);
+    const { runReviewPriorityChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review-priority.checks.mjs')).href);
+    await runReviewPriorityChecks(tempRoot);
     const { runTrainingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/training.checks.mjs')).href);
     await runTrainingChecks(tempRoot);
     const { runCoachingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/coaching.checks.mjs')).href);
