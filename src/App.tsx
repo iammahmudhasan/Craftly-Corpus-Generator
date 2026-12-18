@@ -1,5 +1,5 @@
 import React from 'react';
-import { BootScreen } from './components/BootScreen';
+import { BootScreen, useBootPhase } from './components/BootScreen';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
@@ -57,7 +57,8 @@ export const App: React.FC = () => {
     sharedSectionProps,
   } = useWorkspaceAppController();
 
-  if (loading) {
+  const bootPhase = useBootPhase(loading);
+  if (loading || bootPhase === 'show') {
     return <BootScreen />;
   }
 
@@ -69,6 +70,7 @@ export const App: React.FC = () => {
         isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'
       } bg-white text-zinc-900 flex flex-col font-sans`}
     >
+      {bootPhase === 'leaving' && <BootScreen leaving />}
       {!user || isPasswordRecovery ? (
         <>
           <Navbar
