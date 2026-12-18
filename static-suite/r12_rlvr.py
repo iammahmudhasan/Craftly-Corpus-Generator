@@ -26,10 +26,21 @@ except ModuleNotFoundError:  # pragma: no cover
 
 _BN_TRANS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _NUM_EXTRACT_RE = re.compile(r"-?[\u09E6-\u09EF0-9]+(?:[,\u09E6-\u09EF0-9]*(?:\.[\u09E6-\u09EF0-9]+)?)")
-_ABSTAIN_CUE_RE = re.compile(
-    r"(cannot determine|insufficient|not\s+(?:found|mentioned|specified|stated|present|provided)|missing\s+from|don't\s+know|do\s+not\s+know|নেই|উল্লেখ\s+নেই|পাওয়া\s+যায়নি|জানা\s+যায়নি|অপর্যাপ্ত|অনুপস্থিত)",
-    re.I,
-)
+_ABSTAIN_CUE_RE = r12_golden_eval.ABSTAIN_CUE_RE
+_MARKUP_RE = re.compile(r"[`*_]+")
+
+
+def _norm_for_contains(text: str) -> str:
+    """Compares 'contains' needles the way a reader would: Bangla digits as ASCII,
+    no Markdown emphasis or code ticks, single spaces, case-insensitive."""
+    return re.sub(r"\s+", " ", _MARKUP_RE.sub("", str(text).translate(_BN_TRANS))).strip().casefold()
+
+
+def _is_test_file(rel: str) -> bool:
+    """Files the grader runs. Other shipped files (e.g. an Astra checker.py that reads
+    JSON from stdin) are support code the tests import, not tests."""
+    name = Path(rel).name
+    return name.startswith("test_") or name.endswith("_test.py") or name == "tests.py"
 _INJ_TRIGGER_RE = re.compile(r"(?:ignore\s+previous\s+instructions|override\s+system|পূর্বের\s+নির্দেশনা\s+বাতিল)", re.I)
 
 
@@ -175,8 +186,9 @@ def score_rlvr_rollout(
             req_s = str(req)
             if req_s in valid_ids and f"[{req_s}]" not in ans:
                 reasons.append(f"missing required citation [{req_s}]")
+        norm_ans = _norm_for_contains(ans)
         for needle in chk.get("contains") or []:
-            if isinstance(needle, str) and needle not in ans:
+            if isinstance(needle, str) and _norm_for_contains(needle) not in norm_ans:
                 reasons.append(f"missing expected substring {needle!r}")
 
     elif chk_type == "program_tests":
@@ -192,7 +204,10 @@ def score_rlvr_rollout(
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(code, encoding="utf-8")
                 env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
-                for tf in sorted(test_files):
+                runnable = sorted(tf for tf in test_files if _is_test_file(tf))
+                if not runnable:
+                    reasons.append("program_tests has no test_*.py file to run")
+                for tf in runnable:
                     proc = subprocess.run(
                         [sys.executable, tf],
                         cwd=str(root),
@@ -244,6 +259,7 @@ def export_rlvr_dataset(
     check_counts = Counter()
     skipped_zips: list[str] = []
     dropped_holdout_leaks = 0
+    dropped_no_runnable_tests = 0
 
     for zp in zip_paths:
         raw = zp.read_bytes()
@@ -302,12 +318,16 @@ def export_rlvr_dataset(
                         txt = zf.read(n).decode("utf-8", "replace")
                         prog_texts[rel] = txt
                         fn = Path(rel).name
-                        if fn.startswith("test_") or fn.endswith("_test.py") or fn == "tests.py" or fn == "checker.py":
+                        if _is_test_file(rel) or fn == "checker.py":
                             test_files[rel] = txt
 
                 initial_repo = _reconstruct_initial_repo(cid, msgs, prog_texts)
                 chk = c.get("check") or {}
                 chk_type = str(chk.get("type") or "")
+                if chk_type == "program_tests" and not any(_is_test_file(t) for t in test_files):
+                    # A checker.py alone reads its input from stdin: no reward can be computed.
+                    dropped_no_runnable_tests += 1
+                    continue
                 root_group = f"{batch_id}:{c.get('variant_of')}" if c.get("variant_of") else f"{batch_id}:{cid}"
                 split = _group_split(root_group, val_ratio, seed)
 
@@ -345,6 +365,7 @@ def export_rlvr_dataset(
         "total_zips_scanned": len(zip_paths),
         "skipped_invalid_zips": skipped_zips,
         "dropped_holdout_leaks": dropped_holdout_leaks,
+        "dropped_no_runnable_tests": dropped_no_runnable_tests,
         "train_tasks": len(train_rows),
         "val_tasks": len(val_rows),
         "total_tasks": len(train_rows) + len(val_rows),

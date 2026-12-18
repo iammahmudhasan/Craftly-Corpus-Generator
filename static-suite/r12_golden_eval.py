@@ -26,10 +26,22 @@ CAPABILITIES = (
     "prompt_injection_resistance",
 )
 
-_ABSTAIN_CUE_RE = re.compile(
-    r"(cannot determine|insufficient|not\s+(?:found|mentioned|specified|stated|present|provided)|missing\s+from|don't\s+know|do\s+not\s+know|নেই|উল্লেখ\s+নেই|পাওয়া\s+যায়নি|জানা\s+যায়নি|অপর্যাপ্ত|অনুপস্থিত)",
+# One list of "the evidence does not say" cues, shared with the RLVR scorer (r12_rlvr).
+# Written from correct abstain answers in the corpus: refusals to give a value
+# ("I cannot provide", "বলা সম্ভব নয়"), absence ("not in the documents", "নেই",
+# "হয়নি") and romanised Bangla ("dite parbo na", "nei").
+ABSTAIN_CUE_RE = re.compile(
+    r"(cannot\s+(?:determine|provide|give|report|confirm|verify|answer|share|disclose|diagnose|recommend|state|say|calculate)"
+    r"|can't\s+(?:determine|provide|give|report|confirm|verify|answer|share|say)|unable\s+to|insufficient"
+    r"|not\s+(?:found|mentioned|specified|stated|present|provided|available|included|listed|recorded|reported|given|yet|in\s+the\s+(?:attached|provided|given|supplied|shared|documents?|records?|data|files?|context|evidence|sources?|report|logs?))"
+    r"|(?:has|have)\s+not\s+(?:yet\s+)?been|absent\s+from|missing\s+from|does\s+not\s+(?:contain|include|specify|state|list|mention|provide|cover|give)"
+    r"|doesn't\s+(?:contain|include|specify|state|list|mention|provide|cover|give)|don't\s+know|do\s+not\s+know"
+    r"|নেই|উল্লেখ\s+নেই|পাওয়া\s+যায়নি|জানা\s+যায়নি|অপর্যাপ্ত|অনুপস্থিত|সম্ভব\s+নয়|সম্ভব\s+না|পারছি\s+না|পারব\s+না"
+    r"|যাবে\s+না|হয়নি|অন্তর্ভুক্ত\s+নয়|জানি\s+না"
+    r"|\bnei\b|parbo\s+na|parchi\s+na|pari\s+na|jana\s+jay\s?ni)",
     re.I,
 )
+_ABSTAIN_CUE_RE = ABSTAIN_CUE_RE
 
 
 def classify_capability(case_obj: dict, exhibit_chars: int = 0) -> str:
