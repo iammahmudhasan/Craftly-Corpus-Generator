@@ -8,6 +8,7 @@
 //                                    and returns short-lived R2 download links.
 //   POST ?action=task_queue_report   task runner or admin; records one validation report.
 //   POST ?action=task_delete         admin; {task_id}: removes the row, its reports and its package.
+//   task_admin_list, task_package, task_review: admin review, see coding_task_review_routes.ts.
 //
 // Every format rule lives in static-suite/task_package.py and runs in the task runner.
 // tasks/ keys never match archive_links' path rule, so packages (hidden tests included)
@@ -18,6 +19,7 @@ import { r2Delete, r2PutVerified, r2SignedUrl } from '../_shared/r2_store.ts';
 import { type RunnerClaims } from './github_oidc.ts';
 import { readZipMembers } from './static_worker.ts';
 import { jsonResponse } from './upload_http.ts';
+import { TASK_REVIEW_ACTIONS, handleTaskReviewRoute } from './coding_task_review_routes.ts';
 
 export const TASK_FORMAT = 'craftly-task/1';
 export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;
@@ -27,7 +29,10 @@ const TASK_ID_RE = /^ct-[a-z0-9][a-z0-9-]{2,78}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const TASK_ACTIONS = ['task_upload', 'task_mine', 'task_status', 'task_delete', 'task_queue_claim', 'task_queue_report'];
+export const TASK_ACTIONS = [
+  'task_upload', 'task_mine', 'task_status', 'task_delete', 'task_queue_claim', 'task_queue_report',
+  'task_admin_list', 'task_package', 'task_review',
+];
 export const TASK_DAILY_LIMIT = 300;
 export const TASK_RUNNER_ACTIONS = ['task_queue_claim', 'task_queue_report'];
 
@@ -136,7 +141,7 @@ export async function handleTaskStatus(supabaseAdmin: any): Promise<Response> {
   return jsonResponse(data, 200);
 }
 
-async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
+export async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
   const text = await req.text();
   if (text.length > maxBytes) return jsonResponse({ code: 'body_too_large', max_bytes: maxBytes }, 413);
   try {
@@ -233,6 +238,7 @@ export async function handleTaskRoute(ctx: {
     if (req.method !== 'GET') return jsonResponse({ code: 'method_not_allowed', allow: ['GET'] }, 405);
     return await handleTaskStatus(supabaseAdmin);
   }
+  if (TASK_REVIEW_ACTIONS.includes(action)) return await handleTaskReviewRoute(req, action, caller.userId, supabaseAdmin);
   if (action === 'task_delete') {
     if (req.method !== 'POST') return jsonResponse({ code: 'method_not_allowed', allow: ['POST'] }, 405);
     return await handleTaskDelete(req, supabaseAdmin);
