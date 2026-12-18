@@ -260,3 +260,4 @@ instead of Supabase Cloud, follow the self-hosting runbook:
 2. **Database RLS:** Non-admin contributors can only read and insert records corresponding to their own `auth.uid()`. Admins have explicit query permissions over all records.
 3. **Download Links:** Signed URLs have a strict 60-second TTL to avoid persistent or leaked public URLs.
 4. **Passwords:** new passwords need at least 12 characters (`password_min_length` in the Supabase auth settings, `MIN_PASSWORD_LENGTH` in `src/lib/authHelpers.ts`); sign-up also checks the password against Have I Been Pwned from the browser, because the server-side check needs the Supabase Pro plan. Users are emailed when their password or a sign-in factor changes.
+5. **CLI/API keys expire:** admin keys after 90 days, upload-only keys after a year. The database caps `expires_at` on every key, and the edge functions refuse a key once it has expired; the API & CLI page shows each key's expiry.

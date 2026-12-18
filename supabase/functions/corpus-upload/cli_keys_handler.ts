@@ -154,7 +154,13 @@ export async function createAdminCliKey(
   }
   const scope: CliKeyScope = params.isAdmin && params.scope !== 'upload' ? 'admin' : 'upload';
   if (!params.isAdmin) {
-    const active = (await adapter.listKeys()).filter((k) => k.created_by === params.callerUserId && k.is_active);
+    const now = Date.now();
+    const active = (await adapter.listKeys()).filter(
+      (k) =>
+        k.created_by === params.callerUserId &&
+        k.is_active &&
+        !(k.expires_at && new Date(k.expires_at).getTime() <= now),
+    );
     if (active.length >= MAX_ACTIVE_UPLOAD_KEYS) {
       return {
         httpStatus: 429,

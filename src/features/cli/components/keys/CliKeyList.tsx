@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { CliApiKey } from '../../../../types/database';
-import { describeLastUse, formatKeyDate, sortKeys } from '../../cli.model';
+import { describeExpiry, describeLastUse, formatKeyDate, isKeyExpired, sortKeys } from '../../cli.model';
 
 interface CliKeyListProps {
   keys: CliApiKey[];
@@ -60,8 +60,11 @@ export const CliKeyList: React.FC<CliKeyListProps> = ({ keys, loading, showOwner
   }
   return (
     <ul className="divide-y divide-zinc-100">
-      {sortKeys(keys).map((k) => (
-        <li key={k.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5 ${k.is_active ? '' : 'opacity-60'}`}>
+      {sortKeys(keys).map((k) => {
+        const expired = k.is_active && isKeyExpired(k);
+        const expiry = k.is_active ? describeExpiry(k.expires_at) : null;
+        return (
+        <li key={k.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5 ${k.is_active && !expired ? '' : 'opacity-60'}`}>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="truncate text-[14px] font-medium text-black">{k.name}</span>
@@ -71,6 +74,7 @@ export const CliKeyList: React.FC<CliKeyListProps> = ({ keys, loading, showOwner
                 </span>
               )}
               {!k.is_active && <span className={`${pill} bg-zinc-100 text-zinc-600`}>Revoked</span>}
+              {expired && <span className={`${pill} bg-red-50 text-red-700`}>Expired</span>}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-zinc-500">
               {showOwnerAndScope && (
@@ -84,13 +88,20 @@ export const CliKeyList: React.FC<CliKeyListProps> = ({ keys, loading, showOwner
               <span>Created {formatKeyDate(k.created_at)}</span>
               <span aria-hidden>·</span>
               <span>{describeLastUse(k.last_used_at)}</span>
+              {expiry && !expired && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{expiry}</span>
+                </>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-4">
             <KeyActions k={k} {...actions} />
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 };

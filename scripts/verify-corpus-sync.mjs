@@ -7884,6 +7884,8 @@ async function runTests() {
     await runTaskReviewChecks(tempRoot);
     const { runTaskCustodyChecks } = await import(pathToFileURL(path.resolve('scripts/lib/task-custody.checks.mjs')).href);
     await runTaskCustodyChecks(tempRoot);
+    const { runSecurityChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security.checks.mjs')).href);
+    await runSecurityChecks(tempRoot);
     const { runCliBuildChecks } = await import(pathToFileURL(path.resolve('scripts/lib/cli-build.checks.mjs')).href);
     await runCliBuildChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);

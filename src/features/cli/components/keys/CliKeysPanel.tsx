@@ -49,8 +49,8 @@ export const CliKeysPanel: React.FC<CliKeysPanelProps> = (p) => {
       </div>
       <p className="mt-1 text-[13px] text-zinc-500">
         {p.isAdmin
-          ? 'Admin keys can read, download and change the corpus. Upload-only keys can only upload.'
-          : "A key lets the CLI upload for you. It can't read, list or download anything."}
+          ? 'Admin keys can read, download and change the corpus, and last 90 days. Upload-only keys can only upload, and last a year.'
+          : "A key lets the CLI upload for you for a year. It can't read, list or download anything."}
       </p>
 
       <form onSubmit={p.onGenerate} className="mt-4 flex flex-col gap-2 sm:flex-row">
