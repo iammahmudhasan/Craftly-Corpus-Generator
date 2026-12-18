@@ -6,8 +6,6 @@ import {
   Check,
   Copy,
   Globe,
-  Loader2,
-  Plus,
   RefreshCw,
   Terminal,
   X,
@@ -19,9 +17,11 @@ import {
 } from '../lib/networkRetry';
 import {
   CliCollapsibleSection,
+  CliGenerateKeyForm,
   CliGeneratedTokenBanner,
   CliGuideSteps,
   CliKeysTable,
+  CliUploadAccessCard,
   postCliKeysAction as sendCliKeysAction,
   useCliAccessController,
   type CliKeyAction,
@@ -49,6 +49,9 @@ export const CliAccessCard: React.FC = () => {
   const {
     user,
     isAdmin,
+    keyScope,
+    setKeyScope,
+    uploadOnlySteps,
     keys,
     loadingKeys,
     keyLabel,
@@ -91,8 +94,39 @@ export const CliAccessCard: React.FC = () => {
     postAction: postCliKeysAction,
   });
 
-  if (!isAdmin || !user) {
+  if (!user) {
     return null;
+  }
+
+  if (!isAdmin) {
+    return (
+      <CliUploadAccessCard
+        userId={user.id}
+        userEmail={user.email}
+        keys={keys}
+        loadingKeys={loadingKeys}
+        keyLabel={keyLabel}
+        setKeyLabel={setKeyLabel}
+        isGenerating={isGenerating}
+        actionId={actionId}
+        generatedToken={generatedToken}
+        clearGeneratedToken={() => setGeneratedToken(null)}
+        copiedToken={copiedToken}
+        copyingKeyId={copyingKeyId}
+        copiedKeyId={copiedKeyId}
+        copiedTarget={copiedTarget}
+        errorMessage={errorMessage}
+        clearError={() => setErrorMessage(null)}
+        steps={uploadOnlySteps}
+        onRefresh={() => void fetchKeys()}
+        onGenerate={handleGenerateKey}
+        onCopyToken={handleCopyToken}
+        onCopyKey={(item) => void handleCopyOwnedKey(item)}
+        onRevokeKey={(item) => void handleRevokeKey(item)}
+        onDeleteKey={(item) => void handleDeleteKey(item)}
+        onCopySnippet={handleCopySnippet}
+      />
+    );
   }
 
   return (
@@ -166,42 +200,18 @@ export const CliAccessCard: React.FC = () => {
         />
       )}
 
-      {/* Generate Key Form */}
-      <form
-        onSubmit={handleGenerateKey}
-        className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 mb-6"
-      >
-        <div className="flex-1">
-          <label htmlFor="cli-key-label" className="block text-xs font-medium text-zinc-800 mb-1.5">
-            New key label
-          </label>
-          <input
-            id="cli-key-label"
-            type="text"
-            value={keyLabel}
-            onChange={(e) => setKeyLabel(e.target.value)}
-            placeholder="e.g. Claude Code Training Agent"
-            className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 h-10 sm:h-9 text-xs text-black placeholder-zinc-400 transition-colors"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={isGenerating}
-          className="inline-flex items-center justify-center gap-1.5 px-4 h-10 sm:h-9 rounded-lg text-xs font-semibold bg-black text-white hover:bg-zinc-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-              <span>Generating...</span>
-            </>
-          ) : (
-            <>
-              <Plus className="w-3.5 h-3.5 text-white" />
-              <span>Generate key</span>
-            </>
-          )}
-        </button>
-      </form>
+      <CliGenerateKeyForm
+        idPrefix="cli-key"
+        label="New key label"
+        placeholder="e.g. Claude Code Training Agent"
+        buttonLabel="Generate key"
+        keyLabel={keyLabel}
+        setKeyLabel={setKeyLabel}
+        isGenerating={isGenerating}
+        onGenerate={handleGenerateKey}
+        scope={keyScope}
+        setScope={setKeyScope}
+      />
 
       {/* Keys Table */}
       <CliKeysTable

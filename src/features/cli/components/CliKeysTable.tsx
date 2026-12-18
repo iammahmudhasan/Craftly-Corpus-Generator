@@ -15,6 +15,17 @@ interface CliKeysTableProps {
   onDeleteKey: (keyItem: CliApiKey) => void;
 }
 
+/** "Upload only" or "Admin" label for a key's scope. */
+const CliScopeBadge: React.FC<{ scope?: 'admin' | 'upload' }> = ({ scope }) => (
+  <span
+    className={`ml-1.5 rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold ${
+      scope === 'upload' ? 'bg-sky-50 text-sky-700' : 'bg-zinc-900 text-white'
+    }`}
+  >
+    {scope === 'upload' ? 'Upload only' : 'Admin'}
+  </span>
+);
+
 const formatKeyCreated = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -121,6 +132,7 @@ export const CliKeysTable: React.FC<CliKeysTableProps> = ({
                       <span className="px-2 py-0.5 rounded bg-[#FAFAFA] border border-zinc-200 text-black text-[11px]">
                         {k.key_prefix}...
                       </span>
+                      <CliScopeBadge scope={k.scope} />
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap">
                       {k.is_active ? (
@@ -191,6 +203,7 @@ const CliKeyCards: React.FC<CliKeysTableProps> = ({ keys, loadingKeys, currentUs
             </div>
             <div className="flex items-center gap-2 text-[11px] text-zinc-500">
               <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-zinc-800">{k.key_prefix}…</span>
+              <CliScopeBadge scope={k.scope} />
               <span className="inline-flex min-w-0 items-center gap-1">
                 {!isOwner && <Lock className="h-3 w-3 shrink-0 text-zinc-400" />}
                 <span className="truncate">{ownerLabel}</span>

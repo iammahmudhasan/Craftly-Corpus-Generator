@@ -74,6 +74,8 @@ export interface CliApiKey {
   owner_email?: string | null;
   is_owner?: boolean;
   can_copy?: boolean;
+  /** 'admin' (full access) or 'upload' (uploads only). Missing means admin. */
+  scope?: 'admin' | 'upload';
 }
 
 export interface AuditReferenceArchive {

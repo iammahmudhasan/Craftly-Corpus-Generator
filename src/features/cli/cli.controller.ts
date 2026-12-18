@@ -8,9 +8,10 @@ import {
   buildQuickStartGuideSteps,
   buildReferenceSteps,
   buildRestApiSteps,
+  buildUploadOnlyGuideSteps,
 } from './cli.constants';
 import { fetchAdminCliKeys } from './cli.service';
-import type { CliKeyAction, CliNetworkDeps } from './cli.types';
+import type { CliKeyAction, CliKeyScope, CliNetworkDeps } from './cli.types';
 
 interface UseCliAccessControllerParams {
   networkDeps: CliNetworkDeps;
@@ -36,6 +37,7 @@ export function useCliAccessController({
   const [keys, setKeys] = useState<CliApiKey[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(false);
   const [keyLabel, setKeyLabel] = useState('');
+  const [keyScope, setKeyScope] = useState<CliKeyScope>('admin');
   const [isGenerating, setIsGenerating] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export function useCliAccessController({
   const referenceSteps = buildReferenceSteps(apiBaseUrl, uploadBaseUrl);
   const bugReportSteps = buildBugReportGuideSteps(apiBaseUrl, uploadBaseUrl);
   const guideSteps = buildQuickStartGuideSteps(apiBaseUrl);
+  const uploadOnlySteps = buildUploadOnlyGuideSteps(uploadBaseUrl);
   const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
   const modalSnippet = trainingWalkthroughSnippets.notebookPython;
 
@@ -70,7 +73,8 @@ export function useCliAccessController({
   const fetchInFlightRef = useRef<Promise<void> | null>(null);
 
   const fetchKeys = useCallback(async () => {
-    if (!userId || !isAdmin) return;
+    // Admins load every key; a contributor gets only their own upload keys.
+    if (!userId || (isProfileLoading && !profile)) return;
     if (fetchInFlightRef.current) {
       return fetchInFlightRef.current;
     }
@@ -103,7 +107,7 @@ export function useCliAccessController({
 
     fetchInFlightRef.current = run;
     return run;
-  }, [isAdmin, uploadBaseUrl, userId]);
+  }, [isProfileLoading, profile, uploadBaseUrl, userId]);
 
   useEffect(() => {
     void fetchKeys();
@@ -131,7 +135,7 @@ export function useCliAccessController({
       const payload = await postActionRef.current<{ token?: string }>(
         uploadBaseUrl,
         'cli_keys_create',
-        { name },
+        { name, scope: isAdmin ? keyScope : 'upload' },
         { retries: 0, fallbackError: 'Failed to generate CLI key' }
       );
       if (!payload.token) {
@@ -247,6 +251,9 @@ export function useCliAccessController({
   return {
     user,
     isAdmin,
+    keyScope,
+    setKeyScope,
+    uploadOnlySteps,
     keys,
     loadingKeys,
     keyLabel,

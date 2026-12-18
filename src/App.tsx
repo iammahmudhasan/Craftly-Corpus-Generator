@@ -8,6 +8,7 @@ import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { UploadDiagnosticsCard } from './features/uploads';
+import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { ExemplarLibraryCard, MyReviewFeedbackCard, ReviewSection, UploadFeedbackNotice } from './features/review';
@@ -164,6 +165,8 @@ export const App: React.FC = () => {
 
                   <MyReviewFeedbackCard />
 
+                  <MyCodingTasksCard />
+
                   <ExemplarLibraryCard />
 
                   {isAdmin && adminViewMode !== 'mine' && (
@@ -182,11 +185,9 @@ export const App: React.FC = () => {
                     </section>
                   )}
 
-                  {isAdmin && (
-                    <section aria-label="CLI and Agent Access">
-                      <CliAccessCard />
-                    </section>
-                  )}
+                  <section aria-label="CLI and Agent Access">
+                    <CliAccessCard />
+                  </section>
                 </TrainingSectionShell>
               )}
 

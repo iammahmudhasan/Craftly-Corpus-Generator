@@ -31,3 +31,5 @@ export type CliKeyActionResult<T> = T & { error?: string };
 export interface CliKeysFetchState {
   keys: CliApiKey[];
 }
+
+export type CliKeyScope = 'admin' | 'upload';
