@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, LogOut, MessageSquareWarning, Pencil, UserRound } from 'lucide-react';
+import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserRound } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
@@ -41,7 +41,10 @@ const GROUPS: readonly { title: string; items: readonly HubItem[] }[] = [
   },
   {
     title: 'Account',
-    items: [{ section: 'account', label: 'Account details', detail: 'Profile, department and security', icon: UserRound }],
+    items: [
+      { section: 'account', label: 'Account details', detail: 'Profile, department and security', icon: UserRound },
+      { section: 'developer', label: 'API & CLI access', detail: 'Upload keys and command-line upload', icon: KeyRound },
+    ],
   },
 ];
 

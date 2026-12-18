@@ -7,6 +7,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
+import { CliAccessSection } from './features/cli';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
@@ -184,10 +185,6 @@ export const App: React.FC = () => {
                       <R12MixCard refreshTrigger={refreshKey} />
                     </section>
                   )}
-
-                  <section aria-label="CLI and Agent Access">
-                    <CliAccessCard />
-                  </section>
                 </TrainingSectionShell>
               )}
 
@@ -195,6 +192,12 @@ export const App: React.FC = () => {
 
               {activeSection === 'agent' && (
                 <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
+              )}
+
+              {activeSection === 'developer' && (
+                <CliAccessSection isAdmin={isAdmin}>
+                  <CliAccessCard />
+                </CliAccessSection>
               )}
 
               {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}

@@ -4,6 +4,7 @@ import {
   Bot,
   ClipboardCheck,
   Headphones,
+  KeyRound,
   LogOut,
   Send,
   Settings,
@@ -43,6 +44,7 @@ const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
   training: lucide(Settings),
   review: lucide(ClipboardCheck),
   agent: lucide(Bot),
+  developer: lucide(KeyRound),
   feedback: lucide(Send),
 };
 

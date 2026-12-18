@@ -4793,12 +4793,12 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Review', 'Agent', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Feedback']
     );
     // Review is admin-only: contributors never see it in the navigation.
     assert.deepEqual(
       workspaceNavMod.visibleNavItems(false).map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Agent', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
     );
     assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'review'), true);
     assert.deepEqual(
@@ -4808,6 +4808,8 @@ async function runTests() {
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#training'), 'training');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#corpus'), 'training');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#Feedback'), 'feedback');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#developer'), 'developer');
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#api'), 'developer');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#unknown'), 'home');
     assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash(''), 'home');
     assert.equal(workspaceNavMod.getGreetingByHour(9), 'Good Morning');
@@ -5827,9 +5829,10 @@ async function runTests() {
 
     const appTrainingSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
     const leaderboardMountIdx = appTrainingSrc.indexOf('<CorpusLeaderboardCard');
-    const adminCliMountIdx = appTrainingSrc.indexOf('<CliAccessCard');
     assert.equal(leaderboardMountIdx > 0, true);
-    assert.equal(adminCliMountIdx > leaderboardMountIdx, true);
+    // CLI keys live on their own API & CLI page, not inside Training.
+    assert.match(appTrainingSrc, /\{activeSection === 'developer' && \(\s*<CliAccessSection isAdmin=\{isAdmin\}>\s*<CliAccessCard \/>/);
+    assert.equal(appTrainingSrc.slice(appTrainingSrc.indexOf('<TrainingSectionShell'), appTrainingSrc.indexOf('</TrainingSectionShell>')).includes('<CliAccessCard'), false);
 
     const edgeFnLeaderboardSrc = readCorpusUploadSource();
     assert.equal(edgeFnLeaderboardSrc.includes("action === 'leaderboard'"), true);

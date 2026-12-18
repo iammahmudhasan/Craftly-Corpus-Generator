@@ -231,9 +231,10 @@ export const AgentSection: React.FC<{
     },
     {
       title: 'CLI API Key Provisioning',
-      status: isAdmin ? 'Admin Ready' : 'Admin Only',
-      detail:
-        'Scoped SHA-256 CLI tokens for automated training downloaders live inside Training → Corpus Generator.',
+      status: isAdmin ? 'Admin Ready' : 'Upload only',
+      detail: isAdmin
+        ? 'Scoped SHA-256 CLI tokens for automated training downloaders live under API & CLI.'
+        : 'Create a personal upload-only key under API & CLI.',
     },
   ];
 
@@ -251,11 +252,11 @@ export const AgentSection: React.FC<{
 
         <button
           type="button"
-          onClick={() => onNavigateSection('training')}
+          onClick={() => onNavigateSection('developer')}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
         >
           <Terminal className="w-3.5 h-3.5" />
-          <span>{isAdmin ? 'Manage CLI Keys in Training' : 'Open Training'}</span>
+          <span>{isAdmin ? 'Manage CLI keys' : 'Open API & CLI'}</span>
         </button>
       </div>
 
