@@ -195,29 +195,29 @@ export function buildBugReportGuideSteps(
   ];
 }
 
-/** Contributor quick start, one tab per task. Commands run from a clone of the public repository. */
-export function buildContributorGuide(uploadBaseUrl: string): CliGuideStep[] {
+/** Contributor quick start, one tab per task, using the single-file CLI the website serves at cliUrl. */
+export function buildContributorGuide(uploadBaseUrl: string, cliUrl: string): CliGuideStep[] {
   return [
     {
       id: 'setup',
       num: '1',
       title: 'Set up',
-      description: 'Get the Craftly CLI and save your key in the terminal. Needs Node.js; checking a coding task also needs Python 3.',
-      code: `git clone https://github.com/iammahmudhasan/Craftly-Corpus-Generator.git craftly\ncd craftly\n\nexport CRAFTLY_CORPUS_URL="${uploadBaseUrl}"\nexport CRAFTLY_CLI_KEY="paste-your-key-here"`,
+      description: 'Download the Craftly CLI (one file) and save your key in the terminal. Needs Node.js 20 or newer; checking a coding task also needs Python 3.',
+      code: `curl -fsSLO ${cliUrl}\n\nexport CRAFTLY_CORPUS_URL="${uploadBaseUrl}"\nexport CRAFTLY_CLI_KEY="paste-your-key-here"`,
     },
     {
       id: 'r12',
       num: '2',
       title: 'R12 archive',
       description: 'Runs the same checks as the website upload and tells you if the archive was accepted.',
-      code: 'node scripts/craftly-corpus.mjs --upload ./corpus.zip',
+      code: 'node craftly.mjs --upload ./corpus.zip',
     },
     {
       id: 'task',
       num: '3',
       title: 'Coding task',
       description: 'Check the package on your computer, then upload it. The result shows under My coding tasks within about 10 minutes.',
-      code: 'node scripts/craftly-corpus.mjs --task-check ./ct-yourname-0001.zip\nnode scripts/craftly-corpus.mjs --task-upload ./ct-yourname-0001.zip',
+      code: 'node craftly.mjs --task-check ./ct-yourname-0001.zip\nnode craftly.mjs --task-upload ./ct-yourname-0001.zip',
     },
     {
       id: 'curl',
@@ -230,8 +230,8 @@ export function buildContributorGuide(uploadBaseUrl: string): CliGuideStep[] {
 }
 
 /** Contributor guide: one tab per step, each with a single command block. */
-export function buildContributorTabs(uploadBaseUrl: string): CliGuideTab[] {
-  return buildContributorGuide(uploadBaseUrl).map((step) => ({
+export function buildContributorTabs(uploadBaseUrl: string, cliUrl: string): CliGuideTab[] {
+  return buildContributorGuide(uploadBaseUrl, cliUrl).map((step) => ({
     id: step.id,
     label: step.title,
     intro: step.description,
@@ -242,16 +242,17 @@ export function buildContributorTabs(uploadBaseUrl: string): CliGuideTab[] {
 interface AdminGuideParts {
   apiBaseUrl: string;
   uploadBaseUrl: string;
+  cliUrl: string;
   notebookPython: string;
   trainingCli: string;
 }
 
 /** Admin guide: quick start, uploads, training, REST API, reference and bug reports. */
 export function buildAdminTabs(p: AdminGuideParts): CliGuideTab[] {
-  const uploads = buildContributorGuide(p.uploadBaseUrl).filter((s) => s.id !== 'setup');
+  const uploads = buildContributorGuide(p.uploadBaseUrl, p.cliUrl);
   return [
     { id: 'start', label: 'Quick start', intro: 'Check corpus stats, download archives and keep a local copy in sync.', steps: buildQuickStartGuideSteps(p.apiBaseUrl) },
-    { id: 'upload', label: 'Uploads', intro: 'Upload R12 archives and coding tasks. Works with admin and upload-only keys.', steps: uploads },
+    { id: 'upload', label: 'Uploads', intro: 'The single-file CLI contributors use. Works with admin and upload-only keys.', steps: uploads },
     {
       id: 'training',
       label: 'Training',

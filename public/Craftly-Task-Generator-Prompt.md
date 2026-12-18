@@ -95,21 +95,22 @@ Test files are copied onto the repo root when they run: `tests/visible/test_pars
 3. Copy `fixed-repo/` to `ct-AUTHOR-NUMBER/repo/` and introduce the defect there (or remove the
    feature). Fill in `fail_to_pass` with every test that now fails and `pass_to_pass` with the
    rest. Do not put test files in `repo/`.
-4. Write the patch and check everything in one command, from the Craftly repository:
+4. Write the patch and check everything in one command, with the Craftly CLI (download it once
+   from the website's **API & CLI** page: `curl -fsSLO https://craftly-corpus-generator.vercel.app/craftly.mjs`):
 
    ```bash
-   node scripts/craftly-corpus.mjs --task-check ./ct-AUTHOR-NUMBER --make-patch ./fixed-repo
+   node craftly.mjs --task-check ./ct-AUTHOR-NUMBER --make-patch ./fixed-repo
    ```
 
    On macOS add `--trust-local-code` (there is no sandbox there; use it only for your own
-   package). You can also run the checker directly:
-   `python3 -I static-suite/task_check.py ./ct-AUTHOR-NUMBER --make-patch ./fixed-repo`.
+   package). In a clone of the Craftly repository `node scripts/craftly-corpus.mjs` works the
+   same, and so does `python3 -I static-suite/task_check.py ./ct-AUTHOR-NUMBER --make-patch ./fixed-repo`.
 5. Read every `FAIL` line and its `fix:` hint, change the package and run step 4 again until it
    ends with `RESULT: ready to upload`.
 6. Upload it, either with **Upload task ZIP** under *My coding tasks* on the Training page, or:
 
    ```bash
-   node scripts/craftly-corpus.mjs --task-upload ./ct-AUTHOR-NUMBER
+   node craftly.mjs --task-upload ./ct-AUTHOR-NUMBER
    ```
 
    A directory is checked and zipped first. The server runs the same checks in its sandbox;

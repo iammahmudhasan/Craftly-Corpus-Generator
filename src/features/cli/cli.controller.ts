@@ -48,14 +48,17 @@ export function useCliAccessController({
   const uploadBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-upload`;
 
   const trainingSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
+  // The website serves the single-file CLI (scripts/build-cli.mjs) at /craftly.mjs.
+  const cliUrl = `${typeof window === 'undefined' ? 'https://craftly-corpus-generator.vercel.app' : window.location.origin}/craftly.mjs`;
   const guideTabs = isAdmin
     ? buildAdminTabs({
         apiBaseUrl,
         uploadBaseUrl,
+        cliUrl,
         notebookPython: trainingSnippets.notebookPython,
         trainingCli: trainingSnippets.cliWorkflow,
       })
-    : buildContributorTabs(uploadBaseUrl);
+    : buildContributorTabs(uploadBaseUrl, cliUrl);
 
   const networkDepsRef = useRef(networkDeps);
   networkDepsRef.current = networkDeps;

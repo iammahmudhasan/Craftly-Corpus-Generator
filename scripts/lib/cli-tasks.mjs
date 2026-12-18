@@ -9,7 +9,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deriveUploadEndpointUrl } from './cli-upload.mjs';
 
-const CHECK_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../static-suite/task_check.py');
+const REPO_CHECK_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../static-suite/task_check.py');
+
+/**
+ * Path of task_check.py. In a clone it is static-suite/; the downloadable single-file CLI
+ * (scripts/build-cli.mjs) embeds the Python files and writes them to a temp folder once.
+ */
+export function resolveCheckScript(embedded = typeof __CRAFTLY_TASK_CHECK__ === 'undefined' ? null : __CRAFTLY_TASK_CHECK__) {
+  if (fs.existsSync(REPO_CHECK_SCRIPT) || !embedded) return REPO_CHECK_SCRIPT;
+  const dir = path.join(os.tmpdir(), `craftly-task-check-${embedded.version}`);
+  for (const [name, text] of Object.entries(embedded.files)) {
+    const file = path.join(dir, name);
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+  }
+  return path.join(dir, 'task_check.py');
+}
 export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;
 
 function argValue(args, flag) {
@@ -21,7 +38,7 @@ function argValue(args, flag) {
 
 /** Run the Python author check; returns its exit code (0 = ready to upload). */
 export function runTaskCheck(target, { trustLocalCode = false, outZip = '', makePatch = '', exec = execFileSync } = {}) {
-  const pyArgs = ['-I', CHECK_SCRIPT, path.resolve(target)];
+  const pyArgs = ['-I', resolveCheckScript(), path.resolve(target)];
   if (trustLocalCode) pyArgs.push('--trust-local-code');
   if (outZip) pyArgs.push('--out-zip', path.resolve(outZip));
   if (makePatch) pyArgs.push('--make-patch', path.resolve(makePatch));
