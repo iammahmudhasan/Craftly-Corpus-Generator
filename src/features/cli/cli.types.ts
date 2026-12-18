@@ -33,3 +33,11 @@ export interface CliKeysFetchState {
 }
 
 export type CliKeyScope = 'admin' | 'upload';
+
+/** One tab of the command guide: a short intro and its commands. */
+export interface CliGuideTab {
+  id: string;
+  label: string;
+  intro?: string;
+  steps: CliGuideStep[];
+}

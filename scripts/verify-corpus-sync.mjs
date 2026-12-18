@@ -2015,7 +2015,8 @@ async function runTests() {
       'utf8'
     );
     assert.equal(cliAccessSrc.includes('Generate SHA-256 hashed API keys'), false);
-    assert.equal(cliAccessSrc.includes('leading-none'), true);
+    assert.equal(cliAccessSrc.includes('<CliKeysPanel'), true);
+    assert.equal(cliAccessSrc.includes('<CliGuideTabs'), true);
     assert.equal(uploadZoneSrc.includes('leading-none'), true);
 
     // ------------------------------------------------------------------
@@ -2747,7 +2748,7 @@ async function runTests() {
     assert.equal(corpusApiSrc.includes("isCompleteRoute"), true);
     assert.equal(corpusApiSrc.includes("training_queue_count"), true);
     const cliAccessSrcForQueue = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/CliAccessCard.tsx'),
+      path.resolve(process.cwd(), 'src/features/cli/cli.constants.ts'),
       'utf8'
     );
     assert.equal(cliAccessSrcForQueue.includes('--training-queue'), true);

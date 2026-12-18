@@ -3,13 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabaseUrl } from '../../lib/supabase';
 import { buildTrainingGuideSnippets } from '../../lib/agentGuides';
 import type { CliApiKey } from '../../types/database';
-import {
-  buildBugReportGuideSteps,
-  buildQuickStartGuideSteps,
-  buildReferenceSteps,
-  buildRestApiSteps,
-  buildContributorGuide,
-} from './cli.constants';
+import { buildAdminTabs, buildContributorTabs } from './cli.constants';
 import { fetchAdminCliKeys } from './cli.service';
 import type { CliKeyAction, CliKeyScope, CliNetworkDeps } from './cli.types';
 
@@ -23,7 +17,7 @@ interface UseCliAccessControllerParams {
   ) => Promise<T>;
 }
 
-/** Controller hook managing admin CLI key CRUD, copy state, and guide toggles. */
+/** Controller hook: CLI key create / copy / revoke / delete, copy state and the command guide tabs. */
 export function useCliAccessController({
   networkDeps,
   postAction,
@@ -45,11 +39,6 @@ export function useCliAccessController({
   const [copyingKeyId, setCopyingKeyId] = useState<string | null>(null);
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
-  const [showQuickStartGuide, setShowQuickStartGuide] = useState(false);
-  const [showModalGuide, setShowModalGuide] = useState(false);
-  const [showRestApiGuide, setShowRestApiGuide] = useState(false);
-  const [showReferenceGuide, setShowReferenceGuide] = useState(false);
-  const [showBugReportGuide, setShowBugReportGuide] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const baseSupabaseOrigin = (
@@ -58,13 +47,15 @@ export function useCliAccessController({
   const apiBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-api`;
   const uploadBaseUrl = `${baseSupabaseOrigin}/functions/v1/corpus-upload`;
 
-  const restApiSteps = buildRestApiSteps(apiBaseUrl);
-  const referenceSteps = buildReferenceSteps(apiBaseUrl, uploadBaseUrl);
-  const bugReportSteps = buildBugReportGuideSteps(apiBaseUrl, uploadBaseUrl);
-  const guideSteps = buildQuickStartGuideSteps(apiBaseUrl);
-  const contributorGuide = buildContributorGuide(uploadBaseUrl);
-  const trainingWalkthroughSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
-  const modalSnippet = trainingWalkthroughSnippets.notebookPython;
+  const trainingSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
+  const guideTabs = isAdmin
+    ? buildAdminTabs({
+        apiBaseUrl,
+        uploadBaseUrl,
+        notebookPython: trainingSnippets.notebookPython,
+        trainingCli: trainingSnippets.cliWorkflow,
+      })
+    : buildContributorTabs(uploadBaseUrl);
 
   const networkDepsRef = useRef(networkDeps);
   networkDepsRef.current = networkDeps;
@@ -253,7 +244,7 @@ export function useCliAccessController({
     isAdmin,
     keyScope,
     setKeyScope,
-    contributorGuide,
+    guideTabs,
     keys,
     loadingKeys,
     keyLabel,
@@ -266,24 +257,8 @@ export function useCliAccessController({
     copyingKeyId,
     copiedKeyId,
     copiedTarget,
-    showQuickStartGuide,
-    setShowQuickStartGuide,
-    showModalGuide,
-    setShowModalGuide,
-    showRestApiGuide,
-    setShowRestApiGuide,
-    showReferenceGuide,
-    setShowReferenceGuide,
-    showBugReportGuide,
-    setShowBugReportGuide,
     errorMessage,
     setErrorMessage,
-    restApiSteps,
-    referenceSteps,
-    bugReportSteps,
-    guideSteps,
-    modalSnippet,
-    trainingWalkthroughSnippets,
     fetchKeys,
     handleGenerateKey,
     handleCopyOwnedKey,

@@ -159,7 +159,7 @@ export async function runApiHealthCheck({
 
   if (!cliKey) {
     warnings.push(
-      'CRAFTLY_CLI_KEY is empty in .env. Paste a generated cfk_live_... key from Admin -> CLI & Agent Access into .env and re-run `npm run check:api`.'
+      'CRAFTLY_CLI_KEY is empty in .env. Paste a generated cfk_live_... key from API & CLI into .env and re-run `npm run check:api`.'
     );
     return {
       ok: checks.every((c) => c.passed),

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Copy, X } from 'lucide-react';
 
-interface ContributorNewKeyProps {
+interface CliNewKeyNoticeProps {
   token: string;
   copied: boolean;
   onCopy: () => void;
@@ -9,7 +9,7 @@ interface ContributorNewKeyProps {
 }
 
 /** Shows a key right after it is created, so it can be copied into the terminal. */
-export const ContributorNewKey: React.FC<ContributorNewKeyProps> = ({ token, copied, onCopy, onDismiss }) => (
+export const CliNewKeyNotice: React.FC<CliNewKeyNoticeProps> = ({ token, copied, onCopy, onDismiss }) => (
   <div className="rounded-xl border border-zinc-900 bg-zinc-50 p-4">
     <div className="flex items-start justify-between gap-3">
       <div>
