@@ -1,6 +1,6 @@
 # 0014 — Verifiable coding-task packages
 
-- **Status:** Accepted; phase 1 done (2026-12-17)
+- **Status:** Accepted; phase 1 done (2026-12-17); phase 2a done (2026-12-18)
 - **Date:** 2026-12-18
 - **Builds on:** `static-suite/r12_repo_sandbox.py`, `static-suite/r12_rlvr.py`,
   `static-suite/r12_golden_eval.py`, [0005](0005-training-selection.md)
@@ -232,7 +232,8 @@ download error was reported as `error`, and the package was claimed again and ac
 | --- | --- | --- |
 | 0 | This ADR; the user confirms the open questions below | decisions recorded |
 | 1 (done) | `craftly-task/1` schema and static checks in edge and Python; the grader (`task_grader.py`); the runner workflow with V1–V9 and V11 (exact); the `coding_tasks` tables; tier A conversion of existing cases | 202 tier A tasks accepted from 203 conversions, each run 3× with identical results |
-| 2 | Private R2 custody; an upload page and contributor prompt for tier B; review queue; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
+| 2a (done) | Contributor self-service: the generator prompt `public/Craftly-Task-Generator-Prompt.md`; the local author check `static-suite/task_check.py` (same checks, fix hints from `task_check_hints.json`, `--make-patch`, `--trust-local-code` for macOS only); CLI `--task-check` / `--task-upload`; upload and *My coding tasks* results on the Training page; upload-only CLI keys for every contributor (`contributor_upload_keys` migration) | contributors can build, check, upload and fix tasks without an admin |
+| 2 | Private R2 custody; review queue; `requirements.lock` with an offline wheelhouse; V9–V10 | first 50 tier B tasks accepted and reviewed |
 | 3 | Calibration (`pass@8`); tier C from open-source snapshots; `craftly-task-rlvr/1` export; container image runtime | first RLVR export with calibrated labels |
 
 ## Decisions and open questions
@@ -249,6 +250,18 @@ Still open:
 3. **Open-source snapshots (tier C):** should contributors be allowed to bring real
    open-source repos at a pinned commit, with only permissive licences?
 4. **Calibration model:** which open-weights model, and where it runs (phase 3).
+5. **R12 coding cap:** coding tasks are counted as their own target, outside the R12 mix's
+   10% coding share. This is the working default until it is confirmed.
+
+### Contributor access (phase 2a)
+
+Every contributor may create up to five **upload-only** CLI keys (`cli_api_keys.scope =
+'upload'`). `corpus-upload` accepts them only for the R12 upload actions and `task_upload`;
+corpus-api and corpus-cli refuse them, so such a key cannot list, read or download anything.
+Contributors upload at most 300 tasks a day, may not reuse another person's `task_id`, and see
+only their own tasks (`task_mine`, website session only). The local check runs the package's
+code; outside the Linux sandbox it does so only with `--trust-local-code`, which the server
+runner never uses and `CRAFTLY_REQUIRE_SANDBOX=1` refuses.
 
 ## Consequences
 

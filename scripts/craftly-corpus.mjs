@@ -9,6 +9,7 @@ import {
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
 import { uploadCorpusArchiveViaCli } from './lib/cli-upload.mjs';
+import { runTaskCommand } from './lib/cli-tasks.mjs';
 import {
   listCliBugReports,
   listCliUploadDiagnostics,
@@ -1208,6 +1209,10 @@ Commands:
      node scripts/craftly-corpus.mjs --rubric-eval ./training_zips [--min-score 0.80] [--hard-negatives-out ./hard_negatives.jsonl]
      node scripts/craftly-corpus.mjs --golden-eval --holdout ./.craftly-private-holdout/golden.holdout.jsonl [--init-starter | --build-from-zips ./eval_zips | --predictions ./preds.jsonl | --model-cmd "..."] [--baseline-report ./base.json] [--max-regression 0.02] [--out-report ./eval_report.json]
 
+  7b) Coding tasks (craftly-task/1; works with a contributor's upload-only key):
+     node scripts/craftly-corpus.mjs --task-check ./ct-yourname-0001(.zip|/) [--trust-local-code] [--out-zip out.zip] [--make-patch ./fixed-repo]
+     node scripts/craftly-corpus.mjs --task-upload ./ct-yourname-0001.zip   (a directory is checked and zipped first)
+
   8) Legacy Sync / Latest Archive:
      node scripts/craftly-corpus.mjs --sync [--extract]
      node scripts/craftly-corpus.mjs                       (downloads & extracts latest archive)
@@ -1242,6 +1247,7 @@ async function runFromCli() {
     : '';
   const apiUrl = getCliArgValue(args, '--url') || process.env.CRAFTLY_CORPUS_URL || derivedUrl;
   const apiKey = process.env.CRAFTLY_CLI_KEY;
+  if (await runTaskCommand(args, { apiUrl, apiKey })) return;
   const outZip = getCliArgValue(args, '--out-zip') || process.env.CRAFTLY_OUT_ZIP || '';
   const outDir =
     getCliArgValue(args, '--out-dir') ||

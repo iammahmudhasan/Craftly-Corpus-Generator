@@ -2,7 +2,9 @@
 
 Every run happens in a fresh temp workspace, inside `unshare -rn` (no network),
 with CPU, memory, file-size and wall-clock limits. Code is never run without that
-isolation: if `unshare` is unavailable, `SandboxUnavailable` is raised.
+isolation: if `unshare` is unavailable, `SandboxUnavailable` is raised. The one exception
+is `allow_unisolated()`, which only the local author check (`task_check.py
+--trust-local-code`) calls, so authors on macOS can run their own package.
 
 Per-test outcomes come from a harness that reports through a nonce it read from stdin
 before any task code was imported, and that checks `unittest.TestCase` was not
@@ -123,6 +125,17 @@ class RunResult:
 
 
 _SANDBOX_OK: bool | None = None
+_UNISOLATED = False
+
+
+def allow_unisolated() -> None:
+    """Local checks only: let an author run their own package without `unshare` (macOS, WSL
+    without user namespaces). The server runner never calls this, and CRAFTLY_REQUIRE_SANDBOX=1
+    refuses it."""
+    global _UNISOLATED
+    if os.environ.get("CRAFTLY_REQUIRE_SANDBOX") == "1":
+        raise SandboxUnavailable("CRAFTLY_REQUIRE_SANDBOX=1 forbids running task code without the sandbox")
+    _UNISOLATED = True
 
 
 def sandbox_available() -> bool:
@@ -151,18 +164,28 @@ def find_python(version: str) -> str:
 
 
 def _limits(cpu_seconds: int):
+    strict = not _UNISOLATED
+
     def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_BYTES, FILE_BYTES))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        for kind, value in (
+            (resource.RLIMIT_CPU, cpu_seconds),
+            (resource.RLIMIT_AS, MEMORY_BYTES),
+            (resource.RLIMIT_FSIZE, FILE_BYTES),
+            (resource.RLIMIT_NOFILE, 256),
+            (resource.RLIMIT_CORE, 0),
+        ):
+            try:
+                resource.setrlimit(kind, (value, value))
+            except (ValueError, OSError):
+                if strict:  # macOS refuses some limits; only a local check may skip them
+                    raise
     return apply
 
 
 def run_tests(files: dict[str, str], test_files: list[str], python: str, timeout_sec: int) -> RunResult:
     """Write `files` into a fresh workspace and run `test_files` there, offline."""
-    if not sandbox_available():
+    isolated = sandbox_available()
+    if not isolated and not _UNISOLATED:
         raise SandboxUnavailable("unshare -rn is not available; refusing to run task code unisolated")
     import time
 
@@ -188,7 +211,7 @@ def run_tests(files: dict[str, str], test_files: list[str], python: str, timeout
             "PYTHONHASHSEED": "0",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        cmd = ["unshare", "-rn", python, "-I", "-X", "utf8", str(harness), str(ws), str(out), *sorted(test_files)]
+        cmd = (["unshare", "-rn"] if isolated else []) + [python, "-I", "-X", "utf8", str(harness), str(ws), str(out), *sorted(test_files)]
         started = time.monotonic()
         proc = subprocess.Popen(
             cmd, cwd=ws, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -203,21 +203,21 @@ export function buildUploadOnlyGuideSteps(uploadBaseUrl: string): CliGuideStep[]
       num: '1',
       title: 'Save your upload key',
       description: 'Generate a key above and keep it secret. It can only upload; it cannot list or download anything.',
-      code: `export CRAFTLY_UPLOAD_URL="${uploadBaseUrl}"\nexport CRAFTLY_CLI_KEY="<YOUR_UPLOAD_KEY>"`,
+      code: `export CRAFTLY_CORPUS_URL="${uploadBaseUrl}"\nexport CRAFTLY_CLI_KEY="<YOUR_UPLOAD_KEY>"`,
     },
     {
       id: 'up-2',
       num: '2',
       title: 'Upload an R12 archive',
       description: 'Same checks as the website upload. The answer tells you if the archive was accepted.',
-      code: `node scripts/craftly-corpus.mjs --upload ./corpus.zip\n\n# or with curl (archives up to 5 MB):\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus.zip" \\\n  --data-binary @corpus.zip \\\n  "$CRAFTLY_UPLOAD_URL"`,
+      code: `node scripts/craftly-corpus.mjs --upload ./corpus.zip\n\n# or with curl (archives up to 5 MB):\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus.zip" \\\n  --data-binary @corpus.zip \\\n  "$CRAFTLY_CORPUS_URL"`,
     },
     {
       id: 'up-3',
       num: '3',
       title: 'Check and upload a coding task (craftly-task/1)',
       description: 'Check the package on your computer first, then upload it. Results appear under My coding tasks on the website within about 10 minutes.',
-      code: `node scripts/craftly-corpus.mjs --task-check ./ct-yourname-0001.zip\nnode scripts/craftly-corpus.mjs --task-upload ./ct-yourname-0001.zip\n\n# or with curl:\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  --data-binary @ct-yourname-0001.zip \\\n  "$CRAFTLY_UPLOAD_URL?action=task_upload"`,
+      code: `node scripts/craftly-corpus.mjs --task-check ./ct-yourname-0001.zip\nnode scripts/craftly-corpus.mjs --task-upload ./ct-yourname-0001.zip\n\n# or with curl:\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  --data-binary @ct-yourname-0001.zip \\\n  "$CRAFTLY_CORPUS_URL?action=task_upload"`,
     },
   ];
 }

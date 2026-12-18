@@ -46,3 +46,9 @@ Unlike the screening above, these modules **do run** the package's code, but onl
 `unshare -rn` with no network and with CPU, memory, file-size and time limits. They refuse to
 run when `unshare` is unavailable. CI enables unprivileged user namespaces and sets
 `CRAFTLY_REQUIRE_SANDBOX=1`, so the sandbox tests fail instead of skipping there.
+
+`task_check.py` is the author's local check: the same validator, with a plain-language fix
+for each failing check (`task_check_hints.json`, also shown on the website), `--make-patch`
+to write `solution/patch.diff` from a fixed copy of the repo, and `--out-zip`. On macOS, where
+there is no `unshare`, `--trust-local-code` runs the author's own package without the sandbox;
+the server runner never does, and `CRAFTLY_REQUIRE_SANDBOX=1` refuses it.
