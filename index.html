@@ -14,9 +14,32 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" as="image" href="/craftly-logo.png" />
+    <style>
+      /* Boot screen: shown by index.html before the app loads and by BootScreen.tsx while the session starts. */
+      .cl-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #fff; font-family: 'Inter', system-ui, -apple-system, sans-serif; animation: cl-in .5s ease-out .12s both; }
+      .cl-boot__mark { position: relative; width: 76px; height: 76px; display: grid; place-items: center; }
+      .cl-boot__ring { position: absolute; inset: 0; border-radius: 26px; padding: 1.5px; background: conic-gradient(from var(--cl-a, 0deg), transparent 0deg, rgba(9,9,11,.06) 120deg, #09090b 300deg, transparent 360deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: cl-spin 1.6s linear infinite; }
+      .cl-boot__halo { position: absolute; inset: -18px; border-radius: 40px; background: radial-gradient(closest-side, rgba(9,9,11,.07), transparent); animation: cl-breathe 2.4s ease-in-out infinite; }
+      .cl-boot__tile { position: relative; width: 60px; height: 60px; border-radius: 18px; background: #09090b; overflow: hidden; display: grid; place-items: center; box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 10px 30px -8px rgba(9,9,11,.45); animation: cl-pulse 2.4s ease-in-out infinite; }
+      .cl-boot__tile img { width: 100%; height: 100%; object-fit: contain; }
+      .cl-boot__tile::after { content: ''; position: absolute; inset: -40%; background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.22) 50%, transparent 60%); transform: translateX(-60%); animation: cl-sheen 2.4s ease-in-out infinite; }
+      .cl-boot__meta { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+      .cl-boot__track { position: relative; width: 132px; height: 2px; border-radius: 2px; background: #f0f0f1; overflow: hidden; }
+      .cl-boot__track::before { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 2px; background: linear-gradient(90deg, transparent, #09090b, transparent); animation: cl-glide 1.4s cubic-bezier(.65,0,.35,1) infinite; }
+      .cl-boot__label { font-size: 11px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; color: #71717a; }
+      @property --cl-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+      @keyframes cl-spin { to { --cl-a: 360deg; } }
+      @keyframes cl-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      @keyframes cl-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(.965); } }
+      @keyframes cl-breathe { 0%, 100% { opacity: .35; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.04); } }
+      @keyframes cl-sheen { 0%, 35% { transform: translateX(-60%); } 75%, 100% { transform: translateX(60%); } }
+      @keyframes cl-glide { from { left: -40%; } to { left: 100%; } }
+      @media (prefers-reduced-motion: reduce) { .cl-boot, .cl-boot *, .cl-boot *::before, .cl-boot *::after { animation: none !important; } }
+    </style>
   </head>
   <body class="bg-white text-black antialiased min-h-screen selection:bg-zinc-200 selection:text-black">
-    <div id="root"></div>
+    <div id="root"><div class="cl-boot" role="status" aria-live="polite"><div class="cl-boot__mark"><span class="cl-boot__halo"></span><span class="cl-boot__ring"></span><span class="cl-boot__tile"><img src="/craftly-logo.png" alt="" /></span></div><div class="cl-boot__meta"><div class="cl-boot__track"></div><span class="cl-boot__label">Loading workspace</span></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2 } from 'lucide-react';
+import { BootScreen } from './components/BootScreen';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
 import { UploadZone } from './components/UploadZone';
@@ -58,17 +58,7 @@ export const App: React.FC = () => {
   } = useWorkspaceAppController();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center space-y-4">
-        <div className="h-12 w-12 rounded-xl bg-black border border-zinc-200 flex items-center justify-center shadow-sm p-1">
-          <img src="/craftly-logo.png" alt="Craftly" className="w-full h-full object-contain" />
-        </div>
-        <div className="flex items-center space-x-2 text-xs font-mono text-zinc-600">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
-          <span>INITIALIZING SESSION...</span>
-        </div>
-      </div>
-    );
+    return <BootScreen />;
   }
 
   const isAuthView = !user || isPasswordRecovery;
