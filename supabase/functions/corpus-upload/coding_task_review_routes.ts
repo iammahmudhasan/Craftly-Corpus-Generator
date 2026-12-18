@@ -10,6 +10,7 @@
 // The router sends these here only for admins. Nobody reviews their own upload
 // (except tasks converted from R12 archives); the SQL enforces it.
 
+import { recordArchiveAccess } from '../_shared/archive_storage.ts';
 import { r2Get } from '../_shared/r2_store.ts';
 import { sha256Hex } from '../_shared/r2_sigv4.ts';
 import { MAX_TASK_PACKAGE_BYTES, readJson } from './coding_task_routes.ts';
@@ -105,6 +106,7 @@ export async function handleTaskReviewRoute(req: Request, action: string, userId
     }
     const { package_key: _key, grader_key: _grader, uploaded_by, source_ref, ...rest } = detail;
     const ownTask = uploaded_by === userId && !String(source_ref ?? '').startsWith('r12:');
+    await recordArchiveAccess(supabaseAdmin, { actor: userId, source: 'task_package' }, 1);
     return jsonResponse({ ...rest, source_ref, own_task: ownTask, intact, ...packageFiles(members) }, 200);
   }
   if (action === 'task_review') {

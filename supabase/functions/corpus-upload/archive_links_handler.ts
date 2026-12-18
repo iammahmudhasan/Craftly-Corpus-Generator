@@ -29,7 +29,7 @@ export async function handleArchiveLinks(
 
   const results: { path: string; signedUrl: string | null; error: string | null }[] = [];
   if (allowed.length > 0) {
-    const { data, error } = await archiveStorage(supabaseAdmin).createSignedUrls(allowed, expiresIn);
+    const { data, error } = await archiveStorage(supabaseAdmin, { actor: caller.userId, source: 'archive_links' }).createSignedUrls(allowed, expiresIn);
     if (error) return { status: 502, body: { error: error.message } };
     results.push(...(data ?? []));
   }

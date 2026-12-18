@@ -1,7 +1,8 @@
 /**
  * Checks for the security hardening: no corpus function is callable signed-out,
  * every CLI/API key expires (admin 90 days, upload-only 365 days) and expired
- * keys are refused and not counted. Run from verify-corpus-sync.
+ * keys are refused and not counted, and every download link issued to a caller
+ * is logged so the watchdog can alert on bulk downloads. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,6 +38,32 @@ export async function runSecurityChecks(tempRoot) {
     assert.match(read(f), /expires_at && new Date\(\w+\.expires_at\)\.getTime\(\) < Date\.now\(\)/, `${f} refuses expired keys`);
   }
   assert.match(read('supabase/functions/corpus-upload/cli_keys_handler.ts'), /!\(k\.expires_at && new Date\(k\.expires_at\)\.getTime\(\) <= now\)/, 'expired keys do not count toward the contributor cap');
+
+  const bulk = migration('20261218017000_bulk_download_alert.sql');
+  assert.match(bulk, /CREATE TABLE IF NOT EXISTS public\.archive_access_log/);
+  assert.match(bulk, /REVOKE ALL ON TABLE public\.archive_access_log FROM PUBLIC, anon, authenticated;/);
+  assert.match(bulk, /'id', 'bulk_downloads'/);
+  assert.match(bulk, /WHEN v_n >= 1000 THEN 'fail' WHEN v_n >= 200 THEN 'warn'/);
+  for (const id of ['cron_failed', 'cron_silent', 'job_http_errors', 'archives_missing', 'index_status', 'db_size', 'upload_system_errors', 'staged_needs_attention', 'storage_size', 'edge_errors']) {
+    assert.match(bulk, new RegExp(`'id', '${id}'`), `the redefined report keeps ${id}`);
+  }
+  assert.match(bulk, /GRANT EXECUTE ON FUNCTION public\.get_ops_health_report\(\) TO service_role;/);
+  const storage = read('supabase/functions/_shared/archive_storage.ts');
+  assert.match(storage, /export function archiveStorage\(supabaseAdmin: any, audit\?: ArchiveAudit\)/);
+  assert.equal((storage.match(/await recordArchiveAccess\(supabaseAdmin, audit,/g) || []).length, 3, 'both signing paths log the links they issue');
+  const audited = {
+    'supabase/functions/corpus-upload/archive_links_handler.ts': /archiveStorage\(supabaseAdmin, \{ actor: caller\.userId, source: 'archive_links' \}\)\.createSignedUrls/,
+    'supabase/functions/corpus-cli/training.ts': /archiveStorage\(admin, audit\)\.createSignedUrls/,
+    'supabase/functions/corpus-upload/coding_task_review_routes.ts': /recordArchiveAccess\(supabaseAdmin, \{ actor: userId, source: 'task_package' \}, 1\)/,
+  };
+  for (const [f, re] of Object.entries(audited)) assert.match(read(f), re, `${f} logs who downloads`);
+  for (const [f, n] of [['supabase/functions/corpus-api/index.ts', 2], ['supabase/functions/corpus-cli/index.ts', 1]]) {
+    const src = read(f);
+    assert.match(src, /const archiveAudit = \{ actor: keyRecord\.created_by as string, source: 'corpus-(api|cli)' \};/);
+    const signing = [...src.matchAll(/archiveStorage\(supabaseAdmin(, archiveAudit)?\)\s*\.createSignedUrls?\(/g)];
+    assert.equal(signing.length, n, `${f} signing sites`);
+    assert.equal(signing.every((m) => m[1]), true, `${f}: every link it signs for a caller is logged`);
+  }
 
   const out = path.join(tempRoot, 'cliModel.mjs');
   await esbuild({ entryPoints: [path.resolve('src/features/cli/cli.model.ts')], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });

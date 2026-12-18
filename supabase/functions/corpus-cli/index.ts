@@ -226,6 +226,7 @@ Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response
     if ((keyRecord.scope ?? 'admin') !== 'admin') {
       return jsonResponse({ code: 'upload_only_key', error: 'This CLI key can only upload. Reading the corpus needs an admin key.' }, 403);
     }
+    const archiveAudit = { actor: keyRecord.created_by as string, source: 'corpus-cli' };
 
     const { data: ownerProfile, error: profileError } = await supabaseAdmin
       .from('profiles')
@@ -412,7 +413,7 @@ Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response
       });
     }
 
-    const trainingResponse = await handleTrainingAction(action, url, supabaseAdmin, expiresIn, corsHeaders);
+    const trainingResponse = await handleTrainingAction(action, url, supabaseAdmin, expiresIn, corsHeaders, archiveAudit);
     if (trainingResponse) return trainingResponse;
 
     let archiveQuery = supabaseAdmin
@@ -505,7 +506,7 @@ Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response
       }
     }
 
-    const { data: signedData, error: signedError } = await archiveStorage(supabaseAdmin)
+    const { data: signedData, error: signedError } = await archiveStorage(supabaseAdmin, archiveAudit)
       .createSignedUrl(archive.storage_path, expiresIn);
 
     if (signedError || !signedData?.signedUrl) {

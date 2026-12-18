@@ -95,7 +95,14 @@ const LABELS: Record<string, string> = {
   upload_system_errors: 'আপলোডে সিস্টেম error',
   staged_needs_attention: 'আপলোড উদ্ধার আটকে আছে',
   backup_fresh: 'নাইটলি ব্যাকআপ পাওয়া যায়নি',
+  bulk_downloads: 'এক ঘণ্টায় অনেক আর্কাইভ ডাউনলোড',
 };
+
+/** A check may carry a short `detail.summary` (e.g. who downloaded how much) to show after its label. */
+function checkSummary(c: HealthCheck): string | null {
+  const d = c.detail as { summary?: unknown } | null | undefined;
+  return d && typeof d.summary === 'string' && d.summary.trim() ? d.summary.trim().slice(0, 160) : null;
+}
 
 export function checkLabel(id: string): string {
   return LABELS[id] ?? id;
@@ -107,7 +114,12 @@ export function buildAlertPayload(kind: Exclude<AlertKind, 'none'>, checks: Heal
   }
   const bad = checks.filter((c) => c.status !== 'ok');
   const level = bad.some((c) => c.status === 'fail') ? 'সমস্যা' : 'সতর্কতা';
-  const lines = bad.map((c) => `• ${checkLabel(c.id)}`).join('\n');
+  const lines = bad
+    .map((c) => {
+      const summary = checkSummary(c);
+      return `• ${checkLabel(c.id)}${summary ? `: ${summary}` : ''}`;
+    })
+    .join('\n');
   return {
     title: `Craftly ${level}${kind === 'reminder' ? ' (এখনো আছে)' : ''}: ${bad.length}টি চেক`,
     body: lines,

@@ -9,8 +9,26 @@ const BUCKET = 'corpus-archives';
 
 type StorageError = { message: string } | null;
 
+/** Who asked for download links, so bulk downloads can be spotted (ops watchdog). */
+export interface ArchiveAudit {
+  actor: string | null;
+  source: string;
+}
+
+/** Logs `objects` download links issued to `audit.actor`. Never throws and never blocks a response on failure. */
 // deno-lint-ignore no-explicit-any
-export function archiveStorage(supabaseAdmin: any) {
+export async function recordArchiveAccess(supabaseAdmin: any, audit: ArchiveAudit | undefined, objects: number): Promise<void> {
+  if (!audit || objects <= 0) return;
+  try {
+    await supabaseAdmin.from('archive_access_log').insert({ actor: audit.actor, source: audit.source, objects });
+  } catch {
+    // logging must not break downloads
+  }
+}
+
+/** Pass `audit` where links go to a caller; internal reads (offload, audits) leave it out. */
+// deno-lint-ignore no-explicit-any
+export function archiveStorage(supabaseAdmin: any, audit?: ArchiveAudit) {
   const bucket = () => supabaseAdmin.storage.from(BUCKET);
 
   /** Paths among `paths` whose verified copy is in R2. */
@@ -50,12 +68,16 @@ export function archiveStorage(supabaseAdmin: any) {
       try {
         if ((await inR2([path])).has(path)) {
           const name = typeof options?.download === 'string' ? options.download : undefined;
-          return { data: { signedUrl: await r2SignedUrl(path, expiresIn, name) }, error: null };
+          const signedUrl = await r2SignedUrl(path, expiresIn, name);
+          await recordArchiveAccess(supabaseAdmin, audit, 1);
+          return { data: { signedUrl }, error: null };
         }
       } catch (err) {
         return { data: null, error: { message: err instanceof Error ? err.message : String(err) } };
       }
-      return options ? bucket().createSignedUrl(path, expiresIn, options) : bucket().createSignedUrl(path, expiresIn);
+      const res = options ? await bucket().createSignedUrl(path, expiresIn, options) : await bucket().createSignedUrl(path, expiresIn);
+      if (res?.data?.signedUrl) await recordArchiveAccess(supabaseAdmin, audit, 1);
+      return res;
     },
 
     async createSignedUrls(
@@ -86,10 +108,9 @@ export function archiveStorage(supabaseAdmin: any) {
           }
         })
       );
-      return {
-        data: paths.map((p) => ({ path: p, ...(byPath.get(p) ?? { signedUrl: null, error: 'Not found' }) })),
-        error: null,
-      };
+      const data = paths.map((p) => ({ path: p, ...(byPath.get(p) ?? { signedUrl: null, error: 'Not found' }) }));
+      await recordArchiveAccess(supabaseAdmin, audit, data.filter((d) => d.signedUrl).length);
+      return { data, error: null };
     },
 
     /** Removes from both stores; an R2 object leaves the registry only once R2 confirms. */

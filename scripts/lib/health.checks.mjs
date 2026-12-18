@@ -110,6 +110,9 @@ export async function runHealthChecks(tempRoot) {
   assert.equal(p.body.includes(h.checkLabel('archives_missing')), true);
   assert.equal(p.body.includes(h.checkLabel('db_size')), false, 'healthy checks are not listed');
   assert.match(h.buildAlertPayload('reminder', bad).title, /এখনো আছে/);
+  const bulk = h.buildAlertPayload('problem', [{ id: 'bulk_downloads', status: 'warn', detail: { summary: 'Rahim: 350' } }]);
+  assert.equal(bulk.body, `• ${h.checkLabel('bulk_downloads')}: Rahim: 350`, 'the alert says who downloaded how much');
+  assert.notEqual(h.checkLabel('bulk_downloads'), 'bulk_downloads');
 
   // Handler against fakes: R2 HEAD, push service, database.
   const realFetch = globalThis.fetch;
