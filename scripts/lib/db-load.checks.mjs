@@ -51,6 +51,21 @@ export async function runDbLoadChecks(tempRoot) {
     assert.doesNotMatch(src, /update\(\{ last_used_at/, `${file} does not write last_used_at on every request`);
   }
 
+  const exempt = read('supabase/migrations/20261219030000_bulk_download_admins_exempt.sql');
+  assert.match(exempt, /AND NOT \(lower\(COALESCE\(p\.role, ''\)\) = 'admin' OR COALESCE\(p\.is_ceo, false\)\)/, 'admin and CEO downloads are not counted as bulk downloads');
+  assert.match(exempt, /WHEN v_n >= 1000 THEN 'fail' WHEN v_n >= 200 THEN 'warn'/, 'other accounts are still alerted');
+  assert.ok(read('supabase/schema.sql').includes(exempt.slice(exempt.indexOf('CREATE OR REPLACE FUNCTION public.get_ops_health_report')).trim()), 'schema.sql holds the redefined report');
+  assert.match(read('supabase/functions/corpus-api/index.ts'), /await retryDbRead\(\(\) => archiveQuery\)/, 'the archive lookup is retried');
+  const retryOut = path.join(tempRoot, 'db-retry.mjs');
+  await build({ entryPoints: [path.resolve('supabase/functions/_shared/db_retry.ts')], outfile: retryOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const { retryDbRead } = await import(pathToFileURL(retryOut).href);
+  let calls = 0;
+  const ok = await retryDbRead(async () => (++calls < 3 ? { error: { message: 'statement timeout' } } : { error: null, data: 1 }), [0, 0]);
+  assert.equal(ok.data, 1); assert.equal(calls, 3);
+  calls = 0;
+  const failed = await retryDbRead(async () => { calls += 1; return { error: { message: 'down' } }; }, [0, 0]);
+  assert.ok(failed.error); assert.equal(calls, 3, 'gives up after two retries');
+
   const realtime = read('src/features/uploads/uploadsData.service.ts');
   assert.match(realtime, /UPLOADS_REALTIME_MIN_GAP_MS = 20000/, 'upload-list reloads are at most every 20 seconds');
   assert.match(realtime, /document\.visibilityState === 'hidden'/, 'hidden tabs do not reload');

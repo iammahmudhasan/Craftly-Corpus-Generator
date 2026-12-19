@@ -7,6 +7,7 @@ import {
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { touchKeyUsage } from '../_shared/key_usage.ts';
+import { retryDbRead } from '../_shared/db_retry.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -2314,9 +2315,8 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
     }
 
     const isLatestLookup = subPath === '/corpora/latest' || (!subPath && actionParam === 'latest');
-    const { data: archiveRows, error: archiveError } = await (isLatestLookup
-      ? targetQuery
-      : targetQuery.limit(10));
+    const archiveQuery = isLatestLookup ? targetQuery : targetQuery.limit(10);
+    const { data: archiveRows, error: archiveError } = await retryDbRead(() => archiveQuery);
     if (archiveError) {
       console.error('[corpus-api] Archive query error:', archiveError);
       return jsonResponse({ error: 'Failed to retrieve corpus archive metadata.' }, 500);
