@@ -400,7 +400,7 @@ export function validateBatchCourseMix(
       (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
     ).length;
     if (codingCount > Math.floor(n * 0.1)) {
-      return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} Python-for-reasoning cases)`;
+      return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} code.write, code.debug or coding_assist cases; python.run inside reasoning.math does not count)`;
     }
     const tot = stats.assistantChars + stats.toolChars;
     if (tot > 0 && stats.assistantChars / tot < 0.28) {
@@ -456,7 +456,7 @@ export function validateBatchCourseMix(
     (c, i) => c.task === 'code.write' || c.task === 'code.debug' || metas[i]?.skill === 'coding_assist'
   ).length;
   if (codingCount > Math.floor(n * 0.1)) {
-    return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} Python-for-reasoning cases)`;
+    return `Coding drift: ${codingCount}/${n} cases exceed 10% cap (max ${Math.floor(n * 0.1)} code.write, code.debug or coding_assist cases; python.run inside reasoning.math does not count)`;
   }
   const minMathDisc = Math.max(1, Math.round(n * 0.15));
   const mathCount = cases.filter((c) => c.task === 'reasoning.math').length;

@@ -1007,6 +1007,9 @@ def validate_r12_zip_bytes(
                 if lib_doc_id and not lib_entry:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references unknown library doc_id '{lib_doc_id}'")
                 ex_path = str(ex.get("path") or (lib_entry.get("path") if lib_entry else "") or "").strip()
+                if lib_entry and ex_path not in members:
+                    # A doc_id exhibit is read from the shared library when its own path is not shipped.
+                    ex_path = str(lib_entry.get("path") or "").strip()
                 if not SAFE_ID_RE.fullmatch(ex_id):
                     raise R12ValidationError(f"Case {cid}: invalid exhibit_id")
                 if ex_id in exhibit_texts:
@@ -1015,7 +1018,7 @@ def validate_r12_zip_bytes(
                     raise R12ValidationError(f"Case {cid}: invalid exhibit kind '{kind}'")
                 if not lib_entry and (not ex_path.startswith(f"exhibits/{cid}/") or ex_path not in members):
                     raise R12ValidationError(f"Case {cid}: exhibit missing at {ex_path}")
-                if lib_entry and (not ex_path.startswith("library/") or ex_path not in members):
+                if lib_entry and (not ex_path.startswith(("library/", f"exhibits/{cid}/")) or ex_path not in members):
                     raise R12ValidationError(f"Case {cid}: library exhibit '{ex_id}' missing file at {ex_path}")
                 fvt = ex.get("first_visible_turn")
                 if type(fvt) is not int or fvt < 1 or fvt > user_turns:

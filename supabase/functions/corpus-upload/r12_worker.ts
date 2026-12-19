@@ -1004,14 +1004,16 @@ export async function screenR12Archive(
       if (libDocId && !libEntry) {
         throw new IntakeError(`Case ${cid}: exhibit "${exId}" references unknown library doc_id "${libDocId}"`);
       }
-      const exPath = (typeof ex.path === 'string' && ex.path.trim() ? ex.path.trim() : libEntry?.path) || '';
+      const ownPath = typeof ex.path === 'string' ? ex.path.trim() : '';
+      // A doc_id exhibit is read from the shared library when its own path is not shipped.
+      const exPath = (libEntry && !members.has(ownPath) ? libEntry.path : ownPath || libEntry?.path) || '';
       if (!SAFE_ID_REGEX.test(exId)) throw new IntakeError(`Case ${cid}: invalid exhibit_id`);
       if (exhibitTexts.has(exId)) throw new IntakeError(`Case ${cid}: duplicate exhibit_id "${exId}"`);
       if (!R12_VALID_EXHIBIT_KINDS.has(kind)) throw new IntakeError(`Case ${cid}: invalid exhibit kind "${kind}"`);
       if (!libEntry && (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath))) {
         throw new IntakeError(`Case ${cid}: exhibit missing at ${exPath}`);
       }
-      if (libEntry && (!members.has(exPath) || !exPath.startsWith('library/'))) {
+      if (libEntry && (!members.has(exPath) || !(exPath.startsWith('library/') || exPath.startsWith(`exhibits/${cid}/`)))) {
         throw new IntakeError(`Case ${cid}: library exhibit "${exId}" missing file at ${exPath}`);
       }
       if (

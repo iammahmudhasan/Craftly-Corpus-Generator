@@ -38,11 +38,13 @@ const CALC_FUNCS: Record<string, (...args: number[]) => number> = {
   ceil: Math.ceil,
   log: Math.log,
   log10: Math.log10,
+  int: Math.trunc,
+  float: (x) => x,
 };
 
 /** Safe recursive-descent arithmetic evaluator without eval(). */
 export function safeEvalCalcExpr(expr: string): number {
-  const src = toAsciiDigits(expr).replace(/(?<=\d),(?=\d)/g, '').trim();
+  const src = toAsciiDigits(expr).replace(/(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))/g, '').trim();
   if (!src || src.length > 400) throw new Error('calc expression empty or too long');
   let pos = 0;
   const skipWs = () => {
@@ -110,24 +112,35 @@ export function safeEvalCalcExpr(expr: string): number {
     }
     return parsePrimary();
   };
+  /** `( … )` or `[ … ]` with comma-separated items, as Python reads a tuple or list. */
+  const parseGroup = (): number[] => {
+    const close = src[pos] === '(' ? ')' : ']';
+    pos += 1;
+    const items: number[] = [];
+    skipWs();
+    if (src[pos] !== close) {
+      items.push(parseExpr());
+      skipWs();
+      while (src[pos] === ',') {
+        pos += 1;
+        skipWs();
+        if (src[pos] === close) break;
+        items.push(parseExpr());
+        skipWs();
+      }
+    }
+    if (src[pos] !== close) throw new Error(`expected ${close}`);
+    pos += 1;
+    return items;
+  };
   const parsePrimary = (): number => {
     skipWs();
     if (src[pos] === '(' || src[pos] === '[') {
-      const close = src[pos] === '(' ? ')' : ']';
-      pos += 1;
-      const items: number[] = [];
-      skipWs();
-      if (src[pos] !== close) {
-        items.push(parseExpr());
-        skipWs();
-        while (src[pos] === ',') {
-          pos += 1;
-          items.push(parseExpr());
-          skipWs();
-        }
+      const isList = src[pos] === '[';
+      const items = parseGroup();
+      if (isList || items.length !== 1) {
+        throw new Error('a list or tuple is not one number: wrap it in sum(), min() or max(), or use python.run for several values');
       }
-      if (src[pos] !== close) throw new Error(`expected ${close}`);
-      pos += 1;
       return items[0];
     }
     const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(pos));
@@ -139,13 +152,28 @@ export function safeEvalCalcExpr(expr: string): number {
       if (!fn || src[pos] !== '(') throw new Error(`unsupported symbol ${fnName}`);
       pos += 1;
       const args: number[] = [];
+      // sum([a, b]) / min((a, b)): a whole-argument list or tuple passes its items, as in Python.
+      const parseArg = () => {
+        skipWs();
+        if (src[pos] === '(' || src[pos] === '[') {
+          const start = pos;
+          const items = parseGroup();
+          skipWs();
+          if ((src[pos] === ',' || src[pos] === ')') && (src[start] === '[' || items.length !== 1)) {
+            args.push(...items);
+            return;
+          }
+          pos = start;
+        }
+        args.push(parseExpr());
+      };
       skipWs();
       if (src[pos] !== ')') {
-        args.push(parseExpr());
+        parseArg();
         skipWs();
         while (src[pos] === ',') {
           pos += 1;
-          args.push(parseExpr());
+          parseArg();
           skipWs();
         }
       }

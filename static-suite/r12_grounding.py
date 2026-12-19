@@ -104,6 +104,8 @@ _MATH_FUNCS = {
     "ceil": math.ceil,
     "log": math.log,
     "log10": math.log10,
+    "int": lambda x: float(int(x)),
+    "float": float,
 }
 
 
@@ -113,7 +115,7 @@ def sha256_text(raw: str) -> str:
 
 def safe_eval_calc(expr: str) -> float:
     """Safely evaluate basic arithmetic/math expressions without Python eval()."""
-    cleaned = re.sub(r"(?<=\d),(?=\d)", "", (expr or "").strip().translate(BN_TO_ASCII))
+    cleaned = re.sub(r"(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))", "", (expr or "").strip().translate(BN_TO_ASCII))
     if not cleaned or len(cleaned) > 400:
         raise ValueError("calc expression empty or too long")
     node = ast.parse(cleaned, mode="eval")
@@ -138,6 +140,8 @@ def safe_eval_calc(expr: str) -> float:
         raise ValueError(f"unsupported calc AST node: {type(n).__name__}")
 
     val = _eval(node)
+    if isinstance(val, list):
+        raise ValueError("a list or tuple is not one number: wrap it in sum(), min() or max(), or use python.run for several values")
     if not isinstance(val, (int, float)) or not math.isfinite(val):
         raise ValueError("non-finite calc result")
     return float(val)

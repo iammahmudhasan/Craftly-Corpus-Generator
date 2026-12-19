@@ -63,7 +63,9 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     if (libDocId && !libEntry) {
       return fail(`Case ${cid}: exhibit "${exId}" references unknown library doc_id "${libDocId}"`);
     }
-    const exPath = (typeof ex.path === 'string' && ex.path.trim() ? ex.path.trim() : libEntry?.path) || '';
+    const ownPath = typeof ex.path === 'string' ? ex.path.trim() : '';
+    // A doc_id exhibit is read from the shared library when its own path is not shipped.
+    const exPath = (libEntry && !members.has(ownPath) ? libEntry.path : ownPath || libEntry?.path) || '';
     if (!SAFE_ID_REGEX.test(exId)) {
       return fail(`Case ${cid}: invalid exhibit_id`);
     }
@@ -76,7 +78,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
     if (!libEntry && (!exPath.startsWith(`exhibits/${cid}/`) || !members.has(exPath))) {
       return fail(`Case ${cid}: exhibit "${exId}" file missing at ${exPath}`);
     }
-    if (libEntry && (!members.has(exPath) || !exPath.startsWith('library/'))) {
+    if (libEntry && (!members.has(exPath) || !(exPath.startsWith('library/') || exPath.startsWith(`exhibits/${cid}/`)))) {
       return fail(`Case ${cid}: library exhibit "${exId}" missing file at ${exPath}`);
     }
     if (

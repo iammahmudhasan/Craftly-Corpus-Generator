@@ -1283,6 +1283,8 @@ def pre_zip_hard_gate(
                 assert isinstance(_cl, dict) and str(_cl.get("claim_id") or "").strip() and str(_cl.get("statement") or "").strip(), f"{cid}: claims[{_ci2}] requires claim_id and statement"
                 _cfids = _cl.get("fact_ids") or []
                 assert isinstance(_cfids, list) and _cfids and all(str(x or "").strip() in _f_ids for x in _cfids), f"{cid}: claims[{_ci2}].fact_ids must reference valid facts[]"
+    for _gk in ("passages", "facts", "claims", "conflicts", "hypotheses", "obligations"):
+        assert isinstance(case.get(_gk), list), f"{cid}: '{_gk}' must be an array (Evidence Grounding Layer) — write [] when there is nothing to record, never null, {{}} or a string"
     for _cfi, _cf in enumerate(case.get("conflicts") or []):
         assert isinstance(_cf, dict) and str(_cf.get("topic") or "").strip(), f"{cid}: conflicts[{_cfi}] must be an object with non-empty topic"
     for _hi, _h in enumerate(case.get("hypotheses") or []):
@@ -1431,13 +1433,14 @@ def stamp_case_grounding_and_receipts(
     bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
     bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
     uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-    fns = {"abs": abs, "round": (lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd)))), "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil}
+    fns = {"abs": abs, "round": (lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd)))), "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil, "log": math.log, "log10": math.log10, "int": (lambda x: float(int(x))), "float": float}
     def _eval_ast(n):
         if isinstance(n, ast.Expression): return _eval_ast(n.body)
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool): return float(n.value)
         if isinstance(n, ast.BinOp) and type(n.op) in bops: return float(bops[type(n.op)](_eval_ast(n.left), _eval_ast(n.right)))
         if isinstance(n, ast.UnaryOp) and type(n.op) in uops: return float(uops[type(n.op)](_eval_ast(n.operand)))
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in fns: return float(fns[n.func.id](*[_eval_ast(a) for a in n.args]))
+        if isinstance(n, (ast.List, ast.Tuple)): return [_eval_ast(_el) for _el in n.elts]
         raise ValueError(f"Unsupported calc AST node: {type(n).__name__}")
     msgs = case.get("messages") or []
     tcs = {tc["id"]: tc for m in msgs if m.get("role") == "assistant" for tc in (m.get("tool_calls") or []) if tc.get("id")}
@@ -1473,7 +1476,9 @@ def stamp_case_grounding_and_receipts(
                         m["content"] = _dex_full[:_lim]
         elif tname == "calc":
             expr = str(args.get("expression") or "")
-            val = _eval_ast(ast.parse(expr.translate(bn_map).replace(",", "").strip(), mode="eval"))
+            # Drop only thousands separators (12,500 / 36,50,000); commas between list items stay.
+            val = _eval_ast(ast.parse(re.sub(r"(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))", "", expr.translate(bn_map)).strip(), mode="eval"))
+            assert not isinstance(val, list), f"calc expression {expr!r} gives several numbers: wrap them in sum()/min()/max() or use python.run"
             out_s = str(int(val)) if val.is_integer() else f"{val:.10g}"
             m["content"] = out_s
             m["execution_receipt"] = {"tool_name": "calc", "expression": expr, "code_sha256": sha(expr), "verified_result": int(val) if val.is_integer() else val, "stdout": out_s, "exit_code": 0, "result_sha256": sha(out_s)}
