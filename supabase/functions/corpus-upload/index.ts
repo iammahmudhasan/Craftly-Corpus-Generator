@@ -5,6 +5,7 @@ import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';
 import { handleOffloadArchivesToR2 } from './r2_offload.ts';
 import { corsHeaders, jsonResponse } from './upload_http.ts';
 import { authenticateCaller } from './caller_auth.ts';
+import { sweepUnscreenedUploads } from './server_screen.ts';
 import { finalizeForRecovery } from './status_adapters.ts';
 import { type RouteContext } from './route_context.ts';
 import { handleAuditReference } from './audit_reference_route.ts';
@@ -84,10 +85,11 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
     if (
       req.method === 'POST' &&
       recoverySecret &&
-      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2')
+      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2' || scheduledAction === 'screen_uploads')
     ) {
       const { data: valid } = await supabaseAdmin.rpc('verify_staged_recovery_secret', { p_secret: recoverySecret });
       if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
+      if (scheduledAction === 'screen_uploads') return jsonResponse(await sweepUnscreenedUploads(supabaseAdmin), 200);
       if (scheduledAction === 'offload_archives_to_r2') {
         return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, {}, true), 200);
       }

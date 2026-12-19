@@ -8,7 +8,6 @@ import {
 } from './uploadCommit.model';
 import {
   applyRecoveredRows,
-  commitChunkFallbackSingle,
   verifyCommittedCandidates,
 } from './uploadCommitVerify.service';
 import { withUploadTimeout } from './uploadZone.model';
@@ -114,14 +113,6 @@ export async function commitStagedBatchToDb(
       rpcError = {
         message: err instanceof Error ? err.message : 'Batch database commit timed out',
       };
-    }
-
-    if (
-      rpcError?.code === 'PGRST202' ||
-      rpcError?.message?.toLowerCase().includes(ctx.submitRpcName)
-    ) {
-      await commitChunkFallbackSingle(chunk, ctx);
-      return;
     }
 
     const msg = rpcError?.message || '';
