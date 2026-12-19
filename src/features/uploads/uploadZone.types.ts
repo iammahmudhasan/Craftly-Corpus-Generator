@@ -22,6 +22,8 @@ export interface QueueItem {
   file: File;
   status: BulkItemStatus;
   reason?: string;
+  /** 'content' when the upload rules refused the ZIP (the reason says what to fix). */
+  failureKind?: 'content' | 'system';
   sha256?: string | null;
   contentSha256?: string | null;
   v21BatchId?: string | null;

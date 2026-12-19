@@ -1,0 +1,48 @@
+/**
+ * Checks that keep the upload-diagnostics list for real problems: a failure is coded
+ * by its first reason only, rule rejections are marked kind 'content' (browser and
+ * server), and the database resolves a contributor's earlier rule rejections once
+ * they get an upload in, without ever failing that upload. Run from verify-corpus-sync.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const MIGRATION = 'supabase/migrations/20261219010000_upload_diagnostics_autoresolve.sql';
+
+export async function runUploadDiagnosticsChecks(tempRoot) {
+  const outfile = path.join(tempRoot, 'upload-diagnostics-model.mjs');
+  await build({ entryPoints: [path.resolve('src/features/uploads/uploadDiagnostics.model.ts')], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const { classifyFailureCode } = await import(pathToFileURL(outfile).href);
+
+  const codes = {
+    "Case a-0001: 'conflicts' must be an array (Evidence Grounding Layer) | Case a-0009: number \"10\" in answer is not traceable to exhibits or tool outputs": 'grounding_not_array',
+    'Case a-0027: review.verdict is "needs_fix"; only approved cases may be uploaded (fix it or hold it back)': 'needs_fix_verdict',
+    'manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])': 'manifest_field_missing',
+    'Justified-decline deficit: 0/16 abstain cases (require >=3%, min 1)': 'batch_mix',
+    'Source judgement regression: noise in 4/23, require >=60%': 'batch_mix',
+    'Case a-0002: python.run execution_receipt.code_sha256 mismatch': 'tool_receipt_mismatch',
+    'Case a-0004: saturated old distractor repo template detected (DEFAULT_LIMIT + clamp_*) | Case a-0005: number "3" in answer is not traceable to exhibits or tool outputs': 'repetitive_template',
+    'Case a-0007: number "10" in answer is not traceable to exhibits or tool outputs': 'untraced_number',
+  };
+  for (const [reason, want] of Object.entries(codes)) {
+    assert.equal(classifyFailureCode(reason), want, `failure code for "${reason}"`);
+  }
+
+  const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
+  assert.match(read('src/features/uploads/uploadDedupe.model.ts'), /failureKind: 'content'/, 'browser rule rejections must be marked content');
+  assert.match(read('src/features/uploads/uploadDiagnostics.model.ts'), /item\.failureKind \?\? 'system'/, 'diagnostics must carry the failure kind');
+  assert.match(read('supabase/functions/corpus-upload/api_zip_screen.ts'), /kind: 'content'/, 'API ZIP rule rejections must be marked content');
+  assert.match(read('supabase/functions/corpus-upload/index.ts'), /kind: 'system'/, 'unexpected server errors must be marked system');
+
+  const sql = read(MIGRATION);
+  assert.match(sql, /AFTER INSERT ON public\.corpus_uploads\s+REFERENCING NEW TABLE AS new_rows\s+FOR EACH STATEMENT/, 'auto-resolve must be one statement-level trigger');
+  assert.match(sql, /EXCEPTION WHEN OTHERS THEN\s+NULL;/, 'auto-resolve must never fail an upload');
+  assert.match(sql, /d\.last_seen_at <= u\.at/, 'only failures seen before the upload are resolved');
+  assert.match(sql, /private\.is_content_diagnostic\(d\.source, d\.stage, d\.error_code, d\.diagnostics\)/, 'only rule rejections are resolved');
+  const schema = read('supabase/schema.sql');
+  const body = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION private.is_content_diagnostic'), sql.indexOf('-- Rows already open'));
+  assert.ok(schema.includes(body.trim()), 'schema.sql must hold the auto-resolve functions and trigger verbatim');
+}

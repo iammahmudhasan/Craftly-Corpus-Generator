@@ -7872,6 +7872,8 @@ async function runTests() {
     await runReviewReportChecks(tempRoot);
     const { runR12DiagnosticsChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-diagnostics.checks.mjs')).href);
     await runR12DiagnosticsChecks(tempRoot);
+    const { runUploadDiagnosticsChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-diagnostics.checks.mjs')).href);
+    await runUploadDiagnosticsChecks(tempRoot);
     const { runTrainingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/training.checks.mjs')).href);
     await runTrainingChecks(tempRoot);
     const { runCoachingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/coaching.checks.mjs')).href);

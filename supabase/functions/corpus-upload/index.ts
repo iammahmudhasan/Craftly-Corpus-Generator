@@ -348,7 +348,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
           stage: activeAction ? 'finalize' : 'preflight',
           errorCode: 'intake_error',
           errorMessage: err.message,
-          diagnostics: { action: activeAction || 'direct_upload' },
+          diagnostics: { kind: 'content', action: activeAction || 'direct_upload' },
         });
       }
       return jsonResponse({ error: err.message, training_authorized: false }, 400);
@@ -360,7 +360,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
         stage: activeAction ? 'finalize' : 'preflight',
         errorCode: 'unexpected_server_error',
         errorMessage: err instanceof Error ? err.message : 'Unexpected server error',
-        diagnostics: { action: activeAction || 'direct_upload' },
+        diagnostics: { kind: 'system', action: activeAction || 'direct_upload' },
       });
     }
     return jsonResponse({ error: 'Unexpected server error', training_authorized: false }, 500);

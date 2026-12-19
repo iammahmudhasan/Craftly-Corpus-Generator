@@ -220,7 +220,12 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
         fileSha256: typeof bodyParams.source_sha256 === 'string' ? bodyParams.source_sha256 : null,
         batchId: typeof bodyParams.batch_id === 'string' ? bodyParams.batch_id : null,
         errorMessage: errText,
-        diagnostics: { action, http_status: result.httpStatus, defects: result.body?.defects ?? [] },
+        diagnostics: {
+          kind: Array.isArray(result.body?.defects) && result.body.defects.length > 0 ? 'content' : 'system',
+          action,
+          http_status: result.httpStatus,
+          defects: result.body?.defects ?? [],
+        },
       });
     }
   }

@@ -40,9 +40,26 @@ export function classifyFailureStage(reason: string): UploadDiagnosticStage {
   return 'preflight';
 }
 
-/** Classify recurring R12/upload failures into a short stable error code. */
+/**
+ * Classify recurring R12/upload failures into a short stable error code. A combined
+ * reason ("A | B | C") is classified by its first part, so one message gets one code.
+ */
 export function classifyFailureCode(reason: string): string {
-  const lower = String(reason || '').toLowerCase();
+  const lower = String(reason || '').split('|')[0].toLowerCase();
+  if (lower.includes('review.verdict is')) return 'needs_fix_verdict';
+  if (lower.includes('must be an array (evidence grounding layer)')) return 'grounding_not_array';
+  if (lower.includes('library exhibit')) return 'library_exhibit_missing';
+  if (lower.includes('execution_receipt') || lower.includes('calc receipt error') || lower.includes('calc expression')) return 'tool_receipt_mismatch';
+  if (lower.includes('template flood') || lower.includes('saturated old distractor')) return 'repetitive_template';
+  if (lower.includes('target_mix_tag')) return 'manifest_field_missing';
+  if (
+    lower.startsWith('batch must include') ||
+    lower.startsWith('source judgement') ||
+    lower.startsWith('coding drift') ||
+    lower.startsWith('justified-decline')
+  ) {
+    return 'batch_mix';
+  }
   if (lower.includes('obligations[')) return 'obligations_invalid';
   if (lower.includes('trivial standalone calc')) return 'trivial_tool_calc';
   if (lower.includes('compresses ') && lower.includes('>=5x')) return 'synthetic_filler_compression';
@@ -125,7 +142,9 @@ export function groupFailedQueueItems(
 
     const stage = classifyFailureStage(rawReason);
     const errorCode = classifyFailureCode(rawReason);
-    const normBucket = `${stage}|${errorCode}|${normalizeReasonBucket(rawReason)}`;
+    // 'content': the upload rules refused the ZIP and the contributor saw why; 'system': something broke.
+    const kind = item.failureKind ?? 'system';
+    const normBucket = `${stage}|${errorCode}|${kind}|${normalizeReasonBucket(rawReason)}`;
     const caseId = extractCaseIdFromReason(rawReason) ?? item.v21CaseIds?.[0] ?? null;
 
     const sample: UploadDiagnosticSample = {
@@ -162,6 +181,7 @@ export function groupFailedQueueItems(
       sampleItems: [sample],
       itemKeys: [itemKey],
       diagnostics: {
+        kind,
         format_version: item.formatVersion ?? null,
         client_platform: typeof navigator !== 'undefined' ? navigator.platform : null,
       },

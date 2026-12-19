@@ -109,7 +109,7 @@ export function classifyIncomingFilesByHash<T>(
     };
 
     if (cand.validationError) {
-      return { id: cand.id, file: cand.file, status: 'failed', reason: cand.validationError, ...baseHashes };
+      return { id: cand.id, file: cand.file, status: 'failed', reason: cand.validationError, failureKind: 'content', ...baseHashes };
     }
     if (cand.sha256 && seenHashes.has(cand.sha256)) {
       return {

@@ -71,7 +71,7 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       fileSizeBytes: rawBytes.length,
       fileSha256: sourceSha,
       errorMessage: reason,
-      diagnostics: { dataset_name: datasetName, model_version: modelVersion },
+      diagnostics: { kind: 'content', dataset_name: datasetName, model_version: modelVersion },
     });
     return jsonResponse(
       {
