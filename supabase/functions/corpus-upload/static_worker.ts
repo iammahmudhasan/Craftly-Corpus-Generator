@@ -112,8 +112,39 @@ async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
   return runTransformStream(new CompressionStream('deflate-raw'), bytes);
 }
 
-async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  return runTransformStream(new DecompressionStream('deflate-raw'), bytes);
+/**
+ * Inflate with a hard output cap: a member that expands past its declared size is
+ * rejected as soon as it crosses the cap, so a zip bomb never fills memory.
+ */
+async function inflateRawBounded(bytes: Uint8Array, maxOut: number): Promise<Uint8Array> {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  writer.write(new Uint8Array(bytes)).then(() => writer.close()).catch(() => {});
+  const reader = ds.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxOut) {
+        await reader.cancel().catch(() => {});
+        throw new IntakeError('ZIP member expands past its declared size');
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof IntakeError) throw err;
+    throw new IntakeError('Corrupt ZIP member deflate stream');
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
 }
 
 export class IntakeError extends Error {
@@ -286,7 +317,7 @@ export async function readZipMembers(
     }
 
     const compSlice = raw.subarray(dataStart, dataEnd);
-    const data = method === 0 ? new Uint8Array(compSlice) : await inflateRaw(compSlice);
+    const data = method === 0 ? new Uint8Array(compSlice) : await inflateRawBounded(compSlice, uncompSize);
     if (data.length !== uncompSize || crc32Bytes(data) !== expectedCrc) {
       throw new IntakeError(`Corrupt ZIP member checksum or length: ${cleanPath}`);
     }
