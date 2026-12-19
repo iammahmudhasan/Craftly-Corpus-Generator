@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "hash": "e5c4b3fad17c",
+      "date": "2026-12-19",
+      "title": "Prompt update — calc and grounding self-check fixes",
+      "changes": [
+        "calc now accepts sum([a, b]), min((a, b)), int() and float(); a bare tuple like (a, b) is refused before the ZIP is written.",
+        "Thousands separators (12,500 or 36,50,000) are read correctly; commas between list items are kept.",
+        "The self-check now stops when passages, facts, claims, conflicts, hypotheses or obligations is not an array; write [] when empty.",
+        "A library exhibit with doc_id may point at library/... or at a per-case copy; if that copy is missing the shared library file is used."
+      ],
+      "source": "commit",
+      "commit": "95a9e93"
+    },
+    {
       "hash": "826111492399",
       "date": "2026-12-17",
       "title": "Prompt update — review and ZIP integrity rules",
