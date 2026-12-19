@@ -23,6 +23,7 @@ const PROFILE_CHILD_TITLES: Partial<Record<WorkspaceSection, string>> = {
   support: 'Support',
   agent: 'Agent',
   developer: 'API & CLI',
+  signups: 'Sign-ups',
   feedback: 'Feedback',
   account: 'Account',
 };

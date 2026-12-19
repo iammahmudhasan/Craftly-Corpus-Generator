@@ -8,6 +8,7 @@ import {
   LogOut,
   Send,
   Settings,
+  UserPlus,
 } from 'lucide-react';
 import {
   visibleNavItems,
@@ -45,6 +46,7 @@ const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
   review: lucide(ClipboardCheck),
   agent: lucide(Bot),
   developer: lucide(KeyRound),
+  signups: lucide(UserPlus),
   feedback: lucide(Send),
 };
 

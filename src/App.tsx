@@ -9,6 +9,7 @@ import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { CliAccessSection } from './features/cli';
+import { SignupsSection } from './features/signups';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
@@ -196,6 +197,8 @@ export const App: React.FC = () => {
                   <CliAccessCard />
                 </CliAccessSection>
               )}
+
+              {activeSection === 'signups' && <SignupsSection isAdmin={isAdmin} />}
 
               {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}
 

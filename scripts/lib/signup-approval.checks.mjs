@@ -3,7 +3,7 @@
  * the auth level (banned_until far in the future, so no session at all) and gets
  * no profile until an admin approves it; only admins list and decide requests;
  * admin devices get a push without names; the sign-in screen explains a held
- * account. Run from verify-corpus-sync.
+ * account; admins decide on their own Sign-ups page. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -66,6 +66,11 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.equal(isPendingApprovalError({ message: 'Invalid login credentials' }), false);
   assert.match(read('src/components/AuthScreen.tsx'), /if \(isPendingApprovalError\(err\)\) return SIGNUP_PENDING_MESSAGE;/);
   assert.match(read('src/features/auth/auth.controller.ts'), /: SIGNUP_CREATED_MESSAGE/);
-  assert.match(read('src/features/review/components/ReviewSection.tsx'), /tab === 'signups' && <SignupRequestsPanel/);
+  // Its own admin-only page (like API & CLI), not a Case Review tab.
+  assert.match(read('src/lib/workspaceNav.ts'), /\{ id: 'signups', label: 'Sign-ups', description: '[^']+', adminOnly: true \}/);
+  assert.match(read('src/App.tsx'), /activeSection === 'signups' && <SignupsSection isAdmin=\{isAdmin\} \/>/);
+  assert.match(read('src/components/WorkspaceSidebar.tsx'), /signups: lucide\(UserPlus\)/);
+  assert.match(read('src/features/workspace/components/mobile/ProfileHubSection.tsx'), /section: 'signups'[^}]+adminOnly: true/);
+  assert.doesNotMatch(read('src/features/review/components/ReviewSection.tsx'), /signups|SignupRequestsPanel/i);
   assert.match(read('supabase/schema.sql'), /CREATE TRIGGER on_auth_user_hold_signup/, 'schema.sql records the hold');
 }
