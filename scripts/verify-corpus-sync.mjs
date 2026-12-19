@@ -5607,6 +5607,14 @@ async function runTests() {
       'Wasif Abdullah Musa (Chairman), Vice Chairman, Managing Director, Mahmud Hasan (Male CEO), Female CEO'
     );
 
+    // The unit header shows a folding member list, not a long line of names that pushes the thread down.
+    const chatSectionSrc = fs.readFileSync(path.resolve('src/features/workspace/sections/ChatSection.tsx'), 'utf8');
+    assert.match(chatSectionSrc, /<ChatUnitMembers/);
+    assert.doesNotMatch(chatSectionSrc, /buildUnitMembersSummaryText/);
+    const unitMembersSrc = fs.readFileSync(path.resolve('src/features/workspace/components/ChatUnitMembers.tsx'), 'utf8');
+    assert.match(unitMembersSrc, /aria-expanded=\{open\}/, 'the member list opens and closes');
+    assert.match(unitMembersSrc, /max-h-\[[^\]]+\] overflow-y-auto/, 'a long member list scrolls inside its panel');
+
     // Down arrow switches to user's own unit (Mahmud Hasan's Unit) without listing Chairman underneath
     const downIdx = chatMod.stepChatUnitIndex(0, 'down', ceoChatUnits.length);
     assert.equal(downIdx, 1);

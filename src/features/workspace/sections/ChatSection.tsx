@@ -1,10 +1,8 @@
 import React from 'react';
 import { ArrowUp, ChevronDown, ChevronUp, X } from 'lucide-react';
-import {
-  buildUnitMembersSummaryText,
-  formatChatTimestamp,
-} from '../../../lib/workspaceChat';
+import { formatChatTimestamp } from '../../../lib/workspaceChat';
 import { UserAvatar } from '../../../components/UserAvatar';
+import { ChatUnitMembers } from '../components/ChatUnitMembers';
 import type { WorkspaceSectionSharedProps } from '../workspaceFormats';
 import { useChatSectionController } from '../chat.controller';
 
@@ -62,15 +60,16 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     <div className="min-w-0 flex flex-col rounded-2xl border border-zinc-200 bg-white overflow-hidden h-[calc(100dvh-13.5rem)] min-h-[420px] lg:h-[calc(100vh-140px)] lg:min-h-[540px]">
       {/* Hierarchical Unit Header */}
       <div className="px-6 py-4 border-b border-zinc-200 bg-white flex items-start justify-between gap-4 shrink-0">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="text-base sm:text-[17px] font-bold tracking-tight text-black leading-snug">
             {activeUnit.title}
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500 leading-relaxed">{activeUnit.subtitle}</p>
-          <p className="mt-1 text-xs text-zinc-600 leading-relaxed break-words">
-            <strong className="font-semibold text-black">{activeUnit.members.length} people:</strong>{' '}
-            {buildUnitMembersSummaryText(activeUnit.members)}
-          </p>
+          <ChatUnitMembers
+            unitKey={activeUnit.unitKey}
+            members={activeUnit.members}
+            commanderName={activeUnit.commanderName}
+          />
         </div>
 
         {/* Up / Down Hierarchy Navigation Arrows */}
