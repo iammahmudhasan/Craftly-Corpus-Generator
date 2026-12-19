@@ -6,6 +6,7 @@ import {
 } from './audit_metrics.mjs';
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { touchKeyUsage } from '../_shared/key_usage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -539,7 +540,7 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
     const keyHash = await sha256Hex(token);
     const { data: keyRecord, error: keyError } = await supabaseAdmin
       .from('cli_api_keys')
-      .select('id, name, created_by, is_active, expires_at, scope')
+      .select('id, name, created_by, is_active, expires_at, scope, last_used_at')
       .eq('key_hash', keyHash)
       .maybeSingle();
 
@@ -580,11 +581,8 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
       );
     }
 
-    // Update last_used_at after auth & admin verification succeed
-    await supabaseAdmin
-      .from('cli_api_keys')
-      .update({ last_used_at: new Date().toISOString() })
-      .eq('id', keyRecord.id);
+    // Refresh last_used_at (at most every 10 minutes) after auth & admin verification succeed
+    await touchKeyUsage(supabaseAdmin, keyRecord);
 
     // 3. Route request cleanly via REST subpath or ?action= fallback
     const url = new URL(req.url);

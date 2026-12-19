@@ -37,7 +37,7 @@ export async function runUploadScopeChecks(tempRoot) {
 
   // Auth: an upload key is never an admin; an admin key still needs an admin owner.
   const auth = read('supabase/functions/corpus-upload/caller_auth.ts');
-  assert.match(auth, /\.select\('id, created_by, is_active, expires_at, scope'\)/);
+  assert.match(auth, /\.select\('id, created_by, is_active, expires_at, scope, last_used_at'\)/);
   assert.match(auth, /const uploadOnly = keyRow\.scope === 'upload';\n\s+if \(uploadOnly \? !profile : !isProfileAdminOrCeo\(profile\)\) \{/);
   assert.match(auth, /return \{ userId: keyRow\.created_by, isAdmin: !uploadOnly, authMethod: 'cli_key', uploadOnly \};/);
   assert.match(auth, /return \{ userId: authData\.user\.id, isAdmin, authMethod: 'jwt', uploadOnly: false \};/);
@@ -45,7 +45,7 @@ export async function runUploadScopeChecks(tempRoot) {
   // corpus-api and corpus-cli refuse upload keys before routing.
   for (const fn of ['corpus-api', 'corpus-cli']) {
     const src = read(`supabase/functions/${fn}/index.ts`);
-    assert.match(src, /\.select\('id, name, created_by, is_active, expires_at, scope'\)/, fn);
+    assert.match(src, /\.select\('id, name, created_by, is_active, expires_at, scope, last_used_at'\)/, fn);
     const reject = src.indexOf("if ((keyRecord.scope ?? 'admin') !== 'admin') {");
     const routing = src.indexOf("searchParams.get('action')", src.indexOf('const keyHash = await sha256Hex(token);'));
     assert.ok(reject > 0 && reject < routing, `${fn} rejects upload keys before reading the action`);

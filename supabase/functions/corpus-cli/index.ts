@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { handleTrainingAction } from './training.ts';
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { touchKeyUsage } from '../_shared/key_usage.ts';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -210,7 +211,7 @@ Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response
 
     const { data: keyRecord, error: keyError } = await supabaseAdmin
       .from('cli_api_keys')
-      .select('id, name, created_by, is_active, expires_at, scope')
+      .select('id, name, created_by, is_active, expires_at, scope, last_used_at')
       .eq('key_hash', keyHash)
       .maybeSingle();
 
@@ -242,11 +243,8 @@ Deno.serve(withEdgeErrorLog('corpus-cli', async (req: Request): Promise<Response
       return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin role.' }, 403);
     }
 
-    // Update last_used_at without blocking on non-critical tracking failures
-    await supabaseAdmin
-      .from('cli_api_keys')
-      .update({ last_used_at: new Date().toISOString() })
-      .eq('id', keyRecord.id);
+    // Refresh last_used_at (at most every 10 minutes); never fails the request
+    await touchKeyUsage(supabaseAdmin, keyRecord);
 
     const url = new URL(req.url);
     const action = (url.searchParams.get('action') || 'latest').toLowerCase();

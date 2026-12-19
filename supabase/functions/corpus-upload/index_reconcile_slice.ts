@@ -1,6 +1,5 @@
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { clampReconcileLimit, decodeReconcileCursor, type ReconcileOptions, type ReconcileSummary, type ReconcileUploadRow, runBoundedReconcile } from './reconcile.ts';
-import { fetchAllRows, inspectStorageAndUploads } from './storage_inventory.ts';
 import { UUID_REGEX } from './upload_http.ts';
 
 export async function fetchUnindexedSlice(
@@ -238,98 +237,21 @@ export async function runSliceReconcile(
   );
 }
 
+/**
+ * Refresh the storage and index audit in SQL (run_corpus_storage_and_index_audit). It
+ * is a check, not a gate on its own: if it fails or times out the caller goes on with
+ * the last recorded state. There is deliberately no fallback that loads every upload
+ * row and lists storage here, because that ran exactly when the database was already
+ * too slow and made every other request (sign-in included) time out.
+ */
 export async function auditStorageAndIndexReadOnly(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ): Promise<void> {
-  // Prefer pure-SQL Postgres audit RPC so 1M+ rows never transfer into Edge Function memory
   try {
-    const { data: rpcRes, error: rpcErr } = await supabaseAdmin.rpc('run_corpus_storage_and_index_audit');
-    if (!rpcErr && rpcRes?.ok) {
-      return;
-    }
-  } catch {
-    // Fallback below if SQL audit RPC is not yet installed
+    const { data, error } = await supabaseAdmin.rpc('run_corpus_storage_and_index_audit');
+    if (error || !data?.ok) console.warn('storage/index audit skipped:', error?.message ?? 'no result');
+  } catch (err) {
+    console.warn('storage/index audit skipped:', err instanceof Error ? err.message : String(err));
   }
-
-  const [allUploads, indexedBatches] = await Promise.all([
-    fetchAllRows<ReconcileUploadRow & { is_trashed?: boolean }>((from, to) =>
-      supabaseAdmin
-        .from('corpus_uploads')
-        .select('id, batch_id, uploaded_by, original_filename, storage_path, sha256, corpus_seq, dataset_name, model_version, file_size_bytes, status, is_trashed, created_at')
-        .order('created_at', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to)
-    ),
-    fetchAllRows<{
-      batch_id: string;
-      source_sha256: string;
-      candidate_sha256: string | null;
-      published_corpus_seq: number | null;
-    }>((from, to) =>
-      supabaseAdmin
-        .from('corpus_index_batches')
-        .select('batch_id, source_sha256, candidate_sha256, published_corpus_seq')
-        .eq('indexed_active', true)
-        .range(from, to)
-    ),
-  ]);
-
-  const publishedUploads = allUploads.filter((u) => u.status !== 'failed' && !u.is_trashed);
-  const storageAudit = await inspectStorageAndUploads(supabaseAdmin, allUploads);
-
-  const indexedBySeq = new Set(
-    indexedBatches
-      .map((b) => b.published_corpus_seq)
-      .filter((s): s is number => typeof s === 'number')
-  );
-  const indexedBatchIds = new Set(indexedBatches.map((b) => b.batch_id));
-  const indexedShas = new Set(
-    indexedBatches.flatMap((b) => [b.source_sha256, b.candidate_sha256].filter((x): x is string => Boolean(x)))
-  );
-  const publishedSeqs = new Set(
-    publishedUploads.map((u) => u.corpus_seq).filter((s): s is number => typeof s === 'number')
-  );
-  const publishedBatchIds = new Set(publishedUploads.map((u) => u.batch_id));
-
-  const unindexed = publishedUploads.filter(
-    (u) =>
-      !indexedBatchIds.has(u.batch_id) &&
-      (u.corpus_seq === null || !indexedBySeq.has(u.corpus_seq)) &&
-      (!u.sha256 || !indexedShas.has(u.sha256))
-  );
-  const removed = indexedBatches.filter(
-    (b) =>
-      (b.published_corpus_seq !== null && !publishedSeqs.has(b.published_corpus_seq)) ||
-      (b.published_corpus_seq === null && !publishedBatchIds.has(b.batch_id))
-  );
-
-  const hasDrift =
-    storageAudit.missingFromStorage.length > 0 ||
-    unindexed.length > 0 ||
-    removed.length > 0 ||
-    storageAudit.missingSeqCount > 0;
-
-  const patch: Record<string, unknown> = {
-    storage_objects_count: storageAudit.storageObjectsCount,
-    indexed_archives_count: indexedBatches.length,
-    missing_archives: storageAudit.missingFromStorage,
-    audit_summary: {
-      storage_objects_count: storageAudit.storageObjectsCount,
-      db_total_uploads: allUploads.length,
-      db_published_uploads: publishedUploads.length,
-      db_failed_uploads: storageAudit.failedCount,
-      db_missing_seq_uploads: storageAudit.missingSeqCount,
-      indexed_archives_count: indexedBatches.length,
-      missing_from_storage_count: storageAudit.missingFromStorage.length,
-      orphaned_storage_objects_count: storageAudit.orphanedStorage.length,
-      orphaned_storage_objects: storageAudit.orphanedStorage.slice(0, 100),
-    },
-  };
-  if (hasDrift) {
-    patch.index_status = storageAudit.missingFromStorage.length > 0 ? 'partial' : 'stale';
-    patch.unindexed_archives = unindexed.map((u) => u.batch_id);
-    patch.removed_archives = removed.map((r) => r.batch_id);
-  }
-  await supabaseAdmin.from('corpus_reconciliation_state').update(patch).eq('id', 'primary');
 }

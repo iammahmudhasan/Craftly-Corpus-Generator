@@ -1,6 +1,7 @@
 import { sha256Hex } from './static_worker.ts';
 import { sessionAssuranceLevel } from './session_aal.ts';
 import { jsonResponse } from './upload_http.ts';
+import { touchKeyUsage } from '../_shared/key_usage.ts';
 
 export async function authenticateCaller(
   req: Request,
@@ -32,7 +33,7 @@ export async function authenticateCaller(
     const keyHash = await sha256Hex(token);
     const { data: keyRow, error: keyErr } = await supabaseAdmin
       .from('cli_api_keys')
-      .select('id, created_by, is_active, expires_at, scope')
+      .select('id, created_by, is_active, expires_at, scope, last_used_at')
       .eq('key_hash', keyHash)
       .maybeSingle();
 
@@ -57,10 +58,7 @@ export async function authenticateCaller(
       return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin or CEO role.' }, 403);
     }
 
-    await supabaseAdmin
-      .from('cli_api_keys')
-      .update({ last_used_at: new Date().toISOString() })
-      .eq('id', keyRow.id);
+    await touchKeyUsage(supabaseAdmin, keyRow);
 
     return { userId: keyRow.created_by, isAdmin: !uploadOnly, authMethod: 'cli_key', uploadOnly };
   }
