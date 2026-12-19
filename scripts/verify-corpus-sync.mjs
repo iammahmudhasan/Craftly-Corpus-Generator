@@ -7878,6 +7878,8 @@ async function runTests() {
     await runDbLoadChecks(tempRoot);
     const { runSecurityAuditChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security-audit.checks.mjs')).href);
     await runSecurityAuditChecks(tempRoot);
+    const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);
+    await runSignupApprovalChecks(tempRoot);
     const { runTrainingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/training.checks.mjs')).href);
     await runTrainingChecks(tempRoot);
     const { runCoachingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/coaching.checks.mjs')).href);

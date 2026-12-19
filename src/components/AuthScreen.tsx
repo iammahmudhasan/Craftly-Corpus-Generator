@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
 import { TurnstileWidget, useAuthScreenController } from '../features/auth';
+import { isPendingApprovalError, SIGNUP_PENDING_MESSAGE } from '../features/signups';
 
 function formatAuthError(err: unknown, fallback: string): string {
   const raw =
@@ -10,6 +11,8 @@ function formatAuthError(err: unknown, fallback: string): string {
         ? String((err as { message?: unknown }).message || '')
         : '';
   const lower = raw.toLowerCase();
+
+  if (isPendingApprovalError(err)) return SIGNUP_PENDING_MESSAGE;
 
   if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || lower.includes('429')) {
     return "Supabase email rate limit exceeded (built-in mailer allows ~2–4 emails/hr). Disable 'Confirm email' in Supabase Dashboard (Authentication → Providers → Email) or add the user in Authentication → Users.";

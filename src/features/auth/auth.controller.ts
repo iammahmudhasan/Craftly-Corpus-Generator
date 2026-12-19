@@ -8,6 +8,7 @@ import {
   validateNewPasswordPair,
   MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
+import { SIGNUP_CREATED_MESSAGE } from '../signups';
 import { CAPTCHA_REQUIRED_MESSAGE } from './captcha.constants';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
@@ -148,7 +149,7 @@ export function useAuthScreenController(
           setSuccessMessage(
             user?.confirmed_at
               ? 'Account created successfully! You are now signed in.'
-              : 'Account created! If email confirmation is required, please check your inbox, or sign in.'
+              : SIGNUP_CREATED_MESSAGE
           );
           setRequestedMode('signin');
         }

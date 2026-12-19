@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { countPending } from './signups.model';
+import { decideSignupRequest, fetchSignupRequests } from './signups.service';
+import type { SignupDecision, SignupRequest } from './signups.types';
+
+/** Loads sign-up requests and records an admin's decision. */
+export function useSignupRequests(refreshKey: number) {
+  const [rows, setRows] = useState<SignupRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setRows(await fetchSignupRequests());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload, refreshKey]);
+
+  const decide = useCallback(
+    async (userId: string, decision: SignupDecision) => {
+      setBusyId(userId);
+      setError(null);
+      try {
+        await decideSignupRequest(userId, decision);
+        await reload();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [reload]
+  );
+
+  const pending = useMemo(() => countPending(rows), [rows]);
+  return { rows, pending, loading, error, busyId, reload, decide };
+}

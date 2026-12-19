@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { ClipboardCheck, ShieldAlert } from 'lucide-react';
+import { SignupRequestsPanel } from '../../signups';
 import { CodingTasksAdminPanel } from '../../tasks';
 import { TrainingSetPanel } from '../../training';
 import { CoachingPanel } from './CoachingPanel';
@@ -10,12 +11,13 @@ import { ReviewerQualityPanel } from './ReviewerQualityPanel';
 import { ReviewPriorityPanel } from './ReviewPriorityPanel';
 import { ReviewQueuePanel } from './ReviewQueuePanel';
 
-type ReviewTab = 'queue' | 'priority' | 'tasks' | 'disputes' | 'reviewers' | 'contributors' | 'coaching' | 'training';
+type ReviewTab = 'queue' | 'priority' | 'tasks' | 'signups' | 'disputes' | 'reviewers' | 'contributors' | 'coaching' | 'training';
 
 const TABS: readonly { id: ReviewTab; label: string }[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'priority', label: 'Priority' },
   { id: 'tasks', label: 'Coding tasks' },
+  { id: 'signups', label: 'Sign-ups' },
   { id: 'disputes', label: 'Disputes' },
   { id: 'reviewers', label: 'Reviewer quality' },
   { id: 'contributors', label: 'Contributors' },
@@ -85,6 +87,7 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
       {tab === 'coaching' && <CoachingPanel refreshKey={refreshKey} />}
       {tab === 'training' && <TrainingSetPanel />}
       {tab === 'tasks' && <CodingTasksAdminPanel refreshKey={refreshKey} />}
+      {tab === 'signups' && <SignupRequestsPanel refreshKey={refreshKey} />}
       {tab === 'contributors' && (
         <div className="space-y-5">
           <FlaggedArchivesSection refreshKey={refreshKey} />

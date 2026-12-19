@@ -9,6 +9,7 @@ import {
 import { sendPushToAll, type VapidConfig } from './push.ts';
 import { applyOutcomes, loadSubscriptions, type Admin } from './subscriptions.ts';
 import { handleHealth } from './health_handler.ts';
+import { handleSignupNotice } from './signup_notice.ts';
 import { handleReviewReport } from './review_report_handler.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 
@@ -19,6 +20,7 @@ import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
  *   POST ?action=dispatch  pg_cron (x-dispatch-secret): announce a new live prompt once
  *   POST ?action=health    pg_cron (x-dispatch-secret): hourly ops watchdog, alerts admin devices
  *   POST ?action=review_report  pg_cron (x-dispatch-secret): weekly review progress to admin devices
+ *   POST ?action=signup_notice  pg_cron (x-dispatch-secret): new sign-ups waiting for approval, to admin devices
  */
 const PROMPT_FILE = 'Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md';
 const CHANGELOG_FILE = 'prompt-changelog.json';
@@ -147,11 +149,12 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
   });
 
   try {
-    if ((action === 'dispatch' || action === 'health' || action === 'review_report') && req.method === 'POST') {
+    if ((action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice') && req.method === 'POST') {
       const secret = req.headers.get('x-dispatch-secret') ?? '';
       const { data: valid } = await admin.rpc('verify_prompt_push_dispatch_secret', { p_secret: secret });
       if (valid !== true) return json({ error: 'Forbidden' }, 403);
       if (action === 'dispatch') return await dispatch(admin, vapid);
+      if (action === 'signup_notice') return json(await handleSignupNotice(admin, vapid));
       return json(action === 'health' ? await handleHealth(admin, vapid) : await handleReviewReport(admin, vapid));
     }
     if (action === 'test' && req.method === 'POST') return await sendTest(admin, vapid, req);

@@ -137,5 +137,5 @@ export async function runReviewReportChecks(tempRoot) {
   assert.match(sql, /interval '12 hours'/, 'a doubled cron call sends one report');
   assert.match(sql, /'review-weekly-report',\s*'13 3 \* \* 0'/, 'Sunday 09:13 in Dhaka');
   assert.match(sql, /"action":"review_report"/);
-  assert.match(read('supabase/functions/prompt-push/index.ts'), /action === 'review_report'\) && req\.method === 'POST'/, 'the action needs the dispatch secret');
+  assert.match(read('supabase/functions/prompt-push/index.ts'), /action === 'review_report'(?: \|\| action === '\w+')*\) && req\.method === 'POST'/, 'the action needs the dispatch secret');
 }
