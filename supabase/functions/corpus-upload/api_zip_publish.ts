@@ -6,7 +6,7 @@ import { buildCanonicalSerialStoragePath } from './serial_storage.ts';
 import { GENERATION_TIP, REPEAT_AUTHOR_MESSAGE } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
-import { formatSerialFilename, jsonResponse, UUID_REGEX } from './upload_http.ts';
+import { classifyCommitError, formatSerialFilename, jsonResponse, UUID_REGEX } from './upload_http.ts';
 
 export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: ApiZipScreened): Promise<Response> {
   const { caller, supabaseAdmin } = ctx;
@@ -124,10 +124,26 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       batchId: screened.batch_id,
       errorMessage: rpcError?.message || 'Atomic commit failed',
     });
+    const kind = classifyCommitError(rpcError);
+    if (kind.definite) {
+      // Rolled back: nothing was stored, so the staged object can go.
+      await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
+      return jsonResponse(
+        {
+          code: kind.retryable ? 'commit_busy' : 'atomic_commit_failed',
+          error: kind.retryable
+            ? 'The database was busy and nothing was stored; retry the upload.'
+            : `The database refused the commit and nothing was stored: ${rpcError?.message || 'unknown error'}`,
+          retryable: kind.retryable,
+        },
+        kind.retryable ? 503 : 500
+      );
+    }
     return jsonResponse(
       {
         code: 'commit_outcome_unknown',
         error: 'Atomic commit outcome unknown; retry the upload (retries are idempotent).',
+        retryable: true,
       },
       503
     );

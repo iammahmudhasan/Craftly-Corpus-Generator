@@ -7,7 +7,7 @@ import { handleCliCommitSignedUpload, handleCliPrepareSignedUpload, type SignedC
 import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, sha256Hex } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
-import { jsonResponse } from './upload_http.ts';
+import { classifyCommitError, jsonResponse } from './upload_http.ts';
 
 export async function handleCliKeysCreate(ctx: RouteContext): Promise<Response> {
   const { req, caller, supabaseAdmin, serviceRoleKey } = ctx;
@@ -174,7 +174,15 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
     async commitScreenedBatch(payload) {
       const { data, error } = await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload });
       if (error || !data) {
-        return { ok: false, ambiguous: true, http_status: 503, code: 'commit_outcome_unknown', message: error?.message };
+        const kind = classifyCommitError(error);
+        if (!kind.definite) return { ok: false, ambiguous: true, http_status: 503, code: 'commit_outcome_unknown', message: error?.message };
+        return {
+          ok: false,
+          ambiguous: false,
+          http_status: kind.retryable ? 503 : 500,
+          code: kind.retryable ? 'commit_busy' : 'atomic_commit_failed',
+          message: `The database refused the commit and nothing was stored: ${error?.message || 'unknown error'}`,
+        };
       }
       return data;
     },

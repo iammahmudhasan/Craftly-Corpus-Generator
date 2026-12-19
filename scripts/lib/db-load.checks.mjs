@@ -15,6 +15,23 @@ const MIGRATION = 'supabase/migrations/20261219020000_upload_path_speed.sql';
 const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
 export async function runDbLoadChecks(tempRoot) {
+  // Supabase's safeupdate guard refuses DELETE/UPDATE without WHERE on API requests:
+  // a bare DELETE in a trigger made every CLI upload commit fail.
+  const fix = read('supabase/migrations/20261219050000_coverage_cache_clear_where.sql');
+  assert.match(fix, /DELETE FROM private\.corpus_coverage_snapshot_cache WHERE true;/, 'the cache trigger passes the safeupdate guard');
+  // A database error with a code is a rolled-back commit, not an unknown outcome.
+  const httpOut = path.join(tempRoot, 'upload-http-check.mjs');
+  await build({ entryPoints: [path.resolve('supabase/functions/corpus-upload/upload_http.ts')], outfile: httpOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const { classifyCommitError } = await import(pathToFileURL(httpOut).href);
+  assert.deepEqual(classifyCommitError({ code: '21000', message: 'DELETE requires a WHERE clause' }), { definite: true, retryable: false });
+  assert.deepEqual(classifyCommitError({ code: '57014', message: 'statement timeout' }), { definite: true, retryable: true });
+  assert.deepEqual(classifyCommitError({ message: 'TypeError: fetch failed' }), { definite: false, retryable: true });
+  for (const rel of ['supabase/functions/corpus-upload/api_zip_publish.ts', 'supabase/functions/corpus-upload/cli_routes.ts']) {
+    assert.match(read(rel), /classifyCommitError\(/, `${rel}: commit errors are classified, not all reported as unknown`);
+  }
+  for (const name of fs.readdirSync(path.resolve('supabase/migrations')).filter((n) => n >= '20261219050000')) {
+    assert.doesNotMatch(read(`supabase/migrations/${name}`), /\bDELETE FROM [\w.]+\s*;/, `${name}: DELETE needs a WHERE clause (safeupdate)`);
+  }
   const sql = read(MIGRATION);
   assert.match(sql, /^SET lock_timeout = '3s';$/m, 'the migration must never wait behind live traffic');
   assert.doesNotMatch(sql, /ALTER TABLE public\.corpus_uploads/, 'corpus_uploads is not altered (a rewrite locks it and floods Realtime)');

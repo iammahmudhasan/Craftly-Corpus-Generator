@@ -26,3 +26,20 @@ export function formatSerialFilename(seq: number | null | undefined): string | n
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const SAFE_BATCH_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/** SQLSTATEs where the rolled-back commit may succeed if tried again. */
+const TRANSIENT_DB_CODES = new Set(['57014', '40001', '40P01', '55P03', '53300']);
+
+/**
+ * A commit RPC error is definite when Postgres or PostgREST returned an error code:
+ * the transaction was rolled back, so nothing was stored. Only an error without a
+ * code (network failure, lost response) leaves the outcome unknown.
+ */
+export function classifyCommitError(err: { code?: string | null; message?: string | null } | null | undefined): {
+  definite: boolean;
+  retryable: boolean;
+} {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const definite = /^[0-9A-Z]{5}$/.test(code) || code.startsWith('PGRST');
+  return { definite, retryable: !definite || TRANSIENT_DB_CODES.has(code) };
+}
