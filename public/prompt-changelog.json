@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "c68437bd2b8a",
+      "date": "2026-12-21",
+      "title": "Prompt update — Dec 21, 2026",
+      "changes": [
+        "Everything earlier is kept; a new last part, Output Specification (O1-O9), shows exactly what each file and field must look like",
+        "O5 maps each behaviour to its task, skill, approach and check; O8 maps each common refusal to its fix",
+        "O9 is a complete 12-case batch that passes every upload check: copy its shape, never its wording"
+      ],
+      "source": "commit",
+      "commit": "fa31b40"
+    },
+    {
       "hash": "6cd13a5d9067",
       "date": "2026-12-21",
       "title": "Prompt update — Dec 21, 2026",
