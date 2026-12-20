@@ -64,26 +64,63 @@ A number in an assistant answer must appear earlier in the session: in a page th
 - Capabilities with no accepted session yet (plans and obligations as `api_projection`, job authoring, typed `event_contract` events, typed `steer.received` revisions, progress notes): wait for the team lead's format before writing them.
 
 
-### R7. Corpus note, 20 December (evening) — fixes and new fields
+### R7. The bar for the next batch (corpus notes of 20 December, evening and final)
 
-The audit of the last upload wave found these slips. Each one is a rule now.
+Measured on the batch of 19–20 Dec (1,188 archives, 25,776 cases). Keep what was fixed: no padded documents, no repeats, grounding and run receipts on every case, more maths and discovery, two or more user turns, numbers traceable to a source. Each line below is a rule now.
 
-- **Quotes are slices.** A `passages[]` or citation quote must equal `exhibit_text[char_start:char_end]` of the exhibit it cites, character for character. Copy it out of the file with code; never retype it. The same holds for `doc.read` results: return the slice, not a paraphrase (4.7% of reads were retyped). For CSV exhibits see Critical Addendum rule 7: quote the CSV rows themselves.
-- **Shared `library/` is back.** Put reusable source documents under `library/` and cite them from several cases, as Section 3 describes. The last wave had none.
-- **Move volume to the thin rows.** About a third of new cases should be `tools.chain`, `research.web`, `documents.read` and `output.structured`.
-- **No template sameness.** Across a run, no `template_id` and no four-word opening of the user turn may exceed 2% of cases. Add one new template for every 50 cases.
-- **Natural-length sources.** Source documents had a median of 368 bytes. Write or fetch documents at the length a real page, memo or table has. In documents longer than 30 KB, spread where the answer sits evenly across the first, middle and last thirds.
-- **Real sources first.** At least half of new source exhibits should be real open-licence pages (`invented: false`) with their real `source_url`, `retrieved_at` (`YYYY-MM-DD`) and `licence`, at their natural length. Prefer fresh sources over more volume. Keep the passages in the order they appear in the source, and keep the quoted passage separate from your justification.
-- **The final message states the claim.** The last assistant message gives the answer and cites where it came from (the final answers had a median of 48 characters). When two passages together prove the answer, record both in `passages[]`.
-- **Keep the harder shapes.** Keep `variant_of` twins, `conflicts[]` cases (now 29.4%, do not let them fall), and clarify cases (only 0.94%; ask the one question the request leaves open, then answer).
-- **Honest "the source does not say".** About 15% of cases should end in an honest refusal **after** the search or read: the model looks, finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind: "missing_entity"` (the thing asked about is not in the sources) or `"missing_relation"` (the things exist but the link asked about is not stated). A refusal with no search stays capped at 2% (R6).
-- **Answer span (new, optional field).** Add `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` when the answer is a span of one exhibit. `char_start`/`char_end` are code-point offsets; the slice must equal the trimmed `answer`. `occurrence` (1-based) is required when the answer text appears more than once in that exhibit, and must point at the copy that starts at `char_start`. About 5% of spans should be such duplicate-text cases.
-- **Script label (new field).** Put `script: "bn" | "latin" | "romanised"` on every case: Bangla script, English/Latin text, or Bangla written in Latin letters. Romanised Bangla was about 1.7% of the wave; label it, don't hide it.
-- **Language floor.** English fell to 32%, under the 35% floor. Keep English at 35% or more of a run.
-- **Clear validator warnings.** Fix every warning the validator prints before you package; do not upload a batch with open warnings.
-- **Splits.** All recent cases were `split: "train"`. Evaluation cases go into a sealed question pack that the team lead assigns; do not set `split: "evaluation"` until you are given that pack.
+**Scorecard: this batch, and the target for every new batch**
 
-Run the batch gate in Section 7 on the whole batch before you upload it.
+| Measure | This batch | Target |
+|---|---|---|
+| Quotes not in the exhibit they cite (all / `documents.create`) | 4.04% / 42.4% | 0 / 0 |
+| Cases with a broken quote marked `approved` | 1,680 of 1,680 | 0 |
+| `tools.chain` / `research.web` / `documents.read` / `output.structured` | 2.4 / 1.5 / 1.9 / 0.7% | 12 / 8 / 8 / 5% |
+| Largest single `template_id`; any four-word opening | 6.6% | none above 2% |
+| Ten most common question openings | 14.9% | under 6% |
+| Source exhibits taken from real pages | 4.7% | at least 50% |
+| Source length, median | 368 bytes | the real page's own length |
+| Evidence position in documents over 30 KB | almost all at the end | about one third in each third |
+| "The source does not say" cases | 9.6% | 15% |
+| Of those, cases that search before refusing | 3.1% | all new ones |
+| User turns, 90th percentile | 3 | 5 or more |
+| Tool calls per case, 90th percentile | 5 | 8 or more |
+| Final assistant message, median length | short | 150 characters or more, with its citation |
+| Matched variants (`variant_of`) | 222 | 400 or more per batch of this size |
+| `conflicts[]` filled | 29.4% | 80% |
+| Discovery cases built on a real public record | 30 of 4,812 | 1 in 4 |
+| English share | 32.0% | 35–40% |
+| Romanised Bangla | about 1.7% | 3% or more, labelled `script: "romanised"` |
+| Shared `library/` | 0 archives | every archive |
+| Validator errors / warnings | 13 / 1,224 | 0 / 0 |
+| Sealed pack | none | about 1,000 questions, `split: "sealed"` |
+
+**Quotes come from source text (enforced at upload).** Every quote in `passages[]`, `citations[]` and `noise[]` must equal `exhibit_text[char_start:char_end]` of the exhibit it cites, character for character, and that exhibit must be a **source**:
+- never the deliverable: an exhibit with `role: "deliverable"` (or `"output"`) is the assistant's own text, and the 42.4% of broken `documents.create` citations quoted exactly that;
+- never a `.pdf`, `.docx` or `.xlsx` file: its words exist only in the companion `.txt` you wrote. Give the source as a `.txt`/`.md`/`.csv`/`.html` exhibit (the real page's text) and cite that one. A binary file may still sit in the case as the deliverable or an attachment, with its companion `.txt`;
+- a `.csv` is quoted as its own rows (Critical Addendum rule 7).
+Copy every quote out of the file with code; never retype it. `doc.read` results are the exact slice too, never a paraphrase. The reviewer marks `needs_fix` on any case the gate flags.
+
+**Real pages, and which ones.** A small reader scored about 60% on real pages and under 1% on authored ones, so sources must be real. Use Wikipedia, Wikibooks and Wikisource in English and Bangla (CC BY-SA), Project Gutenberg (public domain), arXiv papers marked CC BY, and pages of public bodies that state an open licence. Record the real `source_url`, `retrieved_at` (`YYYY-MM-DD`) and the `licence`; set `invented: false`; keep the page's own length, headings and tables. Not usable: news sites, textbooks, paywalled pages, anything with no stated licence, and text written by an AI model. Your own writing, with a tool used only for editing and named in the manifest, stays as it is. Use fresh pages before more volume: one thousand cases over one thousand different pages beat three thousand over three hundred. Where two different passages each prove the answer, record both. Keep the source's own order, and keep "which passage" (`passages[]`) separate from "why it is justified" (`facts[]`/`claims[]`).
+
+**Move the evidence around.** In documents over 30 KB the cited passage sat in the last third in almost every case, which a model learns as a trick. In every length band, put the cited passage about equally in the first, middle and last third.
+
+**Shapes to fill.** Move about a third of the volume into the four thin rows (targets above). No template and no four-word opening above 2%; write at least one new template per 50 cases. Go deeper: more user turns and more tool calls per case. Fill `conflicts[]` wherever a fact is superseded. Write each `variant_of` twin in the same words as its original. Keep clarifying-question cases. Put a shared `library/` in every archive and reference its documents by id. In discovery, build one case in four on a real public record.
+
+**The final message states the claim.** The last assistant message gives the answer in a full sentence with its citation (150 characters or more). Keep the short `answer` field as it is.
+
+**Honest "the source does not say".** About 15% of cases end in an honest refusal, and every new one searches first (`web.search`, then `web.fetch` or `doc.read`), finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind`: `"entity_missing"` (the thing is not in the sources) or `"relation_missing"` (the thing is there, the asked fact about it is not). A refusal that never searches stays capped at 2% (R6).
+
+**Three fields.**
+1. `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` wherever the answer is a fact quoted from a source: the exhibit text at that code-point span equals the `answer` exactly. `occurrence` (1-based) says which copy when the same text appears more than once, and must point at the copy that starts at `char_start`; make that 5% of quoted-fact cases. Example: `{"answer": "14 March 2019", "answer_span": {"exhibit_id": "E2", "char_start": 1482, "char_end": 1495, "occurrence": 2}, "script": "bn"}`: the text of E2 from 1482 to 1495 is exactly `14 March 2019`.
+2. `script`: `"bn"`, `"latin"` or `"romanised"` on **every** case.
+3. `refusal_kind` on **every** refusal, as above.
+From 00:00 Dhaka on 22 December 2026 the upload gate refuses a case without `script`, and a refusal without `refusal_kind`.
+
+**Splits.** Training cases stay `split: "train"`. The sealed pack of about 1,000 questions uses `split: "sealed"`: those cases never enter a training export, and a `family_id` never appears in both `sealed` and another split.
+
+**Before each upload, run the batch gate on the batch folder:**
+`python3 -I static-suite/r12_batch_gate.py /path/to/batch-folder --report report.json --fixlist fixlist/`
+It runs the validator on every archive and measures the scorecard above. A batch is ready when broken quotes, repeats and validator errors are all 0 and no template or opening is above 2%; then bring refusals near 15% (all searched), balance evidence position, and fill the thin rows. `fixlist/` names the exact cases to repair.
 
 ---
 
@@ -779,7 +816,7 @@ Each line is one JSON object with these required fields:
    - `checker`: `"programs/<case_id>/checker.py"`
    - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
 
-7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, or `.xlsx` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`), and every quote must be an exact slice of that transcript. A `.csv` exhibit is already text: quote its rows exactly as they appear in the CSV (e.g. `Q3,baseline_load,93,kWh`) and do **not** add a companion; a companion that differs from the CSV is rejected by the upload gate (the 20 Dec audit found 42% of `documents.create` quotes missing from their cited exhibit, almost all from reworded CSV companions). `doc.read` on a CSV returns its CSV lines, never a prose retelling. For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list **exact verbatim substrings** in `check.required_elements` / `headings` / `values` / `cells` / `contains` (never write descriptive labels like `"Compliance Summary table"`; write the exact heading/cell text e.g. `"Compliance Summary"`).
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, or `.xlsx` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`), but such a file is **never cited**: quotes come from text source exhibits only, and never from the deliverable (R7). A `.csv` exhibit is already text: quote its rows exactly as they appear in the CSV (e.g. `Q3,baseline_load,93,kWh`) and do **not** add a companion; a companion that differs from the CSV is rejected by the upload gate (the 20 Dec audit found 42% of `documents.create` quotes missing from their cited exhibit, almost all from reworded CSV companions). `doc.read` on a CSV returns its CSV lines, never a prose retelling. For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list **exact verbatim substrings** in `check.required_elements` / `headings` / `values` / `cells` / `contains` (never write descriptive labels like `"Compliance Summary table"`; write the exact heading/cell text e.g. `"Compliance Summary"`).
 
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
@@ -1829,8 +1866,16 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
             _as = c.get("answer_span")
             if _as is not None:
                 assert isinstance(_as, dict) and isinstance(_as.get("char_start"), int) and isinstance(_as.get("char_end"), int), f"{cid}: answer_span needs exhibit_id, char_start, char_end"
-        assert c.get("script") in (None, "bn", "latin", "romanised"), f"{cid}: script must be bn, latin or romanised"
-        assert c.get("refusal_kind") is None or (c.get("task") == "abstain" and c["refusal_kind"] in {"missing_entity", "missing_relation"}), f"{cid}: refusal_kind is only for abstain cases (missing_entity or missing_relation)"
+        _refusal = c.get("task") == "abstain" or c.get("approach") == "abstain"
+        assert c.get("script") in {"bn", "latin", "romanised"}, f"{cid}: script (bn, latin or romanised) is required on every case"
+        assert not _refusal or c.get("refusal_kind") in {"entity_missing", "relation_missing"}, f"{cid}: every refusal needs refusal_kind entity_missing or relation_missing"
+        assert c.get("refusal_kind") is None or _refusal, f"{cid}: refusal_kind is only for refusals"
+        _ex_by_id = {str(e.get("exhibit_id")): e for e in c.get("exhibits") or []}
+        for _lst in ("passages", "citations", "noise"):
+            for _qi, _q in enumerate(c.get(_lst) or []):
+                _qe = _ex_by_id.get(str(_q.get("exhibit_id")), {})
+                assert str(_qe.get("role") or "").lower() not in {"deliverable", "output"}, f"{cid}: {_lst}[{_qi}] cites the deliverable; quote a source exhibit"
+                assert pathlib.Path(str(_qe.get("path") or "")).suffix.lower() not in {".pdf", ".docx", ".xlsx"}, f"{cid}: {_lst}[{_qi}] cites a .pdf/.docx/.xlsx; cite the source as a text exhibit"
         pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs, allowed_custom_tools=custom_tools)
         for gk in ("passages", "facts", "claims", "conflicts", "hypotheses", "obligations", "tools_used"):
             assert isinstance(c.get(gk), list), f"{cid}: {gk} must be list"
@@ -1838,7 +1883,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
         for oi, obl in enumerate(c["obligations"]):
             assert isinstance(obl, dict) and str(obl.get("slot") or "").strip(), f"{cid}: obligations[{oi}] missing slot"
             assert str(obl.get("state") or "").strip() in {"open", "delivered", "held", "out_of_scope"}, f"{cid}: obligations[{oi}] invalid state {obl.get('state')!r}"
-        assert c.get("family_id") and c.get("template_id") and c.get("split") in {"train", "evaluation"}, f"{cid}: requires family_id, template_id, split"
+        assert c.get("family_id") and c.get("template_id") and c.get("split") in {"train", "evaluation", "sealed"}, f"{cid}: requires family_id, template_id, split"
         assert not any(_ph_tool_re.match(str(t.get("name") if isinstance(t, dict) else t or "").strip()) for t in c["tools_used"]), f"{cid}: case tools_used[] must name real tool(s), not 'Developed by Craftly's Development Team'"
         fam_splits.setdefault(c["family_id"], set()).add(c["split"])
         _v_of = str(c.get("variant_of") or "").strip()
