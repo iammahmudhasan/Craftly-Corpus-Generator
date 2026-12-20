@@ -2,6 +2,20 @@
   "version": 1,
   "entries": [
     {
+      "hash": "d09b378062ea",
+      "date": "2026-12-20",
+      "title": "Prompt update — Dec 20, 2026",
+      "changes": [
+        "Quotes come only from text source exhibits: never the deliverable, never a .pdf/.docx/.xlsx (the upload gate refuses them)",
+        "Scorecard with this batch and the target for the next one: thin rows 12/8/8/5%, no template or opening above 2%, half the sources real pages, 15% refusals that search first, deeper turns and tool calls, 80% conflicts, English 35-40%",
+        "Which real pages to use (Wikipedia, Wikibooks, Wikisource, Gutenberg, CC BY arXiv, open-licence public bodies) and which not",
+        "refusal_kind is entity_missing / relation_missing; script and refusal_kind are required from 22 Dec; sealed pack uses split \"sealed\"",
+        "Run static-suite/r12_batch_gate.py on the batch folder before every upload"
+      ],
+      "source": "commit",
+      "commit": "d03472b"
+    },
+    {
       "hash": "e056ecd6bf04",
       "date": "2026-12-20",
       "title": "Prompt update — Dec 20, 2026",
