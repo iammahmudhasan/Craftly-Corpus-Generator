@@ -42,6 +42,33 @@ async function removeRedundantCopies(supabaseAdmin: any, limit: number): Promise
   return { removed };
 }
 
+// API uploads stage under <user>/.staged_commit_*; a commit that failed before the
+// classifyCommitError fix left that copy behind. Scheduled runs remove such copies once
+// they are a day old and no row points at them (the RPC checks rows, staging and the
+// legacy index; the in() query re-checks rows just before the delete).
+const STAGED_COMMIT_RE = /^[0-9a-f-]{36}\/\.staged_commit_[^/]+\.zip$/;
+const ORPHAN_MIN_AGE_MINUTES = 24 * 60;
+
+// deno-lint-ignore no-explicit-any
+async function pruneStagedCommitOrphans(supabaseAdmin: any): Promise<{ removed: number; error?: string }> {
+  const { data, error } = await supabaseAdmin.rpc('list_orphaned_corpus_storage_objects', {
+    p_limit: 200,
+    p_min_age_minutes: ORPHAN_MIN_AGE_MINUTES,
+  });
+  if (error) return { removed: 0, error: error.message };
+  const objects = ((data ?? {}) as { objects?: { storage_path?: string }[] }).objects ?? [];
+  const paths = objects.map((o) => String(o?.storage_path ?? '')).filter((p) => STAGED_COMMIT_RE.test(p));
+  if (paths.length === 0) return { removed: 0 };
+  const { data: refs, error: refErr } = await supabaseAdmin.from('corpus_uploads').select('storage_path').in('storage_path', paths);
+  if (refErr) return { removed: 0, error: refErr.message };
+  const referenced = new Set(((refs ?? []) as { storage_path?: string }[]).map((r) => String(r.storage_path ?? '')));
+  const safe = paths.filter((p) => !referenced.has(p));
+  if (safe.length === 0) return { removed: 0 };
+  const res = await supabaseAdmin.storage.from(BUCKET).remove(safe);
+  if (res?.error) return { removed: 0, error: res.error.message };
+  return { removed: Array.isArray(res?.data) ? res.data.length : safe.length };
+}
+
 /**
  * body: { dry_run?: boolean (default true for admin calls), limit?: 1..500,
  *         concurrency?: 1..8, min_age_minutes?: 5..10080 }
@@ -133,6 +160,7 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
 
   // Supabase copies go only after their rows read from R2; the RPC lists exactly those.
   const cleanup = dryRun ? { removed: 0 } : await removeRedundantCopies(supabaseAdmin, Math.max(200, switched.length));
+  const orphans = scheduled ? await pruneStagedCommitOrphans(supabaseAdmin) : { removed: 0 };
 
   const { count: remaining } = await supabaseAdmin
     .from('corpus_uploads')
@@ -149,6 +177,8 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
     bytes_copied: bytesCopied,
     supabase_copies_removed: cleanup.removed,
     cleanup_error: 'error' in cleanup ? cleanup.error : undefined,
+    staged_orphans_removed: orphans.removed,
+    orphan_error: 'error' in orphans ? orphans.error : undefined,
     failed: failures.length,
     failures: failures.slice(0, 50),
     remaining_in_supabase: remaining ?? null,

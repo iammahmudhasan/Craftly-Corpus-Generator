@@ -79,7 +79,7 @@ function installFakeR2(sig) {
 }
 
 /** Fake service client: corpus_r2_objects registry, a Supabase bucket, and the offload RPCs. */
-function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls }) {
+function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls, orphans = [] }) {
   const table = (name) => {
     const q = { _filters: [], _op: 'select', _patch: null };
     const run = () => {
@@ -109,6 +109,7 @@ function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls
         for (const it of args.p_items) registry.set(it.storage_path, { size_bytes: it.size_bytes, sha256: it.sha256 });
         return { data: args.p_items.map((it) => ({ upload_id: it.upload_id, ok: true })), error: null };
       }
+      if (fn === 'list_orphaned_corpus_storage_objects') return { data: { total_orphans: orphans.length, objects: orphans.map((storage_path) => ({ storage_path })) }, error: null };
       if (fn === 'list_r2_redundant_supabase_copies') return { data: [...bucket.keys()].filter((n) => registry.has(n)).map((name) => ({ name })), error: null };
       return { data: null, error: { message: `unexpected rpc ${fn}` } };
     },
@@ -172,6 +173,16 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
       candidates: [{ id: 'c', storage_path: pC, file_size_bytes: 9, sha256: null }] }), { dry_run: false }, false);
     assert.equal(out.moved, 0);
     assert.equal(bucket2.has(pC), true, 'a failed switch never deletes the Supabase copy');
+
+    // Scheduled run: day-old .staged_commit_ orphans go; browser .staging_ copies and canonical archives stay.
+    const sc = `${owner}/.staged_commit_${owner}_abcd1234.zip`;
+    const st = `${owner}/.staging_${owner}.zip`;
+    const bucket3 = new Map([[sc, enc.encode('x')], [st, enc.encode('y')], [pC, enc.encode('archive C')]]);
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, st, pC] }), {}, true);
+    assert.equal(out.staged_orphans_removed, 1, JSON.stringify(out));
+    assert.deepEqual([...bucket3.keys()].sort(), [st, pC].sort(), 'only .staged_commit_ orphans are pruned');
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: new Map([[sc, enc.encode('x')]]), calls: [], orphans: [sc] }), { dry_run: false }, false);
+    assert.equal(out.staged_orphans_removed, 0, 'admin runs never prune');
 
     // Routing: R2 paths come from R2, the rest from Supabase.
     const store = archiveStorage(fakeAdmin({ registry, bucket, calls }));
