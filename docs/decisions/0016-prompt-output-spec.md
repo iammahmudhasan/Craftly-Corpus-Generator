@@ -1,4 +1,4 @@
-# 0016 — The generator prompt as an output spec with a checked example batch
+# 0016 — An output spec with a checked example batch, appended to the generator prompt
 
 - **Status:** Accepted
 - **Date:** 2026-12-20
@@ -7,8 +7,8 @@
 ## Context
 
 By 20 December the corpus generator prompt had grown to 2,667 lines (about 300 KB): six dated
-notes (R1–R8) stacked on the December 13 schema, embedded Python helpers, a scorecard and rules
-that later notes overrode. Contributors' models picked up the wrong layer. The 42 open
+notes (R1–R8) stacked on the December 13 schema. It explained what to write, but no one place
+showed the exact shape of the output, so contributors' models guessed field shapes. The 42 open
 diagnostics that evening came mostly from field shape, not content:
 
 - 44 cases with no `review` object;
@@ -31,16 +31,16 @@ not the field that was wrong.
   `fork`, `resume` and `explanation` errors keep their text and add the first wrong field in
   brackets, for example `(claim.units must be a list of strings (may be empty), got "taka")`.
   TypeScript and Python produce the same text, pinned by rows in the shared intake fixture.
-- The prompt is rewritten as a spec of the output, for the contract only. It covers:
+- The prompt keeps every earlier section (the December 13 schema, R1–R8, the embedded helpers). It is not shortened. A short note under the title points to a new last part, **Output Specification** (sections O1–O9). That part covers:
   - the ZIP layout and every manifest and case field, each with its allowed values;
   - one table that maps each behaviour to its `task`, `skill`, `approach` and `check`;
   - the four behaviour records, and the tool rules the replay check enforces;
   - the batch shape, review and the command line check;
   - a table that maps each common refusal to its fix.
 
-  No Python is embedded and no history is kept. It is about 65 KB.
-- Section 9 of the prompt is a complete 12-case batch (manifest, `cases.jsonl`, exhibits). It
-  covers all six behaviours and holds with and without a page.
+  Where an older section gives a different field shape, the spec wins. A first rewrite that replaced the whole prompt with the spec alone was withdrawn the same day: the team wants the earlier guidance kept, with the output format added.
+- Section O9 is a complete 12-case batch (manifest, `cases.jsonl`, exhibits). It covers all six
+  behaviours and holds with and without a page.
   - `static-suite/prompt_examples.py` builds it into a ZIP.
   - `scripts/lib/prompt-examples.checks.mjs` runs it through the website validator, the server
     screen and the replay check.
@@ -51,9 +51,7 @@ not the field that was wrong.
 
 ## Consequences
 
-- The tests that executed the old prompt's embedded helpers (`choose_r12_focus`,
-  `pre_zip_hard_gate`, `build_long_dossier`, `slice_doc_pages`) are gone with the helpers.
-  The validators they mirrored are still tested directly.
+- The earlier sections and the tests that run their embedded helpers stay as they were.
 - Manifest errors no longer point at the old helpers: `target_mix_tag` asks for
   `"r12.5-intake"`, and `rights_status` names the two values in use.
 - A change to an upload rule that breaks the example batch fails CI, so the prompt is updated

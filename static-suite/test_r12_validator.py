@@ -1022,6 +1022,58 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46.123456"))
         self.assertIsNotNone(r12.CREATED_RE.fullmatch("2026-12-13T14:49:46+0600"))
 
+        # 12. Prompt-vs-validator parity: extract & run prompt's embedded Python helpers directly
+        import re as _re
+
+        prompt_path = Path(__file__).resolve().parent.parent / "Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md"
+        prompt_md = prompt_path.read_text(encoding="utf-8")
+        py_blocks = _re.findall(r"^```python\r?\n([\s\S]*?)^```\s*$", prompt_md, _re.M)
+        ns: dict = {}
+        for blk in py_blocks:
+            if any(fn in blk for fn in ("def choose_r12_focus", "def slice_doc_pages", "def stamp_case_grounding_and_receipts")):
+                exec(blk, ns)
+        dossier = ns["build_long_dossier"]("Parity Check", 140)
+        self.assertGreaterEqual(len(dossier), 90_000)
+        excerpt = ns["slice_doc_pages"](dossier, 2, 3)
+        self.assertIn(excerpt, dossier)
+        self.assertTrue(excerpt.startswith("[Page 2]"))
+        self.assertIn("[Page 3]", excerpt)
+        self.assertNotIn("[Page 4]", excerpt)
+        self.assertEqual(ns["slice_doc_pages"]("one page only", 1), "one page only")
+        with self.assertRaises(ValueError):
+            ns["slice_doc_pages"]("one page only", 2)
+        syn_case = {
+            "case_id": "parity-0001",
+            "task": "documents.read",
+            "language": "bn",
+            "difficulty": 3,
+            "messages": [
+                {"role": "user", "content": "দৈনিক উৎপাদন কত?"},
+                {"role": "assistant", "content": "দৈনিক উৎপাদন ২৫০ একক [e1]।"},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}],
+            "answer": "২৫০ একক",
+            "check": {"type": "citations", "required": ["e1"]},
+            "passages": [],
+            "facts": [{"fact_id": "f1", "statement": "দৈনিক উৎপাদন ২৫০ একক।", "status": "active"}],
+            "claims": [{"claim_id": "cl1", "statement": "উৎপাদন ২৫০ একক।", "fact_ids": ["f1"]}],
+            "conflicts": [{"description": "পুরনো খসড়া বনাম নতুন সার্কুলার"}],
+            "hypotheses": [{"hypothesis": "মান সঠিক", "status": "confirmed"}],
+            "obligations": [{"deliverable": "output_rate", "status": "met"}],
+            "citations": [{"claim": "২৫০", "exhibit_id": "e1", "quote": "২৫০ একক"}],
+            "noise": [],
+        }
+        ns["stamp_case_grounding_and_receipts"](syn_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+        ns["pre_zip_hard_gate"](syn_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+        self.assertEqual(syn_case["hypotheses"][0]["status"], "supported")
+        self.assertEqual(syn_case["conflicts"][0]["topic"], "পুরনো খসড়া বনাম নতুন সার্কুলার")
+        self.assertEqual(syn_case["obligations"][0]["slot"], "output_rate")
+        self.assertEqual(syn_case["obligations"][0]["state"], "delivered")
+        bad_mix_case = json.loads(json.dumps(syn_case))
+        bad_mix_case["messages"][1]["content"] = "দৈনিক ৮টি ধাপে 15 একক [e1]।"
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](bad_mix_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+
         # 13. Regression checks: prog_files cwd receipt, stderr AssertionError, feasible:false, discovery attempt3.py, & evaluation mix bypass
         import hashlib as _hl
         import r12_grounding as _r12g
@@ -1062,6 +1114,29 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertTrue(r12._is_tool_result_failure('{"feasible": false, "gap": 1}'))
         self.assertTrue(r12._is_tool_result_failure('{"ok": false}'))
 
+        err_code = "assert False, 'boom_trace'"
+        with tempfile.TemporaryDirectory() as td_z:
+            # Verify stamp_case_grounding_and_receipts captures stderr on non-zero exit & avoids duplicate hardcoded conflict strings
+            err_case = {
+                "case_id": "err-0001",
+                "task": "tools.chain",
+                "language": "en",
+                "difficulty": 3,
+                "messages": [
+                    {"role": "user", "content": "Check failure mode."},
+                    {"role": "assistant", "content": "", "tool_calls": [{"id": "te", "name": "python.run", "arguments": {"code": err_code}}]},
+                    {"role": "tool", "tool_call_id": "te", "content": "failed"},
+                    {"role": "assistant", "content": "AssertionError captured cleanly."},
+                ],
+                "noise": [{"exhibit_id": "e1", "quote": "deprecated figure", "relevant": True, "note": "tariff_erratum_v2"}],
+                "citations": [],
+                "passages": [],
+            }
+            ns["stamp_case_grounding_and_receipts"](err_case, {"e1": "deprecated figure in annex"})
+            self.assertEqual(err_case["messages"][2]["execution_receipt"]["exit_code"], 1)
+            self.assertIn("AssertionError", err_case["messages"][2]["execution_receipt"]["stdout"])
+            self.assertEqual(err_case["conflicts"][0]["topic"], "tariff_erratum_v2")
+
         # Verify discovery.search runs final attempt3.py instead of failing baseline attempt1.py
         r12._run_case_programs(
             "disc-ep-0001",
@@ -1084,11 +1159,93 @@ class R12ValidatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _r12g.validate_batch_course_mix(eval_fake_cases, eval_fake_meta, {"noise_cases": 8, "multi_exhibit_2plus": 8, "assistant_chars": 5000, "tool_chars": 2000})
 
+        # Verify choose_r12_focus never yields compiler/parser/scheduler/tokenizer keywords & pre_zip_hard_gate rejects them
+        _sw_re = _re.compile(r"\b(?:compiler|lexer|tokenizer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b", _re.I)
+        for _ in range(100):
+            foc = ns["choose_r12_focus"]()
+            self.assertIsNone(_sw_re.search(foc["code_debug_focus"]))
+            self.assertIsNone(_sw_re.search(foc["code_write_focus"]))
+            self.assertIsNone(_sw_re.search(" ".join(foc["assigned_domains"])))
+        sw_case = json.loads(json.dumps(syn_case))
+        sw_case["task"] = "code.write"
+        sw_case["skill"] = "coding_assist"
+        sw_case["messages"][0]["content"] = "Build an ssa dead code compiler pass for bytecode."
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](sw_case, {"e1": "দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"})
+
         # Verify n=30 half-up rounding matches JS Math.round (need 5, not Python round(4.5)=4)
         thirty_cases = [{"task": "discovery.search" if i < 4 else ("reasoning.math" if i < 9 else "documents.read")} for i in range(30)]
         thirty_meta = [{"family_id": f"fm-{i}", "split": "train", "skill": "discovery" if i < 4 else ("math_python" if i < 9 else ("presentation" if i == 9 else ("explanation" if i == 10 else "research")))} for i in range(30)]
         with self.assertRaises(ValueError):
             _r12g.validate_batch_course_mix(thirty_cases, thirty_meta, {"noise_cases": 25, "multi_exhibit_2plus": 25, "assistant_chars": 8000, "tool_chars": 4000})
+
+        # Verify prompt stamp_case_grounding_and_receipts auto-trims oversized doc.read dumps, snaps wrapped whitespace quotes, promotes inline [e1], & pre_zip_hard_gate catches untraced mental math
+        long_ex_body = "[Page 1]\n" + ("Approved schedule metric row 100.\n" * 200) + "[Page 2]\nFinal audited rate\n   is 750 BDT.\n" + ("Trailing note.\n" * 120) + "[Page 3]\n" + ("Appendix row.\n" * 150)
+        heal_doc_case = {
+            "case_id": "heal-doc-0001",
+            "task": "documents.read",
+            "language": "en",
+            "difficulty": 3,
+            "approach": "fetch_and_cite",
+            "messages": [
+                {"role": "user", "content": "What is the audited rate?"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "d1", "name": "doc.read", "arguments": {"exhibit_id": "e1"}}]},
+                {"role": "tool", "tool_call_id": "d1", "content": long_ex_body},
+                {"role": "assistant", "content": "Audited rate is 750 BDT [e1]."},
+            ],
+            "exhibits": [{"exhibit_id": "e1"}],
+            "answer": "750 BDT",
+            "check": {"type": "citations", "required": ["e1"]},
+            "passages": [{"passage_id": "p1", "exhibit_id": "e1", "quote": "Final audited rate is 750 BDT."}],
+            "facts": ["Final audited rate is 750 BDT."],
+            "claims": [{"claim_id": "cl1", "statement": "Rate 750 BDT.", "fact_ids": ["f1"]}],
+            "conflicts": [],
+            "hypotheses": [],
+            "obligations": ["audited_rate_bdt"],
+            "citations": [],
+            "noise": [],
+        }
+        ns["stamp_case_grounding_and_receipts"](heal_doc_case, {"e1": long_ex_body})
+        self.assertEqual(heal_doc_case["messages"][1]["tool_calls"][0]["arguments"], {"exhibit_id": "e1", "pages": "2"})
+        self.assertEqual(heal_doc_case["messages"][2]["content"], ns["slice_doc_pages"](long_ex_body, 2))
+        self.assertEqual(ns["calc_exact"]("400 * 1.15"), ("460", 460))
+        self.assertEqual(ns["calc_exact"]("round(2.675, 2)"), ("2.68", 2.68))
+        self.assertEqual(ns["calc_exact"]("১২,৫০০ + 8350"), ("20850", 20850))
+        self.assertEqual(ns["calc_exact"]("10 / 3")[0], "3.333333")
+        with self.assertRaises(ValueError):
+            ns["calc_exact"]("sqrt(16)")
+        with self.assertRaises(ValueError):
+            ns["calc_exact"]("2 ** 8")
+        self.assertEqual(len(heal_doc_case["citations"]), 1)
+        self.assertEqual(heal_doc_case["obligations"][0]["slot"], "audited_rate_bdt")
+        ns["pre_zip_hard_gate"](heal_doc_case, {"e1": long_ex_body})
+
+        untraced_case = json.loads(json.dumps(heal_doc_case))
+        untraced_case["answer"] = "750 plus 24 = 774"
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](untraced_case, {"e1": long_ex_body})
+
+        # Verify _bengalify_prose converts bare mixed ASCII prose numbers in bn cases cleanly while protecting technical IDs & failing raw mixed pre_zip_hard_gate directly
+        bn_mix_heal = json.loads(json.dumps(syn_case))
+        bn_mix_heal["messages"][1]["content"] = "মোট ০২টি ধাপে 141 টাকা ও ১৫টি ইউনিট RFC 9457 অনুসারে অনুমোদিত [e1]।"
+        bn_mix_heal["answer"] = "141 টাকা"
+        ex_bn_heal = {"e1": "মোট ১৪১ টাকা ও ১৫টি ইউনিট অনুমোদিত। দৈনিক উৎপাদন ২৫০ একক অনুমোদিত।"}
+        ns["stamp_case_grounding_and_receipts"](bn_mix_heal, ex_bn_heal)
+        ns["pre_zip_hard_gate"](bn_mix_heal, ex_bn_heal)
+        self.assertIn("১৪১", bn_mix_heal["messages"][1]["content"])
+        self.assertIn("RFC 9457", bn_mix_heal["messages"][1]["content"])
+
+        # Verify missing user-requested table fails pre_zip_hard_gate unless abstaining
+        tbl_fail = json.loads(json.dumps(syn_case))
+        tbl_fail["language"] = "en"
+        tbl_fail["messages"] = [
+            {"role": "user", "content": "Compare the two rates in a table."},
+            {"role": "assistant", "content": "Rate A is 250 units [e1]."},
+        ]
+        tbl_fail["answer"] = "250 units"
+        tbl_fail["citations"] = [{"claim": "rate", "exhibit_id": "e1", "quote": "rate 250 units"}]
+        with self.assertRaises(AssertionError):
+            ns["pre_zip_hard_gate"](tbl_fail, {"e1": "Official rate 250 units approved."})
 
         # Verify Dec-14 quality gates: missing target_mix_tag, first_visible_turn out of range, duplicate (task, answer), short median answer
         res_no_mix = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(batch_id="nomix", target_mix_tag=None))

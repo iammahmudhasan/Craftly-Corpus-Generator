@@ -1,5 +1,5 @@
 /**
- * The corpus generator prompt shows a complete example batch (section 9). It must pass what an
+ * The corpus generator prompt ends with an output spec whose section O9 is a complete example batch. It must pass what an
  * upload meets: the website validator, the server screen and the replay check, which refuses
  * uploads from R12_REPLAY_ENFORCE_FROM. static-suite/test_prompt_examples.py runs the Python
  * validator and the intake contract on the same ZIP, built by static-suite/prompt_examples.py.
@@ -23,8 +23,11 @@ async function load(tempRoot, rel, name) {
 export async function runPromptExampleChecks(tempRoot) {
   const prompt = fs.readFileSync(PROMPT, 'utf8');
   assert.equal(prompt, fs.readFileSync('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md', 'utf8'), 'root and public prompt copies differ');
-  assert.ok(prompt.length < 120_000, 'the prompt stays lean: rules and one example batch');
-  for (const legacy of ['```python', 'pre_zip_hard_gate', 'choose_r12_focus', 'build_long_dossier']) assert.ok(!prompt.includes(legacy), `prompt still carries ${legacy}`);
+  // The full prompt (R1–R8 and the older sections) stays; the output spec is appended at its end.
+  assert.ok(prompt.includes('## R12.5 Replay Contract') && prompt.includes('### R8. Intake contract'), 'the earlier sections stay in the prompt');
+  const spec = prompt.indexOf('## Output Specification');
+  assert.ok(spec > prompt.indexOf('### R8. Intake contract'), 'the output spec comes after everything else');
+  assert.ok(prompt.indexOf('### O9. ') > spec, 'the output spec ends with the example batch');
 
   const zipPath = path.join(tempRoot, 'prompt-example.zip');
   execFileSync('python3', ['-I', 'static-suite/prompt_examples.py', PROMPT, zipPath]);

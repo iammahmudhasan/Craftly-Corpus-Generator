@@ -8957,6 +8957,14 @@ async function runTests() {
       'গ্রিড সেটআপ ০ কিলোভোল্ট নির্ধারণ করা হয়েছে [e1]।'
     );
     assert.ok(injLeakFail.error?.includes('forbidden'), `Expected non-refusal injection leak to fail: ${injLeakFail.error}`);
+    assert.equal(rootPrompt.includes('"created_at": datetime.date'), false);
+    assert.equal(rootPrompt.includes('"created": datetime.date.today().isoformat()'), true);
+    assert.equal(rootPrompt.includes('inconsistent numerals in prose'), true);
+    assert.equal(rootPrompt.includes('cap = min(max_chars'), false);
+    assert.equal(rootPrompt.includes('Never strip, cap or retype the result'), true);
+    assert.equal(rootPrompt.includes('"confirmed": "supported"'), true);
+    assert.equal(rootPrompt.includes('must be an object with non-empty topic'), true);
+    assert.equal(rootPrompt.includes('requires non-empty statement'), true);
 
     // Regression test: naive ISO-8601 created dates + created_at fallback normalization
     const r12ConstBundle = path.join(tempRoot, 'r12ConstBundle.mjs');
