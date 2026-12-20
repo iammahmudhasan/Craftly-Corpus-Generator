@@ -1,5 +1,6 @@
 export { validateBatchCourseMix } from './r12.wave2Mix';
 import { validateNoteFields } from './r12.noteFields';
+import { validateQuoteSources } from './r12.quoteSources';
 
 const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
@@ -10,7 +11,7 @@ const SLIDE_HEADING_RE = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:[\d০-৯]+[.)]\s+|[-*•
 const EXPLANATION_STEP_RE =
   /(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,6}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Phase|পর্ব)\s*[-#:.]?\s*[\d০-৯]+|[\d০-৯]+[.):]\s+\S|(?:প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|১ম|২য়|২য়|৩য়|৩য়)\s+(?:ধাপ|পর্ব|স্তর|উপায়|উপায়ে))/gi;
 
-const VALID_SPLITS = new Set(['train', 'evaluation']);
+const VALID_SPLITS = new Set(['train', 'evaluation', 'sealed']);
 const VALID_SKILLS = new Set([
   'report',
   'presentation',
@@ -224,7 +225,7 @@ export function validateCaseGroundingAndMeta(
 
   if (!SAFE_META_ID_RE.test(familyId)) return { error: `Case ${cid}: missing valid family_id` };
   if (!SAFE_META_ID_RE.test(templateId)) return { error: `Case ${cid}: missing valid template_id` };
-  if (!VALID_SPLITS.has(split)) return { error: `Case ${cid}: split must be "train" or "evaluation"` };
+  if (!VALID_SPLITS.has(split)) return { error: `Case ${cid}: split must be "train", "evaluation" or "sealed"` };
   if (!VALID_SKILLS.has(skill)) return { error: `Case ${cid}: invalid or missing skill "${skill}"` };
   if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
     return { error: `Case ${cid}: rights_status must be filled (not empty/pending review)` };
@@ -236,6 +237,8 @@ export function validateCaseGroundingAndMeta(
   if (reviewError) return { error: reviewError };
   const noteFieldError = validateNoteFields(cid, c, exhibitTexts);
   if (noteFieldError) return { error: noteFieldError };
+  const quoteSourceError = validateQuoteSources(cid, c);
+  if (quoteSourceError) return { error: quoteSourceError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

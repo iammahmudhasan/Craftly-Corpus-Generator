@@ -18,7 +18,7 @@ except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from r12_traceback import same_traceback_output
 
-VALID_SPLITS = frozenset({"train", "evaluation"})
+VALID_SPLITS = frozenset({"train", "evaluation", "sealed"})
 VALID_SKILLS = frozenset({
     "report",
     "presentation",
@@ -358,7 +358,7 @@ def validate_case_course_metadata(
     if not SAFE_META_ID_RE.fullmatch(template_id):
         raise ValueError(f"Case {cid}: missing valid template_id")
     if split not in VALID_SPLITS:
-        raise ValueError(f"Case {cid}: split must be 'train' or 'evaluation'")
+        raise ValueError(f"Case {cid}: split must be 'train', 'evaluation' or 'sealed'")
     if skill not in VALID_SKILLS:
         raise ValueError(f"Case {cid}: invalid or missing skill '{skill}'")
     if not rights_status or PLACEHOLDER_RIGHTS_RE.match(rights_status):
@@ -697,7 +697,7 @@ def validate_batch_course_mix(
             )
 
     distinct_skills = {m["skill"] for m in case_meta if m.get("skill")}
-    if splits == {"evaluation"} and len(distinct_skills) <= 2:
+    if splits and splits <= {"evaluation", "sealed"} and len(distinct_skills) <= 2:
         _check_universal_quality()
         return  # Single-skill evaluation panel skips training mix ratios
 

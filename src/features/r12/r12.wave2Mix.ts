@@ -166,7 +166,7 @@ export function validateBatchCourseMix(
   };
 
   const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
-  if (splits.size === 1 && splits.has('evaluation') && distinctSkills.size <= 2) return checkUniversalQuality();
+  if (splits.size >= 1 && [...splits].every((sp) => sp === 'evaluation' || sp === 'sealed') && distinctSkills.size <= 2) return checkUniversalQuality();
   if (n < 10) return null;
   const tag = String(stats.targetMixTag || '').trim();
   if (tag.toLowerCase().startsWith('wave2_')) {

@@ -1,15 +1,19 @@
 /**
- * Optional case fields asked for in CORPUS-NOTE-20DEC. Checked only when present, so
- * archives without them still pass; a present field must be right.
+ * Case fields asked for in the CORPUS-NOTE-20DEC notes. A present field must be right;
+ * from NOTE_FIELDS_REQUIRED_FROM every case needs script and every refusal (abstain)
+ * needs refusal_kind ("new in the next batch").
  *   answer_span  {exhibit_id, char_start, char_end, occurrence?}: the exhibit text at that
  *                span (code points, like every other span) equals the answer, and when the
  *                text occurs more than once, occurrence names which one (1-based).
  *   script       "bn" | "latin" | "romanised"
- *   refusal_kind "missing_entity" | "missing_relation", only on abstain cases.
+ *   refusal_kind "entity_missing" (the thing is not in the sources) | "relation_missing"
+ *                (the thing is there, the asked fact about it is not), only on abstain cases.
  * Identical copy in supabase/functions/corpus-upload/r12_note_fields.ts.
  */
 export const VALID_SCRIPTS = new Set(['bn', 'latin', 'romanised']);
-export const VALID_REFUSAL_KINDS = new Set(['missing_entity', 'missing_relation']);
+export const VALID_REFUSAL_KINDS = new Set(['entity_missing', 'relation_missing']);
+/** Uploads from this moment (00:00 Dhaka, 22 Dec 2026) must carry script and refusal_kind. */
+export const NOTE_FIELDS_REQUIRED_FROM = Date.parse('2026-12-21T18:00:00Z');
 
 function startsOf(haystack: string[], needle: string[]): number[] {
   const out: number[] = [];
@@ -52,7 +56,21 @@ function answerSpanError(cid: string, raw: unknown, answer: unknown, exhibitText
 }
 
 /** Returns the first problem with the optional note fields, or null. */
-export function validateNoteFields(cid: string, c: Record<string, unknown>, exhibitTexts: Map<string, string>): string | null {
+export function validateNoteFields(
+  cid: string,
+  c: Record<string, unknown>,
+  exhibitTexts: Map<string, string>,
+  now: number = Date.now()
+): string | null {
+  const isRefusal = c.task === 'abstain' || c.approach === 'abstain';
+  if (now >= NOTE_FIELDS_REQUIRED_FROM) {
+    if (c.script === undefined || c.script === null || c.script === '') {
+      return `Case ${cid}: script is required on every case: "bn" (Bangla script), "latin" (English/Latin text) or "romanised" (Bangla in Latin letters)`;
+    }
+    if (isRefusal && (c.refusal_kind === undefined || c.refusal_kind === null || c.refusal_kind === '')) {
+      return `Case ${cid}: refusal_kind is required on every refusal: "entity_missing" (the thing is not in the sources) or "relation_missing" (the thing is there, the asked fact about it is not)`;
+    }
+  }
   if (c.answer_span !== undefined && c.answer_span !== null) {
     const err = answerSpanError(cid, c.answer_span, c.answer, exhibitTexts);
     if (err) return err;
@@ -62,9 +80,9 @@ export function validateNoteFields(cid: string, c: Record<string, unknown>, exhi
   }
   if (c.refusal_kind !== undefined) {
     if (!VALID_REFUSAL_KINDS.has(String(c.refusal_kind))) {
-      return `Case ${cid}: refusal_kind must be "missing_entity" or "missing_relation", got "${String(c.refusal_kind).slice(0, 30)}"`;
+      return `Case ${cid}: refusal_kind must be "entity_missing" or "relation_missing", got "${String(c.refusal_kind).slice(0, 30)}"`;
     }
-    if (c.task !== 'abstain' && c.approach !== 'abstain') return `Case ${cid}: refusal_kind belongs only on abstain cases`;
+    if (!isRefusal) return `Case ${cid}: refusal_kind belongs only on abstain cases`;
   }
   return null;
 }

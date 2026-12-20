@@ -270,7 +270,7 @@ export function validateBatchSemanticQuality(
   const n = cases.length;
   const splits = new Set(metas.map((m) => m.split));
   const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
-  if (splits.size === 1 && splits.has('evaluation') && distinctSkills.size <= 2) {
+  if (splits.size >= 1 && [...splits].every((sp) => sp === 'evaluation' || sp === 'sealed') && distinctSkills.size <= 2) {
     if (n >= 10) {
       const langs = new Set(cases.map((c) => String(c.language || '')));
       const diffs = new Set(cases.map((c) => Number(c.difficulty || 0)));

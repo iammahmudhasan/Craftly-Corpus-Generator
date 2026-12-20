@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import { build as esbuild } from 'esbuild';
 
 import {
+
   compareContributorArchives,
   fetchAuditReference,
   fetchCorpusStats,
@@ -34,6 +35,17 @@ import {
   compareArchiveGroups,
   inspectArchiveBytes,
 } from '../supabase/functions/corpus-api/audit_metrics.mjs';
+
+// Fixture cases predate the 22 Dec note fields; give them script, and refusal_kind on refusals.
+function withNoteFields(cases) {
+  return cases.map((c) => {
+    if (!c || typeof c !== 'object') return c;
+    const out = { ...c };
+    if (out.script === undefined) out.script = 'latin';
+    if ((out.task === 'abstain' || out.approach === 'abstain') && out.refusal_kind === undefined) out.refusal_kind = 'entity_missing';
+    return out;
+  });
+}
 
 function readUploadsModuleBundle() {
   const files = [path.resolve(process.cwd(), 'src/components/UploadsTable.tsx')];
@@ -6126,6 +6138,7 @@ async function runTests() {
           family_id: 'fam-b001-stipend',
           template_id: 'tpl-tools-chain-v2',
           split: 'train',
+          script: 'latin',
           skill: 'tools_chain',
           approach: 'python.compute',
           approach_why: 'Needs multi-step register lookup before exact addition.',
@@ -6196,6 +6209,7 @@ async function runTests() {
           family_id: 'fam-b001-library',
           template_id: 'tpl-research-conflict-v2',
           split: 'train',
+          script: 'latin',
           skill: 'research',
           approach: 'fetch_and_cite',
           approach_why: 'Must compare official library site against outdated 2023 blog.',
@@ -6272,6 +6286,7 @@ async function runTests() {
           family_id: 'fam-b001-math',
           template_id: 'tpl-math-py-v2',
           split: 'train',
+          script: 'latin',
           skill: 'math_python',
           approach: 'python.compute',
           approach_why: 'Needs verified Python computation after reading errata.',
@@ -6326,6 +6341,7 @@ async function runTests() {
           family_id: 'fam-b001-disc',
           template_id: 'tpl-discovery-opt-v2',
           split: 'train',
+          script: 'latin',
           skill: 'discovery',
           approach: 'python.compute',
           approach_why: 'Discovery optimization requires Python checker verification.',
@@ -6458,6 +6474,7 @@ async function runTests() {
           family_id: `fam-b001-doc-${i}`,
           template_id: `tpl-${sk}-v2`,
           split: 'train',
+          script: 'latin',
           skill: sk,
           approach: app,
           approach_why: `Selected ${app} matching requested user format.`,
@@ -6526,7 +6543,7 @@ async function runTests() {
       }
 
       const cases = overrides.cases ?? defaultCases;
-      filesMap.set('cases.jsonl', cases.map((c) => JSON.stringify(c)).join('\n') + '\n');
+      filesMap.set('cases.jsonl', withNoteFields(cases).map((c) => JSON.stringify(c)).join('\n') + '\n');
       const shaMap = {};
       for (const [fPath, content] of filesMap.entries()) {
         shaMap[fPath] = overrides.badSha && fPath === w1Path ? '0'.repeat(64) : sha256BufferHex(Buffer.from(content, 'utf8'));
@@ -6716,7 +6733,7 @@ async function runTests() {
       blankToolExtraEntries.push([p, 'Karim: 5600']);
     }
     const tenBlankZip = (() => {
-      const rawCases = tenBlankToolCases.map((c) => JSON.stringify(c)).join('\n') + '\n';
+      const rawCases = withNoteFields(tenBlankToolCases).map((c) => JSON.stringify(c)).join('\n') + '\n';
       const files = new Map([['cases.jsonl', rawCases], ...blankToolExtraEntries]);
       const sha256 = {};
       for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
@@ -6738,7 +6755,7 @@ async function runTests() {
     tenBlankToolCases[0].messages[1].content = 'Read exhibit e1 page 1 first to verify the March stipend entry for Karim.';
     tenBlankToolCases[1].messages[1].reasoning_content = 'Inspect page 1 of exhibit e1 before calculating any totals.';
     const tenReasonedZip = (() => {
-      const rawCases = tenBlankToolCases.map((c) => JSON.stringify(c)).join('\n') + '\n';
+      const rawCases = withNoteFields(tenBlankToolCases).map((c) => JSON.stringify(c)).join('\n') + '\n';
       const files = new Map([['cases.jsonl', rawCases], ...blankToolExtraEntries]);
       const sha256 = {};
       for (const [k, v] of files.entries()) sha256[k] = sha256BufferHex(Buffer.from(v, 'utf8'));
@@ -6837,7 +6854,7 @@ async function runTests() {
         };
       });
       const files = new Map([
-        ['cases.jsonl', dbgCases.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['cases.jsonl', withNoteFields(dbgCases).map((c) => JSON.stringify(c)).join('\n') + '\n'],
         ['exhibits/dbg-1/fail.log', 'AssertionError: 4 != 5\n'],
         ['programs/dbg-1/mod.py', 'def fn(x):\n    return x\n'],
         ['programs/dbg-1/test_mod.py', 'import unittest\nfrom mod import fn\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertEqual(fn(5), 5)\n'],
@@ -6939,7 +6956,7 @@ async function runTests() {
         };
       });
       const files = new Map([
-        ['cases.jsonl', fCases.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['cases.jsonl', withNoteFields(fCases).map((c) => JSON.stringify(c)).join('\n') + '\n'],
         ['exhibits/f32-1/big.txt', bigPages],
         ['exhibits/f32-1/note2.txt', 'Corroborating note two.\n'],
         ['exhibits/f32-1/note3.txt', 'Corroborating note three.\n'],
@@ -7016,7 +7033,7 @@ async function runTests() {
     });
     const buildRubricZip = (rcList) => {
       const files = new Map([
-        ['cases.jsonl', rcList.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['cases.jsonl', withNoteFields(rcList).map((c) => JSON.stringify(c)).join('\n') + '\n'],
         ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500.\n'],
       ]);
       const sha256 = {};
@@ -7074,7 +7091,7 @@ async function runTests() {
           : c
       );
       const files = new Map([
-        ['cases.jsonl', casesAttr.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['cases.jsonl', withNoteFields(casesAttr).map((c) => JSON.stringify(c)).join('\n') + '\n'],
         ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500. Authored by Claude Opus.\n# Generated by Gemini Neon\nNote from ChatGPT and জেমিনি.\n'],
         ['programs/rub-2/helper.py', '# Developed by Astra\nVAL = 1\n'],
       ]);
@@ -7153,7 +7170,7 @@ async function runTests() {
       for (const [k, v] of dMap.entries()) {
         if (k !== 'manifest.json') modFiles.set(k, v);
       }
-      modFiles.set('cases.jsonl', Buffer.from(parsedCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(parsedCases).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(dMap.get('manifest.json')).toString('utf8'));
       mObj.sha256['cases.jsonl'] = sha256BufferHex(modFiles.get('cases.jsonl'));
       return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
@@ -7218,7 +7235,7 @@ async function runTests() {
       for (const [k, v] of dMap.entries()) {
         if (k !== 'manifest.json') modFiles.set(k, v);
       }
-      modFiles.set('cases.jsonl', Buffer.from(parsedCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(parsedCases).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(dMap.get('manifest.json')).toString('utf8'));
       mObj.sha256['cases.jsonl'] = sha256BufferHex(modFiles.get('cases.jsonl'));
       return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...modFiles.entries()]);
@@ -7288,7 +7305,7 @@ async function runTests() {
         split: splitName,
         family_id: `fam-18c38d-g${String(idx + 1).padStart(2, '0')}`,
       }));
-      modFiles.set('cases.jsonl', Buffer.from(clonedCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(clonedCases).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
       mObj.case_count = clonedCases.length;
       mObj.sha256 = {};
@@ -7343,7 +7360,7 @@ async function runTests() {
         char_end: 153,
         quote: nfdQuote,
       });
-      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(parsed).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
       mObj.sha256 = {};
       for (const [k, v] of modFiles.entries()) {
@@ -7375,7 +7392,7 @@ async function runTests() {
       for (const [k, v] of baseMap.entries()) {
         if (k !== 'manifest.json') modFiles.set(k, v);
       }
-      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(parsed).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
       mObj.sha256 = {};
       for (const [k, v] of modFiles.entries()) {
@@ -7464,10 +7481,11 @@ async function runTests() {
       const all16 = [...noVariantBase, ...extra6].map((c, idx) => ({
         ...c,
         split: 'train',
+        script: 'latin',
         family_id: `fam-740004-g${String(idx + 1).padStart(2, '0')}`,
       }));
       // Append trailing newline intentionally (rawLines.length === 17 while caseCount === 16)
-      modFiles.set('cases.jsonl', Buffer.from(all16.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(all16).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
       mObj.case_count = all16.length;
       mObj.sha256 = {};
@@ -7518,7 +7536,7 @@ async function runTests() {
           }
         }
       }
-      modFiles.set('cases.jsonl', Buffer.from(parsed.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      modFiles.set('cases.jsonl', Buffer.from(withNoteFields(parsed).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(baseMap.get('manifest.json')).toString('utf8'));
       mObj.sha256 = {};
       for (const [k, v] of modFiles.entries()) {
@@ -7551,7 +7569,7 @@ async function runTests() {
           : c
       );
       const files = new Map([
-        ['cases.jsonl', casesBlk.map((c) => JSON.stringify(c)).join('\n') + '\n'],
+        ['cases.jsonl', withNoteFields(casesBlk).map((c) => JSON.stringify(c)).join('\n') + '\n'],
         ['exhibits/rub-1/w1.txt', 'Official 2026 circular fee is 500.\n'],
         ...extraFiles,
       ]);
@@ -7602,7 +7620,7 @@ async function runTests() {
       for (const [k, v] of dec15BaseMap.entries()) {
         if (k !== 'manifest.json') mFiles.set(k, v);
       }
-      mFiles.set('cases.jsonl', Buffer.from(nextCases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      mFiles.set('cases.jsonl', Buffer.from(withNoteFields(nextCases).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(dec15BaseMap.get('manifest.json')).toString('utf8'));
       if (mutManifest) mutManifest(mObj);
       mObj.sha256 = {};
@@ -7704,7 +7722,7 @@ async function runTests() {
       'a prose companion is refused'
     );
 
-    // Optional CORPUS-NOTE-20DEC fields: checked only when present, same rule in both runtimes.
+    // CORPUS-NOTE-20DEC fields: right when present, script and refusal_kind required from the cut-over; same rule in both runtimes.
     assert.equal(
       fs.readFileSync(path.resolve('src/features/r12/r12.noteFields.ts'), 'utf8'),
       fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r12_note_fields.ts'), 'utf8')
@@ -7713,12 +7731,37 @@ async function runTests() {
     await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.noteFields.ts')], outfile: noteBundle, bundle: true, platform: 'node', format: 'esm' });
     const noteMod = await import(pathToFileURL(noteBundle).href);
     const noteEx = new Map([['e1', 'Fee: ৪৫০ টাকা (2025). Old fee: ৪৫০ টাকা was proposed.']]);
-    assert.equal(noteMod.validateNoteFields('n-1', { answer: 'x' }, noteEx), null, 'absent fields pass');
-    assert.equal(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 }, script: 'bn' }, noteEx), null);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13 } }, noteEx), /occurs 2 times/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx), /must equal the answer/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'roman' }, noteEx), /script must be/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', task: 'research.web', refusal_kind: 'missing_entity' }, noteEx), /only on abstain/);
+    const nBefore = noteMod.NOTE_FIELDS_REQUIRED_FROM - 60_000;
+    const nAfter = noteMod.NOTE_FIELDS_REQUIRED_FROM + 60_000;
+    assert.equal(noteMod.NOTE_FIELDS_REQUIRED_FROM, Date.parse('2026-12-22T00:00:00+06:00'), 'cut-over is 00:00 Dhaka, 22 Dec 2026');
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: 'x' }, noteEx, nBefore), null, 'absent fields pass before the cut-over');
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x' }, noteEx, nAfter), /script is required/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', approach: 'abstain' }, noteEx, nAfter), /refusal_kind is required/);
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', approach: 'abstain', refusal_kind: 'relation_missing' }, noteEx, nAfter), null);
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 }, script: 'bn' }, noteEx, nAfter), null);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13 } }, noteEx, nAfter), /occurs 2 times/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx, nAfter), /must equal the answer/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'roman' }, noteEx, nBefore), /script must be/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'abstain', refusal_kind: 'missing_entity' }, noteEx, nAfter), /"entity_missing" or "relation_missing"/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'research.web', refusal_kind: 'entity_missing' }, noteEx, nAfter), /only on abstain/);
+
+    // Quotes come from source text: never a .pdf/.docx/.xlsx exhibit or the deliverable; same rule in both runtimes.
+    assert.equal(
+      fs.readFileSync(path.resolve('src/features/r12/r12.quoteSources.ts'), 'utf8'),
+      fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r12_quote_sources.ts'), 'utf8')
+    );
+    const quoteBundle = path.join(tempRoot, 'r12QuoteSources.mjs');
+    await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.quoteSources.ts')], outfile: quoteBundle, bundle: true, platform: 'node', format: 'esm' });
+    const quoteMod = await import(pathToFileURL(quoteBundle).href);
+    const qEx = [
+      { exhibit_id: 's1', path: 'exhibits/q-1/rfc.txt' },
+      { exhibit_id: 't1', path: 'exhibits/q-1/table.csv' },
+      { exhibit_id: 'p1', path: 'exhibits/q-1/report.docx', text_path: 'exhibits/q-1/report.txt' },
+      { exhibit_id: 'd1', path: 'exhibits/q-1/guide.txt', role: 'deliverable' },
+    ];
+    assert.equal(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, passages: [{ exhibit_id: 's1' }], citations: [{ exhibit_id: 't1' }], noise: [{ exhibit_id: 's1' }] }), null);
+    assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, citations: [{ exhibit_id: 'p1' }] }), /citations\[0\] cites "p1" \(\.docx\)/);
+    assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, passages: [{ exhibit_id: 'd1' }] }), /deliverable the assistant writes/);
 
     const needsFixCases = JSON.parse(JSON.stringify(dec15BaseCases));
     needsFixCases[0].exhibits[0].source_url = null;
@@ -7831,7 +7874,7 @@ async function runTests() {
         Buffer.from(JSON.stringify({ case_id: disc.case_id, best_known: 5, source_of_best_known: 'OEIS A000001 benchmark', checked_date: '2026-12-15' }) + '\n', 'utf8')
       );
       if (mutCases) mutCases(p2Cases);
-      mFiles.set('cases.jsonl', Buffer.from(p2Cases.map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
+      mFiles.set('cases.jsonl', Buffer.from(withNoteFields(p2Cases).map((c) => JSON.stringify(c)).join('\n') + '\n', 'utf8'));
       const mObj = JSON.parse(Buffer.from(dec15BaseMap.get('manifest.json')).toString('utf8'));
       mObj.sha256 = {};
       for (const [k, v] of mFiles.entries()) mObj.sha256[k] = sha256BufferHex(Buffer.from(v));
@@ -8920,9 +8963,20 @@ async function runTests() {
             first_visible_turn: 1,
             invented: true,
           });
+          // Quotes come from text exhibits, so the passage cites the same words as a .txt exhibit.
+          obj.exhibits.push({
+            exhibit_id: 'e_txt_cp',
+            kind: 'document',
+            path: cpExtraTxtRel,
+            source_url: 'https://tariff.example/extra',
+            retrieved_at: '2026-12-13T10:00:00Z',
+            licence: 'craftly-team',
+            first_visible_turn: 1,
+            invented: true,
+          });
           obj.passages.push({
             passage_id: 'p_cp',
-            exhibit_id: 'e_pdf_cp',
+            exhibit_id: 'e_txt_cp',
             char_start: 99,
             char_end: 132,
             quote: 'Verified unit tariff\n  is 4120 BDT.',
@@ -9075,6 +9129,7 @@ async function runTests() {
     }));
     const w2Metas = w2Cases.map((_, idx) => ({
       split: 'train',
+      script: 'latin',
       skill: idx >= 2 && idx <= 3 ? 'abstain' : 'multiturn',
       familyId: `fam-w2-${Math.floor(idx / 3)}`,
       templateId: 'tpl-w2',

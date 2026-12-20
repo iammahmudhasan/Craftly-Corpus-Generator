@@ -281,7 +281,7 @@ def export_rlvr_dataset(
                 if not line.strip():
                     continue
                 c = json.loads(line)
-                if c.get("split") == "evaluation":
+                if c.get("split") in ("evaluation", "sealed"):
                     continue
                 cid = str(c["case_id"])
                 msgs = c.get("messages") or []

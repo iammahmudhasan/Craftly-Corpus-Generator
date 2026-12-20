@@ -119,7 +119,7 @@ def export_sft_dataset(
                 parsed_batch_objs.append(obj)
                 id_to_family[str(obj.get("case_id") or "").strip()] = str(obj.get("family_id") or "").strip()
             for c in parsed_batch_objs:
-                if not include_evaluation_split and c.get("split") == "evaluation":
+                if c.get("split") == "sealed" or (not include_evaluation_split and c.get("split") == "evaluation"):
                     continue
                 weight = 1.0
                 quality_reason = None

@@ -183,7 +183,7 @@ def export_dpo_dataset(
                 for obj in parsed_dpo_cases
             }
             for c in parsed_dpo_cases:
-                if c.get("split") == "evaluation":
+                if c.get("split") in ("evaluation", "sealed"):
                     continue
                 msgs = c.get("messages") or []
                 if r12_golden_eval.is_holdout_contaminated(f"{batch_id}:{c['case_id']}", msgs, holdout_fps):

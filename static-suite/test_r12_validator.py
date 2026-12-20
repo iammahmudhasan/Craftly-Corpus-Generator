@@ -29,6 +29,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "family_id": "fam-b001-stipend",
             "template_id": "tpl-tools-chain-v2",
             "split": "train",
+            "script": "latin",
             "skill": "tools_chain",
             "approach": "python.compute",
             "approach_why": "Needs multi-step register retrieval followed by exact verified arithmetic.",
@@ -81,6 +82,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "family_id": "fam-b001-library",
             "template_id": "tpl-research-conflict-v2",
             "split": "train",
+            "script": "latin",
             "skill": "research",
             "approach": "fetch_and_cite",
             "approach_why": "Must search and compare official library page against outdated 2023 blog.",
@@ -137,6 +139,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
         "family_id": "fam-b001-math",
         "template_id": "tpl-math-py-v2",
         "split": "train",
+        "script": "latin",
         "skill": "math_python",
         "approach": "python.compute",
         "approach_why": "Exact multiplication over table rates requires verified Python execution.",
@@ -186,6 +189,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
         "family_id": "fam-b001-disc",
         "template_id": "tpl-discovery-opt-v2",
         "split": "train",
+        "script": "latin",
         "skill": "discovery",
         "approach": "python.compute",
         "approach_why": "Combinatorial discovery requires checker verification in Python.",
@@ -299,6 +303,7 @@ def _make_base_10_cases() -> tuple[list[dict], dict[str, bytes], dict[str, bytes
             "family_id": f"fam-b001-doc-{idx}",
             "template_id": f"tpl-{sk}-v2",
             "split": "train",
+            "script": "latin",
             "skill": sk,
             "approach": app,
             "approach_why": f"Selected {app} to match user's deliverable request grounded in exhibits.",
@@ -470,27 +475,29 @@ class R12ValidatorTests(unittest.TestCase):
             "difficulty": 2,
             "messages": [
                 {"role": "user", "content": "বার্ষিক প্রতিবেদনে নিট লাভ কত?"},
-                {"role": "assistant", "content": "বার্ষিক প্রতিবেদন যাচাই করে নিশ্চিত হয়েছি নিট লাভ ৪০ কোটি টাকা [p1], আর পরিপূরক মেমোতে কোনো বকেয়া নেই [d2]।"},
+                {"role": "assistant", "content": "বার্ষিক প্রতিবেদন যাচাই করে নিশ্চিত হয়েছি নিট লাভ ৪০ কোটি টাকা [t1], আর পরিপূরক মেমোতে কোনো বকেয়া নেই [d2]।"},
             ],
             "exhibits": [
                 {"exhibit_id": "p1", "kind": "document", "path": f"exhibits/{cid8}/report.pdf", "text_path": f"exhibits/{cid8}/report.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
+                {"exhibit_id": "t1", "kind": "document", "path": f"exhibits/{cid8}/report.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
                 {"exhibit_id": "d2", "kind": "document", "path": f"exhibits/{cid8}/memo.txt", "source_url": None, "retrieved_at": None, "licence": "craftly-team", "first_visible_turn": 1, "invented": True},
             ],
             "answer": "৪০ কোটি টাকা",
-            "check": {"type": "citations", "required": ["p1"], "contains": ["৪০ কোটি"]},
-            "passages": [{"passage_id": "ps1", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"}],
+            "check": {"type": "citations", "required": ["t1"], "contains": ["৪০ কোটি"]},
+            "passages": [{"passage_id": "ps1", "exhibit_id": "t1", "quote": "নিট লাভ ৪০ কোটি টাকা।"}],
             "facts": [{"fact_id": "f1", "passage_id": "ps1", "statement": "নিট লাভ ৪০ কোটি টাকা", "status": "in_force"}],
             "claims": [{"claim_id": "cl1", "statement": "নিট লাভ ৪০ কোটি টাকা", "fact_ids": ["f1"], "supported": True}],
             "citations": [
-                {"claim": "নিট লাভ ৪০ কোটি টাকা", "exhibit_id": "p1", "quote": "নিট লাভ ৪০ কোটি টাকা।"},
+                {"claim": "নিট লাভ ৪০ কোটি টাকা", "exhibit_id": "t1", "quote": "নিট লাভ ৪০ কোটি টাকা।"},
                 {"claim": "কোনো বকেয়া নেই", "exhibit_id": "d2", "quote": "গুদাম-খ শাখায় কোনো বকেয়া নেই।"},
             ],
-            "noise": [{"exhibit_id": "p1", "quote": "খসড়া নোট: অনিরীক্ষিত।", "relevant": False}],
+            "noise": [{"exhibit_id": "t1", "quote": "খসড়া নোট: অনিরীক্ষিত।", "relevant": False}],
         }
         r12_grounding.populate_offsets_and_grounding(
             cases[7],
             {
                 "p1": exhibits[f"exhibits/{cid8}/report.txt"].decode("utf-8"),
+                "t1": exhibits[f"exhibits/{cid8}/report.txt"].decode("utf-8"),
                 "d2": exhibits[f"exhibits/{cid8}/memo.txt"].decode("utf-8"),
             },
         )
@@ -498,6 +505,13 @@ class R12ValidatorTests(unittest.TestCase):
         raw_good = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
         res_good = r12.validate_r12_zip_bytes(raw_good)
         self.assertTrue(res_good["ok"], res_good["defects"])
+
+        # A quote may not cite the .pdf itself: its words are only in the companion .txt
+        pdf_cited = [dict(c) for c in cases]
+        pdf_cited[7] = {**cases[7], "noise": [{**cases[7]["noise"][0], "exhibit_id": "p1"}]}
+        res_pdf = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=pdf_cited, exhibits=exhibits, programs=programs))
+        self.assertFalse(res_pdf["ok"])
+        self.assertTrue(any('noise[0] cites "p1" (.pdf)' in d for d in res_pdf["defects"]), res_pdf["defects"])
 
         # Failing test under programs/b001-0007 rejects archive
         programs[f"programs/{cid7}/test_solution.py"] = b"import unittest\nfrom solution import fib\nclass T(unittest.TestCase):\n    def test_fib(self):\n        self.assertEqual(fib(6), 999)\nif __name__ == '__main__':\n    unittest.main()\n"

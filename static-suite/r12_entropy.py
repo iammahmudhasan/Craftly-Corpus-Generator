@@ -141,7 +141,7 @@ def plan_dynamic_r12_batch(seed: int | None = None, *, split: str = "train") -> 
     """Sample a variable-size (12-34 cases) dynamic r12.1 batch plan with <=10% coding and >=15% math & discovery."""
     tag = f"{seed & 0xFFFFFFFF:08x}" if seed is not None else secrets.token_hex(4)
     rng = random.Random(int(tag, 16))
-    clean_split = "evaluation" if split == "evaluation" else "train"
+    clean_split = split if split in ("evaluation", "sealed") else "train"
 
     archetype = rng.choice(_ARCHETYPE_POOL)
     case_count = rng.randint(14, 32)
@@ -284,7 +284,7 @@ def plan_wave2_batch(
     rng = random.Random(int(tag, 16))
     clean_tag = str(mode or "wave2_bangla_3turn").strip().lower()
     n = max(10, min(100, int(case_count)))
-    clean_split = "evaluation" if split == "evaluation" else "train"
+    clean_split = split if split in ("evaluation", "sealed") else "train"
 
     wave2_skills = [
         ("arithmetic", 0.38, "reasoning.math", "math_python", "python.compute"),

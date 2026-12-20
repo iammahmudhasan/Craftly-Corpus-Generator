@@ -1,13 +1,19 @@
-"""Optional case fields from CORPUS-NOTE-20DEC, mirror of src/features/r12/r12.noteFields.ts.
+"""Case fields from the CORPUS-NOTE-20DEC notes, mirror of src/features/r12/r12.noteFields.ts.
 
-Checked only when present: answer_span {exhibit_id, char_start, char_end, occurrence?} must
-slice exactly the answer from the exhibit (code points); script is bn | latin | romanised;
-refusal_kind is missing_entity | missing_relation and only on abstain cases.
+A present field must be right: answer_span {exhibit_id, char_start, char_end, occurrence?}
+slices exactly the answer from the exhibit (code points); script is bn | latin | romanised;
+refusal_kind is entity_missing | relation_missing and only on abstain cases. From
+NOTE_FIELDS_REQUIRED_FROM every case needs script and every refusal needs refusal_kind.
 """
 from __future__ import annotations
 
+import time
+from datetime import datetime, timezone
+
 VALID_SCRIPTS = frozenset({"bn", "latin", "romanised"})
-VALID_REFUSAL_KINDS = frozenset({"missing_entity", "missing_relation"})
+VALID_REFUSAL_KINDS = frozenset({"entity_missing", "relation_missing"})
+# 00:00 Dhaka, 22 Dec 2026 (same instant as the TypeScript constant).
+NOTE_FIELDS_REQUIRED_FROM = datetime(2026, 12, 21, 18, 0, tzinfo=timezone.utc).timestamp()
 
 
 def _starts(hay: str, needle: str) -> list[int]:
@@ -47,7 +53,13 @@ def _answer_span_error(cid: str, span: object, answer: object, exhibit_texts: di
     return None
 
 
-def validate_note_fields(cid: str, case: dict, exhibit_texts: dict[str, str]) -> str | None:
+def validate_note_fields(cid: str, case: dict, exhibit_texts: dict[str, str], now: float | None = None) -> str | None:
+    is_refusal = case.get("task") == "abstain" or case.get("approach") == "abstain"
+    if (time.time() if now is None else now) >= NOTE_FIELDS_REQUIRED_FROM:
+        if case.get("script") in (None, ""):
+            return f'Case {cid}: script is required on every case: "bn" (Bangla script), "latin" (English/Latin text) or "romanised" (Bangla in Latin letters)'
+        if is_refusal and case.get("refusal_kind") in (None, ""):
+            return f'Case {cid}: refusal_kind is required on every refusal: "entity_missing" (the thing is not in the sources) or "relation_missing" (the thing is there, the asked fact about it is not)'
     if case.get("answer_span") is not None:
         err = _answer_span_error(cid, case["answer_span"], case.get("answer"), exhibit_texts)
         if err:
@@ -56,7 +68,7 @@ def validate_note_fields(cid: str, case: dict, exhibit_texts: dict[str, str]) ->
         return f'Case {cid}: script must be "bn", "latin" or "romanised", got "{str(case["script"])[:20]}"'
     if "refusal_kind" in case:
         if str(case["refusal_kind"]) not in VALID_REFUSAL_KINDS:
-            return f'Case {cid}: refusal_kind must be "missing_entity" or "missing_relation", got "{str(case["refusal_kind"])[:30]}"'
-        if case.get("task") != "abstain" and case.get("approach") != "abstain":
+            return f'Case {cid}: refusal_kind must be "entity_missing" or "relation_missing", got "{str(case["refusal_kind"])[:30]}"'
+        if not is_refusal:
             return f"Case {cid}: refusal_kind belongs only on abstain cases"
     return None

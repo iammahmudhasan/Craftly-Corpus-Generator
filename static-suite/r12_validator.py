@@ -19,6 +19,7 @@ try:
     import r12_anti_repetition
     from r12_csv_companion import csv_companion_error
     from r12_note_fields import validate_note_fields
+    from r12_quote_sources import validate_quote_sources
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -31,6 +32,7 @@ except ModuleNotFoundError:  # pragma: no cover
     import r12_anti_repetition
     from r12_csv_companion import csv_companion_error
     from r12_note_fields import validate_note_fields
+    from r12_quote_sources import validate_quote_sources
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -1397,6 +1399,9 @@ def validate_r12_zip_bytes(
                     note_err = validate_note_fields(cid, c, exhibit_texts)
                     if note_err:
                         raise ValueError(note_err)
+                    quote_err = validate_quote_sources(cid, c)
+                    if quote_err:
+                        raise ValueError(quote_err)
                     m_res = r12_grounding.validate_case_course_metadata(
                         cid, c, last_assistant_text, exhibit_texts, allow_unreviewed_legacy=training_mode
                     )
