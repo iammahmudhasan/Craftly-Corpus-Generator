@@ -43,10 +43,19 @@ const canon = (tok: string): string => {
   return t.replace(/^0+(?=\d)/, '').replace(/0+$/, '').replace(/\.$/, '');
 };
 
+// Thousands (1,234,567) or lakh (12,34,567) grouping; anything else with commas is a list ("0,30,45", "240,178").
+const GROUPED_RE = /^(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d+)?$/;
+const tokensOf = (tok: string): string[] =>
+  !tok.includes(',') || GROUPED_RE.test(tok) ? [canon(tok)] : tok.split(',').filter(Boolean).map(canon);
+
 /** Every number written in a text, in a canonical form (ASCII digits, no separators). */
 export function numbersIn(text: string): Set<string> {
   const out = new Set<string>();
-  for (const m of toAsciiDigits(text.normalize('NFC')).matchAll(NUM_RE)) out.add(canon(m[0]));
+  for (const m of toAsciiDigits(text.normalize('NFC')).matchAll(NUM_RE)) {
+    // On screen, "240,178" in a CSV row may be two cells as well as one grouped number.
+    out.add(canon(m[0]));
+    for (const t of m[0].split(',')) if (t) out.add(canon(t));
+  }
   return out;
 }
 
@@ -55,11 +64,21 @@ export function statedNumbers(text: string): string[] {
   const clean = toAsciiDigits(text.normalize('NFC')).replace(CODE_AND_LABEL_RE, ' ').replace(ORDINAL_RE, ' ');
   const out: string[] = [];
   for (const m of clean.matchAll(NUM_RE)) {
-    const c = canon(m[0]);
-    if (!c.includes('.') && c.length === 1) continue;
-    out.push(c);
+    for (const c of tokensOf(m[0])) {
+      if (!c.includes('.') && c.length === 1) continue;
+      out.push(c);
+    }
   }
   return out;
+}
+
+/** True when `stated` is `shown` rounded to fewer decimal places ("0.85" or "1" from a printed 0.8471). */
+export function isRoundingOf(stated: string, shown: string): boolean {
+  const places = stated.includes('.') ? stated.length - stated.indexOf('.') - 1 : 0;
+  const shownPlaces = shown.includes('.') ? shown.length - shown.indexOf('.') - 1 : 0;
+  if (shownPlaces <= places) return false;
+  const diff = Math.abs(Number(shown) - Number(stated));
+  return Number.isFinite(diff) && diff <= 0.5 * 10 ** -places + 1e-12;
 }
 
 const WORD_RE = /[\p{L}\p{M}\p{N}]+/gu;

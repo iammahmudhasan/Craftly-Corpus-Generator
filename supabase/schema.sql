@@ -19550,3 +19550,27 @@ select cron.schedule(
     timeout_milliseconds := 120000
   );$job$
 );
+
+-- 69. Diagnostics: a web preflight report with a validator message is a rule rejection (kind content)
+--     (migration 20261220080000_diagnostics_rule_kind)
+create or replace function private.diagnostic_kind_from_message()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.source = 'web' and new.stage = 'preflight'
+     and coalesce(new.diagnostics->>'kind', 'system') = 'system'
+     and coalesce(new.error_message, '') !~* '^\s*could not read file'
+     and coalesce(new.error_message, '') ~* '^\s*(case \S+:|library/|manifest\.json|cases\.jsonl|exhibits/|batch must|source judgement|coding drift|justified-decline|multi-turn deficit|family grouping|assistant turn ratio|final assistant replies|duplicate \(task)'
+  then
+    new.diagnostics := coalesce(new.diagnostics, '{}'::jsonb) || jsonb_build_object('kind', 'content');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists upload_diagnostics_rule_kind on public.upload_diagnostics;
+create trigger upload_diagnostics_rule_kind
+  before insert or update of diagnostics, error_message on public.upload_diagnostics
+  for each row execute function private.diagnostic_kind_from_message();

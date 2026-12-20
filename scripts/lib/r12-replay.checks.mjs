@@ -94,6 +94,37 @@ export async function runR12ReplayChecks(tempRoot) {
   assert.match(run(calcCase('মোট ১১,২৬০ টাকা।'), { e1: page }), /appears nowhere before it/);
   assert.match(run(caseOf([{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'See [e2].' }], [ex('e2', { first_visible_turn: null })]), { e2: 'x' }), /cites \[e2\] before/);
 
+  // False alarms the 20 Dec uploads showed: a clarifying question offers options, a CSV row or a
+  // tuple lists numbers with commas, a printed result may be rounded, a planning line names its file.
+  const clarify = (q) => caseOf([
+    { role: 'user', content: 'Storage fee for 7 days?' },
+    { role: 'assistant', content: q },
+    { role: 'user', content: '40 ft reefer.' },
+    { role: 'assistant', content: 'Reading e1.', tool_calls: [call('r1', 'doc.read', { exhibit_id: 'e1', pages: '1' })] },
+    { role: 'tool', tool_call_id: 'r1', content: page },
+    { role: 'assistant', content: 'Karim got 5600 [e1].' },
+  ], [ex('e1')]);
+  assert.equal(run(clarify('Is it a 20 ft dry box or a 40 ft reefer?'), { e1: page }), null);
+  assert.equal(run(clarify('কনটেইনারটি ২০ ফুট নাকি ৪০ ফুট, জানালে হিসাব করে দিচ্ছি।'), { e1: page }), null);
+  assert.match(run(clarify('It costs 9900 in total.'), { e1: page }), /"9900"/, 'a stated result before any tool is still checked');
+  const csv = 'step,metric,baseline,after\n1,cod,240,178\n';
+  const fromCsv = (answer) => caseOf([
+    { role: 'user', content: 'COD change?' },
+    { role: 'assistant', content: 'Reading e1.', tool_calls: [call('r1', 'doc.read', { exhibit_id: 'e1', pages: '1' })] },
+    { role: 'tool', tool_call_id: 'r1', content: csv },
+    { role: 'assistant', content: answer },
+  ], [ex('e1')]);
+  assert.equal(run(fromCsv('COD fell from 240 to 178 [e1].'), { e1: csv }), null, 'CSV cells are numbers on screen');
+  const printed = (answer) => caseOf([
+    { role: 'user', content: 'F1?' },
+    { role: 'assistant', content: 'Computing.', tool_calls: [call('p1', 'python.run', { code: 'print(0.8471)' })] },
+    { role: 'tool', tool_call_id: 'p1', content: 'f1=0.8471\n' },
+    { role: 'assistant', content: answer },
+  ], [ex('e1')]);
+  assert.equal(run(printed('F1 is 0.8471, about 0.85.'), { e1: page }), null, 'a rounding of a printed result');
+  assert.match(run(printed('F1 is 0.8472.'), { e1: page }), /"0.8472"/, 'a different value is not a rounding');
+  assert.match(run(printed('F1 is about 0.86.'), { e1: page }), /"0.86"/);
+
   // Search and fetch: the user's words, exact snippets of archived pages, a page not visible before its fetch.
   const w1 = 'Library hours\nSaturday: 10:00 to 16:00\n';
   const web = (query, snippet, fvt = null, body = w1) => caseOf([
@@ -128,7 +159,7 @@ export async function runR12ReplayChecks(tempRoot) {
   assert.match(run(caseOf([{ role: 'user', content: 'Make it.' }, { role: 'assistant', content: 'I saved report.docx for you.' }], []), {}, 'reasoning.math'), /report\.docx was saved/);
   assert.equal(run(caseOf([
     { role: 'user', content: 'Make the report.' },
-    { role: 'assistant', content: 'Writing it.', tool_calls: [call('w1', 'doc.write', { path: 'out/report.docx', content: 'Title' })] },
+    { role: 'assistant', content: 'I am saving it to report.docx now.', tool_calls: [call('w1', 'doc.write', { path: 'out/report.docx', content: 'Title' })] },
     { role: 'tool', tool_call_id: 'w1', content: 'written' },
     { role: 'assistant', content: 'I saved report.docx with the title.' },
   ], []), {}, 'documents.create'), null);

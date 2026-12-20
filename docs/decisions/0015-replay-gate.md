@@ -37,7 +37,7 @@ contributor's machine. It checks, in order of the session:
   result is the page byte for byte.
 - `calc` uses digits, `+ - * / % ( ) ,` and `round` only, and prints the exact value (rounded
   half to even when it does not end). `python.run` uses the standard library and no files.
-- Every number in an answer was on screen first; a file is claimed only after a write call;
+- Every number in an answer was on screen first (a CSV cell or an item of a comma list counts, so does a rounding of a shown number; a clarifying question before any tool runs offers options and is not checked); a file is claimed in an answer only after a write call;
   `documents.create` ends in a write, `code.*` shows code, `abstain` tries a tool first.
 
 The repair step now sets a fetched page to `null` instead of 1 (`r12.visibility.ts`).

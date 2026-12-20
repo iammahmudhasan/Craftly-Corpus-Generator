@@ -43,7 +43,7 @@ def _is_int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _answer_span_error(cid: str, span: object, answer: object, exhibit_texts: dict[str, str]) -> str | None:
+def _answer_span_error(cid: str, span: object, answer: object, exhibit_texts: dict[str, str], spoken: str) -> str | None:
     if not isinstance(span, dict):
         return f"Case {cid}: answer_span must be an object {{exhibit_id, char_start, char_end, occurrence}}"
     ex_id = str(span.get("exhibit_id") or "").strip()
@@ -55,8 +55,9 @@ def _answer_span_error(cid: str, span: object, answer: object, exhibit_texts: di
         return f"Case {cid}: answer_span char_start/char_end must be integers with 0 <= char_start < char_end <= {len(text)}"
     sliced = text[cs:ce]
     ans = str(answer if answer is not None else "").strip()
-    if sliced != ans:
-        return f'Case {cid}: answer_span text "{sliced[:60]}" must equal the answer "{ans[:60]}" exactly'
+    # The single form reads like a one-span list (late note): the span is the answer, or the answer quotes it.
+    if sliced != ans and squash_text(sliced) not in spoken:
+        return f'Case {cid}: answer_span text "{sliced[:60]}" is not in the answer or the final message; the span must be the exhibit words the answer quotes word for word (answer: "{ans[:60]}")'
     starts = _starts(text, sliced)
     occ = span.get("occurrence", 1)
     if not _is_int(occ) or occ < 1:
@@ -142,7 +143,9 @@ def validate_note_fields(cid: str, case: dict, exhibit_texts: dict[str, str], no
         if err:
             return err
     elif case.get("answer_span") is not None:
-        err = _answer_span_error(cid, case["answer_span"], case.get("answer"), exhibit_texts)
+        ans = case.get("answer")
+        spoken_all = squash_text(_final_text(case) + "\n" + (ans if isinstance(ans, str) else json.dumps(ans if ans is not None else "", ensure_ascii=False)))
+        err = _answer_span_error(cid, case["answer_span"], ans, exhibit_texts, spoken_all)
         if err:
             return err
     if "spans_required" in case and not isinstance(case.get("answer_span"), list):

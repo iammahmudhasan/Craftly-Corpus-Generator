@@ -154,6 +154,8 @@ export async function streamPrepareQueueItems(params: {
         file: cls.file,
         status: cls.status,
         reason: cls.reason,
+        // Without this a rule rejection reached diagnostics as a system failure and never auto-resolved.
+        failureKind: cls.failureKind,
         sha256: cls.sha256 ?? null,
         contentSha256: cls.contentSha256 ?? null,
         v21BatchId: cls.v21BatchId ?? null,

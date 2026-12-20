@@ -26,9 +26,13 @@ class NoteFieldTests(unittest.TestCase):
         case = {"answer": "৪৫০ টাকা", "script": "bn", "answer_span": {"exhibit_id": "e1", "char_start": 5, "char_end": 13}}
         self.assertIn("occurs 2 times", nf.validate_note_fields("n-1", case, EX, now=AFTER))
 
-    def test_span_must_equal_answer(self):
+    def test_span_must_be_quoted_by_the_answer(self):
         case = {"answer": "৪৫০", "script": "bn", "answer_span": {"exhibit_id": "e1", "char_start": 5, "char_end": 13, "occurrence": 1}}
-        self.assertIn("must equal the answer", nf.validate_note_fields("n-1", case, EX, now=AFTER))
+        self.assertIn("is not in the answer or the final message", nf.validate_note_fields("n-1", case, EX, now=AFTER))
+
+    def test_longer_answer_that_quotes_the_span_passes(self):
+        case = {"answer": "মোট ৪৫০ টাকা লাগবে", "script": "bn", "answer_span": {"exhibit_id": "e1", "char_start": 5, "char_end": 13, "occurrence": 1}}
+        self.assertIsNone(nf.validate_note_fields("n-1", case, EX, now=AFTER))
 
     def test_bad_script_and_refusal_kind(self):
         self.assertIn("script must be", nf.validate_note_fields("n-1", {"answer": "x", "script": "roman"}, EX, now=BEFORE))

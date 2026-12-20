@@ -29,6 +29,14 @@ export async function runUploadDiagnosticsChecks(tempRoot) {
     'Case a-0002: python.run execution_receipt.code_sha256 mismatch': 'tool_receipt_mismatch',
     'Case a-0004: saturated old distractor repo template detected (DEFAULT_LIMIT + clamp_*) | Case a-0005: number "3" in answer is not traceable to exhibits or tool outputs': 'repetitive_template',
     'Case a-0007: number "10" in answer is not traceable to exhibits or tool outputs': 'untraced_number',
+    // A case's own text may say "timeout"; that is a rule rejection, not a network failure.
+    'Case a-0008: answer_span text "480 ms" must equal the answer "70 ms headroom (480 ms p95 SLA ceiling, 1500 ms timeout with" exactly': 'answer_span_invalid',
+    'Case a-0010: passages[1] cites "e2" (.docx); a quote must be a slice of the exhibit\'s own text, so give the source as a .txt': 'quote_source_binary',
+    'Case a-0011: answer missing check.contains substring "does not state"': 'check_contains_missing',
+    'Case a-0012: approach "explain_stepwise" must pair with skill "explanation"': 'approach_skill_mismatch',
+    'library/index.json: doc "lib-karnaphuli-bn" missing version': 'library_index_invalid',
+    'manifest.json: missing tools_used array (record consistent tool entries)': 'manifest_field_missing',
+    'Upload timed out after 60 s': 'network_timeout',
   };
   for (const [reason, want] of Object.entries(codes)) {
     assert.equal(classifyFailureCode(reason), want, `failure code for "${reason}"`);
@@ -36,6 +44,7 @@ export async function runUploadDiagnosticsChecks(tempRoot) {
 
   const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
   assert.match(read('src/features/uploads/uploadDedupe.model.ts'), /failureKind: 'content'/, 'browser rule rejections must be marked content');
+  assert.match(read('src/features/uploads/uploadQueuePrep.model.ts'), /failureKind: cls\.failureKind/, 'the queue patch must keep the failure kind of a rule rejection');
   assert.match(read('src/features/uploads/uploadZone.model.ts'), /failureKind: defect\.startsWith\('Could not read file'\) \? 'system' : 'content'/, 'preflight R12 defects must be marked content');
   assert.match(read('src/features/uploads/uploadDiagnostics.model.ts'), /item\.failureKind \?\? 'system'/, 'diagnostics must carry the failure kind');
   assert.match(read('supabase/functions/corpus-upload/api_zip_screen.ts'), /kind: 'content'/, 'API ZIP rule rejections must be marked content');

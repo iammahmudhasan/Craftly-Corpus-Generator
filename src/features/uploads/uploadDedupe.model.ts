@@ -97,6 +97,7 @@ export function classifyIncomingFilesByHash<T>(
         file: cand.file,
         status: 'failed',
         reason: `Could not read file (${cand.readError}). Save to Downloads and re-select.`,
+        failureKind: 'system',
       };
     }
 

@@ -74,8 +74,16 @@ export function classifyFailureCode(reason: string): string {
   if (lower.includes('contains forbidden')) return 'forbidden_phrase';
   if (lower.includes('requires entry in conflicts[]')) return 'missing_conflicts';
   if (lower.includes('author') && lower.includes('attribution')) return 'ai_attribution_leak';
+  if (lower.includes('answer_span')) return 'answer_span_invalid';
+  if (lower.includes('a quote must be a slice of the exhibit')) return 'quote_source_binary';
+  if (lower.includes('companion') && lower.includes('.csv')) return 'csv_companion_mismatch';
+  if (lower.includes('check.contains')) return 'check_contains_missing';
+  if (lower.includes('must pair with skill')) return 'approach_skill_mismatch';
+  if (lower.includes('library doc_id') || lower.startsWith('library/')) return 'library_index_invalid';
+  if (lower.startsWith('manifest.json')) return 'manifest_field_missing';
   if (lower.includes('duplicate')) return 'duplicate_detected';
-  if (lower.includes('timed out') || lower.includes('timeout')) return 'network_timeout';
+  // A rule message about one case may quote a "timeout" from its own text; that is not a network failure.
+  if (!/^\s*case\s/.test(lower) && (lower.includes('timed out') || lower.includes('timeout'))) return 'network_timeout';
   if (lower.includes('session expired')) return 'session_expired';
   if (lower.includes('zip')) return 'zip_validation_error';
   return 'upload_failure';

@@ -7,6 +7,7 @@ import {
   checkPythonProgram,
   checkQueryWords,
   claimedFiles,
+  isRoundingOf,
   numbersIn,
   sameText,
   slicePages,
@@ -22,6 +23,8 @@ const WRITE_TOOLS = new Set(['doc.write', 'files.write', 'file.write', 'file.edi
 const LABEL_RE = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 const STRUCTURED_TASKS = new Set(['output.structured', 'discovery.search']);
 const EXACTLY_RE = /\b(?:exactly|precisely)\s+(?:[^\s\d]+\s+){0,2}?([\d০-৯][\d০-৯,]*\.[\d০-৯]+)/gi;
+// Before any tool runs, a reply that offers options or asks for details is a clarifying question.
+const CLARIFY_RE = /\b(?:or|which)\b|নাকি|অথবা|জানালে|জানাবেন|জানান|বলবেন|বলুন/i;
 const SUPERSEDED_RE = /without (?:relying on|using) (?:any )?(?:superseded|outdated|older|old) (?:notes?|drafts?|memos?|versions?)/i;
 
 const normUrl = (u: string): string => u.trim().replace(/\/+$/, '').toLowerCase();
@@ -74,12 +77,16 @@ export function validateCaseReplay(cid: string, task: string, c: Rec, exhibitTex
 
   const visible = (ex: Exhibit) => shown.has(ex.id) || (ex.fvt !== null && ex.fvt <= turn);
   const onScreen = (n: string): boolean => {
-    if (pool.has(n)) return true;
-    for (const ex of exhibits.values()) if (visible(ex) && numbersIn(ex.text).has(n)) return true;
+    const seen = new Set(pool);
+    for (const ex of exhibits.values()) if (visible(ex)) for (const x of numbersIn(ex.text)) seen.add(x);
+    if (seen.has(n)) return true;
+    // A number rounded from one on screen ("about 0.85" after a printed 0.8471) is on screen too.
+    for (const x of seen) if (isRoundingOf(n, x)) return true;
     return false;
   };
 
-  for (const m of messages) {
+  for (let mi = 0; mi < messages.length; mi++) {
+    const m = messages[mi];
     if (!m || typeof m !== 'object') continue;
     const content = str(m.content);
     if (m.role === 'system') addPool(content);
@@ -92,14 +99,20 @@ export function validateCaseReplay(cid: string, task: string, c: Rec, exhibitTex
         lastAssistant = content;
         // Answers are checked; a planning line that comes with tool calls may name what it is about to compute.
         const isAnswer = !Array.isArray(m.tool_calls) || m.tool_calls.length === 0;
-        for (const n of isAnswer ? statedNumbers(content) : []) {
-          if (!onScreen(n)) return fail(`an answer states a number that appears nowhere before it ("${n}"); every number must already be in a page shown, the user's message or a tool's printed result`);
+        // A clarifying question the user answers next ("20 ft or 40 ft?") offers options; it states no result.
+        const next = messages[mi + 1];
+        const asks =
+          !!next && typeof next === 'object' && next.role === 'user' &&
+          (/[?？]\s*$/.test(content) || (toolCalls === 0 && CLARIFY_RE.test(content)));
+        for (const n of isAnswer && !asks ? statedNumbers(content) : []) {
+          if (!onScreen(n)) return fail(`an answer states a number that appears nowhere before it ("${n}"); every number must already be in a page shown, the user's message or a tool's printed result (work it out with calc or python.run so the tool prints it)`);
         }
         for (const lm of content.replace(/```[\s\S]*?```|`[^`]*`/g, ' ').matchAll(LABEL_RE)) {
           const ex = exhibits.get(lm[1]);
           if (ex && !visible(ex)) return fail(`an answer cites [${ex.id}] before that exhibit has been shown or read`);
         }
-        for (const f of claimedFiles(content)) {
+        // A planning line sent with the write call ("saving it to x.md") is checked by that call, not here.
+        for (const f of isAnswer ? claimedFiles(content) : []) {
           if (!written.has(f)) return fail(`an answer says ${f} was saved or created, but no doc.write or files.write call made it`);
         }
         for (const em of content.matchAll(EXACTLY_RE)) {

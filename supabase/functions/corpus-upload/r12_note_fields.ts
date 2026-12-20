@@ -3,7 +3,8 @@
  * from NOTE_FIELDS_REQUIRED_FROM every case needs script and every refusal (abstain)
  * needs refusal_kind ("new in the next batch").
  *   answer_span  {exhibit_id, char_start, char_end, occurrence?}: the exhibit text at that
- *                span (code points, like every other span) equals the answer, and when the
+ *                span (code points, like every other span) is the answer or is quoted word for
+ *                word in the answer or final message, and when the
  *                text occurs more than once, occurrence names which one (1-based).
  *                Or a list (contract r12.5-intake/1) with spans_required: "one" (exactly one
  *                span, whose text the answer or final message quotes), "all" (2-8 spans,
@@ -45,7 +46,7 @@ function startsOf(haystack: string[], needle: string[]): number[] {
   return out;
 }
 
-function answerSpanError(cid: string, raw: unknown, answer: unknown, exhibitTexts: Map<string, string>): string | null {
+function answerSpanError(cid: string, raw: unknown, answer: unknown, exhibitTexts: Map<string, string>, spoken: string): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `Case ${cid}: answer_span must be an object {exhibit_id, char_start, char_end, occurrence}`;
   const span = raw as Record<string, unknown>;
   const exId = typeof span.exhibit_id === 'string' ? span.exhibit_id.trim() : '';
@@ -59,8 +60,9 @@ function answerSpanError(cid: string, raw: unknown, answer: unknown, exhibitText
   }
   const sliced = points.slice(cs as number, ce as number).join('');
   const ans = typeof answer === 'string' ? answer.trim() : String(answer ?? '').trim();
-  if (sliced !== ans) {
-    return `Case ${cid}: answer_span text "${sliced.slice(0, 60)}" must equal the answer "${ans.slice(0, 60)}" exactly`;
+  // The single form reads like a one-span list (late note): the span is the answer, or the answer quotes it.
+  if (sliced !== ans && !spoken.includes(squashText(sliced))) {
+    return `Case ${cid}: answer_span text "${sliced.slice(0, 60)}" is not in the answer or the final message; the span must be the exhibit words the answer quotes word for word (answer: "${ans.slice(0, 60)}")`;
   }
   const starts = startsOf(points, Array.from(sliced));
   const occ = span.occurrence ?? 1;
@@ -160,13 +162,13 @@ export function validateNoteFields(
       return `Case ${cid}: refusal_kind is required on every refusal: ${KINDS_TEXT}`;
     }
   }
+  const spokenText = squashText(`${finalText(c)}\n${typeof c.answer === 'string' ? c.answer : JSON.stringify(c.answer ?? '')}`);
   if (Array.isArray(c.answer_span)) {
     const quoteAll = c.spans_required === 'one' || c.behaviour === 'search_read_quote';
-    const spoken = quoteAll ? squashText(`${finalText(c)}\n${typeof c.answer === 'string' ? c.answer : JSON.stringify(c.answer ?? '')}`) : null;
-    const err = listSpanError(cid, c.answer_span, c.spans_required, exhibitTexts, spoken);
+    const err = listSpanError(cid, c.answer_span, c.spans_required, exhibitTexts, quoteAll ? spokenText : null);
     if (err) return err;
   } else if (c.answer_span !== undefined && c.answer_span !== null) {
-    const err = answerSpanError(cid, c.answer_span, c.answer, exhibitTexts);
+    const err = answerSpanError(cid, c.answer_span, c.answer, exhibitTexts, spokenText);
     if (err) return err;
   }
   if (c.spans_required !== undefined && !Array.isArray(c.answer_span)) {

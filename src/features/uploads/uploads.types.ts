@@ -22,6 +22,8 @@ export interface ClassifiedQueueCandidate<T = File> {
   file: T;
   status: 'queued' | 'skipped_duplicate' | 'rejected_size' | 'failed';
   reason?: string;
+  /** 'content': the upload rules refused the ZIP; 'system': the file could not be read. */
+  failureKind?: 'content' | 'system';
   sha256?: string | null;
   contentSha256?: string | null;
   v21BatchId?: string | null;

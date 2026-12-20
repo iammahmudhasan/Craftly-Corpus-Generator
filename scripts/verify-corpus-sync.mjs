@@ -7768,7 +7768,9 @@ async function runTests() {
     assert.equal(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', approach: 'abstain', refusal_kind: 'relation_missing' }, noteEx, nAfter), null);
     assert.equal(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 }, script: 'bn' }, noteEx, nAfter), null);
     assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13 } }, noteEx, nAfter), /occurs 2 times/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx, nAfter), /must equal the answer/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx, nAfter), /is not in the answer or the final message/);
+    // The single form reads like a one-span list: an answer that quotes the span passes.
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: 'মোট ৪৫০ টাকা লাগবে', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx, nAfter), null);
     assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'roman' }, noteEx, nBefore), /script must be/);
     assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'abstain', refusal_kind: 'missing_entity' }, noteEx, nAfter), /"tool_error" or "timeout"/);
     assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'research.web', refusal_kind: 'entity_missing' }, noteEx, nAfter), /only on abstain or hold_after_search/);
