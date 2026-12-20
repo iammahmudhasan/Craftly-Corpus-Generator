@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "e056ecd6bf04",
+      "date": "2026-12-20",
+      "title": "Prompt update — Dec 20, 2026",
+      "changes": [
+        ".csv exhibits are quoted as the CSV itself; drop reworded companion .txt files (they are rejected now)",
+        "New section R7 with the 20 Dec note: quotes are exact slices, library/ back, thin rows, 2% template cap, natural-length real open-licence sources, final message states the claim with a citation, honest refusals after search",
+        "New optional fields answer_span, script and refusal_kind, checked in the self-check and at upload"
+      ],
+      "source": "commit",
+      "commit": "1a9a891"
+    },
+    {
       "hash": "8992aebd47b8",
       "date": "2026-12-20",
       "title": "Prompt update — Dec 20, 2026",
