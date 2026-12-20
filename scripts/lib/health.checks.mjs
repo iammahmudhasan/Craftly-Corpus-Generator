@@ -247,4 +247,16 @@ export async function runHealthChecks(tempRoot) {
   assert.match(stCode, /SET search_path = ''/);
   assert.match(stCode, /REVOKE ALL ON FUNCTION public\.get_ops_health_report\(\) FROM PUBLIC, anon, authenticated;/);
   assert.equal(/TO (anon|authenticated)\b/.test(stCode), false, 'storage check SQL is service-only');
+
+  // Daily and weekly jobs (review-weekly-report) are not "silent" two hours after they ran.
+  const wk = read('supabase/migrations/20261220010000_ops_health_weekly_jobs.sql');
+  assert.equal(read('supabase/schema.sql').includes(wk.trim()), true, 'schema.sql must contain the ops_health_weekly_jobs migration verbatim');
+  const wkCode = wk.replace(/^\s*--.*$/gm, '');
+  for (const id of ['cron_failed', 'cron_silent', 'job_http_errors', 'archives_missing', 'index_status', 'db_size', 'upload_system_errors', 'staged_needs_attention', 'storage_size', 'edge_errors', 'bulk_downloads']) {
+    assert.match(wkCode, new RegExp(`'id', '${id}'`), `weekly-jobs report keeps check ${id}`);
+  }
+  assert.match(wkCode, /split_part\(trim\(j\.schedule\), ' ', 2\) ~ '\^\\\*\(\/\[0-9\]\+\)\?\$' THEN interval '2 hours'\s+ELSE interval '8 days'/);
+  assert.match(wkCode, /SET search_path = ''/);
+  assert.match(wkCode, /REVOKE ALL ON FUNCTION public\.get_ops_health_report\(\) FROM PUBLIC, anon, authenticated;/);
+  assert.equal(/TO (anon|authenticated)\b/.test(wkCode), false, 'weekly-jobs SQL is service-only');
 }
