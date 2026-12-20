@@ -30,7 +30,9 @@ export const R12_VALID_CHECK_TYPES = new Set([
 export const R12_VALID_ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 
 export const CITATION_REQUIRED_TASKS = new Set(['research.web', 'documents.read']);
-export const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
+// Binary formats need a UTF-8 transcript. A .csv is already text: it is quoted as itself
+// (CORPUS-NOTE-20DEC: companions written as separate prose let quotes miss the data).
+export const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx']);
 export const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 export const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 export const TECH_ALNUM_REGEX =

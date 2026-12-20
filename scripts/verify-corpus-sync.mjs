@@ -7686,6 +7686,40 @@ async function runTests() {
     const sourceCiteCase = { ...selfCiteCase, citations: [{ exhibit_id: 'd1', quote: 'মোট মজুদ ৫০০ একক', char_start: 0, char_end: 16 }] };
     assert.equal(selfCiteMod.findSelfCitationError('sc-2', sourceCiteCase, new Set()), null);
 
+    // CSV companion guard (CORPUS-NOTE-20DEC): one rule, two runtimes, quoted as the CSV itself.
+    assert.equal(
+      fs.readFileSync(path.resolve('src/features/r12/r12.csvCompanion.ts'), 'utf8'),
+      fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r12_csv_companion.ts'), 'utf8')
+    );
+    const csvBundle = path.join(tempRoot, 'r12CsvCompanion.mjs');
+    await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.csvCompanion.ts')], outfile: csvBundle, bundle: true, platform: 'node', format: 'esm' });
+    const csvMod = await import(pathToFileURL(csvBundle).href);
+    const csvText = 'period,metric,value,unit\nQ3,baseline_load,93,kWh\n';
+    const csvMembers = (txt) => new Map([['exhibits/k-1/e1.csv', Buffer.from(csvText)], ...(txt === null ? [] : [['exhibits/k-1/e1.txt', Buffer.from(txt)]])]);
+    assert.equal(csvMod.csvCompanionError('k-1', 'e1', 'exhibits/k-1/e1.csv', undefined, 'exhibits/k-1/', csvText, csvMembers(null)), null, 'a CSV needs no companion');
+    assert.equal(csvMod.csvCompanionError('k-1', 'e1', 'exhibits/k-1/e1.csv', undefined, 'exhibits/k-1/', csvText, csvMembers(csvText.replace(/\n/g, '\r\n'))), null, 'an identical companion is fine');
+    assert.match(
+      csvMod.csvCompanionError('k-1', 'e1', 'exhibits/k-1/e1.csv', undefined, 'exhibits/k-1/', csvText, csvMembers('Measurement Log\nQ3 average reading: 93 kWh\n')),
+      /quoted as the CSV text itself/,
+      'a prose companion is refused'
+    );
+
+    // Optional CORPUS-NOTE-20DEC fields: checked only when present, same rule in both runtimes.
+    assert.equal(
+      fs.readFileSync(path.resolve('src/features/r12/r12.noteFields.ts'), 'utf8'),
+      fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r12_note_fields.ts'), 'utf8')
+    );
+    const noteBundle = path.join(tempRoot, 'r12NoteFields.mjs');
+    await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.noteFields.ts')], outfile: noteBundle, bundle: true, platform: 'node', format: 'esm' });
+    const noteMod = await import(pathToFileURL(noteBundle).href);
+    const noteEx = new Map([['e1', 'Fee: ৪৫০ টাকা (2025). Old fee: ৪৫০ টাকা was proposed.']]);
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: 'x' }, noteEx), null, 'absent fields pass');
+    assert.equal(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 }, script: 'bn' }, noteEx), null);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13 } }, noteEx), /occurs 2 times/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx), /must equal the answer/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'roman' }, noteEx), /script must be/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', task: 'research.web', refusal_kind: 'missing_entity' }, noteEx), /only on abstain/);
+
     const needsFixCases = JSON.parse(JSON.stringify(dec15BaseCases));
     needsFixCases[0].exhibits[0].source_url = null;
     const needsFixRawZip = repackWithCases(needsFixCases);

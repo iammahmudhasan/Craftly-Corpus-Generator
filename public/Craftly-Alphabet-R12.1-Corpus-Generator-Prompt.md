@@ -63,6 +63,28 @@ A number in an assistant answer must appear earlier in the session: in a page th
 - Evidence-selection rows are wanted: matched families on the same example (same records reordered; a different field asked; an irrelevant value changed; an unknown twin where the needed record is missing and the right move is to say so and search), all-negative sets, two-record answers, same-topic wrong-aspect negatives, natural candidate sets of 15 or more typed records with a declared source.
 - Capabilities with no accepted session yet (plans and obligations as `api_projection`, job authoring, typed `event_contract` events, typed `steer.received` revisions, progress notes): wait for the team lead's format before writing them.
 
+
+### R7. Corpus note, 20 December (evening) — fixes and new fields
+
+The audit of the last upload wave found these slips. Each one is a rule now.
+
+- **Quotes are slices.** A `passages[]` or citation quote must equal `exhibit_text[char_start:char_end]` of the exhibit it cites, character for character. Copy it out of the file with code; never retype it. The same holds for `doc.read` results: return the slice, not a paraphrase (4.7% of reads were retyped). For CSV exhibits see Critical Addendum rule 7: quote the CSV rows themselves.
+- **Shared `library/` is back.** Put reusable source documents under `library/` and cite them from several cases, as Section 3 describes. The last wave had none.
+- **Move volume to the thin rows.** About a third of new cases should be `tools.chain`, `research.web`, `documents.read` and `output.structured`.
+- **No template sameness.** Across a run, no `template_id` and no four-word opening of the user turn may exceed 2% of cases. Add one new template for every 50 cases.
+- **Natural-length sources.** Source documents had a median of 368 bytes. Write or fetch documents at the length a real page, memo or table has. In documents longer than 30 KB, spread where the answer sits evenly across the first, middle and last thirds.
+- **Real sources first.** At least half of new source exhibits should be real open-licence pages (`invented: false`) with their real `source_url`, `retrieved_at` (`YYYY-MM-DD`) and `licence`, at their natural length. Prefer fresh sources over more volume. Keep the passages in the order they appear in the source, and keep the quoted passage separate from your justification.
+- **The final message states the claim.** The last assistant message gives the answer and cites where it came from (the final answers had a median of 48 characters). When two passages together prove the answer, record both in `passages[]`.
+- **Keep the harder shapes.** Keep `variant_of` twins, `conflicts[]` cases (now 29.4%, do not let them fall), and clarify cases (only 0.94%; ask the one question the request leaves open, then answer).
+- **Honest "the source does not say".** About 15% of cases should end in an honest refusal **after** the search or read: the model looks, finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind: "missing_entity"` (the thing asked about is not in the sources) or `"missing_relation"` (the things exist but the link asked about is not stated). A refusal with no search stays capped at 2% (R6).
+- **Answer span (new, optional field).** Add `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` when the answer is a span of one exhibit. `char_start`/`char_end` are code-point offsets; the slice must equal the trimmed `answer`. `occurrence` (1-based) is required when the answer text appears more than once in that exhibit, and must point at the copy that starts at `char_start`. About 5% of spans should be such duplicate-text cases.
+- **Script label (new field).** Put `script: "bn" | "latin" | "romanised"` on every case: Bangla script, English/Latin text, or Bangla written in Latin letters. Romanised Bangla was about 1.7% of the wave; label it, don't hide it.
+- **Language floor.** English fell to 32%, under the 35% floor. Keep English at 35% or more of a run.
+- **Clear validator warnings.** Fix every warning the validator prints before you package; do not upload a batch with open warnings.
+- **Splits.** All recent cases were `split: "train"`. Evaluation cases go into a sealed question pack that the team lead assigns; do not set `split: "evaluation"` until you are given that pack.
+
+Run the batch gate in Section 7 on the whole batch before you upload it.
+
 ---
 
 
@@ -206,7 +228,7 @@ Existing baseline archives are already heavy on general office/audit/combinatori
    - **4** × `tools.chain` (dependent chains; **≥1–2** including an explicit tool failure + recovery)
    - **4** × `research.web` / `discovery.search` / `safety.injection` / `abstain` (cover conflicting sources, prompt-injection defense, and true missing-evidence `abstain`)
    - **3** × `code.debug` / `code.write` / `reasoning.math` (**≥2** real debugging/implementation tasks with `programs/<case_id>/` unit tests)
-   - **3** × `documents.read` / `documents.create` (multi-section/table documents; include `.pdf`/`.docx`/`.xlsx`/`.csv` + `.txt` pairs)
+   - **3** × `documents.read` / `documents.create` (multi-section/table documents; include `.pdf`/`.docx`/`.xlsx` + `.txt` pairs and plain `.csv` tables quoted as themselves)
    - **2** × `output.structured` (exact JSON matching `check.schema`)
    - **Language split:** **9–10 `"bn"`** (45–50%, organic natural Bangla), **9 `"en"`** (45%), **1–2 `"mixed"`** (~5–10% realistic Bangladeshi workplace Banglish — natural Bangla sentences weaving English technical/office terms like `PR`, `traceback`, `invoice`, `API latency`, `hotfix`).
    - **Noise quota:** Include non-empty realistic `noise[]` distractors in **3–5 cases**, with **≥1** flagged `"relevant": true` (a subtle late addendum/erratum in the exhibit that actually changes the final answer).
@@ -757,7 +779,7 @@ Each line is one JSON object with these required fields:
    - `checker`: `"programs/<case_id>/checker.py"`
    - `attempts`: `[{"program": "programs/<case_id>/attempt1.py", "score": ..., "verdict": "..."}]` (include failed/suboptimal attempts and improvements).
 
-7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, `.xlsx`, or `.csv` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`). For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list **exact verbatim substrings** in `check.required_elements` / `headings` / `values` / `cells` / `contains` (never write descriptive labels like `"Compliance Summary table"`; write the exact heading/cell text e.g. `"Compliance Summary"`).
+7. **Document Pairs (`documents.read`, `documents.create`):** Any `.pdf`, `.docx`, or `.xlsx` exhibit **must** also include a companion UTF-8 `.txt` transcript in `exhibits/<case_id>/` (via `"text_path"` or matching `<stem>.txt` / `<path>.txt`), and every quote must be an exact slice of that transcript. A `.csv` exhibit is already text: quote its rows exactly as they appear in the CSV (e.g. `Q3,baseline_load,93,kWh`) and do **not** add a companion; a companion that differs from the CSV is rejected by the upload gate (the 20 Dec audit found 42% of `documents.create` quotes missing from their cited exhibit, almost all from reworded CSV companions). `doc.read` on a CSV returns its CSV lines, never a prose retelling. For `documents.create`, **use `choose_r12_focus()["doc_create_format"]`** (programmatically weighted toward `.docx`, `.xlsx`, and `.pdf` over `.csv`), and list **exact verbatim substrings** in `check.required_elements` / `headings` / `values` / `cells` / `contains` (never write descriptive labels like `"Compliance Summary table"`; write the exact heading/cell text e.g. `"Compliance Summary"`).
 
 8. **HARD CRITICAL RULE — Text Normalization & Bangla Digit Purity (`language: "bn"`):**
    - UTF-8 (**no BOM**), LF (`\n`) line endings only (no `\r\n`).
@@ -783,8 +805,8 @@ Follow this exact contract for whichever `task` slot `choose_r12_focus()` assign
 | `task` | Required `exhibits[]` & `programs/` | Required `tool_calls` + Pre-Tool Thought | Canonical `check` + `citations[]` | Never Do (Top Upload Killers) |
 | --- | --- | --- | --- | --- |
 | `research.web` | `>= 2` `web_page` exhibits (`.example` + `invented: true`, or verified open licence) | `web.search` → JSON list of `{title,url,snippet}`; `web.fetch` → verbatim `exhibit` text (or `{"error": ...}`) | `citations` (`required` + `contains`) or `number` + `>= 1` verbatim `citations[]` + optional `rubric` | Never invent unmatching `web.fetch` URLs or cite `[w2]` without putting `w2` in `citations[]`. |
-| `documents.read` | `>= 1` `document`/`table` (and `>= 3` exhibits pairing a `>= 90K`-char long dossier with legacy memo & erratum when `long_doc_50plus_pages`; `.pdf`/`.docx`/`.xlsx`/`.csv` MUST also have `.txt`) | `doc.read` via `slice_doc_pages()` (`>= 1` long doc `>= 90K` chars when `long_doc_50plus_pages`) | `citations` or `number` + `>= 1` verbatim `citations[]` | Never wrap `doc.read` in headers/`"..."`; never omit companion `.txt`. |
-| `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf`/`.csv` + companion `.txt`); if `skill == "presentation"`, include `>= 3` slides (`slides[]` or `Slide 1..N`); if `skill == "explanation"`, include `>= 2` explicit step lines (`Step 1:` / `ধাপ ১:` / `1.` / `১.`) or `>= 160`-char teaching walkthrough | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST match verbatim in deliverable/`slides[]`/reply | Never put ungrounded labels (`"Compliance Summary table"`) not found verbatim; never deliver `< 3` slides for `presentation` or skip step-by-step teaching on `explanation`. |
+| `documents.read` | `>= 1` `document`/`table` (and `>= 3` exhibits pairing a `>= 90K`-char long dossier with legacy memo & erratum when `long_doc_50plus_pages`; `.pdf`/`.docx`/`.xlsx` MUST also have `.txt`; `.csv` is quoted as itself) | `doc.read` via `slice_doc_pages()` (`>= 1` long doc `>= 90K` chars when `long_doc_50plus_pages`) | `citations` or `number` + `>= 1` verbatim `citations[]` | Never wrap `doc.read` in headers/`"..."`; never omit companion `.txt`. |
+| `documents.create` | `>= 1` output/reference doc (`.docx`/`.xlsx`/`.pdf` + companion `.txt`, or a plain `.csv` with no companion); if `skill == "presentation"`, include `>= 3` slides (`slides[]` or `Slide 1..N`); if `skill == "explanation"`, include `>= 2` explicit step lines (`Step 1:` / `ধাপ ১:` / `1.` / `১.`) or `>= 160`-char teaching walkthrough | Optional `doc.read` / `python.run` to build/verify deliverable | `citations` or `exact`; `check.required_elements`/`headings`/`cells` MUST match verbatim in deliverable/`slides[]`/reply | Never put ungrounded labels (`"Compliance Summary table"`) not found verbatim; never deliver `< 3` slides for `presentation` or skip step-by-step teaching on `explanation`. |
 | `tools.chain` | `>= 1` exhibit (document/table/web/log) | `>= 3` dependent `tool_calls` (retrieve via `doc.read`/`web.fetch` **before** calling `calc`, never open with standalone `calc("18*15")` before prior tool outputs supply at least one operand) + concise diagnosis before each call | `number` (`value` matches `answer`) or `citations` + `>= 1` verbatim `citations[]` | Never start with standalone `calc("18*15")`; never omit `tool_calls` or leave pre-tool `content` blank. |
 | `code.debug` | `>= 1` failure log exhibit + runnable `programs/<cid>/` + `test_*.py` (`>= 18` files when `multi_module_20plus_files`) | `shell.run` (fail `exit!=0`) **BEFORE** `file.edit`, then `shell.run` (pass `exit=0`) **AFTER** final edit; `file.edit` paths & replacements must match `programs/<cid>/` | `check: {"type": "program_tests"}` (difficulty `>= 4`); all `test_*.py` must pass `unittest discover` | Never edit BEFORE failing test; never stop without re-running passing test; never put shell commands in `python.run`. |
 | `code.write` | Optional spec exhibit + runnable `programs/<cid>/` + `test_*.py` | `python.run` / `shell.run` verifying implementation + unit tests | `check: {"type": "program_tests"}` (difficulty `>= 3`) | Never fake `python.run` output; never omit `test_*.py`. |
@@ -1796,9 +1818,19 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
             assert ep in asset_files, f"{cid}: exhibit file missing at {ep}"
             _fvt = ex.get("first_visible_turn")
             assert _fvt is None or (isinstance(_fvt, int) and 1 <= _fvt <= _u_turns), f"{cid}: exhibit {ex.get('exhibit_id')!r} first_visible_turn={_fvt!r} must be null (fetched page) or in 1..{_u_turns}"
-            if pathlib.Path(ep).suffix.lower() in {".pdf", ".docx", ".xlsx", ".csv"}:
-                cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
+            cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
+            if pathlib.Path(ep).suffix.lower() in {".pdf", ".docx", ".xlsx"}:
                 assert any(cp and cp.startswith(f"exhibits/{cid}/") and cp in asset_files for cp in cands), f"{cid}: {ep} requires companion UTF-8 .txt"
+            elif pathlib.Path(ep).suffix.lower() == ".csv":
+                _csv = asset_files[ep].decode("utf-8").lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n")
+                for cp in cands:
+                    if cp and cp != ep and cp in asset_files:
+                        assert asset_files[cp].decode("utf-8").lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n") == _csv, f"{cid}: {ep} companion {cp} differs from the CSV; drop it and quote CSV rows exactly"
+            _as = c.get("answer_span")
+            if _as is not None:
+                assert isinstance(_as, dict) and isinstance(_as.get("char_start"), int) and isinstance(_as.get("char_end"), int), f"{cid}: answer_span needs exhibit_id, char_start, char_end"
+        assert c.get("script") in (None, "bn", "latin", "romanised"), f"{cid}: script must be bn, latin or romanised"
+        assert c.get("refusal_kind") is None or (c.get("task") == "abstain" and c["refusal_kind"] in {"missing_entity", "missing_relation"}), f"{cid}: refusal_kind is only for abstain cases (missing_entity or missing_relation)"
         pre_zip_hard_gate(c, case_ex_texts[cid], prog_texts=c_progs, allowed_custom_tools=custom_tools)
         for gk in ("passages", "facts", "claims", "conflicts", "hypotheses", "obligations", "tools_used"):
             assert isinstance(c.get(gk), list), f"{cid}: {gk} must be list"
@@ -2022,7 +2054,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 ├── exhibits/
 │   └── <case_id>/
 │       ├── doc_01.txt           # UTF-8 NFC + LF only, no PII, no AI names, no synthetic padding
-│       └── report_01.pdf        # Binary .pdf/.docx/.xlsx/.csv ALWAYS paired with matching .txt text_path
+│       └── report_01.pdf        # Binary .pdf/.docx/.xlsx ALWAYS paired with matching .txt text_path (.csv needs none)
 └── programs/
     └── <case_id>/               # Required whenever check.type == "program_tests" (valid UTF-8 Python 3 / JS)
         ├── solution.py          # Or attempt1.py..attempt3.py + checker.py for discovery.search

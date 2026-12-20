@@ -17,6 +17,8 @@ import zipfile
 
 try:
     import r12_anti_repetition
+    from r12_csv_companion import csv_companion_error
+    from r12_note_fields import validate_note_fields
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -27,6 +29,8 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_anti_repetition
+    from r12_csv_companion import csv_companion_error
+    from r12_note_fields import validate_note_fields
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -62,7 +66,8 @@ VALID_EXHIBIT_KINDS = frozenset({"document", "web_page", "table", "log"})
 VALID_CHECK_TYPES = frozenset({"exact", "number", "json_schema", "program_tests", "citations"})
 VALID_ROLES = frozenset({"system", "user", "assistant", "tool"})
 CITATION_REQUIRED_TASKS = frozenset({"research.web", "documents.read"})
-DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv"})
+# A .csv is quoted as itself; only binary formats need a UTF-8 transcript (CORPUS-NOTE-20DEC).
+DOC_NEEDS_TXT_EXTS = frozenset({".pdf", ".docx", ".xlsx"})
 BENCHMARK_MARKERS = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 EX_BRACKET_RE = re.compile(r"\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]")
 TECH_ALNUM_RE = re.compile(
@@ -1068,6 +1073,9 @@ def validate_r12_zip_bytes(
                 else:
                     try:
                         txt_dec = ex_bytes.decode("utf-8", errors="strict")
+                        csv_err = csv_companion_error(cid, ex_id, ex_path, ex.get("text_path"), allowed_prefix, txt_dec, members) if ext == ".csv" else None
+                        if csv_err:
+                            raise R12ValidationError(csv_err)
                         rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ext)
                         if rep_err:
                             raise R12ValidationError(rep_err)
@@ -1386,6 +1394,9 @@ def validate_r12_zip_bytes(
             if require_course_correction:
                 try:
                     g_res = r12_grounding.validate_case_grounding_and_offsets(cid, c, exhibit_texts)
+                    note_err = validate_note_fields(cid, c, exhibit_texts)
+                    if note_err:
+                        raise ValueError(note_err)
                     m_res = r12_grounding.validate_case_course_metadata(
                         cid, c, last_assistant_text, exhibit_texts, allow_unreviewed_legacy=training_mode
                     )

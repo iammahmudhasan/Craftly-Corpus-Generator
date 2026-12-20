@@ -20,6 +20,7 @@ import {
   checkExhibitCompressionRatio,
 } from './r12_anti_repetition.ts';
 import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
+import { csvCompanionError } from './r12_csv_companion.ts';
 import { findSelfCitationError } from './r12_self_citation.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
 import {
@@ -70,7 +71,8 @@ export const R12_VALID_CHECK_TYPES = new Set([
 ]);
 export const R12_VALID_ROLES = new Set(['system', 'user', 'assistant', 'tool']);
 const CITATION_REQUIRED_TASKS = new Set(['research.web', 'documents.read']);
-const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.csv']);
+// A .csv is quoted as itself; only binary formats need a UTF-8 transcript (CORPUS-NOTE-20DEC).
+const DOC_NEEDS_TXT_EXTS = new Set(['.pdf', '.docx', '.xlsx']);
 const BENCHMARK_MARKERS_REGEX = /\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b/i;
 const EX_BRACKET_REGEX = /\[([A-Za-z0-9][A-Za-z0-9._-]{0,63})\]/g;
 const TECH_ALNUM_REGEX =
@@ -1086,6 +1088,8 @@ export async function screenR12Archive(
         try {
           const txt = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(exBytes);
           if (txt.startsWith('\uFEFF')) throw new IntakeError(`${exPath}: UTF-8 BOM is not allowed`);
+          const csvErr = ext === '.csv' ? csvCompanionError(cid, exId, exPath, ex.text_path, allowedPrefix, txt, members) : null;
+          if (csvErr) throw new IntakeError(csvErr);
           const repErr =
             checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
             (await checkExhibitCompressionRatio(cid, exId, exBytes));

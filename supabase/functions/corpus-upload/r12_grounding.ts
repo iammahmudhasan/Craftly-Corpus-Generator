@@ -1,3 +1,5 @@
+import { validateNoteFields } from './r12_note_fields.ts';
+
 const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 export const PLACEHOLDER_RIGHTS_RE = /^(?:pending\s*review|pending|unknown|tbd|todo|none|n\/a)$/i;
@@ -231,6 +233,8 @@ export function validateCaseGroundingAndMeta(
   }
   const reviewError = reviewRecordError(cid, c.review);
   if (reviewError) return { error: reviewError };
+  const noteFieldError = validateNoteFields(cid, c, exhibitTexts);
+  if (noteFieldError) return { error: noteFieldError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

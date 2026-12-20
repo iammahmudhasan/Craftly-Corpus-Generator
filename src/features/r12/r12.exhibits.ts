@@ -9,6 +9,7 @@ import {
   R12_VALID_EXHIBIT_KINDS,
   SAFE_ID_REGEX,
 } from './r12.constants';
+import { csvCompanionError } from './r12.csvCompanion';
 import { isExampleUrl, sha256HexBytes } from './r12.textModel';
 import type { LibraryStore } from './r12.library';
 import type { R12MutableCounters } from './r12.types';
@@ -147,6 +148,8 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       try {
         const txt = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(exBytes);
         if (txt.startsWith('\uFEFF')) return fail(`${exPath}: UTF-8 BOM is not allowed`);
+        const csvErr = ext === '.csv' ? csvCompanionError(cid, exId, exPath, ex.text_path, allowedPrefix, txt, members) : null;
+        if (csvErr) return fail(csvErr);
         const repErr =
           checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
           (await checkExhibitCompressionRatio(cid, exId, exBytes));
