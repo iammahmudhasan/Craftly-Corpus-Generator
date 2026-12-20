@@ -2,6 +2,16 @@
   "version": 1,
   "entries": [
     {
+      "hash": "ac021e192743",
+      "date": "2026-12-20",
+      "title": "Prompt update — Dec 20, 2026",
+      "changes": [
+        "R7 follows the 20 Dec night note: search-then-answer in three kinds,"
+      ],
+      "source": "commit",
+      "commit": "f892569"
+    },
+    {
       "hash": "d09b378062ea",
       "date": "2026-12-20",
       "title": "Prompt update — Dec 20, 2026",
