@@ -1,4 +1,4 @@
-import { listCliBugReports, submitCliBugReport, updateCliBugReportStatus } from './cli_bug_reports.ts';
+import { listCliBugReports, listMyCliBugReports, submitCliBugReport, updateCliBugReportStatus } from './cli_bug_reports.ts';
 import { createSupabaseCliKeysAdapter } from './cli_keys_adapter.ts';
 import { listAdminCliKeys } from './cli_keys_handler.ts';
 import { listContributorsSummary, listPublicLeaderboardEntries } from './contributors_summary.ts';
@@ -42,6 +42,20 @@ export async function handleCliBugReportsList(ctx: RouteContext): Promise<Respon
   const limit = Number(url.searchParams.get('limit') || '25');
   const includeAll = url.searchParams.get('all') === '1' || url.searchParams.get('all') === 'true';
   const res = await listCliBugReports(supabaseAdmin, { status, limit, includeAll });
+  return jsonResponse(res.body, res.httpStatus);
+}
+
+/** POST ?action=cli_bug_reports_mine: the caller's own bug reports (body: {limit?}). */
+export async function handleMyCliBugReports(ctx: RouteContext): Promise<Response> {
+  const { req, caller, supabaseAdmin } = ctx;
+  let limit = 25;
+  try {
+    const text = (await req.text()).trim();
+    if (text) limit = Number((JSON.parse(text) as Record<string, unknown>)?.limit) || 25;
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+  }
+  const res = await listMyCliBugReports(supabaseAdmin, caller.userId, limit);
   return jsonResponse(res.body, res.httpStatus);
 }
 

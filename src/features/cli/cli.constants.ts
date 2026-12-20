@@ -226,6 +226,14 @@ export function buildContributorGuide(uploadBaseUrl: string, cliUrl: string): Cl
       description: 'Without the CLI. R12 archives up to 5 MB.',
       code: `# R12 archive\ncurl -s -X POST "$CRAFTLY_CORPUS_URL" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus.zip" \\\n  --data-binary @corpus.zip\n\n# Coding task\ncurl -s -X POST "$CRAFTLY_CORPUS_URL?action=task_upload" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  --data-binary @ct-yourname-0001.zip`,
     },
+    {
+      id: 'bugs',
+      num: '5',
+      title: 'Report a bug',
+      description:
+        'Something wrong with the CLI, or an idea for it? File a report from the terminal; admins see it under Feedback → Bug report. Right after a failed command, --attach-last-error adds the command and error (keys and tokens are removed). Failed uploads also reach the admins on their own.',
+      code: '# Right after a command failed\nnode craftly.mjs --report-bug --attach-last-error --title "Upload stops at 80%"\n\n# Any issue or request\nnode craftly.mjs --report-bug --title "Short summary" \\\n  --description "What you ran, what happened, what you expected" \\\n  --priority medium   # low | medium | high | critical\n\n# Your reports, their status and the admin\'s note\nnode craftly.mjs --my-bugs',
+    },
   ];
 }
 

@@ -8243,6 +8243,7 @@ async function runTests() {
               return this;
             },
             or() { return this; },
+            gte() { return this; },
             order() { return this; },
             limit() { return this; },
             then(resolve, reject) {

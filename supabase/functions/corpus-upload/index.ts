@@ -34,6 +34,7 @@ import {
   handleLeaderboard,
   handleCliBugReportsList,
   handleCliBugReportSubmit,
+  handleMyCliBugReports,
   handleUploadDiagnosticsList,
   handleUploadDiagnosticsWrite,
 } from './directory_routes.ts';
@@ -188,6 +189,10 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
     // -------------------------------------------------------------------------
     if (req.method === 'GET' && action === 'cli_bug_reports') {
       return await handleCliBugReportsList(ctx);
+    }
+
+    if (req.method === 'POST' && action === 'cli_bug_reports_mine') {
+      return await handleMyCliBugReports(ctx);
     }
 
     if (req.method === 'POST' && (action === 'cli_bug_report' || action === 'cli_bug_report_update')) {

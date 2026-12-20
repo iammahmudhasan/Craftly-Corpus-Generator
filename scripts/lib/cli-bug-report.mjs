@@ -178,6 +178,17 @@ export async function listCliBugReports({
   return parseJsonResponse(res, 'Failed to list CLI bug reports');
 }
 
+/** The caller's own bug reports with status and admin note (`action=cli_bug_reports_mine`; upload-only keys too). */
+export async function listMyCliBugReports({ apiUrl, apiKey, limit = 25, fetchImpl = fetch }) {
+  const uploadUrl = deriveUploadEndpointUrl(apiUrl);
+  const res = await fetchImpl(`${uploadUrl}?action=cli_bug_reports_mine`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ limit }),
+  });
+  return parseJsonResponse(res, 'Failed to list your bug reports');
+}
+
 /** Admin update/resolve of a CLI bug report via `/functions/v1/corpus-upload?action=cli_bug_report_update`. */
 export async function updateCliBugReport({
   apiUrl,

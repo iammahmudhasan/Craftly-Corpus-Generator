@@ -120,10 +120,18 @@ export function serverResponseError(message, res) {
   return err;
 }
 
+/** True when the Python R12 validator is here (a clone of the repo); the single-file craftly.mjs has none. */
+export function hasLocalR12Validator() {
+  return fs.existsSync(path.join(path.resolve(process.cwd(), 'static-suite'), 'r12_validator.py'));
+}
+
 export function inspectLocalR12Archive(zipPath, skipValidator = false) {
   const staticSuiteDir = path.resolve(process.cwd(), 'static-suite');
   if (!fs.existsSync(path.join(staticSuiteDir, 'r12_validator.py'))) {
-    throw new Error(`Missing static-suite/r12_validator.py at ${staticSuiteDir}`);
+    throw localCheckError(
+      `Archives over 5 MB need the R12 validator (static-suite/r12_validator.py), which the single-file craftly.mjs does not carry. ` +
+      `Run the upload from a clone of the repository, or split the batch into ZIPs of 5 MB or less.`
+    );
   }
   if (!skipValidator) {
     try {
@@ -182,7 +190,9 @@ export async function uploadCorpusArchiveViaCli({
 }) {
   const resolvedPath = path.resolve(filePath);
   if (!fs.existsSync(resolvedPath)) {
-    throw new Error(`File not found: ${resolvedPath}`);
+    const err = localCheckError(`File not found: ${resolvedPath}`);
+    await reportCliUploadFailure({ apiUrl, apiKey, fileName: path.basename(resolvedPath), stage: 'preflight', errorCode: 'file_not_found', errorMessage: err.message, kind: 'content', fetchImpl });
+    throw err;
   }
   const { uploadPath, tempPath } = sanitizeLocalR12ArchiveToTemp(resolvedPath);
   let capturedFileSize = null;
@@ -200,7 +210,11 @@ export async function uploadCorpusArchiveViaCli({
     const originalFilename = path.basename(resolvedPath);
 
     if (stat.size <= DIRECT_HTTP_MAX_BYTES && !forceSigned) {
-      if (!skipValidator) {
+      // The server screens every archive with the same rules, so without a local validator
+      // (the single-file craftly.mjs) the upload goes straight to it.
+      if (!skipValidator && !hasLocalR12Validator()) {
+        console.error('[craftly] No local R12 validator here; the server checks the archive and reports any problem.');
+      } else if (!skipValidator) {
         capturedStage = 'preflight';
         inspectLocalR12Archive(uploadPath, false);
       }

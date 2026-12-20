@@ -88,12 +88,30 @@ export function buildCliBugDescription(params: {
 }
 
 /** Submit a Corpus CLI bug report into workspace_feedback with submitter profile context. */
+/** Bug reports one contributor may file per day (admins are not capped). */
+export const MAX_BUG_REPORTS_PER_DAY = 20;
+
 export async function submitCliBugReport(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any,
   caller: { userId: string; isAdmin: boolean },
   body: Record<string, unknown>
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  if (!caller.isAdmin) {
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const { count } = await supabaseAdmin
+      .from('workspace_feedback')
+      .select('id', { count: 'exact', head: true })
+      .eq('kind', 'bug_report')
+      .eq('submitted_by', caller.userId)
+      .gte('created_at', since);
+    if ((count ?? 0) >= MAX_BUG_REPORTS_PER_DAY) {
+      return {
+        httpStatus: 429,
+        body: { code: 'bug_report_limit', error: `You filed ${MAX_BUG_REPORTS_PER_DAY} bug reports in the last 24 hours. Add details to an earlier one on the website (Feedback) or try again tomorrow.` },
+      };
+    }
+  }
   const diagnostics =
     body.diagnostics && typeof body.diagnostics === 'object' && !Array.isArray(body.diagnostics)
       ? (body.diagnostics as Record<string, unknown>)
@@ -179,6 +197,25 @@ export async function submitCliBugReport(
       bug_report: inserted,
     },
   };
+}
+
+/** The caller's own bug reports, newest first, with status and admin note (any key, upload-only included). */
+export async function listMyCliBugReports(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any,
+  callerUserId: string,
+  limit = 25
+): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  const boundedLimit = Math.min(Math.max(Math.floor(Number(limit) || 25), 1), 100);
+  const { data, error } = await supabaseAdmin
+    .from('workspace_feedback')
+    .select('id, title, priority, status, admin_note, reviewed_at, created_at, updated_at')
+    .eq('kind', 'bug_report')
+    .eq('submitted_by', callerUserId)
+    .order('created_at', { ascending: false })
+    .limit(boundedLimit);
+  if (error) return { httpStatus: 500, body: { error: error.message || 'Failed to load your bug reports.' } };
+  return { httpStatus: 200, body: { ok: true, count: (data ?? []).length, bug_reports: data ?? [] } };
 }
 
 /** List CLI bug reports (or all bug reports with includeAll=true) sorted newest first. */

@@ -2,7 +2,7 @@
 //
 // Any contributor may create these keys for themselves. They can upload and
 // nothing else: an R12 archive (direct POST or the signed two-step upload)
-// and a craftly-task/1 package, plus a report of their own failed upload. Every other action, every GET included, is
+// and a craftly-task/1 package, plus reports of their own failed uploads and CLI bugs. Every other action, every GET included, is
 // refused before it runs, so the key reveals no corpus data. corpus-api and
 // corpus-cli refuse these keys outright.
 
@@ -13,6 +13,9 @@ export const UPLOAD_ONLY_ACTIONS: ReadonlyArray<string> = [
   'task_upload',
   // The CLI reports its own upload failures (network, storage PUT, local checks).
   'upload_diagnostics_report',
+  // Contributors file CLI bug reports and read back their own (status, admin note).
+  'cli_bug_report',
+  'cli_bug_reports_mine',
 ];
 
 export const MAX_ACTIVE_UPLOAD_KEYS = 5;

@@ -17,6 +17,7 @@ import {
   submitCliBugReport,
   updateCliBugReport,
   updateCliUploadDiagnostic,
+  listMyCliBugReports,
 } from './lib/cli-bug-report.mjs';
 
 // Standard IEEE 802.3 CRC-32 lookup table for pure-Node ZIP integrity checks
@@ -1219,6 +1220,7 @@ Commands:
 
   9) CLI Bug Reports & Upload Failure Diagnostics:
      node scripts/craftly-corpus.mjs --report-bug --title "Short summary" [--description "..."] [--priority low|medium|high|critical] [--attach-last-error]
+     node scripts/craftly-corpus.mjs --my-bugs [--limit 25]            (your own reports, status and admin note; any key)
      node scripts/craftly-corpus.mjs --bugs [--status open|in_review|in_progress|resolved|closed|all] [--limit 25]
      node scripts/craftly-corpus.mjs --resolve-bug <uuid> [--status resolved|in_progress|in_review|planned|closed] [--notes "Fix details"]
      node scripts/craftly-corpus.mjs --upload-failures [--status open|resolved|ignored|all] [--limit 30]
@@ -1329,6 +1331,7 @@ async function runFromCli() {
     args.includes('--bug-report') ||
     subcmd === 'report-bug' ||
     subcmd === 'bug-report';
+  const myBugsMode = args.includes('--my-bugs') || subcmd === 'my-bugs';
   const listBugsMode =
     args.includes('--bugs') ||
     args.includes('--bug-reports') ||
@@ -1482,6 +1485,9 @@ async function runFromCli() {
       attachLastError,
     });
     console.log(JSON.stringify(bugRes, null, 2));
+  } else if (myBugsMode) {
+    const mine = await listMyCliBugReports({ apiUrl, apiKey, limit: Number(getCliArgValue(args, '--limit') || '25') || 25 });
+    console.log(JSON.stringify(mine, null, 2));
   } else if (listBugsMode) {
     const bugList = await listCliBugReports({
       apiUrl,
@@ -1736,8 +1742,9 @@ if (isMainModule) {
       ['--report-bug', '--bug-report', 'report-bug', 'bug-report'].includes(a)
     );
     if (!isBugSubcmd && recordLastCliError(rawArgs, err)) {
+      const self = path.basename(process.argv[1] || 'craftly.mjs');
       console.error(
-        'Tip: Report this CLI issue with: node scripts/craftly-corpus.mjs --report-bug --attach-last-error --title "Short summary"'
+        `Tip: Report this CLI issue with: node ${self} --report-bug --attach-last-error --title "Short summary"`
       );
     }
     process.exit(1);

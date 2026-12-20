@@ -101,4 +101,31 @@ export async function runUploadFailureNetChecks(tempRoot) {
   assert.match(sent.url, /action=upload_diagnostics_report/);
   assert.equal(sent.body.diagnostics.kind, 'content');
   assert.equal(sent.body.source, 'cli');
+
+  // CLI bug reports: contributors with upload-only keys file them and read back their own.
+  const scope = read('supabase/functions/corpus-upload/upload_scope.ts');
+  assert.match(scope, /'cli_bug_report'/, 'upload-only keys must be able to file a CLI bug report');
+  assert.match(scope, /'cli_bug_reports_mine'/, 'upload-only keys must be able to list their own bug reports');
+  assert.doesNotMatch(scope, /'cli_bug_report_update'|'cli_bug_reports'(?!_)/, 'listing everyone\'s reports and updating them stay admin-only');
+  assert.match(index, /action === 'cli_bug_reports_mine'[\s\S]{0,80}handleMyCliBugReports/, 'router must serve cli_bug_reports_mine');
+  const bugs = read('supabase/functions/corpus-upload/cli_bug_reports.ts');
+  assert.match(bugs, /\.eq\('submitted_by', callerUserId\)/, 'own list must filter by the caller');
+  assert.match(bugs, /MAX_BUG_REPORTS_PER_DAY/, 'contributors are capped per day');
+  const { listMyCliBugReports } = await import(pathToFileURL(path.resolve('scripts/lib/cli-bug-report.mjs')).href);
+  let mineReq = null;
+  await listMyCliBugReports({ apiUrl: 'https://x.supabase.co', apiKey: 'cfk_test', limit: 5, fetchImpl: async (url, init) => { mineReq = { url, init }; return json(200, { ok: true, bug_reports: [] }); } });
+  assert.match(mineReq.url, /action=cli_bug_reports_mine/);
+  assert.equal(mineReq.init.method, 'POST', 'upload-only keys may only POST');
+  const guide = read('src/features/cli/cli.constants.ts');
+  assert.match(guide, /id: 'bugs',\s*num: '5',\s*title: 'Report a bug'/, 'the contributor guide must show the bug report commands');
+  assert.match(guide, /node craftly\.mjs --report-bug --attach-last-error/);
+  assert.match(guide, /node craftly\.mjs --my-bugs/);
+  const cli = read('scripts/craftly-corpus.mjs');
+  assert.match(cli, /--my-bugs/, 'the CLI must offer --my-bugs');
+  assert.doesNotMatch(cli, /'Tip: Report this CLI issue with: node scripts\/craftly-corpus\.mjs/, 'the tip must name the script the contributor ran');
+
+  // The single-file CLI has no Python validator: small uploads go to the server, which screens them.
+  const upload = read('scripts/lib/cli-upload.mjs');
+  assert.match(upload, /!skipValidator && !hasLocalR12Validator\(\)/, 'uploads without static-suite must not fail locally');
+  assert.match(upload, /errorCode: 'file_not_found'/, 'a missing file must be reported too');
 }

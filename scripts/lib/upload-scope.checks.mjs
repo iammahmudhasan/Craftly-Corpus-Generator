@@ -17,12 +17,13 @@ export async function runUploadScopeChecks(tempRoot) {
   const m = await import(pathToFileURL(outfile).href);
 
   // Only uploads, and only as POST.
-  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload']) {
+  // Plus the caller's own reports: failed uploads, CLI bugs, and their own bug list.
+  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload', 'upload_diagnostics_report', 'cli_bug_report', 'cli_bug_reports_mine']) {
     assert.equal(m.isUploadOnlyAction('POST', a), true, a);
     assert.equal(m.isUploadOnlyAction('GET', a), false, `GET ${a}`);
   }
   for (const a of ['task_mine', 'task_status', 'cli_keys', 'cli_keys_create', 'contributors', 'leaderboard', 'archive_links',
-    'upload_diagnostics', 'cli_bug_report', 'delete', 'trash', 'training_status', 'r2_health', 'audit_reference', 'generation_plan']) {
+    'upload_diagnostics', 'upload_diagnostics_update', 'cli_bug_reports', 'cli_bug_report_update', 'delete', 'trash', 'training_status', 'r2_health', 'audit_reference', 'generation_plan']) {
     assert.equal(m.isUploadOnlyAction('POST', a), false, a);
   }
 
