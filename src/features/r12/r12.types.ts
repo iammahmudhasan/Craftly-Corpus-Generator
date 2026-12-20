@@ -32,6 +32,8 @@ export interface R12Summary {
   open_license_cases?: number;
   unique_system_prompts?: number;
   rubric_cases?: number;
+  /** R12.5 replay check: reported until it is enforced (see r12.replayGate.ts). */
+  replay?: { checked_cases: number; failed_cases: number; reasons: string[]; enforced_from: string };
 }
 
 export interface R12ValidationResult {

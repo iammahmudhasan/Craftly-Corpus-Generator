@@ -1455,6 +1455,10 @@ async function runFromCli() {
       forceSigned: args.includes('--signed'),
     });
     console.log(JSON.stringify(uploadRes, null, 2));
+    const replay = uploadRes?.replay;
+    if (replay?.failed_cases) {
+      console.error(`[craftly-corpus] Replay check: ${replay.failed_cases} of ${replay.checked_cases} cases would be refused from ${String(replay.enforced_from).slice(0, 10)}:\n  ${replay.reasons.join('\n  ')}`);
+    }
   } else if (reportBugMode) {
     const bugTitle = getCliArgValue(args, '--title') || '';
     const bugDesc =

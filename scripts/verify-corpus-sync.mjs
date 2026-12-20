@@ -7883,6 +7883,8 @@ async function runTests() {
     await runSecurityAuditChecks(tempRoot);
     const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);
     await runSignupApprovalChecks(tempRoot);
+    const { runR12ReplayChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-replay.checks.mjs')).href);
+    await runR12ReplayChecks(tempRoot);
     const { runTrainingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/training.checks.mjs')).href);
     await runTrainingChecks(tempRoot);
     const { runCoachingChecks } = await import(pathToFileURL(path.resolve('scripts/lib/coaching.checks.mjs')).href);

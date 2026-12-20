@@ -36,12 +36,13 @@ import {
   validateDependentToolChain,
 } from './r12_semantics.ts';
 import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
+import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
 export const R12_MAX_CASES = 100;
-export const R12_STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc', 'search', 'read']);
+export const R12_STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'doc.write', 'files.write', 'python.run', 'calc', 'search', 'read']);
 
 export const R12_VALID_TASKS = new Set([
   'research.web',
@@ -127,6 +128,7 @@ export interface R12Summary {
   open_license_cases?: number;
   unique_system_prompts?: number;
   rubric_cases?: number;
+  replay?: ReplaySummary;
 }
 
 export interface ScreenedR12Archive extends ScreenedArchive {
@@ -289,7 +291,7 @@ function assertValidStandardToolCall(
 ): void {
   if (!R12_STANDARD_TOOLS.has(name) && !declaredTools.has(name)) {
     throw new IntakeError(
-      `Case ${cid}: undeclared tool "${name}" (use standard web.search/web.fetch/doc.read/python.run/calc or declare in manifest.json)`
+      `Case ${cid}: undeclared tool "${name}" (use standard web.search/web.fetch/doc.read/doc.write/python.run/calc or declare in manifest.json)`
     );
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
@@ -839,6 +841,7 @@ export async function screenR12Archive(
   let explanationCases = 0;
   let assistantChars = 0;
   let toolChars = 0;
+  const replay = newReplayTracker();
   const uniqueFamilies = new Set<string>();
   const caseMetas: CaseMetaSummary[] = [];
   const semanticSignals: CaseSemanticSignals[] = [];
@@ -1017,12 +1020,13 @@ export async function screenR12Archive(
         throw new IntakeError(`Case ${cid}: library exhibit "${exId}" missing file at ${exPath}`);
       }
       if (
-        typeof ex.first_visible_turn !== 'number' ||
+        ex.first_visible_turn !== null &&
+        (typeof ex.first_visible_turn !== 'number' ||
         !Number.isInteger(ex.first_visible_turn) ||
         ex.first_visible_turn < 1 ||
-        ex.first_visible_turn > userTurnCount
+        ex.first_visible_turn > userTurnCount)
       ) {
-        throw new IntakeError(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn in 1..${userTurnCount}`);
+        throw new IntakeError(`Case ${cid}: exhibit "${exId}" needs first_visible_turn null or an integer in 1..${userTurnCount}`);
       }
       const srcUrl = (typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : libEntry?.source_url) || null;
       const effLicence = typeof ex.licence === 'string' && ex.licence.trim() ? ex.licence.trim() : libEntry?.licence || '';
@@ -1473,6 +1477,8 @@ export async function screenR12Archive(
         members
       );
       if (recRes.error) throw new IntakeError(recRes.error);
+      const replayErr = trackCaseReplay(replay, cid, task, c, exhibitTexts);
+      if (replayErr) throw new IntakeError(replayErr);
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
       if (chainErr) throw new IntakeError(chainErr);
       const appPresErr = validateApproachAndPresentation(cid, c, lastAssistantText, exhibitTexts);
@@ -1550,7 +1556,8 @@ export async function screenR12Archive(
       noiseCases,
       multiExhibit2Plus: multiExhibit2PlusCases,
       assistantChars,
-      toolChars,
+      // Exact page reads and fetches are what the replay asks for, so they do not count against the ratio.
+      toolChars: Math.max(0, toolChars - replay.exactChars),
       targetMixTag,
       declaredTools,
     });
@@ -1616,6 +1623,7 @@ export async function screenR12Archive(
       total_tool_turns: totalToolTurns,
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,
+      replay: replaySummary(replay),
     },
   };
 }

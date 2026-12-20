@@ -1,4 +1,5 @@
 import { collectDeliverableExhibitIds } from './r12_self_citation.ts';
+import { normalizeExhibitVisibility } from './r12_visibility.ts';
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
 const PROMOTE_SLIDE_LABEL_RE = /(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/i;
@@ -235,34 +236,7 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
-  if (Array.isArray(c.exhibits) && Array.isArray(c.messages)) {
-    const msgs = c.messages as Record<string, unknown>[];
-    const userTurns = Math.max(1, msgs.filter((m) => m && m.role === 'user').length);
-    const uaUserPrefix: number[] = [];
-    let uSeen = 0;
-    for (const m of msgs) {
-      if (!m || typeof m !== 'object') continue;
-      if (m.role === 'user') {
-        uSeen += 1;
-        uaUserPrefix.push(uSeen);
-      } else if (m.role === 'assistant') {
-        uaUserPrefix.push(Math.max(1, uSeen));
-      }
-    }
-    for (const rawEx of c.exhibits) {
-      if (!rawEx || typeof rawEx !== 'object' || Array.isArray(rawEx)) continue;
-      const ex = rawEx as Record<string, unknown>;
-      const fvt = ex.first_visible_turn;
-      if (typeof fvt !== 'number' || !Number.isInteger(fvt) || fvt < 1) {
-        ex.first_visible_turn = 1;
-        changed = true;
-      } else if (fvt > userTurns) {
-        const mapped = fvt <= uaUserPrefix.length ? uaUserPrefix[fvt - 1] : userTurns;
-        ex.first_visible_turn = Math.max(1, Math.min(userTurns, mapped));
-        changed = true;
-      }
-    }
-  }
+  if (normalizeExhibitVisibility(c)) changed = true;
 
   return changed;
 }

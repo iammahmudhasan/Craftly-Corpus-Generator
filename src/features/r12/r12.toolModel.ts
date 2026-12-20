@@ -60,7 +60,7 @@ export function validateStandardToolCall(
   declaredTools: Set<string>
 ): string | null {
   if (!R12_STANDARD_TOOLS.has(name) && !declaredTools.has(name)) {
-    return `Case ${cid}: undeclared tool "${name}" (use standard web.search/web.fetch/doc.read/python.run/calc or declare in manifest.json)`;
+    return `Case ${cid}: undeclared tool "${name}" (use standard web.search/web.fetch/doc.read/doc.write/python.run/calc or declare in manifest.json)`;
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return `Case ${cid}: tool "${name}" arguments must be a JSON object`;

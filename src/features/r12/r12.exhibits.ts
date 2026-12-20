@@ -82,12 +82,13 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       return fail(`Case ${cid}: library exhibit "${exId}" missing file at ${exPath}`);
     }
     if (
-      typeof ex.first_visible_turn !== 'number' ||
+      ex.first_visible_turn !== null &&
+      (typeof ex.first_visible_turn !== 'number' ||
       !Number.isInteger(ex.first_visible_turn) ||
       ex.first_visible_turn < 1 ||
-      ex.first_visible_turn > userTurnCount
+      ex.first_visible_turn > userTurnCount)
     ) {
-      return fail(`Case ${cid}: exhibit "${exId}" needs integer first_visible_turn in 1..${userTurnCount}`);
+      return fail(`Case ${cid}: exhibit "${exId}" needs first_visible_turn null or an integer in 1..${userTurnCount}`);
     }
     const srcUrl = (typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : libEntry?.source_url) || null;
     const effLicence = typeof ex.licence === 'string' && ex.licence.trim() ? ex.licence.trim() : libEntry?.licence || '';

@@ -244,6 +244,8 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       filename: formatSerialFilename(rpcResult.corpus_seq),
       event_id: rpcResult.event_id,
       next_generation_hint: GENERATION_TIP,
+      // R12.5 replay check: cases it would refuse once enforced (r12_replay_gate.ts).
+      replay: screened.summary?.replay ?? null,
       coverage,
     },
     201

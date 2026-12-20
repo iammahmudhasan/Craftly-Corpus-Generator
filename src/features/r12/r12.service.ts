@@ -33,7 +33,9 @@ import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12.
 import { validateR12ManifestAndLayout } from './r12.manifest';
 import { checkPii } from './r12.textModel';
 import { validateRepoEditDebugLoop, validateStandardToolCall } from './r12.toolModel';
-import type { R12MutableCounters, R12ValidationResult } from './r12.types';
+import type { R12ValidationResult } from './r12.types';
+import { newR12Counters } from './r12.counters';
+import { newReplayTracker, replaySummary, trackCaseReplay } from './r12.replayGate';
 
 /** Validates an entire `r12.1-zip/1` archive buffer and returns aggregate quality metrics. */
 export async function validateR12ArchiveBytes(
@@ -68,37 +70,8 @@ export async function validateR12ArchiveBytes(
   const libCheck = await validateLibraryArchiveStore(members);
   if (libCheck.error) return fail(libCheck.error);
 
-  const counters: R12MutableCounters = {
-    tasks: {},
-    languages: {},
-    difficulties: {},
-    multiturn10Plus: 0,
-    toolsChainCount: 0,
-    toolsWithRecovery: 0,
-    noiseCases: 0,
-    noiseLateCorrection: 0,
-    programTestCases: 0,
-    longDocCases: 0,
-    repoAgentCases: 0,
-    repoGroundedCases: 0,
-    frontier32kCases: 0,
-    multiExhibitCases: 0,
-    multiExhibit2PlusCases: 0,
-    groundingCases: 0,
-    receiptVerifiedCases: 0,
-    presentationCases: 0,
-    explanationCases: 0,
-    assistantChars: 0,
-    toolChars: 0,
-    maxExhibitChars: 0,
-    multiFileRepoCases: 0,
-    maxRepoFiles: 0,
-    openLicenseCases: 0,
-    uniqueSystemPrompts: new Set<string>(),
-    totalToolTurns: 0,
-    reasonedToolTurns: 0,
-    toolReasoningCases: 0,
-  };
+  const counters = newR12Counters();
+  const replay = newReplayTracker();
   let rubricCases = 0;
   const caseRawHashes: string[] = [];
   const openWebUrls: string[] = [];
@@ -298,6 +271,8 @@ export async function validateR12ArchiveBytes(
         members
       );
       if (recRes.error) pushDefect(recRes.error);
+      const replayErr = trackCaseReplay(replay, cid, task, c, exRes.exhibitTexts);
+      if (replayErr) pushDefect(replayErr);
       else {
         if (recRes.hasReceipt) counters.receiptVerifiedCases += 1;
         counters.assistantChars += recRes.assistantChars;
@@ -329,7 +304,8 @@ export async function validateR12ArchiveBytes(
       noiseCases: counters.noiseCases,
       multiExhibit2Plus: counters.multiExhibit2PlusCases,
       assistantChars: counters.assistantChars,
-      toolChars: counters.toolChars,
+      // Exact page reads and fetches are what the replay asks for, so they do not count against the ratio.
+      toolChars: Math.max(0, counters.toolChars - replay.exactChars),
       targetMixTag,
       declaredTools,
     });
@@ -394,6 +370,7 @@ export async function validateR12ArchiveBytes(
       total_tool_turns: counters.totalToolTurns,
       reasoned_tool_turns: counters.reasonedToolTurns,
       tool_reasoning_cases: counters.toolReasoningCases,
+      replay: replaySummary(replay),
     },
   };
 }

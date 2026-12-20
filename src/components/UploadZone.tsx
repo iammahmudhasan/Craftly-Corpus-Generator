@@ -20,6 +20,7 @@ import { useUploadQueue } from '../features/uploads/useUploadQueue';
 import type { QueueItem } from '../features/uploads/uploadZone.types';
 import { UploadDropArea } from '../features/uploads/components/UploadZone/UploadDropArea';
 import { UploadProgressCard } from '../features/uploads/components/UploadZone/UploadProgressCard';
+import { ReplayWarning } from '../features/uploads/components/UploadZone/ReplayWarning';
 
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 5 MB
 // Serialize Postgres DB commits cleanly in 20-row batch transactions while pipelining
@@ -336,6 +337,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                           {item.reason}
                         </p>
                       )}
+                      <ReplayWarning item={item} />
                     </div>
                   </div>
 

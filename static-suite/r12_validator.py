@@ -41,7 +41,7 @@ MAX_R12_EXPANDED_BYTES = 512 * 1024 * 1024
 MIN_CASES_PER_ZIP = 10
 MAX_CASES_PER_ZIP = 100
 
-STANDARD_TOOLS = frozenset({"web.search", "web.fetch", "doc.read", "python.run", "calc", "search", "read"})
+STANDARD_TOOLS = frozenset({"web.search", "web.fetch", "doc.read", "doc.write", "files.write", "python.run", "calc", "search", "read"})
 
 VALID_TASKS = frozenset({
     "research.web",
@@ -212,7 +212,7 @@ def _extract_numeric_candidates(val: object) -> list[float]:
 def _validate_standard_tool_call(cid: str, name: str, args: object, declared_tools: set[str]) -> None:
     if name not in STANDARD_TOOLS and name not in declared_tools:
         raise R12ValidationError(
-            f"Case {cid}: undeclared tool '{name}' (use standard web.search/web.fetch/doc.read/python.run/calc or declare in manifest.json)"
+            f"Case {cid}: undeclared tool '{name}' (use standard web.search/web.fetch/doc.read/doc.write/python.run/calc or declare in manifest.json)"
         )
     if not isinstance(args, dict):
         raise R12ValidationError(f"Case {cid}: tool '{name}' arguments must be a JSON object")
@@ -1021,8 +1021,9 @@ def validate_r12_zip_bytes(
                 if lib_entry and (not ex_path.startswith(("library/", f"exhibits/{cid}/")) or ex_path not in members):
                     raise R12ValidationError(f"Case {cid}: library exhibit '{ex_id}' missing file at {ex_path}")
                 fvt = ex.get("first_visible_turn")
-                if type(fvt) is not int or fvt < 1 or fvt > user_turns:
-                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs integer first_visible_turn in 1..{user_turns}")
+                # null = not on screen until a tool shows it (a web.fetch page); the upload gate replays the rest.
+                if fvt is not None and (type(fvt) is not int or fvt < 1 or fvt > user_turns):
+                    raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' needs first_visible_turn null or an integer in 1..{user_turns}")
                 src_url = ex.get("source_url")
                 if src_url is not None and (not isinstance(src_url, str) or not src_url.strip()):
                     src_url = None
