@@ -308,6 +308,7 @@ export async function validateR12ArchiveBytes(
       toolChars: Math.max(0, counters.toolChars - replay.exactChars),
       targetMixTag,
       declaredTools,
+      intakeContract,
     });
     if (batchMixErr) pushDefect(batchMixErr);
     const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals, targetMixTag);

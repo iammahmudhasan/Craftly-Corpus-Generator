@@ -696,6 +696,12 @@ def validate_batch_course_mix(
                 f"Final assistant replies too short (median {median_len} chars, require >=75 chars with full reasoning)"
             )
 
+    # The intake contract (20 Dec late note) asks only for its six behaviours, so the old task and
+    # skill ratios do not apply; leakage, repeats and answer length still do.
+    if stats.get("intake_contract"):
+        _check_universal_quality()
+        return
+
     distinct_skills = {m["skill"] for m in case_meta if m.get("skill")}
     if splits and splits <= {"evaluation", "sealed"} and len(distinct_skills) <= 2:
         _check_universal_quality()

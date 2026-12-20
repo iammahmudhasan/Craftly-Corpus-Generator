@@ -1492,6 +1492,7 @@ def validate_r12_zip_bytes(
                         "tool_chars": tool_chars,
                         "target_mix_tag": m_mix,
                         "declared_tools": declared_tools,
+                        "intake_contract": intake_declared,
                     },
                 )
                 r12_semantics.validate_batch_semantic_quality(parsed_cases, case_meta_list, semantic_signals, m_mix)

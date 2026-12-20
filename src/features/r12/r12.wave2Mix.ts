@@ -116,6 +116,8 @@ export function validateBatchCourseMix(
     toolChars: number;
     targetMixTag?: string;
     declaredTools?: Set<string>;
+    /** Manifest declares contract r12.5-intake/1: the six behaviours replace the portfolio mix. */
+    intakeContract?: boolean;
   }
 ): string | null {
   const n = cases.length;
@@ -165,6 +167,9 @@ export function validateBatchCourseMix(
     return null;
   };
 
+  // The intake contract (20 Dec late note) asks only for its six behaviours, so the old task and
+  // skill ratios do not apply; leakage, repeats and answer length still do.
+  if (stats.intakeContract) return checkUniversalQuality();
   const distinctSkills = new Set(metas.map((m) => m.skill).filter(Boolean));
   if (splits.size >= 1 && [...splits].every((sp) => sp === 'evaluation' || sp === 'sealed') && distinctSkills.size <= 2) return checkUniversalQuality();
   if (n < 10) return null;

@@ -52,4 +52,18 @@ export async function runIntakeContractChecks(tempRoot) {
     assert.match(read(p), /m\.status === 'none' \|\| m\.status === 'error' \|\| m\.status === 'timeout'\) continue;/, `${p} keeps recorded failures`);
   }
   assert.ok(fs.existsSync(path.resolve('static-suite/intake_check.py')), 'static-suite/intake_check.py ships with the repo');
+
+  // A contract batch is measured by its six behaviours, not the old task and skill mix.
+  const mixOut = path.join(tempRoot, 'r12_mix.mjs');
+  await build({ entryPoints: [path.resolve('src/features/r12/r12.wave2Mix.ts')], bundle: true, format: 'esm', platform: 'neutral', outfile: mixOut, logLevel: 'silent' });
+  const mix = await import(pathToFileURL(mixOut).href);
+  const pilot = Array.from({ length: 60 }, (_, i) => ({ case_id: `p-${i}`, task: 'research.web', answer: `answer ${i}`, messages: [{ role: 'assistant', content: 'x'.repeat(160) }] }));
+  const metas = pilot.map((_, i) => ({ familyId: `f-${Math.floor(i / 5)}`, split: 'train', skill: 'research' }));
+  const stats = { noiseCases: 0, multiExhibit2Plus: 0, assistantChars: 9000, toolChars: 1000 };
+  assert.ok(mix.validateBatchCourseMix(pilot, metas, stats), 'the portfolio mix still applies without the contract');
+  assert.equal(mix.validateBatchCourseMix(pilot, metas, { ...stats, intakeContract: true }), null);
+  for (const p of ['src/features/r12/r12.wave2Mix.ts', 'supabase/functions/corpus-upload/r12_grounding.ts']) {
+    assert.match(read(p), /if \(stats\.intakeContract\) return checkUniversalQuality\(\);/, `${p} skips the portfolio mix for contract batches`);
+  }
+  assert.match(read('static-suite/r12_validator.py'), /"intake_contract": intake_declared,/);
 }

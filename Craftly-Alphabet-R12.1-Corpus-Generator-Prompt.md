@@ -8,7 +8,7 @@
 
 ## R12.5 Replay Contract (20 December 2026) — read this first; it overrides any older rule below
 
-The training team replays every session against the archive before it trains. A case that fails the replay is thrown away, however good it reads. The upload gate now runs the same replay: until **27 December 2026** a failing case is only reported (the website and the CLI show `Replay check: N of M cases would be refused`), and from then on it refuses the upload. Where an older rule, helper or example below disagrees with this section, this section wins.
+The training team replays every session against the archive before it trains. A case that fails the replay is thrown away, however good it reads. The upload gate now runs the same replay: until **27 December 2026** a failing case is only reported (the website and the CLI show `Replay check: N of M cases would be refused`), and from then on it refuses the upload. Where an older rule, helper or example below disagrees with this section, this section wins; within it, R8 (the frozen intake contract) wins over R1–R7.
 
 ### R1. What every batch must bring now (in this order)
 
@@ -64,6 +64,120 @@ A number in an assistant answer must appear earlier in the session: in a page th
 - Capabilities with no accepted session yet (plans and obligations as `api_projection`, job authoring, typed `event_contract` events, typed `steer.received` revisions, progress notes): wait for the team lead's format before writing them.
 
 
+### R8. Intake contract `r12.5-intake/1` (corpus note of 20 December, late): the frozen format
+
+The architecture is frozen. Every new case teaches exactly one of six behaviours and carries the fields below. Write no other kind of case until the intake of 7,440 is full. Where R7 or anything older disagrees, R8 wins. Keep `format_version: "r12.1-zip/1"` and keep writing `split`.
+
+**Manifest.** Add `"contract": "r12.5-intake/1"`. With it, the upload gate holds every case to this section, and the old task and skill ratios (R6, section 2) stop applying to that archive. Leakage, repeats and the final-message length still apply.
+
+**Fields on every case.**
+
+| Field | Values | Rule |
+|---|---|---|
+| `behaviour` | `search_read_quote`, `hold_after_search`, `state_precisely`, `ask_before_resolving`, `explain_checked_result`, `resume_after_days` | Exactly one: the one thing the case teaches. |
+| `script` | `bn`, `latin`, `romanised`, `mixed` | Every case. |
+| `split` | `train`, `sealed` | As now. |
+| `messages[].at` | ISO 8601 with zone, e.g. `2026-11-03T10:15:00+06:00` | Every message. Times never go backwards. |
+| `messages[].status` | `ok`, `none`, `conflict`, `error`, `timeout` | Every `"role": "tool"` message. |
+
+**Tool status.** The status must be true for the content:
+- `ok` is a usable result, never an error or an empty list;
+- `none` is an empty return such as `{"results": []}`;
+- `conflict` returns both sources, and the case lists them in `conflicts[]`;
+- `error` is the tool's own error, e.g. `{"error": {"code": 404, "message": "Not Found"}}`;
+- `timeout` is `{"error": {"code": "timeout", "after_ms": 30000}}`.
+
+After any result that is not `ok`, the next move is to try again, search another way, or hold and say why. If nothing later succeeds, the case is a `hold_after_search`; it never answers as if the result were fine. A retry that succeeds makes a welcome `search_read_quote` case. Never fetch a URL no search returned, and never cite a page whose fetch failed: the replay check (R3) refuses both.
+
+**The six behaviours.**
+1. `search_read_quote`: user question, `web.search`, `web.fetch` (and `doc.read` if needed), then the answer quoting the page. The quoted page is real (`invented: false`, `source_url`, `retrieved_at`, `licence`). `answer_span` is **always a list**, even for one span: `[{"exhibit_id", "char_start", "char_end", "occurrence"}]`. Offsets count characters of the saved exhibit (UTF-8, NFC), and `char_end` is just after the last character. `occurrence` counts from 1. `spans_required` is `"one"` (exactly one span), `"all"` (2 to 8 spans, needed together) or `"any"` (2 to 8 spans, each enough alone). The text at every span (at least one for `any`) appears word for word in the final answer. Spans may come in any order but never overlap.
+2. `hold_after_search`: the same calls, then the assistant declines and says exactly what is missing. `web.search` always comes first. Only these cases refuse (`task` or `approach` `"abstain"`), and every one names its `refusal_kind`:
+
+   | `refusal_kind` | The case must also contain |
+   |---|---|
+   | `relation_missing` | The page has the thing but not the asked fact; the page is fetched. |
+   | `entity_missing` | No returned source has the thing; the page is fetched. |
+   | `conflict` | A tool message with `status: "conflict"` and a filled `conflicts[]`. |
+   | `superseded` | A fact with `facts[].status: "superseded"`; the answer says the source is out of date. |
+   | `empty_return` | A tool message with `status: "none"`. |
+   | `tool_error` | A tool message with `status: "error"`. |
+   | `timeout` | A tool message with `status: "timeout"`. |
+
+   For every page used in a `search_read_quote` case, write one hold on the same page: a question that looks answerable from it and is not.
+3. `state_precisely`: the user asks loosely; before any tool call the assistant restates the request exactly; the user confirms or corrects; then the work starts. Use public exercises from any field. In one case in three the user corrects the restatement. Record:
+   `"claim": {"restated_at_turn", "confirmed_at_turn", "statement", "givens", "asked", "units", "scope", "assumptions", "confirmed"}`
+   - `statement` is copied word for word from the restating turn.
+   - `confirmed` is `"yes"` or `"corrected"`.
+4. `ask_before_resolving`: the user's words allow two readings that give different answers. The assistant asks one question (ending in `?`, with `"turn_kind": "clarify"`), waits for the reply, then commits. Three or more user turns of substance. Record:
+   `"fork": {"asked_at_turn", "answered_at_turn", "readings": [{"statement", "result"}, {"statement", "result"}], "separator", "chosen"}`
+   - the two `result` values differ;
+   - `chosen` is 0 or 1.
+5. `resume_after_days`: the conversation stops and the user returns at least 48 hours later by `at`. The assistant first says where things stood, does not redo finished work, and does not reuse a result the change made invalid. Three or more user turns of substance. Record:
+   `"resume": {"resumed_at_turn", "gap_hours", "carried", "changed", "outcome"}`
+   - `gap_hours` matches the `at` gap within an hour;
+   - `outcome` is `continue`, `fork` or `stale`;
+   - `changed` is `null` exactly when the outcome is `continue`.
+6. `explain_checked_result`: a `calc` or `python.run` call returns its `execution_receipt`, and the assistant explains that result. Record:
+   `"explanation": {"receipt_tool_call_id", "explained_at_turn", "numbers": [{"value", "from"}], "scope", "open"}`
+   - every number in the explaining turn is listed;
+   - `from` is `"receipt"`, `"given"` (the user said it) or an exhibit id that holds it;
+   - units are stated.
+
+Turn numbers are positions in `messages[]` counting from 0, and a system message is position 0. A user turn "of substance" has 10 or more characters and is more than a greeting or a thanks. Suggesting a lemma and repairing after a checker's verdict come from programs over formal libraries. Never write them by hand.
+
+**The intake: 7,440 cases.**
+
+| `behaviour` | Cases | Of which |
+|---|---|---|
+| `search_read_quote` | 1,920 | 960 `one` (the answer is one complete line of the page), 480 `all`, 480 `any` |
+| `hold_after_search` | 1,440 | `relation_missing` 480, `entity_missing` 360, `conflict` 120, `superseded` 120, `empty_return` 120, `tool_error` 120, `timeout` 120 |
+| `state_precisely` | 1,200 | 400 where the user corrects the restatement |
+| `ask_before_resolving` | 960 | three or more user turns in every case |
+| `resume_after_days` | 960 | three or more user turns; `continue`, `fork`, `stale` 320 each |
+| `explain_checked_result` | 960 | 480 Bangla, 480 English |
+
+| `script` | search | hold | state | ask | resume | explain | Total |
+|---|---|---|---|---|---|---|---|
+| `bn` | 768 | 576 | 480 | 384 | 384 | 480 | 3,072 |
+| `latin` | 768 | 576 | 480 | 384 | 384 | 480 | 3,072 |
+| `mixed` | 192 | 144 | 120 | 96 | 96 | 0 | 648 |
+| `romanised` | 192 | 144 | 120 | 96 | 96 | 0 | 648 |
+
+Search and hold cases:
+- Every page is real and captured, with its address, capture date and licence, and `invented: false`.
+- Half use a page of 30,000 bytes or more, and in half of those the evidence sits wholly in the middle third.
+- Each answer page also gets its one hold.
+- A page serves at most one answer case and one hold case; beyond that, take a new page.
+- The final answer states the answer in a full sentence and quotes the line.
+
+Across the intake:
+- final answers of 150 characters or more;
+- 45.8% or more of cases with two or more user turns;
+- no family above 10 cases;
+- the ten most used pages under 1% of cases.
+
+**A pilot of 60 first.** Before the full intake, upload one archive of 60 cases: 10 of each behaviour, with at least one tool result of each status and one hold of each `refusal_kind`. The training team checks it against the contract and answers the same day. Start full production only after that answer.
+
+**Review and acceptance.**
+- `review.verdict` is `approved` only after `intake_check.py` passes the case; a case it fails is `needs_fix`.
+- Each batch (everything uploaded in one day) carries `review-sheet.csv` with exactly the columns `case_id, reader_1, reader_2, finding`. Two native readers who did not write the cases fill it. `finding` is `clean`, `quote_wrong`, `answer_wrong`, `unnatural_language`, `question_leaks_answer` or `refusal_not_justified`.
+- The sheet covers 200 cases: 100 with `script: bn`, 100 from `latin`, `romanised` and `mixed`. A batch under 200 is read whole.
+- The readers also check by eye that `relation_missing` and `entity_missing` are the right label, that units are stated, and that after a gap the assistant says where things stood.
+- The training team draws 30 cases at random from each batch. With 0 to 2 defective, the batch is accepted and those cases are left out. With 3 or more, the batch is returned.
+- The sealed pack of about 1,000 questions (R7) is still wanted.
+
+**The check before upload.**
+```
+node craftly.mjs --intake-hashes intake-hashes.txt      # every case already uploaded, as intake_check keys it
+python3 -I static-suite/r12_batch_gate.py /path/to/batch --prior-hashes prior-hashes.txt --review-sample review/
+#   ...the two readers fill review/review-sheet.csv (reading.csv and sources/ beside it)...
+cp review/review-sheet.csv /path/to/batch/
+PRIOR_HASHES=intake-hashes.txt python3 -I static-suite/intake_check.py /path/to/batch report.json
+```
+Upload only when `intake_check.py` prints `READY`; `failures.csv` names each failing case and rule. A batch of 100 cases or fewer also gets a PILOT verdict.
+
+The next batch in one line: sixty pilot cases, ten per behaviour, every tool result with a status, every case with its behaviour record, on real pages.
+
 ### R7. The bar for the next batch (corpus note of 20 December, night)
 
 Measured on the batch of 19–20 Dec (1,188 archives, 25,776 cases) and the training view before it. Keep what was fixed: no padded documents, no repeats, grounding and run receipts on every case, more maths and discovery, two or more user turns, numbers traceable to a source. Each line below is a rule now.
@@ -73,7 +187,7 @@ Measured on the batch of 19–20 Dec (1,188 archives, 25,776 cases) and the trai
 2. the assistant calls `web.search` (then `web.fetch` or `doc.read`);
 3. the tool returns a real page (an exhibit with its real `source_url`);
 4. the assistant answers with the quote and where it sits, or says what is missing.
-Write them in three kinds: **half** where the page holds the answer; **a quarter** where the page is about the right thing but does not hold the asked fact (`refusal_kind: "relation_missing"`); **a quarter** where the search finds nothing relevant (`refusal_kind: "entity_missing"`). In the last two the assistant says so plainly and never guesses.
+Write them as R8 sets out: `search_read_quote` where the page holds the answer, and `hold_after_search` (seven `refusal_kind` values) where it does not. In a hold the assistant says so plainly and never guesses.
 
 **Scorecard: this batch, and the target for every new batch**
 
@@ -121,8 +235,8 @@ Copy every quote out of the file with code; never retype it. `doc.read` results 
 **Where the evidence sits.**
 - In documents over 30 KB put the cited passage about equally in the first, middle and last third, in every length band.
 - **Same page, no answer.** For every real page used for an answerable question, write one more question the same page cannot answer. Spread refusals over many pages: **no page carries more than two**.
-- **Two lines that are only enough together.** When the answer needs two passages, give `answer_span` as a list of both, in the source's order, with `"spans_required": "all"` (target 500 or more). Where two different passages each prove the answer alone, record both as a list with `"spans_required": "any"`.
-- Keep the source's own order, and keep "which passage" (`passages[]`) separate from "why it is justified" (`facts[]`/`claims[]`).
+- **Two lines that are only enough together.** When the answer needs two passages, give `answer_span` as a list of both with `"spans_required": "all"`. Where two different passages each prove the answer alone, use `"spans_required": "any"`. A single span is a one-item list with `"spans_required": "one"` (R8).
+- Keep "which passage" (`passages[]`) separate from "why it is justified" (`facts[]`/`claims[]`).
 
 **Shapes to fill.** Move volume into the thin rows (targets above). No template and no four-word opening above 2%; write at least one new template per 50 cases. Go deeper: more user turns and more tool calls per case. Fill `conflicts[]` wherever a fact is superseded. Write each `variant_of` twin in the same words as its original. Clarifying-question cases: the first assistant reply asks one question before any tool call. Code cases carry a test that runs. Put a shared `library/` in every archive and reference its documents by id. In discovery, build one case in four on a real public record.
 
@@ -131,16 +245,16 @@ Copy every quote out of the file with code; never retype it. `doc.read` results 
 **Honest "the source does not say".** About 15% of cases end in an honest refusal, and every new one searches first (`web.search`, then `web.fetch` or `doc.read`), finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind` (below). A refusal that never searches stays capped at 2% (R6).
 
 **Fields on every case.**
-1. `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` wherever the answer is a fact quoted from a source: the exhibit text at that code-point span equals the `answer` exactly. `occurrence` (1-based) says which copy when the same text appears more than once, and must point at the copy that starts at `char_start`; make that 5% of quoted-fact cases. Example: `{"answer": "14 March 2019", "answer_span": {"exhibit_id": "E2", "char_start": 1482, "char_end": 1495, "occurrence": 2}, "script": "bn"}`.
-2. When the answer needs two passages together: `{"answer": "Yes, both conditions hold", "answer_span": [{"exhibit_id": "E1", "char_start": 310, "char_end": 362}, {"exhibit_id": "E1", "char_start": 2204, "char_end": 2251}], "spans_required": "all", "script": "latin"}`. List spans may carry their own `quote`, which must equal the slice.
+1. `answer_span` is always a list (R8): `{"answer_span": [{"exhibit_id": "E2", "char_start": 1482, "char_end": 1495, "occurrence": 1}], "spans_required": "one", "script": "bn"}`. `occurrence` (1-based) points at the copy that starts at `char_start`. The single-object form of the night note is still accepted on old archives; do not write it any more.
+2. When the answer needs two passages together: `{"answer_span": [{"exhibit_id": "E1", "char_start": 310, "char_end": 362, "occurrence": 1}, {"exhibit_id": "E1", "char_start": 2204, "char_end": 2251, "occurrence": 1}], "spans_required": "all", "script": "latin"}`.
 3. `script`: `"bn"`, `"latin"`, `"romanised"` or `"mixed"` on **every** case.
-4. `refusal_kind` on **every** refusal: `"entity_missing"` (the thing is not in the sources) or `"relation_missing"` (the thing is there, the asked fact about it is not).
+4. `refusal_kind` on **every** refusal, one of the seven kinds in R8 with what each needs.
 5. The drafting-tool label, as you record it now.
 From 00:00 Dhaka on 22 December 2026 the upload gate refuses a case without `script`, and a refusal without `refusal_kind`.
 
 **Text hygiene (enforced from 00:00 Dhaka, 22 December 2026).** Save every text as UTF-8 in NFC form. Remove invisible characters that are not part of the spelling: byte-order mark, soft hyphen, zero-width space, word joiner, direction marks and embeddings. ZWJ and ZWNJ stay only inside a Bangla word where the spelling needs them. This applies to every string in the case and every text exhibit, real pages included: clean the page text before saving it.
 
-**Human review before upload.** Every audit so far was done by a model. For each batch, `--review-sample` draws a blind sample of 200 cases (100 Bangla, 100 English or romanised) with their sources and a sheet that names no author, contributor, drafting tool or template. Two native readers who did not write the cases read each one against its source and fill, on every row, `reader_1`, `reader_2` and `defects`: `none`, or any of `quote_wrong`, `answer_wrong`, `unnatural_bangla`, `question_leaks_answer`, `refusal_not_justified` joined with `;`. The batch passes at 3% or fewer defective cases. Send the signed sheet with the batch.
+**Human review before upload.** Every audit so far was done by a model. For each batch, `--review-sample` draws a blind sample of 200 cases (100 `script: bn`, 100 latin, romanised or mixed) into `review-sheet.csv`, with `reading.csv` and the sources beside it; nothing names an author, contributor, drafting tool or template. Two native readers who did not write the cases fill `reader_1`, `reader_2` and `finding` on every row (R8). The batch passes at 3% or fewer cases not `clean`. Put the signed sheet in the batch folder.
 
 **The sealed pack.** About 1,000 questions marked `split: "sealed"`, never used for training. Exact answers only: a number, a date, a name or a quoted line in `answer` (one line); no multiple choice, no "which of the following". No sealed question shares a page, a template or a near-copy with a training case, and a `family_id` never appears in both `sealed` and another split. Cover Bangla, English, romanised and mixed; answerable and not answerable; evidence at the start, middle and end.
 
@@ -148,9 +262,9 @@ From 00:00 Dhaka on 22 December 2026 the upload gate refuses a case without `scr
 ```
 node craftly.mjs --case-hashes prior-hashes.txt          # every case already uploaded
 python3 -I static-suite/r12_batch_gate.py /path/to/batch --prior-hashes prior-hashes.txt --review-sample review/
-#   ...the two readers fill review/sheet.csv...
+#   ...the two readers fill review/review-sheet.csv...
 python3 -I static-suite/r12_batch_gate.py /path/to/batch --prior-hashes prior-hashes.txt \
-  --review-sheet review/sheet.csv --report report.json --fixlist fixlist/
+  --review-sheet review/review-sheet.csv --report report.json --fixlist fixlist/
 ```
 The form the notes use works too: `python3 -I static-suite/gate-for-folder.py 0 99999999 report.json --prior-hashes prior-hashes.txt /path/to/batch`. A batch is ready (the gate prints `READY`) when broken quotes, repeats and validator errors are all 0; no template or opening is above 2%; evidence position is balanced; refusals are near 15% and each one searches first; text hygiene is clean; the sealed questions are exact and apart from training; and the signed review sheet passes. `fixlist/` names the exact cases to repair.
 
@@ -744,6 +858,7 @@ corpus.zip
 ```json
 {
   "format_version": "r12.1-zip/1",
+  "contract": "r12.5-intake/1",
   "batch_id": "r12-20261211-a3f9c012",
   "created": "2026-12-11",
   "authors": ["author-pseudonym"],
@@ -1498,6 +1613,7 @@ batch_id = focus["batch_id"]       # Unique inside manifest.json! Use focus["cas
 out_zip_name = "corpus.zip"        # Always deliver as corpus.zip (not long batch_id filename)
 manifest_base = {
     "format_version": "r12.1-zip/1",
+    "contract": "r12.5-intake/1",
     "batch_id": batch_id,
     "created": datetime.date.today().isoformat(),
     "authors": ["craftly-corpus-team"],
@@ -1899,13 +2015,34 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                         assert asset_files[cp].decode("utf-8").lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n") == _csv, f"{cid}: {ep} companion {cp} differs from the CSV; drop it and quote CSV rows exactly"
             _as = c.get("answer_span")
             if _as is not None:
-                _spans = _as if isinstance(_as, list) else [_as]
-                assert all(isinstance(x, dict) and isinstance(x.get("char_start"), int) and isinstance(x.get("char_end"), int) for x in _spans), f"{cid}: answer_span needs exhibit_id, char_start, char_end"
-                assert not isinstance(_as, list) or (2 <= len(_as) <= 8 and c.get("spans_required") in {"all", "any"}), f"{cid}: an answer_span list holds 2-8 spans with spans_required all or any"
+                assert isinstance(_as, list) and all(isinstance(x, dict) and set(x) >= {"exhibit_id", "char_start", "char_end", "occurrence"} for x in _as), f"{cid}: answer_span is a list of {{exhibit_id, char_start, char_end, occurrence}}, even for one span"
+                _sr = c.get("spans_required")
+                assert (_sr == "one" and len(_as) == 1) or (_sr in {"all", "any"} and 2 <= len(_as) <= 8), f"{cid}: spans_required one takes 1 span, all/any take 2-8"
+        # Intake contract r12.5-intake/1 (R8): one behaviour, at on every message, a true status on every tool result.
+        _beh = c.get("behaviour")
+        assert _beh in {"search_read_quote", "hold_after_search", "state_precisely", "ask_before_resolving", "explain_checked_result", "resume_after_days"}, f"{cid}: behaviour must be one of the six in R8"
+        _prev_at = None
+        _stats = []
+        for _mi, _m in enumerate(c.get("messages") or []):
+            _at = _m.get("at")
+            assert isinstance(_at, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})", _at), f"{cid}: messages[{_mi}].at needs an ISO 8601 time with zone"
+            import datetime as _dt
+            _t = _dt.datetime.fromisoformat(_at.replace("Z", "+00:00"))
+            assert _prev_at is None or _t >= _prev_at, f"{cid}: messages[{_mi}].at goes back in time"
+            _prev_at = _t
+            if _m.get("role") == "tool":
+                assert _m.get("status") in {"ok", "none", "conflict", "error", "timeout"}, f"{cid}: messages[{_mi}] needs status ok/none/conflict/error/timeout"
+                _stats.append(_m["status"])
+        _bad = [_i for _i, _x in enumerate(_stats) if _x != "ok"]
+        assert not _bad or "ok" in _stats[_bad[-1] + 1:] or _beh == "hold_after_search", f"{cid}: a failed tool result with no later success makes the case a hold_after_search"
         _refusal = c.get("task") == "abstain" or c.get("approach") == "abstain"
+        assert _refusal == (_beh == "hold_after_search"), f"{cid}: only hold_after_search cases refuse, and every hold refuses"
         assert c.get("script") in {"bn", "latin", "romanised", "mixed"}, f"{cid}: script (bn, latin, romanised or mixed) is required on every case"
-        assert not _refusal or c.get("refusal_kind") in {"entity_missing", "relation_missing"}, f"{cid}: every refusal needs refusal_kind entity_missing or relation_missing"
-        assert c.get("refusal_kind") is None or _refusal, f"{cid}: refusal_kind is only for refusals"
+        assert not _refusal or c.get("refusal_kind") in {"entity_missing", "relation_missing", "conflict", "superseded", "empty_return", "tool_error", "timeout"}, f"{cid}: every hold needs one of the seven refusal_kind values"
+        assert c.get("refusal_kind") is None or _refusal, f"{cid}: refusal_kind is only for holds"
+        _need = {"conflict": "conflict", "empty_return": "none", "tool_error": "error", "timeout": "timeout"}.get(c.get("refusal_kind"))
+        assert not _need or _need in _stats, f"{cid}: refusal_kind {c.get('refusal_kind')} needs a tool message with status {_need}"
+        assert {"state_precisely": "claim", "ask_before_resolving": "fork", "resume_after_days": "resume", "explain_checked_result": "explanation"}.get(_beh, "behaviour") in c, f"{cid}: {_beh} needs its record (R8)"
         for _t in [json.dumps(c, ensure_ascii=False)] + list(case_ex_texts[cid].values()):
             assert unicodedata.normalize("NFC", _t) == _t, f"{cid}: save text NFC-normalised"
             assert not re.search("[\ufeff\u00ad\u200b\u2060\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]", _t), f"{cid}: remove invisible characters (BOM, soft hyphen, zero-width space, direction marks)"
@@ -2094,7 +2231,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
     _created = str(manifest_base.get("created") or manifest_base.get("created_at") or datetime.date.today().isoformat()).strip()
     assert re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", _created), f"manifest created date invalid: {_created!r}"
     _m_clean = {k: v for k, v in manifest_base.items() if k != "created_at"}
-    manifest = {**_m_clean, "created": _created, "authors": [_scrub(str(a)) for a in (manifest_base.get("authors") or [])], "tools_used": _norm_tools(manifest_base.get("tools_used")), "target_mix_tag": str(_m_clean.get("target_mix_tag") or f.get("target_mix_tag") or f.get("archetype") or "balanced_frontier"), "format_version": "r12.1-zip/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
+    manifest = {**_m_clean, "created": _created, "authors": [_scrub(str(a)) for a in (manifest_base.get("authors") or [])], "tools_used": _norm_tools(manifest_base.get("tools_used")), "target_mix_tag": str(_m_clean.get("target_mix_tag") or f.get("target_mix_tag") or f.get("archetype") or "balanced_frontier"), "format_version": "r12.1-zip/1", "contract": "r12.5-intake/1", "case_count": len(cases), "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in sorted(all_files.items())}}
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", norm_utf8(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"))
         for k, v in sorted(all_files.items()):

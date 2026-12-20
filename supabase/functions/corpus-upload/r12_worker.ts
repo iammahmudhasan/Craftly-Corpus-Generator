@@ -1572,6 +1572,7 @@ export async function screenR12Archive(
       toolChars: Math.max(0, toolChars - replay.exactChars),
       targetMixTag,
       declaredTools,
+      intakeContract,
     });
     if (batchMixErr) throw new IntakeError(batchMixErr);
     const batchSemErr = validateBatchSemanticQuality(parsedCases, caseMetas, semanticSignals, targetMixTag);

@@ -6157,9 +6157,10 @@ async function runTests() {
               reasoning_content: 'Start by fetching e1, cross-check e2 draft, then calculate exact total.',
               tool_calls: [{ id: 'c1', name: overrides.badToolName ?? 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }],
             },
-            { role: 'tool', tool_call_id: 'c1', content: '{"error":"timeout"}' },
+            // A recorded failure carries its status (intake contract), so the replay keeps it as written.
+            { role: 'tool', tool_call_id: 'c1', status: 'timeout', content: '{"error":"timeout"}' },
             { role: 'assistant', content: 'Retrying e1 lookup.', tool_calls: [{ id: 'c2', name: 'doc.read', arguments: { exhibit_id: 'e1', pages: '1' } }] },
-            { role: 'tool', tool_call_id: 'c2', content: 'Karim: 5600\nNusrat: 5650\nJahid: 5000' },
+            { role: 'tool', tool_call_id: 'c2', content: e1Text },
             { role: 'assistant', content: 'Checking draft e2 to verify superseded figure.', tool_calls: [{ id: 'c2b', name: 'doc.read', arguments: { exhibit_id: 'e2', pages: '1' } }] },
             { role: 'tool', tool_call_id: 'c2b', content: e2Text },
             { role: 'assistant', content: 'Summing stipends via calc.', tool_calls: [{ id: 'c3', name: 'calc', arguments: { expression: calcExpr } }] },
@@ -6221,7 +6222,7 @@ async function runTests() {
           difficulty: 3,
           messages: [
             { role: 'user', content: 'নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?' },
-            { role: 'assistant', content: 'ওয়েব সার্চ করে সরকারি সাইট ও অন্য উৎস দেখছি।', tool_calls: [{ id: 's1', name: 'web.search', arguments: { query: 'নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি' } }] },
+            { role: 'assistant', content: 'ওয়েব সার্চ করে সরকারি সাইট ও অন্য উৎস দেখছি।', tool_calls: [{ id: 's1', name: 'web.search', arguments: { query: 'নীলগঞ্জ পৌর গ্রন্থাগার শনিবার' } }] },
             {
               role: 'tool',
               tool_call_id: 's1',
@@ -6246,7 +6247,7 @@ async function runTests() {
               source_url: 'https://library.nilganj.example/hours',
               retrieved_at: '2026-12-01',
               licence: 'craftly-team',
-              first_visible_turn: 1,
+              first_visible_turn: null,
               invented: overrides.w1Invented ?? true,
             },
             {
@@ -6256,7 +6257,7 @@ async function runTests() {
               source_url: 'https://blog.example/nilganj',
               retrieved_at: '2026-12-01',
               licence: 'craftly-team',
-              first_visible_turn: 1,
+              first_visible_turn: null,
               invented: true,
             },
           ],
@@ -6424,9 +6425,15 @@ async function runTests() {
           : isExpl
             ? 'ধাপ ১: মূল প্রতিবেদন অনুযায়ী মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1]।\nধাপ ২: পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।'
             : 'মোট ১২টি প্যাকেট গুদামে জমা আছে [ex-1] এবং পরিপূরক মেমো অনুযায়ী কোনো বকেয়া নেই [ex-2]।';
+        // documents.create ends in a doc.write call (replay rule), then the answer.
+        const writeTurns = (name) => [
+          { role: 'assistant', content: 'খসড়াটি ফাইলে লিখছি।', tool_calls: [{ id: `w${i}`, name: 'doc.write', arguments: { path: name, content: asstText } }] },
+          { role: 'tool', tool_call_id: `w${i}`, content: `saved ${name}` },
+        ];
         const caseMessages = isPres
           ? [
               { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী কয়টি প্যাকেট জমা আছে তা স্লাইড আকারে দিন?` },
+              ...writeTurns('slides.md'),
               { role: 'assistant', content: asstText },
             ]
           : isExpl
@@ -6434,6 +6441,7 @@ async function runTests() {
                 { role: 'user', content: `প্রতিবেদন ${bnDigit(i)} অনুযায়ী মোট প্যাকেট কত?` },
                 { role: 'assistant', content: 'মূল প্রতিবেদন অনুযায়ী ১২টি প্যাকেট জমা আছে [ex-1]।' },
                 { role: 'user', content: 'আসলে গুদাম শাখার বকেয়া অবস্থাও যোগ করে ধাপে ধাপে ব্যাখ্যা করুন।' },
+                ...writeTurns('explanation.md'),
                 { role: 'assistant', content: asstText },
               ]
             : isMath2 || isDisc2
@@ -7183,8 +7191,9 @@ async function runTests() {
       const dBytes = buildR12Fixture();
       const dMap = await attrZipInspectMod.extractNormalizedZipEntries(dBytes, 10 * 1024 * 1024);
       const parsedCases = Buffer.from(dMap.get('cases.jsonl')).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-      // Case 1: calc exponent 360 (>20 allowed cleanly; messages[8..10] hold calc call, receipt, & final reply)
-      const calcExprBig = 'round(1.005**360, 2)';
+      // Case 1: a rounded calc result (messages[8..10] hold calc call, receipt, & final reply); the replay
+      // grammar has no "**", so the factor is written as a product.
+      const calcExprBig = 'round(4.3 * 1.4, 2)';
       parsedCases[0].messages[8].tool_calls[0].arguments.expression = calcExprBig;
       parsedCases[0].messages[9].execution_receipt = {
         tool_name: 'calc',
@@ -7268,7 +7277,8 @@ async function runTests() {
           tpl.case_id = cid;
           delete tpl.variant_of;
           delete tpl.problem;
-          tpl.task = idx === 13 ? 'abstain' : (idx % 2 === 0 ? 'conversation.multiturn' : 'research.web');
+          // No search in these sessions, so not research.web (the replay asks a search and a fetch of it).
+          tpl.task = idx === 13 ? 'abstain' : (idx % 2 === 0 ? 'conversation.multiturn' : 'documents.read');
           tpl.skill = idx === 13 ? 'abstain' : (idx % 2 === 0 ? 'multiturn' : 'research');
           tpl.approach = idx === 11 ? 'clarify_first' : (idx === 13 ? 'abstain' : 'fetch_and_cite');
           tpl.exhibits = tpl.exhibits.map((ex, eIdx) => {
@@ -7280,6 +7290,7 @@ async function runTests() {
           });
           const primaryExId = tpl.exhibits[0].exhibit_id;
           const primaryQuote = tpl.passages?.[0]?.quote || '';
+          const primaryText = Buffer.from(baseMap.get(tpl.exhibits[0].path.replace(`exhibits/${cid}/`, `exhibits/${(idx % 2 === 0 ? base2 : base1).case_id}/`)) ?? '').toString('utf8');
           tpl.citations = [{ claim: `Clause ${wordTag} verified`, exhibit_id: primaryExId, quote: primaryQuote, char_start: tpl.passages?.[0]?.char_start ?? 0, char_end: tpl.passages?.[0]?.char_end ?? primaryQuote.length }];
           tpl.claims = [{ claim_id: 'cl1', statement: `Clause ${wordTag} verified`, fact_ids: [tpl.facts?.[0]?.fact_id || 'f1'], supported: idx !== 13 }];
           tpl.answer = idx === 13 ? 'Cannot verify missing registry appendix' : `Verified clause ${wordTag} provenance`;
@@ -7287,6 +7298,9 @@ async function runTests() {
           tpl.messages = idx === 13
             ? [
                 { role: 'user', content: `Verify missing appendix clause for ${wordTag}.` },
+                // A refusal reads the source first (replay rule: decline only after a real attempt).
+                { role: 'assistant', content: `Reading [${primaryExId}] first.`, tool_calls: [{ id: `r${idx}`, name: 'doc.read', arguments: { exhibit_id: primaryExId, pages: '1' } }] },
+                { role: 'tool', tool_call_id: `r${idx}`, content: primaryText },
                 { role: 'assistant', content: `Checking [${primaryExId}] — the attached excerpt ("${primaryQuote}") omits the required registry appendix.` },
                 { role: 'user', content: `Please confirm whether ${wordTag} appendix is available.` },
                 { role: 'assistant', content: `I cannot verify the missing registry appendix for ${wordTag} from [${primaryExId}], so I decline to estimate it.` },
@@ -7352,6 +7366,12 @@ async function runTests() {
       const nfdNote = 'নিয়ম—“Stipend”';
       const nextExText = `${origExText}\n${nfdNote.normalize('NFC')}`;
       modFiles.set(exPath, Buffer.from(nextExText, 'utf8'));
+      // doc.read must return the page as it now stands (replay check).
+      for (const m of c0.messages) {
+        if (m.role === 'tool' && typeof m.content === 'string' && m.content.includes(origExText)) {
+          m.content = m.content.split(origExText).join(nextExText);
+        }
+      }
       const nfdQuote = `...নি\u09AF\u09BCম—"Stipend"...`;
       c0.passages.push({
         passage_id: 'p_nfd',
@@ -7446,7 +7466,8 @@ async function runTests() {
         tpl.case_id = cid;
         tpl.variant_of = null;
         delete tpl.problem;
-        tpl.task = oi === 1 ? 'abstain' : (oi % 2 === 0 ? 'conversation.multiturn' : 'research.web');
+        // Odd non-abstain clones read their attached page (documents.read): research.web would need a saved search and fetch.
+        tpl.task = oi === 1 ? 'abstain' : (oi % 2 === 0 ? 'conversation.multiturn' : 'documents.read');
         tpl.skill = oi === 1 ? 'abstain' : (oi % 2 === 0 ? 'multiturn' : 'research');
         tpl.approach = oi === 0 ? 'clarify_first' : (oi === 1 ? 'abstain' : 'fetch_and_cite');
         tpl.exhibits = tpl.exhibits.map((ex, eIdx) => {
@@ -7458,6 +7479,8 @@ async function runTests() {
         });
         const pEx = tpl.exhibits[0].exhibit_id;
         const pQ = tpl.passages?.[0]?.quote || '';
+        const pSrc = noVariantBase[oi % 2 === 0 ? 1 : 0].exhibits[0].path;
+        const pText = Buffer.from(baseMap.get(pSrc) ?? '').toString('utf8');
         tpl.citations = [{ claim: `Verified ${wt}`, exhibit_id: pEx, quote: pQ, char_start: tpl.passages?.[0]?.char_start ?? 0, char_end: tpl.passages?.[0]?.char_end ?? pQ.length }];
         tpl.claims = [{ claim_id: 'cl1', statement: `Verified ${wt}`, fact_ids: [tpl.facts?.[0]?.fact_id || 'f1'], supported: oi !== 1 }];
         tpl.answer = oi === 1 ? 'Cannot verify missing registry clause' : `Pure singleton finding ${wt}`;
@@ -7465,6 +7488,9 @@ async function runTests() {
         tpl.messages = oi === 1
           ? [
               { role: 'user', content: `Verify missing registry appendix for ${wt}.` },
+              // A refusal reads the source first (replay rule: decline only after a real attempt).
+              { role: 'assistant', content: `Reading [${pEx}] first.`, tool_calls: [{ id: `ps${oi}`, name: 'doc.read', arguments: { exhibit_id: pEx, pages: '1' } }] },
+              { role: 'tool', tool_call_id: `ps${oi}`, content: pText },
               { role: 'assistant', content: `Checking [${pEx}] — required appendix omitted.` },
               { role: 'user', content: `Confirm whether ${wt} can be estimated.` },
               { role: 'assistant', content: `Cannot verify missing registry clause for ${wt} from [${pEx}], so I decline to guess.` },
@@ -7547,11 +7573,13 @@ async function runTests() {
     const ratioWithRcZip = await buildRatioZip(700);
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(ratioWithRcZip, { requireCourseCorrection: true })).valid, true);
     assert.equal((await r12WorkerMod.screenR12Archive(ratioWithRcZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
+    // Exact doc.read pages are what the replay asks for, so they no longer count against the ratio:
+    // a batch whose tool text is all exact page reads stays valid with little reasoning.
     const ratioThinZip = await buildRatioZip(32);
     const ratioThinRes = await r12ClientMod.validateR12ArchiveBytes(ratioThinZip, { requireCourseCorrection: true });
-    assert.equal(ratioThinRes.valid, false);
-    assert.equal(ratioThinRes.defects.some((d) => d.includes('Assistant turn ratio too thin')), true);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(ratioThinZip, 5_242_880, { requireCourseCorrection: true }));
+    assert.equal(ratioThinRes.valid, true, `Expected exact reads not to count against the ratio: ${ratioThinRes.defects.join('; ')}`);
+    assert.ok(ratioThinRes.summary.tool_chars > ratioThinRes.summary.assistant_chars);
+    assert.equal((await r12WorkerMod.screenR12Archive(ratioThinZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
 
     // Verify #6398/#6401 anti-repetition upload blockers (client + server parity)
     const buildBlockedZip = (extraFiles, customQuote = 'Official 2026 circular fee is 500.') => {
@@ -9084,9 +9112,9 @@ async function runTests() {
         const obj = JSON.parse(line);
         obj.split = 'evaluation';
         if (obj.task === 'reasoning.math') {
-          obj.task = 'research.web';
+          // research.web would now need a saved search and fetch (replay); any non-math task tests the mix.
+          obj.task = 'documents.read';
           obj.skill = 'research';
-          obj.approach = 'fetch_and_cite';
         }
         return JSON.stringify(obj);
       });
@@ -9187,6 +9215,15 @@ async function runTests() {
       targetMixTag: 'wave2_bangla_3turn',
     });
     assert.equal(w2Err, null, `Expected wave2_bangla_3turn batch to validate cleanly: ${w2Err}`);
+    // Tool text other than exact reads still counts: under 28% assistant text is too thin.
+    const w2ThinErr = w2GroundingMod.validateBatchCourseMix(w2Cases, w2Metas, {
+      noiseCases: 2,
+      multiExhibit2Plus: 2,
+      assistantChars: 200,
+      toolChars: 1800,
+      targetMixTag: 'wave2_bangla_3turn',
+    });
+    assert.ok(String(w2ThinErr).includes('Assistant turn ratio too thin'), `Expected thin ratio defect, got ${w2ThinErr}`);
 
     // ------------------------------------------------------------------
     // Scenario 56: Permanent Storage Integrity Guards & Race Prevention

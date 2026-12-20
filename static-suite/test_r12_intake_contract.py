@@ -4,6 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
+import r12_grounding
 import r12_intake_contract as ic
 import r12_note_fields as nf
 
@@ -41,6 +42,19 @@ class IntakeContractTest(unittest.TestCase):
         self.assertIn('needs a tool message with status: "none"', nf.validate_note_fields("c-1", dict(no_status, refusal_kind="empty_return"), TEXTS, now=0))
         self.assertIn("superseded", nf.validate_note_fields("c-1", dict(no_status, refusal_kind="superseded", facts=[]), TEXTS, now=0))
         self.assertIn("status: \"conflict\"", nf.validate_note_fields("c-1", dict(no_status, refusal_kind="conflict"), TEXTS, now=0))
+
+    def test_contract_batch_skips_portfolio_mix(self):
+        # A pilot of six behaviours has no discovery or maths share; only the contract mix counts.
+        cases = [{"case_id": f"p-{i}", "task": "research.web", "answer": f"answer {i}",
+                  "messages": [{"role": "assistant", "content": "x" * 160}]} for i in range(60)]
+        meta = [{"family_id": f"f-{i // 5}", "split": "train", "skill": "research"} for i in range(60)]
+        stats = {"noise_cases": 0, "multi_exhibit_cases": 0, "assistant_chars": 9000, "tool_chars": 1000}
+        with self.assertRaises(ValueError):
+            r12_grounding.validate_batch_course_mix(cases, meta, stats)
+        r12_grounding.validate_batch_course_mix(cases, meta, {**stats, "intake_contract": True})
+        cases[1]["answer"] = "answer 0"  # repeats are still refused
+        with self.assertRaises(ValueError):
+            r12_grounding.validate_batch_course_mix(cases, meta, {**stats, "intake_contract": True})
 
 
 if __name__ == "__main__":
