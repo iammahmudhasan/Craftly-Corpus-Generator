@@ -24,6 +24,14 @@ export function runWorkspaceEntryChecks() {
   assert.equal((cardSrc.match(/Turn on notifications/g) ?? []).length >= 1, true);
   assert.match(cardSrc, /isAdmin \? \[\.\.\.EVERYONE, \.\.\.ADMINS_ALSO\]/);
   assert.doesNotMatch(cardSrc, /topics/);
+  // An Allow switch, and a test offered once per device: after a test arrives it is not shown again.
+  assert.match(cardSrc, /role="switch"/);
+  assert.match(cardSrc, /on && !push\.tested &&/);
+  const pushCtrl = read('src/features/workspace/promptPush.controller.ts');
+  assert.match(pushCtrl, /if \(res\.ok\) \{\s*writePushTestDone\(\);/);
+  // The subscription is refreshed on every visit and after the push service rotates it, so no retest is needed.
+  assert.match(read('src/features/workspace/components/PromptUpdateWatcher.tsx'), /usePromptPush\(permission, true\)/);
+  assert.match(read('public/prompt-sw.js'), /pushsubscriptionchange/);
   // Admin pushes go to every device of an admin account, whatever it subscribed for.
   const subs = read('supabase/functions/prompt-push/subscriptions.ts');
   const forUsers = subs.slice(subs.indexOf('export async function loadSubscriptionsForUsers'));

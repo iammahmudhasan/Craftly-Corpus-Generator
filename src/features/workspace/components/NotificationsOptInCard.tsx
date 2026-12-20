@@ -11,10 +11,23 @@ const ADMINS_ALSO = [
   'Weekly review report on Sundays',
 ];
 
-const primaryBtn =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50';
-const secondaryBtn =
-  'inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:border-black cursor-pointer disabled:cursor-wait disabled:opacity-50';
+/** The Allow switch: on means this device receives every Craftly push meant for its user. */
+const AllowSwitch: React.FC<{ on: boolean; busy: boolean; onChange: (next: boolean) => void }> = ({ on, busy, onChange }) => (
+  <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 select-none">
+    <span className={`text-[12px] font-semibold ${on ? 'text-black' : 'text-zinc-500'}`}>{on ? 'Allowed' : 'Allow'}</span>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={on ? 'Turn off notifications' : 'Turn on notifications'}
+      disabled={busy}
+      onClick={() => onChange(!on)}
+      className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60 ${on ? 'bg-emerald-600' : 'bg-zinc-300'}`}
+    >
+      <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-6' : 'translate-x-1'}`} />
+    </button>
+  </label>
+);
 
 /**
  * Top of the Notifications page: one switch for every Craftly push on this device.
@@ -36,7 +49,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
 
   let icon = <Bell className="h-5 w-5 text-black" />;
   let title = 'Turn on notifications';
-  let detail = 'One tap, and this phone or laptop gets every Craftly alert meant for you, even with the site closed.';
+  let detail = 'Switch on Allow, and this phone or laptop gets every Craftly alert meant for you, even with the site closed.';
   if (unsupported) {
     icon = <BellOff className="h-5 w-5 text-zinc-400" />;
     title = 'This browser can’t show notifications';
@@ -48,7 +61,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
   } else if (on) {
     icon = <BellRing className="h-5 w-5 text-emerald-600" />;
     title = 'Notifications are on';
-    detail = 'This device gets every Craftly alert meant for you, even when the site is closed.';
+    detail = 'This device gets every Craftly alert meant for you, even when the site is closed. It stays on through site updates.';
   } else if (openOnly) {
     icon = <BellRing className="h-5 w-5 text-zinc-600" />;
     title = 'Notifications while the site is open';
@@ -57,54 +70,50 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
     title = 'Checking notifications…';
     detail = '';
   }
-  const showTurnOn = !unsupported && !blocked && !on && !openOnly && !(push.state === 'checking' && notify.permission === 'granted');
+  const checking = push.state === 'checking' && notify.permission === 'granted';
+  const canSwitch = !unsupported && !blocked && !openOnly && !checking;
+  const showTurnOn = canSwitch && !on;
 
   return (
     <section
       aria-label="Notifications on this device"
       className={`rounded-2xl border px-4 py-5 sm:px-6 ${showTurnOn ? 'border-black bg-white shadow-sm' : 'border-zinc-200 bg-zinc-50/70'}`}
     >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <span className="mt-0.5 shrink-0">{icon}</span>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-black">{title}</h2>
             {detail && <p className="mt-0.5 text-[12px] leading-relaxed text-zinc-500">{detail}</p>}
-            <ul className="mt-3 space-y-1">
-              {items.map((item) => (
-                <li key={item} className="flex items-start gap-2 text-[12px] text-zinc-700">
-                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {showTurnOn && (
-            <button type="button" onClick={() => void turnOn()} className={`${primaryBtn} w-full sm:w-auto`} disabled={push.busy}>
-              <Bell className="h-4 w-4" />
-              Turn on notifications
-            </button>
-          )}
-          {on && (
-            <>
-              <button type="button" onClick={() => void push.sendTest()} className={secondaryBtn} disabled={push.busy}>
-                <Send className="h-3.5 w-3.5" />
-                Send test
-              </button>
-              <button
-                type="button"
-                onClick={() => void push.disable()}
-                disabled={push.busy}
-                className="rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-black cursor-pointer disabled:cursor-wait"
-              >
-                Turn off
-              </button>
-            </>
-          )}
-        </div>
+        {canSwitch && <AllowSwitch on={on} busy={push.busy} onChange={(next) => void (next ? turnOn() : push.disable())} />}
       </div>
+      <ul className="mt-3 space-y-1 pl-8">
+        {items.map((item) => (
+          <li key={item} className="flex items-start gap-2 text-[12px] text-zinc-700">
+            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+            {item}
+          </li>
+        ))}
+      </ul>
+      {on && !push.tested && (
+        <div className="mt-4 flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-black">Check this device once</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-zinc-500">Send yourself one test. If it arrives, this device is set up for good.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void push.sendTest()}
+            disabled={push.busy}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#09090B] px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
+            {push.busy ? 'Sending…' : 'Send test'}
+          </button>
+        </div>
+      )}
       {push.message && (
         <p className="mt-3 text-[11px] text-zinc-600" role="status">
           {push.message}

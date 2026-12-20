@@ -148,3 +148,22 @@ function writePushOptOut(value: boolean): void {
     // Storage unavailable: the choice just is not remembered.
   }
 }
+
+/** One test per device: once a test reached this device, the card stops offering it. */
+const TEST_DONE_KEY = 'craftly.promptPush.testDone';
+
+export function readPushTestDone(): boolean {
+  try {
+    return window.localStorage.getItem(TEST_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writePushTestDone(): void {
+  try {
+    window.localStorage.setItem(TEST_DONE_KEY, '1');
+  } catch {
+    // Storage unavailable: the test is offered again next time.
+  }
+}

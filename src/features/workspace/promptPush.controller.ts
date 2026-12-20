@@ -5,9 +5,11 @@ import {
   getBrowserSubscription,
   isPushSupported,
   readPushOptOut,
+  readPushTestDone,
   sendPromptPushTest,
   subscribeToPromptPush,
   unsubscribeFromPromptPush,
+  writePushTestDone,
 } from './promptPush.service';
 
 /** unsupported: browser has no Web Push; unavailable: server push not configured. */
@@ -17,6 +19,8 @@ export interface PromptPushResult {
   state: PromptPushState;
   busy: boolean;
   message: string;
+  /** A test already reached this device once; it is not offered again. */
+  tested: boolean;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
   sendTest: () => Promise<void>;
@@ -30,6 +34,7 @@ export function usePromptPush(permission: PromptNotifyPermission, autoSync: bool
   const [state, setState] = useState<PromptPushState>(() => (isPushSupported() ? 'checking' : 'unsupported'));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [tested, setTested] = useState(readPushTestDone);
 
   useEffect(() => {
     if (!isPushSupported()) return;
@@ -85,10 +90,15 @@ export function usePromptPush(permission: PromptNotifyPermission, autoSync: bool
   const sendTest = useCallback(
     () =>
       run(async () => {
-        setMessage((await sendPromptPushTest()).message);
+        const res = await sendPromptPushTest();
+        if (res.ok) {
+          writePushTestDone();
+          setTested(true);
+          setMessage('Test sent. This device is set up; you will not need to test it again.');
+        } else setMessage(res.message);
       }),
     [run]
   );
 
-  return { state, busy, message, enable, disable, sendTest };
+  return { state, busy, message, tested, enable, disable, sendTest };
 }
