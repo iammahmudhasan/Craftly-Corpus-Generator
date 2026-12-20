@@ -1,3 +1,4 @@
+import { isRoleEmail } from './r12.intakeTolerance';
 import {
   BD_MOBILE_REGEX,
   DOTTED_TRIPLE_REGEX,
@@ -80,7 +81,7 @@ export function isLikelyTextPath(path: string): boolean {
 export function checkPii(text: string, label: string): string | null {
   for (const match of text.matchAll(EMAIL_REGEX)) {
     const domain = String(match[1] || '').toLowerCase();
-    if (!SAFE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.example') && !domain.endsWith('.test')) {
+    if (!SAFE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.example') && !domain.endsWith('.test') && !isRoleEmail(match[0])) {
       return `${label}: possible personal email (${match[0]}) — remove real personal data`;
     }
   }

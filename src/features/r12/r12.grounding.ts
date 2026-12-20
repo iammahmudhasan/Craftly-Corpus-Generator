@@ -230,7 +230,9 @@ export function validateCaseGroundingAndMeta(
   if (!SAFE_META_ID_RE.test(familyId)) return { error: `Case ${cid}: missing valid family_id` };
   if (!SAFE_META_ID_RE.test(templateId)) return { error: `Case ${cid}: missing valid template_id` };
   if (!VALID_SPLITS.has(split)) return { error: `Case ${cid}: split must be "train", "evaluation" or "sealed"` };
-  if (!VALID_SKILLS.has(skill)) return { error: `Case ${cid}: invalid or missing skill "${skill}"` };
+  if (!VALID_SKILLS.has(skill)) {
+    return { error: `Case ${cid}: invalid or missing skill "${skill}" (use one of: ${[...VALID_SKILLS].join(', ')}; a web search case is "research")` };
+  }
   if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
     return { error: `Case ${cid}: rights_status must be filled (not empty/pending review)` };
   }

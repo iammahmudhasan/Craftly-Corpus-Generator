@@ -11,3 +11,4 @@ interface ImportMeta {
 }
 
 declare const __PROMPT_VERSION_HASH__: string;
+declare const __APP_BUILD_ID__: string;

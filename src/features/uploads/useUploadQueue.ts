@@ -15,6 +15,7 @@ import {
   createPipelinedServerDuplicateChecker,
   streamPrepareQueueItems,
 } from './uploadDuplicate.service';
+import { holdAppReload } from '../appUpdate';
 import { executeUploadPipeline } from './uploadPipeline.service';
 import { useUploadFailureReporter } from './useUploadDiagnosticsController';
 import type { QueueFilterTab, QueueItem, UploadQueueConfig } from './uploadZone.types';
@@ -213,6 +214,14 @@ export function useUploadQueue(params: {
     setQueueFilter('all');
     setShowAllItems(false);
   };
+
+  // A new deploy must not reload the tab while files are on screen; holdAppReload counts this queue.
+  const queueOnScreen = queue.length > 0 || isUploading;
+  useEffect(() => {
+    if (!queueOnScreen) return;
+    holdAppReload(true);
+    return () => holdAppReload(false);
+  }, [queueOnScreen]);
 
   const handleCancelUpload = useCallback(() => {
     if (!isUploading) return;

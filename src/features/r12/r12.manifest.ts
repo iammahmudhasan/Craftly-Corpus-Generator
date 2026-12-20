@@ -17,6 +17,7 @@ import {
 import { extractDeclaredTools, unwrapR12ArchiveMembers } from './r12.toolModel';
 import { PLACEHOLDER_RIGHTS_RE } from './r12.grounding';
 import { INTAKE_CONTRACT, intakeManifestError } from './r12.intakeContract';
+import { MISSING_LICENCE_MESSAGE, manifestLicence } from './r12.intakeTolerance';
 
 export interface ManifestLayoutResult {
   error: string | null;
@@ -123,8 +124,8 @@ export async function validateR12ManifestAndLayout(
     return errOut('manifest.json: missing tools_used array (record consistent tool entries)');
   }
 
-  if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
-    return errOut('manifest.json: missing licence string');
+  if (!manifestLicence(manifest as Record<string, unknown>)) {
+    return errOut(MISSING_LICENCE_MESSAGE);
   }
   const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
   if (requireCourseCorrection) {
@@ -152,7 +153,7 @@ export async function validateR12ManifestAndLayout(
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
     return errOut(`manifest.json: case_count must be ${R12_MIN_CASES}-${R12_MAX_CASES} cases per zip`);
   }
-  if (BENCHMARK_MARKERS_REGEX.test(String(manifest.licence ?? ''))) {
+  if (BENCHMARK_MARKERS_REGEX.test(manifestLicence(manifest as Record<string, unknown>))) {
     return errOut('manifest.json: benchmark dataset licences are forbidden');
   }
   const declaredTools = extractDeclaredTools(manifest);

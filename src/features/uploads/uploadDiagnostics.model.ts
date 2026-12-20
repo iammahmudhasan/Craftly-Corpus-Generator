@@ -1,3 +1,4 @@
+import { currentBuildId } from '../appUpdate';
 import type { QueueItem } from './uploadZone.types';
 import type {
   GroupedFailurePayload,
@@ -193,6 +194,8 @@ export function groupFailedQueueItems(
         kind,
         format_version: item.formatVersion ?? null,
         client_platform: typeof navigator !== 'undefined' ? navigator.platform : null,
+        // Which build checked the file, so a report from a stale tab can be told apart.
+        app_build: currentBuildId() || null,
       },
     });
   }

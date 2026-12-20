@@ -8073,6 +8073,10 @@ async function runTests() {
     await runCliBuildChecks(tempRoot);
     const { runWorkspaceEntryChecks } = await import(pathToFileURL(path.resolve('scripts/lib/workspace-entry.checks.mjs')).href);
     runWorkspaceEntryChecks();
+    const { runIntakeToleranceChecks } = await import(pathToFileURL(path.resolve('scripts/lib/intake-tolerance.checks.mjs')).href);
+    await runIntakeToleranceChecks(tempRoot);
+    const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);
+    runAppUpdateChecks();
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper

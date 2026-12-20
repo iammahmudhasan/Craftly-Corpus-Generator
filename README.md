@@ -243,6 +243,16 @@ or sign-up always opens Home (`workspace.controller.ts`); a reload keeps the pag
 Checks in `scripts/lib/workspace-entry.checks.mjs`. Setup and design:
 [`docs/decisions/0002-prompt-release-and-push.md`](docs/decisions/0002-prompt-release-and-push.md).
 
+A tab left open for hours used to keep the old checks after a deploy, so uploads failed on rules
+that had already changed. Every build now carries an id (`app-version.json`); an open tab checks it
+every few minutes, shows **Craftly was updated → Reload**, and reloads by itself once it is hidden
+with no upload queue on screen (`src/features/appUpdate/`).
+
+Long exhibits (30 KB or more) are still refused at a 5x compression ratio, but the ratio is
+measured with one byte per Bangla letter and layout whitespace folded. On raw UTF-8, genuine
+Bangla prose measured 4.6 to 7.7x and failed; measured this way it is 2.3 to 3.9x, English pages
+stay under 4.6x, and padded filler still measures 9 to 22x.
+
 To run the whole stack (database, auth, storage, edge functions, website) on our own Mac minis
 instead of Supabase Cloud, follow the self-hosting runbook:
 [`docs/runbooks/self-host-mac-mini.md`](docs/runbooks/self-host-mac-mini.md).

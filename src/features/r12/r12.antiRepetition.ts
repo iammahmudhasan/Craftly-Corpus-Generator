@@ -70,7 +70,27 @@ export function checkAntiRepetitionExhibit(
 const MIN_COMPRESSION_CHECK_BYTES = 30_000;
 const MAX_EXHIBIT_COMPRESSION_RATIO = 5.0;
 
-/** Measures deflate compression ratio on long exhibits (>=30KB) and rejects synthetic >=5x filler. */
+/**
+ * The text the filler ratio is measured on: whitespace runs become one space and every Bangla
+ * code point becomes one byte. Raw UTF-8 spends three bytes per Bangla letter with a repeating
+ * lead byte, so genuine Bangla prose measured 4.6-7.7x raw (median 5.7x) but 2.3-3.9x here;
+ * page layout whitespace (RFCs, saved web pages) no longer counts as repetition either.
+ * Padded filler still measures 9-22x. Mirrored in static-suite/r12_anti_repetition.py.
+ */
+export function compressionSample(text: string): Uint8Array<ArrayBuffer> {
+  const flat = text.replace(/\s+/g, ' ');
+  const out: number[] = [];
+  const enc = new TextEncoder();
+  for (const ch of flat) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp < 0x80) out.push(cp);
+    else if (cp >= 0x0980 && cp <= 0x09ff) out.push(0x80 + cp - 0x0980);
+    else for (const b of enc.encode(ch)) out.push(b);
+  }
+  return new Uint8Array(out);
+}
+
+/** Measures the deflate ratio of long exhibits (>=30KB) on `compressionSample` and rejects >=5x filler. */
 export async function checkExhibitCompressionRatio(
   cid: string,
   exId: string,
@@ -79,12 +99,13 @@ export async function checkExhibitCompressionRatio(
   if (rawBytes.byteLength < MIN_COMPRESSION_CHECK_BYTES || typeof CompressionStream !== 'function') {
     return null;
   }
+  const sample = compressionSample(new TextDecoder('utf-8', { fatal: false }).decode(rawBytes));
   const stream = new CompressionStream('deflate');
   const writer = stream.writable.getWriter();
-  const writePromise = writer.write(new Uint8Array(rawBytes)).then(() => writer.close());
+  const writePromise = writer.write(sample).then(() => writer.close());
   const compressed = new Uint8Array(await new Response(stream.readable).arrayBuffer());
   await writePromise;
-  const ratio = rawBytes.byteLength / Math.max(compressed.byteLength, 1);
+  const ratio = sample.byteLength / Math.max(compressed.byteLength, 1);
   if (ratio >= MAX_EXHIBIT_COMPRESSION_RATIO) {
     return `Case ${cid}/${exId}: long exhibit compresses ${ratio.toFixed(1)}x (>=5x indicates machine-padded filler; use genuine non-repetitive prose)`;
   }

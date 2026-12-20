@@ -9,6 +9,7 @@ import {
 import { findSelfCitationError } from './r12.selfCitation';
 import { checkConsistentDigits, sha256HexBytes } from './r12.textModel';
 import { extractNumericCandidates, validateSimpleJsonSchema } from './r12.toolModel';
+import { exactMismatchMessage, sameExactAnswer } from './r12.intakeTolerance';
 
 /** Validates case answer, check definition, rubric, citations, inline brackets, noise, and returns hash. */
 export async function validateCaseChecksCitationsAndHash(params: {
@@ -100,8 +101,8 @@ export async function validateCaseChecksCitationsAndHash(params: {
     }
   } else if (chkType === 'exact') {
     const expVal = chk.expected !== undefined ? chk.expected : chk.value;
-    if (expVal !== undefined && JSON.stringify(c.answer) !== JSON.stringify(expVal)) {
-      return { error: `Case ${cid}: exact answer mismatch` };
+    if (expVal !== undefined && !sameExactAnswer(c.answer, expVal)) {
+      return { error: exactMismatchMessage(cid, c.answer, expVal) };
     }
   }
 

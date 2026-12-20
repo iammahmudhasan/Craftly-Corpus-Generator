@@ -40,6 +40,7 @@ import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 import { INTAKE_CONTRACT, intakeManifestError } from './r12_intake_contract.ts';
 import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
+import { MISSING_LICENCE_MESSAGE, exactMismatchMessage, isRoleEmail, manifestLicence, sameExactAnswer } from './r12_intake_tolerance.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -184,7 +185,7 @@ function isLikelyTextPath(path: string): boolean {
 function assertNoPii(text: string, label: string): void {
   for (const match of text.matchAll(EMAIL_REGEX)) {
     const domain = String(match[1] || '').toLowerCase();
-    if (!SAFE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.example') && !domain.endsWith('.test')) {
+    if (!SAFE_EMAIL_DOMAINS.has(domain) && !domain.endsWith('.example') && !domain.endsWith('.test') && !isRoleEmail(match[0])) {
       throw new IntakeError(`${label}: possible personal email (${match[0]}) — remove real personal data`);
     }
   }
@@ -669,8 +670,8 @@ export async function screenR12Archive(
   ) {
     throw new IntakeError('manifest.json: tools_used items must have {name, purpose} strings');
   }
-  if (typeof manifest.licence !== 'string' || !manifest.licence.trim()) {
-    throw new IntakeError('manifest.json: missing licence string');
+  if (!manifestLicence(manifest as Record<string, unknown>)) {
+    throw new IntakeError(MISSING_LICENCE_MESSAGE);
   }
   const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
   if (requireCourseCorrection) {
@@ -697,7 +698,7 @@ export async function screenR12Archive(
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
     throw new IntakeError(`manifest.json: case_count must be ${R12_MIN_CASES}-${R12_MAX_CASES} cases per zip`);
   }
-  if (BENCHMARK_MARKERS_REGEX.test(String(manifest.licence ?? ''))) {
+  if (BENCHMARK_MARKERS_REGEX.test(manifestLicence(manifest as Record<string, unknown>))) {
     throw new IntakeError('manifest.json: benchmark dataset licences are forbidden');
   }
   const declaredTools = extractDeclaredTools(manifest);
@@ -1325,8 +1326,8 @@ export async function screenR12Archive(
       }
     } else if (chkType === 'exact') {
       const expVal = chk.expected !== undefined ? chk.expected : chk.value;
-      if (expVal !== undefined && JSON.stringify(c.answer) !== JSON.stringify(expVal)) {
-        throw new IntakeError(`Case ${cid}: answer does not match check.expected`);
+      if (expVal !== undefined && !sameExactAnswer(c.answer, expVal)) {
+        throw new IntakeError(exactMismatchMessage(cid, c.answer, expVal));
       }
     }
 

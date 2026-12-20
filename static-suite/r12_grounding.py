@@ -360,7 +360,10 @@ def validate_case_course_metadata(
     if split not in VALID_SPLITS:
         raise ValueError(f"Case {cid}: split must be 'train', 'evaluation' or 'sealed'")
     if skill not in VALID_SKILLS:
-        raise ValueError(f"Case {cid}: invalid or missing skill '{skill}'")
+        raise ValueError(
+            f"Case {cid}: invalid or missing skill '{skill}' (use one of: {', '.join(sorted(VALID_SKILLS))}; "
+            'a web search case is "research")'
+        )
     if not rights_status or PLACEHOLDER_RIGHTS_RE.match(rights_status):
         raise ValueError(f"Case {cid}: rights_status must be filled (not empty/pending review)")
     if approach not in VALID_APPROACHES or len(approach_why) < 12:

@@ -64,14 +64,35 @@ def check_anti_repetition_exhibit(cid: str, ex_id: str, text: str, ext: str) -> 
     import zlib
     raw_bytes = text.encode("utf-8")
     if len(raw_bytes) >= 30_000:
-        compressed_len = max(len(zlib.compress(raw_bytes, 6)), 1)
-        ratio = len(raw_bytes) / compressed_len
+        sample = compression_sample(text)
+        compressed_len = max(len(zlib.compress(sample, 6)), 1)
+        ratio = len(sample) / compressed_len
         if ratio >= 5.0:
             return (
                 f"Case {cid}/{ex_id}: long exhibit compresses {ratio:.1f}x "
                 "(>=5x indicates machine-padded filler; use genuine non-repetitive prose)"
             )
     return None
+
+
+_WS_RUN = re.compile(r"\s+")
+
+
+def compression_sample(text: str) -> bytes:
+    """Whitespace runs become one space and each Bangla code point one byte (see r12.antiRepetition.ts).
+
+    Raw UTF-8 made genuine Bangla prose look like padded filler (median 5.7x raw, 2.9x here).
+    """
+    out = bytearray()
+    for ch in _WS_RUN.sub(" ", text):
+        cp = ord(ch)
+        if cp < 0x80:
+            out.append(cp)
+        elif 0x0980 <= cp <= 0x09FF:
+            out.append(0x80 + cp - 0x0980)
+        else:
+            out += ch.encode("utf-8", "surrogatepass")
+    return bytes(out)
 
 
 def check_anti_repetition_programs(cid: str, members: dict[str, bytes]) -> str | None:

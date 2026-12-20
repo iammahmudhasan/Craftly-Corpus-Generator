@@ -15,6 +15,7 @@ import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { ExemplarLibraryCard, MyReviewFeedbackCard, ReviewSection, UploadFeedbackNotice } from './features/review';
+import { AppUpdateBanner } from './features/appUpdate';
 import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
@@ -91,6 +92,7 @@ export const App: React.FC = () => {
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-w-0">
           <PromptUpdateWatcher />
+          <AppUpdateBanner />
           <WorkspaceSidebar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

@@ -151,10 +151,50 @@ def _check_no_padding(text: str, label: str) -> None:
                 raise R12ValidationError(f"{label}: repeated templated boilerplate lines detected")
 
 
+# Tolerances mirrored from src/features/r12/r12.intakeTolerance.ts.
+_ROLE_LOCAL_RE = re.compile(
+    r"^(?:info|contact|support|help|helpdesk|admin|webmaster|postmaster|hostmaster|abuse|noreply|no-reply|press|media"
+    r"|office|secretariat|editor|editors|rfc-editor|iesg|iab|iana|ietf|irtf|isoc|chair|chairs|feedback|legal|privacy"
+    r"|security|sales|enquiries|inquiries|registrar|library"
+    r"|[a-z0-9.]+-(?:chairs|ads|request|editor|editors|announce|discuss|owner))$",
+    re.IGNORECASE,
+)
+
+
+def _is_role_email(address: str) -> bool:
+    at = address.rfind("@")
+    return at > 0 and bool(_ROLE_LOCAL_RE.match(address[:at]))
+
+
+def _manifest_licence(manifest: dict) -> str:
+    for key in ("licence", "license"):
+        v = manifest.get(key)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
+def _same_exact_answer(answer, expected) -> bool:
+    if isinstance(answer, str) and isinstance(expected, str):
+        fold = lambda s: re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip()
+        return fold(answer) == fold(expected)
+    return answer == expected
+
+
+def _short_json(v) -> str:
+    s = json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    return s if len(s) <= 80 else s[:77] + "..."
+
+
 def _check_pii(text: str, label: str) -> None:
     for m in EMAIL_RE.finditer(text):
         domain = m.group(1).lower()
-        if domain not in SAFE_EMAIL_DOMAINS and not domain.endswith(".example") and not domain.endswith(".test"):
+        if (
+            domain not in SAFE_EMAIL_DOMAINS
+            and not domain.endswith(".example")
+            and not domain.endswith(".test")
+            and not _is_role_email(m.group(0))
+        ):
             raise R12ValidationError(f"{label}: possible personal email ({m.group(0)}) — remove personal data")
     for m in BD_MOBILE_RE.finditer(text):
         digits = re.sub(r"^\+?88", "", m.group(0))
@@ -744,8 +784,11 @@ def validate_r12_zip_bytes(
         ):
             raise R12ValidationError("manifest.json: tools_used items must contain {name, purpose} strings")
 
-        if not isinstance(manifest.get("licence"), str) or not manifest["licence"].strip():
-            raise R12ValidationError("manifest.json: missing licence string")
+        if not _manifest_licence(manifest):
+            raise R12ValidationError(
+                'manifest.json: missing licence string (add "licence": "craftly-team" for your own work, '
+                "or the open licence of the sources)"
+            )
         m_mix = str(manifest.get("target_mix_tag") or "").strip()
         if require_course_correction:
             m_rights = str(manifest.get("rights_status") or "").strip()
@@ -768,7 +811,7 @@ def validate_r12_zip_bytes(
             raise R12ValidationError(
                 f"manifest.json: case_count must be {min_cases}-{MAX_CASES_PER_ZIP} cases per zip"
             )
-        if BENCHMARK_MARKERS.search(str(manifest.get("licence") or "")):
+        if BENCHMARK_MARKERS.search(_manifest_licence(manifest)):
             raise R12ValidationError("manifest.json: benchmark dataset licences are forbidden")
         declared_tools = _extract_declared_tools(manifest)
 
@@ -1277,8 +1320,11 @@ def validate_r12_zip_bytes(
                         raise R12ValidationError(f"Case {cid}: numeric answer {candidates[0]} != expected {exp_num}")
             elif chk_type == "exact":
                 exp_val = chk.get("expected") if "expected" in chk else chk.get("value")
-                if exp_val is not None and c["answer"] != exp_val:
-                    raise R12ValidationError(f"Case {cid}: exact answer mismatch")
+                if exp_val is not None and not _same_exact_answer(c["answer"], exp_val):
+                    raise R12ValidationError(
+                        f"Case {cid}: exact answer mismatch: answer {_short_json(c['answer'])} "
+                        f"is not check.expected {_short_json(exp_val)}"
+                    )
 
             if task == "documents.create":
                 slides_arr = c.get("slides") if isinstance(c.get("slides"), list) else []

@@ -17,10 +17,38 @@ function computePromptVersionHash(): string {
   }
 }
 
+/** One id per build: the Vercel commit, else the local commit, else the build time. */
+function computeAppBuildId(): string {
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA?.trim();
+  if (sha) return sha.slice(0, 12);
+  try {
+    const head = fs.readFileSync('.git/HEAD', 'utf8').trim();
+    const ref = head.startsWith('ref: ') ? fs.readFileSync(`.git/${head.slice(5)}`, 'utf8').trim() : head;
+    if (/^[0-9a-f]{12,}$/.test(ref)) return `${ref.slice(0, 12)}-${Date.now().toString(36)}`;
+  } catch {
+    // no git checkout
+  }
+  return `t${Date.now().toString(36)}`;
+}
+
+const APP_BUILD_ID = computeAppBuildId();
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      // Open tabs compare their baked-in id with this file to notice a new deploy (src/features/appUpdate).
+      name: 'craftly-app-version',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'app-version.json', source: JSON.stringify({ build: APP_BUILD_ID }) });
+      },
+    },
+  ],
   define: {
     __PROMPT_VERSION_HASH__: JSON.stringify(computePromptVersionHash()),
+    __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
   },
 });
