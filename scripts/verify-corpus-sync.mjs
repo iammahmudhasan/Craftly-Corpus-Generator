@@ -7911,6 +7911,8 @@ async function runTests() {
     await runR12DiagnosticsChecks(tempRoot);
     const { runUploadDiagnosticsChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-diagnostics.checks.mjs')).href);
     await runUploadDiagnosticsChecks(tempRoot);
+    const { runUploadFailureNetChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-failure-net.checks.mjs')).href);
+    await runUploadFailureNetChecks(tempRoot);
     const { runDbLoadChecks } = await import(pathToFileURL(path.resolve('scripts/lib/db-load.checks.mjs')).href);
     await runDbLoadChecks(tempRoot);
     const { runSecurityAuditChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security-audit.checks.mjs')).href);

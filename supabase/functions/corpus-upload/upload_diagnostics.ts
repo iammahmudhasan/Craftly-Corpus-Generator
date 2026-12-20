@@ -261,6 +261,15 @@ export async function submitUploadDiagnostic(
   };
 }
 
+// Callers (one object per request) whose failure is already recorded, so the
+// router's catch-all in upload_failure_net.ts does not record it twice.
+const recordedCallers = new WeakSet<object>();
+
+/** True when this request already recorded an upload diagnostic. */
+export function wasUploadFailureRecorded(caller: object): boolean {
+  return recordedCallers.has(caller);
+}
+
 /** Non-blocking server-side helper to capture Edge Function upload rejections. */
 export async function captureServerUploadFailure(
   // deno-lint-ignore no-explicit-any
@@ -278,6 +287,7 @@ export async function captureServerUploadFailure(
     diagnostics?: Record<string, unknown>;
   }
 ): Promise<void> {
+  recordedCallers.add(caller);
   try {
     await submitUploadDiagnostic(supabaseAdmin, caller, {
       source: params.source ?? 'server',

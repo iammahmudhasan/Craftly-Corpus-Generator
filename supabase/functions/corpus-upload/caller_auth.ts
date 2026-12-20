@@ -6,7 +6,9 @@ import { touchKeyUsage } from '../_shared/key_usage.ts';
 export async function authenticateCaller(
   req: Request,
   // deno-lint-ignore no-explicit-any
-  supabaseAdmin: any
+  supabaseAdmin: any,
+  /** Called when a known CLI key is refused (revoked, expired, owner lacks the role), with its owner. */
+  onKeyRejected?: (ownerId: string, reason: string) => Promise<void>
 ): Promise<{ userId: string; isAdmin: boolean; authMethod: 'cli_key' | 'jwt'; uploadOnly: boolean } | Response> {
   const authHeader = req.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -41,10 +43,15 @@ export async function authenticateCaller(
       console.error('[corpus-upload] CLI key lookup error:', keyErr);
       return jsonResponse({ error: 'Failed to authenticate CLI key.' }, 500);
     }
-    if (!keyRow || !keyRow.is_active) {
+    if (!keyRow) {
+      return jsonResponse({ error: 'Unauthorized or revoked CLI API key.' }, 401);
+    }
+    if (!keyRow.is_active) {
+      await onKeyRejected?.(keyRow.created_by, 'Upload refused: this CLI API key was revoked. Create a new key on the API & CLI page.');
       return jsonResponse({ error: 'Unauthorized or revoked CLI API key.' }, 401);
     }
     if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() < Date.now()) {
+      await onKeyRejected?.(keyRow.created_by, `Upload refused: this CLI API key expired on ${String(keyRow.expires_at).slice(0, 10)}. Create a new key on the API & CLI page.`);
       return jsonResponse({ error: 'CLI API key has expired.' }, 401);
     }
 
@@ -55,6 +62,9 @@ export async function authenticateCaller(
       .maybeSingle();
     const uploadOnly = keyRow.scope === 'upload';
     if (uploadOnly ? !profile : !isProfileAdminOrCeo(profile)) {
+      await onKeyRejected?.(keyRow.created_by, uploadOnly
+        ? 'Upload refused: the owner of this upload-only CLI key has no profile.'
+        : 'Upload refused: this admin CLI key belongs to an account that is no longer admin or CEO.');
       return jsonResponse({ error: 'Forbidden: CLI key creator must hold admin or CEO role.' }, 403);
     }
 

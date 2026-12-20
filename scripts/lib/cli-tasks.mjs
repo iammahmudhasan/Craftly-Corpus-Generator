@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deriveUploadEndpointUrl } from './cli-upload.mjs';
+import { reportCliUploadFailure } from './cli-bug-report.mjs';
 
 const REPO_CHECK_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../static-suite/task_check.py');
 
@@ -61,8 +62,10 @@ export async function uploadTaskPackage({ apiUrl, apiKey, filePath, fetchImpl = 
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/zip' },
     body: bytes,
   });
-  const body = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, body };
+  const parsed = await res.json().catch(() => null);
+  // gatewayError: corpus-upload did not record this failure (no x-craftly-diagnostic header), so the CLI reports it.
+  const gatewayError = !res.ok && res.headers?.get?.('x-craftly-diagnostic') !== 'recorded';
+  return { ok: res.ok, status: res.status, body: parsed ?? {}, gatewayError };
 }
 
 /** Handle --task-check / --task-upload. Returns true when one of them ran. */
@@ -90,6 +93,11 @@ export async function runTaskCommand(args, { apiUrl, apiKey, exec, fetchImpl } =
     const code = runTaskCheck(filePath, { trustLocalCode, outZip: zipPath, exec });
     if (code !== 0 || !fs.existsSync(zipPath)) {
       console.error('Fix the package before upload (see the check above).');
+      await reportCliUploadFailure({
+        apiUrl, apiKey, fileName: `${path.basename(filePath)}.zip`, stage: 'preflight', errorCode: 'task_check_failed',
+        errorMessage: `Local task check refused the package ${path.basename(filePath)} (exit ${code}); run --task-check for the list.`,
+        kind: 'content', fetchImpl,
+      });
       process.exitCode = code || 1;
       fs.rmSync(tmpDir, { recursive: true, force: true });
       return true;
@@ -97,7 +105,22 @@ export async function runTaskCommand(args, { apiUrl, apiKey, exec, fetchImpl } =
     filePath = zipPath;
   }
   try {
-    const result = await uploadTaskPackage({ apiUrl, apiKey, filePath, fetchImpl });
+    let result;
+    try {
+      result = await uploadTaskPackage({ apiUrl, apiKey, filePath, fetchImpl });
+    } catch (err) {
+      await reportCliUploadFailure({
+        apiUrl, apiKey, fileName: path.basename(filePath), stage: 'cli_upload', errorCode: 'task_upload_network',
+        errorMessage: `Task upload did not reach the server: ${err instanceof Error ? err.message : String(err)}`, fetchImpl,
+      });
+      throw err;
+    }
+    if (result.gatewayError) {
+      await reportCliUploadFailure({
+        apiUrl, apiKey, fileName: path.basename(filePath), stage: 'cli_upload', errorCode: `task_upload_http_${result.status}`,
+        errorMessage: `Task upload failed before the server could answer (HTTP ${result.status}).`, fetchImpl,
+      });
+    }
     console.log(JSON.stringify({ status: result.status, ...result.body }, null, 2));
     if (result.ok) console.log('Uploaded. See the result under My coding tasks on the website within about 10 minutes.');
     process.exitCode = result.ok ? 0 : 1;

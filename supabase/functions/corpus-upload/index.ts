@@ -48,9 +48,27 @@ import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } from './coding_task_routes.ts';
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
 import { UPLOAD_ONLY_FORBIDDEN, isUploadOnlyAction } from './upload_scope.ts';
+import { recordRejectedUploadKey, recordUnreportedUploadFailure, type UploadFailureCaller } from './upload_failure_net.ts';
 
 
+interface RequestState {
+  // deno-lint-ignore no-explicit-any
+  admin: any;
+  caller: UploadFailureCaller | null;
+  action: string;
+}
+
+// Every error response to an upload that no route recorded goes to upload_diagnostics.
 Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
+  const state: RequestState = { admin: null, caller: null, action: '' };
+  const response = await handleRequest(req, state);
+  if (state.admin && state.caller) {
+    return await recordUnreportedUploadFailure(state.admin, state.caller, req, state.action, response);
+  }
+  return response;
+}));
+
+async function handleRequest(req: Request, state: RequestState): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders });
   }
@@ -78,6 +96,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
       auth: { persistSession: false, autoRefreshToken: false },
     });
     activeAdmin = supabaseAdmin;
+    state.admin = supabaseAdmin;
 
     // pg_cron: recover browser uploads whose commit never happened (no user session).
     const recoverySecret = req.headers.get('x-recovery-secret');
@@ -104,14 +123,19 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
       return await handleTaskQueue(req, supabaseAdmin, scheduledAction, { via: 'github_oidc', claims: oidc.claims });
     }
 
-    const caller = await authenticateCaller(req, supabaseAdmin);
+    const requestedAction = scheduledAction?.trim().toLowerCase() || '';
+    const caller = await authenticateCaller(req, supabaseAdmin, (ownerId, reason) =>
+      recordRejectedUploadKey(supabaseAdmin, ownerId, req, requestedAction, reason)
+    );
     if (caller instanceof Response) return caller;
     activeCaller = caller;
+    state.caller = caller;
 
     const url = new URL(req.url);
     const maxUploadBytes = Number(Deno.env.get('CRAFTLY_MAX_UPLOAD_BYTES') || MAX_CRAFTLY_UPLOAD_BYTES) || MAX_CRAFTLY_UPLOAD_BYTES;
     const action = url.searchParams.get('action')?.trim().toLowerCase() || '';
     activeAction = action;
+    state.action = action;
     const ctx: RouteContext = { req, url, action, caller, supabaseAdmin, serviceRoleKey, maxUploadBytes };
 
     // Upload-only contributor keys: uploads and nothing else.
@@ -346,7 +370,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
     if (err instanceof IntakeError) {
       if (activeAdmin && activeCaller) {
         await captureServerUploadFailure(activeAdmin, activeCaller, {
-          source: activeCaller.authMethod === 'api_key' ? 'cli' : 'server',
+          source: activeCaller.authMethod === 'cli_key' ? 'cli' : 'server',
           stage: activeAction ? 'finalize' : 'preflight',
           errorCode: 'intake_error',
           errorMessage: err.message,
@@ -358,7 +382,7 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
     console.error('[corpus-upload] Unexpected error:', err);
     if (activeAdmin && activeCaller) {
       await captureServerUploadFailure(activeAdmin, activeCaller, {
-        source: activeCaller.authMethod === 'api_key' ? 'cli' : 'server',
+        source: activeCaller.authMethod === 'cli_key' ? 'cli' : 'server',
         stage: activeAction ? 'finalize' : 'preflight',
         errorCode: 'unexpected_server_error',
         errorMessage: err instanceof Error ? err.message : 'Unexpected server error',
@@ -367,4 +391,4 @@ Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Respo
     }
     return jsonResponse({ error: 'Unexpected server error', training_authorized: false }, 500);
   }
-}));
+}

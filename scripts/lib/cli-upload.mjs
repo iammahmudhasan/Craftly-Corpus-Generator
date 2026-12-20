@@ -105,16 +105,37 @@ print(json.dumps({
 }, ensure_ascii=False))
 `;
 
+/** A failure the server never saw (local check): the CLI reports it itself, as a content problem. */
+function localCheckError(message) {
+  const err = new Error(message);
+  err.diagnosticKind = 'content';
+  return err;
+}
+
+/** An error response from corpus-upload: the server already recorded it in upload diagnostics. */
+export function serverResponseError(message, res) {
+  const err = new Error(message);
+  // corpus-upload sets this header on every upload failure it recorded; a gateway error has none.
+  err.serverRecorded = res?.headers?.get?.('x-craftly-diagnostic') === 'recorded';
+  return err;
+}
+
 export function inspectLocalR12Archive(zipPath, skipValidator = false) {
   const staticSuiteDir = path.resolve(process.cwd(), 'static-suite');
   if (!fs.existsSync(path.join(staticSuiteDir, 'r12_validator.py'))) {
     throw new Error(`Missing static-suite/r12_validator.py at ${staticSuiteDir}`);
   }
   if (!skipValidator) {
-    execFileSync('python3', [path.join(staticSuiteDir, 'r12_validator.py'), zipPath], {
-      stdio: ['ignore', 'ignore', 'inherit'],
-      maxBuffer: 16 * 1024 * 1024,
-    });
+    try {
+      execFileSync('python3', [path.join(staticSuiteDir, 'r12_validator.py'), zipPath], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        maxBuffer: 16 * 1024 * 1024,
+      });
+    } catch (err) {
+      const stderr = String(err?.stderr || '').trim();
+      if (stderr) process.stderr.write(`${stderr}\n`);
+      throw localCheckError(`Local R12 validator refused the archive: ${stderr.split('\n').slice(-12).join('\n') || err?.message || err}`);
+    }
   }
   const out = execFileSync('python3', ['-c', PY_EXTRACT_META, zipPath, staticSuiteDir], {
     encoding: 'utf8',
@@ -198,7 +219,7 @@ export async function uploadCorpusArchiveViaCli({
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`);
+        throw serverResponseError(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`, res);
       }
       return body;
     }
@@ -231,7 +252,7 @@ export async function uploadCorpusArchiveViaCli({
       return prepBody;
     }
     if (!prepRes.ok || !prepBody.signed_url || !prepBody.pending_path) {
-      throw new Error(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`);
+      throw serverResponseError(`Signed upload prepare failed (${prepRes.status}): ${JSON.stringify(prepBody)}`, prepRes);
     }
 
     capturedStage = 'storage';
@@ -265,11 +286,12 @@ export async function uploadCorpusArchiveViaCli({
     });
     const commitBody = await commitRes.json().catch(() => ({}));
     if (!commitRes.ok) {
-      throw new Error(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`);
+      throw serverResponseError(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`, commitRes);
     }
     return commitBody;
   } catch (err) {
-    await reportCliUploadFailure({
+    // Network errors, storage PUT failures, local checks and gateway errors: the server never saw these.
+    if (!err?.serverRecorded) await reportCliUploadFailure({
       apiUrl,
       apiKey,
       fileName: path.basename(resolvedPath),
@@ -278,6 +300,7 @@ export async function uploadCorpusArchiveViaCli({
       batchId: capturedBatchId,
       stage: capturedStage,
       errorMessage: err instanceof Error ? err.message : String(err),
+      kind: err?.diagnosticKind === 'content' ? 'content' : 'system',
       fetchImpl,
     });
     throw err;

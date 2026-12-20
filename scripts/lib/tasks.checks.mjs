@@ -126,7 +126,7 @@ export async function runTaskChecks(tempRoot) {
   // Router: OIDC runner branch sits before user auth and only covers queue actions.
   const index = read('supabase/functions/corpus-upload/index.ts');
   const oidcAt = index.indexOf('looksLikeGithubOidc(bearer)');
-  assert.ok(oidcAt > 0 && oidcAt < index.indexOf('const caller = await authenticateCaller(req, supabaseAdmin);'));
+  assert.ok(oidcAt > 0 && oidcAt < index.indexOf('const caller = await authenticateCaller(req, supabaseAdmin'));
   assert.match(index, /TASK_RUNNER_ACTIONS\.includes\(scheduledAction\) && looksLikeGithubOidc\(bearer\)/);
   assert.match(index, /if \(!oidc\.ok\) return jsonResponse\(\{ code: 'runner_unauthorized'/);
   assert.match(index, /if \(TASK_ACTIONS\.includes\(action\)\) \{\n\s+return await handleTaskRoute\(ctx\);/);

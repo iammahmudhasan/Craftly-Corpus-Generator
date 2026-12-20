@@ -214,6 +214,7 @@ export async function reportCliUploadFailure({
   stage = 'cli_upload',
   errorCode = 'cli_upload_failed',
   errorMessage,
+  kind = 'system',
   fetchImpl = fetch,
 }) {
   if (!apiUrl || !apiKey || !errorMessage) return null;
@@ -236,6 +237,7 @@ export async function reportCliUploadFailure({
         error_message: redactSensitiveCliText(errorMessage).slice(0, 4000),
         failed_count: 1,
         diagnostics: {
+          kind: kind === 'content' ? 'content' : 'system',
           node_version: process.version,
           platform: `${process.platform}-${process.arch}`,
           cli_version: 'craftly-corpus-cli',
