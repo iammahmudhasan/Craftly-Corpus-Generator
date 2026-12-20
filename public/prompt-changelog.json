@@ -2,6 +2,17 @@
   "version": 1,
   "entries": [
     {
+      "hash": "8992aebd47b8",
+      "date": "2026-12-20",
+      "title": "Prompt update — Dec 20, 2026",
+      "changes": [
+        "Every case needs review {reviewer, date, verdict}; the date uses English digits, also in bn cases",
+        "The self-check in write_verified_corpus_zip now fails on a missing reviewer or date before you upload"
+      ],
+      "source": "commit",
+      "commit": "30b32ef"
+    },
+    {
       "hash": "794e23eeae85",
       "date": "2026-12-20",
       "title": "Prompt update — R12.5 replay contract",
