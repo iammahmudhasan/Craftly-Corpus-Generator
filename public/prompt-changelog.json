@@ -2,6 +2,21 @@
   "version": 1,
   "entries": [
     {
+      "hash": "794e23eeae85",
+      "date": "2026-12-20",
+      "title": "Prompt update — R12.5 replay contract",
+      "changes": [
+        "New R12.5 section: every tool result must be what a replay of your ZIP returns. Until 27 December failing cases are only reported; from then they are refused.",
+        "doc.read returns whole [Page N] pages exactly; never retype, shorten or cut a window. Split long exhibits into pages.",
+        "No made-up timeouts or errors from doc.read, web.search or web.fetch.",
+        "Search sessions: query with the user's own words, snippets copied exactly, fetch returns the whole saved page, fetched pages have first_visible_turn null. Aim for a third of each batch, Bangla first.",
+        "calc accepts digits, + - * / % ( ) , and round only; use python.run for anything else. Copy numbers exactly as printed.",
+        "Never claim a saved file without a doc.write call; documents.create ends in doc.write."
+      ],
+      "source": "commit",
+      "commit": "670203c"
+    },
+    {
       "hash": "e5c4b3fad17c",
       "date": "2026-12-19",
       "title": "Prompt update — calc and grounding self-check fixes",
