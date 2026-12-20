@@ -1,5 +1,7 @@
 import { validateNoteFields } from './r12_note_fields.ts';
 import { validateQuoteSources } from './r12_quote_sources.ts';
+import { validateSealedCase } from './r12_sealed.ts';
+import { validateTextHygiene } from './r12_text_hygiene.ts';
 
 const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
@@ -238,6 +240,10 @@ export function validateCaseGroundingAndMeta(
   if (noteFieldError) return { error: noteFieldError };
   const quoteSourceError = validateQuoteSources(cid, c);
   if (quoteSourceError) return { error: quoteSourceError };
+  const sealedError = validateSealedCase(cid, c);
+  if (sealedError) return { error: sealedError };
+  const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
+  if (hygieneError) return { error: hygieneError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

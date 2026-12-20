@@ -1,6 +1,8 @@
 export { validateBatchCourseMix } from './r12.wave2Mix';
 import { validateNoteFields } from './r12.noteFields';
 import { validateQuoteSources } from './r12.quoteSources';
+import { validateSealedCase } from './r12.sealed';
+import { validateTextHygiene } from './r12.textHygiene';
 
 const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
@@ -239,6 +241,10 @@ export function validateCaseGroundingAndMeta(
   if (noteFieldError) return { error: noteFieldError };
   const quoteSourceError = validateQuoteSources(cid, c);
   if (quoteSourceError) return { error: quoteSourceError };
+  const sealedError = validateSealedCase(cid, c);
+  if (sealedError) return { error: sealedError };
+  const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
+  if (hygieneError) return { error: hygieneError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

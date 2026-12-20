@@ -20,6 +20,8 @@ try:
     from r12_csv_companion import csv_companion_error
     from r12_note_fields import validate_note_fields
     from r12_quote_sources import validate_quote_sources
+    from r12_sealed import validate_sealed_case
+    from r12_text_hygiene import validate_text_hygiene
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -33,6 +35,8 @@ except ModuleNotFoundError:  # pragma: no cover
     from r12_csv_companion import csv_companion_error
     from r12_note_fields import validate_note_fields
     from r12_quote_sources import validate_quote_sources
+    from r12_sealed import validate_sealed_case
+    from r12_text_hygiene import validate_text_hygiene
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -1402,6 +1406,12 @@ def validate_r12_zip_bytes(
                     quote_err = validate_quote_sources(cid, c)
                     if quote_err:
                         raise ValueError(quote_err)
+                    sealed_err = validate_sealed_case(cid, c)
+                    if sealed_err:
+                        raise ValueError(sealed_err)
+                    hygiene_err = validate_text_hygiene(cid, c, exhibit_texts)
+                    if hygiene_err:
+                        raise ValueError(hygiene_err)
                     m_res = r12_grounding.validate_case_course_metadata(
                         cid, c, last_assistant_text, exhibit_texts, allow_unreviewed_legacy=training_mode
                     )
