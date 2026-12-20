@@ -2,7 +2,7 @@
 
     python3 -I static-suite/r12_batch_gate.py <folder|zip>... [--report report.json]
         [--fixlist DIR] [--prior-hashes FILE] [--write-hashes FILE] [--no-programs]
-        [--review-sample DIR] [--review-sheet sheet.csv]
+        [--review-sample DIR] [--review-sheet review-sheet.csv]
 
 Reads every archive (nothing inside is run unless the validator runs a case's tests; pass
 --no-programs to skip those), measures the batch against the scorecard targets and exits 1
@@ -393,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-hashes", default="")
     ap.add_argument("--no-programs", action="store_true", help="do not run the cases' program tests")
     ap.add_argument("--skip-validator", action="store_true", help="measure only; do not run the R12 validator")
-    ap.add_argument("--review-sample", default="", help="write the blind 200-case review sample (sheet.csv, key.csv, sources/) here")
+    ap.add_argument("--review-sample", default="", help="write the blind 200-case review sample (review-sheet.csv, reading.csv, key.csv, sources/) here")
     ap.add_argument("--review-sheet", default="", help="the filled review sheet to check")
     a = ap.parse_args(argv)
     prior = set()
@@ -425,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
                 return zf.read(path) if path in zf.namelist() else None
 
         count = r12_review_sheet.write_sample(batch.sample_entries, pathlib.Path(a.review_sample), read_exhibit)
-        print(f"[gate] review sample: {count} cases in {a.review_sample}/sheet.csv", file=sys.stderr)
+        print(f"[gate] review sample: {count} cases in {a.review_sample}/review-sheet.csv (read with reading.csv)", file=sys.stderr)
     rep = batch.report()
     text = json.dumps(rep, ensure_ascii=False, indent=2)
     if a.report:

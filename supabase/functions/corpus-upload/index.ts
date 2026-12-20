@@ -50,6 +50,7 @@ import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } f
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
 import { UPLOAD_ONLY_FORBIDDEN, isUploadOnlyAction } from './upload_scope.ts';
 import { handleCaseHashes } from './case_hashes_route.ts';
+import { handleIntakeHashes, sweepIntakeHashes } from './intake_hashes_route.ts';
 import { recordRejectedUploadKey, recordUnreportedUploadFailure, type UploadFailureCaller } from './upload_failure_net.ts';
 
 
@@ -106,11 +107,12 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
     if (
       req.method === 'POST' &&
       recoverySecret &&
-      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2' || scheduledAction === 'screen_uploads')
+      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2' || scheduledAction === 'screen_uploads' || scheduledAction === 'intake_hash_sweep')
     ) {
       const { data: valid } = await supabaseAdmin.rpc('verify_staged_recovery_secret', { p_secret: recoverySecret });
       if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
       if (scheduledAction === 'screen_uploads') return jsonResponse(await sweepUnscreenedUploads(supabaseAdmin), 200);
+      if (scheduledAction === 'intake_hash_sweep') return jsonResponse(await sweepIntakeHashes(supabaseAdmin), 200);
       if (scheduledAction === 'offload_archives_to_r2') {
         return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, {}, true), 200);
       }
@@ -194,6 +196,7 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
 
     if (req.method === 'POST' && action === 'cli_bug_reports_mine') return await handleMyCliBugReports(ctx);
     if (req.method === 'POST' && action === 'case_hashes') return await handleCaseHashes(ctx);
+    if (req.method === 'POST' && action === 'intake_hashes') return await handleIntakeHashes(ctx);
 
     if (req.method === 'POST' && (action === 'cli_bug_report' || action === 'cli_bug_report_update')) {
       return await handleCliBugReportSubmit(ctx);

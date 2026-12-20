@@ -55,11 +55,11 @@ def _batch(n=60, refusals=9):
     return [_refusal(f"c-{i:04d}") if i < refusals else _case(f"c-{i:04d}") for i in range(n)]
 
 
-def _fill_sheet(path, rows, defects="none"):
+def _fill_sheet(path, rows, finding="clean"):
     with open(path, newline="", encoding="utf-8") as fh:
         data = list(csv.DictReader(fh))
     for i, r in enumerate(data):
-        r.update(reader_1="Rahim", reader_2="Karim", defects=defects if i < rows else "none")
+        r.update(reader_1="Rahim", reader_2="Karim", finding=finding if i < rows else "clean")
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=sheet.SHEET_FIELDS)
         w.writeheader()
@@ -128,15 +128,16 @@ class BatchGateTests(unittest.TestCase):
             zp.write_bytes(_zip(_batch()))
             common = ["--skip-validator", "--report", f"{tmp}/r.json"]
             self.assertEqual(gate.main([str(zp), *common, "--review-sample", f"{tmp}/review"]), 1)  # no sheet yet
-            sheet_path = pathlib.Path(tmp, "review", "sheet.csv")
+            sheet_path = pathlib.Path(tmp, "review", "review-sheet.csv")
             self.assertTrue(pathlib.Path(tmp, "review", "sources").is_dir())
+            self.assertTrue(pathlib.Path(tmp, "review", "reading.csv").is_file())
             _fill_sheet(sheet_path, 0)
             code = gate.main([str(zp), *common, "--fixlist", f"{tmp}/fix", "--write-hashes", f"{tmp}/h.txt", "--review-sheet", str(sheet_path)])
             self.assertEqual(code, 0)
             self.assertTrue(pathlib.Path(tmp, "fix", "broken-citations.csv").exists())
             self.assertTrue(pathlib.Path(tmp, "fix", "overused-pages.csv").exists())
             self.assertEqual(len(pathlib.Path(tmp, "h.txt").read_text().split()), 60)
-            _fill_sheet(sheet_path, 5, defects="quote_wrong")  # 5 of 60 is over 3%
+            _fill_sheet(sheet_path, 5, finding="quote_wrong")  # 5 of 60 is over 3%
             self.assertEqual(gate.main([str(zp), *common, "--review-sheet", str(sheet_path)]), 1)
             spec = importlib.util.spec_from_file_location("gff", pathlib.Path(gate.__file__).with_name("gate-for-folder.py"))
             gff = importlib.util.module_from_spec(spec)
@@ -160,12 +161,16 @@ class BatchGateTests(unittest.TestCase):
         self.assertTrue(any("shares a page" in r["problem"] for r in b.pages.rows["sealed-problems"]))
 
     def test_review_sample_is_blind_and_balanced(self):
-        entries = [{"hash": f"{i:064x}", "archive": "a.zip", "case_id": f"c{i}", "group": "bn" if i % 2 else "en_or_romanised"} for i in range(500)]
+        entries = [{"hash": f"{i:064x}", "archive": "a.zip", "case_id": f"c{i}", "group": "bn" if i % 2 else "other"} for i in range(500)]
         drawn = sheet.draw(entries)
         self.assertEqual(len(drawn), 200)
         self.assertEqual(sum(1 for e in drawn if e["group"] == "bn"), 100)
-        self.assertEqual([e["sample_id"] for e in drawn], [e["sample_id"] for e in sheet.draw(list(reversed(entries)))])
-        self.assertNotIn("contributor", sheet.SHEET_FIELDS)
+        self.assertEqual([e["case_id"] for e in drawn], [e["case_id"] for e in sheet.draw(list(reversed(entries)))])
+        self.assertEqual(len(sheet.draw(entries[:150])), 150)  # a batch under 200 is read whole
+        self.assertEqual(sheet.SHEET_FIELDS, ["case_id", "reader_1", "reader_2", "finding"])  # intake_check RS1
+        self.assertNotIn("contributor", sheet.READING_FIELDS)
+        self.assertEqual(sheet.group_of({"script": "mixed", "language": "bn"}), "other")
+        self.assertEqual(sheet.group_of({"script": "bn"}), "bn")
 
 
 if __name__ == "__main__":

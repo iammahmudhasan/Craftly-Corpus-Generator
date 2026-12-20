@@ -8027,6 +8027,8 @@ async function runTests() {
     await runReviewQuoteChecks(tempRoot);
     const { runIntakeContractChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-intake.checks.mjs')).href);
     await runIntakeContractChecks(tempRoot);
+    const { runIntakeHashChecks } = await import(pathToFileURL(path.resolve('scripts/lib/intake-hashes.checks.mjs')).href);
+    await runIntakeHashChecks(tempRoot);
     const { runCliTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/cli-tasks.checks.mjs')).href);
     await runCliTaskChecks();
     const { runTaskReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/task-review.checks.mjs')).href);

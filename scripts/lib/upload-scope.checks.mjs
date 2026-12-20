@@ -18,7 +18,7 @@ export async function runUploadScopeChecks(tempRoot) {
 
   // Only uploads, and only as POST.
   // Plus the caller's own reports: failed uploads, CLI bugs, and their own bug list.
-  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload', 'upload_diagnostics_report', 'cli_bug_report', 'cli_bug_reports_mine', 'case_hashes']) {
+  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload', 'upload_diagnostics_report', 'cli_bug_report', 'cli_bug_reports_mine', 'case_hashes', 'intake_hashes']) {
     assert.equal(m.isUploadOnlyAction('POST', a), true, a);
     assert.equal(m.isUploadOnlyAction('GET', a), false, `GET ${a}`);
   }
