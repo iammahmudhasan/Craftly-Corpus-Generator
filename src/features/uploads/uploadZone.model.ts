@@ -114,6 +114,8 @@ export function preflightQueueCandidates(params: {
       preflightPatches.set(item.id, {
         status: 'failed',
         reason: defect,
+        // A ZIP the R12 rules refused is a content rejection; only an unreadable file is a system failure.
+        failureKind: defect.startsWith('Could not read file') ? 'system' : 'content',
         r12Summary: null,
       });
       continue;
