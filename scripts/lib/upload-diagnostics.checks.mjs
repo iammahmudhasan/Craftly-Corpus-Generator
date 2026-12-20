@@ -20,6 +20,8 @@ export async function runUploadDiagnosticsChecks(tempRoot) {
   const codes = {
     "Case a-0001: 'conflicts' must be an array (Evidence Grounding Layer) | Case a-0009: number \"10\" in answer is not traceable to exhibits or tool outputs": 'grounding_not_array',
     'Case a-0027: review.verdict is "needs_fix"; only approved cases may be uploaded (fix it or hold it back)': 'needs_fix_verdict',
+    'Case a-0028: human review object is missing; after a person checks the case, add "review": {...}': 'review_record_invalid',
+    'Case a-0029: review.date must be YYYY-MM-DD in English digits (0-9), got "২০২৬-১২-২০"': 'review_record_invalid',
     'manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])': 'manifest_field_missing',
     'Justified-decline deficit: 0/16 abstain cases (require >=3%, min 1)': 'batch_mix',
     'Source judgement regression: noise in 4/23, require >=60%': 'batch_mix',

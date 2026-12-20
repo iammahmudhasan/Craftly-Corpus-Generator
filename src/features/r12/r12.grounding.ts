@@ -54,6 +54,31 @@ interface SpanIndexEntry {
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
 
+const REVIEW_EXAMPLE = '"review": {"reviewer": "<who checked it>", "date": "YYYY-MM-DD", "verdict": "approved"}';
+
+/** One message per review defect, worded like static-suite/r12_grounding.py, so the contributor knows which field to fix. */
+function reviewRecordError(cid: string, raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return `Case ${cid}: human review object is missing; after a person checks the case, add ${REVIEW_EXAMPLE}`;
+  }
+  const rev = raw as Record<string, unknown>;
+  if (typeof rev.reviewer !== 'string' || !rev.reviewer.trim()) {
+    return `Case ${cid}: review.reviewer is required (the ID of the person who checked the case)`;
+  }
+  const date = String(rev.date ?? '').trim();
+  if (!ISO_DATE_RE.test(date)) {
+    return `Case ${cid}: review.date must be YYYY-MM-DD in English digits (0-9), got "${date.slice(0, 40)}"`;
+  }
+  const verdict = String(rev.verdict ?? '').trim();
+  if (!VALID_REVIEW_VERDICTS.has(verdict)) {
+    return `Case ${cid}: review.verdict must be approved | needs_fix | needs_revision | rejected, got "${verdict.slice(0, 40)}"`;
+  }
+  if (verdict !== 'approved') {
+    return `Case ${cid}: review.verdict is "${verdict}"; only approved cases may be uploaded (fix it or hold it back)`;
+  }
+  return null;
+}
+
 function checkUtf8OffsetSpan(
   cid: string,
   label: string,
@@ -206,21 +231,8 @@ export function validateCaseGroundingAndMeta(
   if (!VALID_APPROACHES.has(approach) || approachWhy.length < 12) {
     return { error: `Case ${cid}: valid approach and >=12-char approach_why are required` };
   }
-  const rev = c.review as Record<string, unknown> | undefined;
-  if (
-    !rev ||
-    typeof rev !== 'object' ||
-    typeof rev.reviewer !== 'string' ||
-    !rev.reviewer.trim() ||
-    !ISO_DATE_RE.test(String(rev.date || '').trim()) ||
-    !VALID_REVIEW_VERDICTS.has(String(rev.verdict || '').trim())
-  ) {
-    return { error: `Case ${cid}: valid human review {reviewer, date, verdict} is required` };
-  }
-  const verdict = String(rev.verdict).trim();
-  if (verdict !== 'approved') {
-    return { error: `Case ${cid}: review.verdict is "${verdict}"; only approved cases may be uploaded (fix it or hold it back)` };
-  }
+  const reviewError = reviewRecordError(cid, c.review);
+  if (reviewError) return { error: reviewError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

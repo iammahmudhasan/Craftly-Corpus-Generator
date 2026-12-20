@@ -50,7 +50,9 @@ VALID_HYP_STATUSES = frozenset({"proposed", "tested", "refuted", "supported", "s
 VALID_OBL_STATES = frozenset({"open", "delivered", "held", "out_of_scope"})
 
 SAFE_META_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$")
-ISO_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$")
+# re.ASCII: without it \d also matches Bangla digits, which the website and edge validators reject.
+ISO_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", re.ASCII)
+REVIEW_EXAMPLE = '"review": {"reviewer": "<who checked it>", "date": "YYYY-MM-DD", "verdict": "approved"}'
 PLACEHOLDER_RIGHTS_RE = re.compile(r"^(?:pending\s*review|pending|unknown|tbd|todo|none|n/a)$", re.I)
 SOFTWARE_PROJECT_DRIFT_RE = re.compile(
     r"\b(?:compiler|lexer|parser\s+combinator|bytecode\s+vm|virtual\s+machine|task\s+scheduler|schema\s+migrator|kv\s+store|raft\s+consensus|mini[-\s]+interpreter)\b",
@@ -366,15 +368,15 @@ def validate_case_course_metadata(
 
     rev = case.get("review")
     if not isinstance(rev, dict):
-        raise ValueError(f"Case {cid}: human review object is required")
+        raise ValueError(f"Case {cid}: human review object is missing; after a person checks the case, add {REVIEW_EXAMPLE}")
     if allow_unreviewed_legacy and str(rev.get("verdict") or "").strip() == UNREVIEWED_LEGACY_VERDICT:
         pass
     elif not str(rev.get("reviewer") or "").strip():
-        raise ValueError(f"Case {cid}: review.reviewer is required")
+        raise ValueError(f"Case {cid}: review.reviewer is required (the ID of the person who checked the case)")
     elif not ISO_DATE_ONLY_RE.fullmatch(str(rev.get("date") or "").strip()):
-        raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD")
+        raise ValueError(f"Case {cid}: review.date must be YYYY-MM-DD in English digits (0-9), got \"{str(rev.get('date') or '').strip()[:40]}\"")
     elif str(rev.get("verdict") or "").strip() not in VALID_REVIEW_VERDICTS:
-        raise ValueError(f"Case {cid}: review.verdict must be approved | needs_fix | needs_revision | rejected")
+        raise ValueError(f"Case {cid}: review.verdict must be approved | needs_fix | needs_revision | rejected, got \"{str(rev.get('verdict') or '').strip()[:40]}\"")
     elif (verdict := str(rev.get("verdict")).strip()) != "approved":
         raise ValueError(f"Case {cid}: review.verdict is \"{verdict}\"; only approved cases may be uploaded (fix it or hold it back)")
 

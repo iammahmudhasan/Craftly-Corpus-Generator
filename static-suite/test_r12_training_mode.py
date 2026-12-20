@@ -22,6 +22,13 @@ class UnreviewedLegacyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "review.reviewer is required"):
             g.validate_case_course_metadata("c1", _case(), "Final answer text.")
 
+    def test_review_date_needs_english_digits(self):
+        # Python's \d matches Bangla digits; the website rejects them, so the local check must too.
+        with self.assertRaisesRegex(ValueError, "English digits"):
+            g.validate_case_course_metadata(
+                "c1", _case(review={"reviewer": "qa", "date": "২০২৬-১২-২০", "verdict": "approved"}), "x"
+            )
+
     def test_training_mode_accepts_marker_but_not_other_gaps(self):
         try:
             g.validate_case_course_metadata("c1", _case(), "Final answer text.", allow_unreviewed_legacy=True)

@@ -47,6 +47,7 @@ export function classifyFailureStage(reason: string): UploadDiagnosticStage {
 export function classifyFailureCode(reason: string): string {
   const lower = String(reason || '').split('|')[0].toLowerCase();
   if (lower.includes('review.verdict is')) return 'needs_fix_verdict';
+  if (lower.includes('human review object') || /\breview\.(reviewer|date|verdict)\b/.test(lower)) return 'review_record_invalid';
   if (lower.includes('must be an array (evidence grounding layer)')) return 'grounding_not_array';
   if (lower.includes('library exhibit')) return 'library_exhibit_missing';
   if (lower.includes('execution_receipt') || lower.includes('calc receipt error') || lower.includes('calc expression')) return 'tool_receipt_mismatch';
