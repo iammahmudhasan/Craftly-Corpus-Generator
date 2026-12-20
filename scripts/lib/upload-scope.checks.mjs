@@ -18,7 +18,7 @@ export async function runUploadScopeChecks(tempRoot) {
 
   // Only uploads, and only as POST.
   // Plus the caller's own reports: failed uploads, CLI bugs, and their own bug list.
-  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload', 'upload_diagnostics_report', 'cli_bug_report', 'cli_bug_reports_mine']) {
+  for (const a of ['', 'cli_prepare_signed_upload', 'cli_commit_signed_upload', 'task_upload', 'upload_diagnostics_report', 'cli_bug_report', 'cli_bug_reports_mine', 'case_hashes']) {
     assert.equal(m.isUploadOnlyAction('POST', a), true, a);
     assert.equal(m.isUploadOnlyAction('GET', a), false, `GET ${a}`);
   }
@@ -26,6 +26,28 @@ export async function runUploadScopeChecks(tempRoot) {
     'upload_diagnostics', 'upload_diagnostics_update', 'cli_bug_reports', 'cli_bug_report_update', 'delete', 'trash', 'training_status', 'r2_health', 'audit_reference', 'generation_plan']) {
     assert.equal(m.isUploadOnlyAction('POST', a), false, a);
   }
+
+  // Case hashes for the batch gate: hashes only, paged by the indexed hkey, service role only.
+  const hashRoute = read('supabase/functions/corpus-upload/case_hashes_route.ts');
+  assert.match(hashRoute, /rpc\('export_case_hashes'/);
+  assert.match(read('supabase/functions/corpus-upload/index.ts'), /action === 'case_hashes'\) return await handleCaseHashes\(ctx\)/);
+  const hashSql = read('supabase/migrations/20261220050000_case_hash_export.sql');
+  assert.match(hashSql, /revoke all on function public\.export_case_hashes\(bigint, integer\) from public, anon, authenticated/);
+  assert.match(hashSql, /order by hkey/);
+  assert.ok(read('supabase/schema.sql').includes('public.export_case_hashes(p_after bigint default null'), 'schema.sql carries export_case_hashes');
+  const hashOut = path.join(tempRoot, 'case_hashes.mjs');
+  await build({ entryPoints: [path.resolve('scripts/lib/cli-case-hashes.mjs')], bundle: true, format: 'esm', platform: 'node', outfile: hashOut, logLevel: 'silent' });
+  const hashCli = await import(pathToFileURL(hashOut).href);
+  const pages = [{ hashes: ['b'.repeat(64), 'a'.repeat(64)], next_after: '17' }, { hashes: ['a'.repeat(64), 'c'.repeat(64)], next_after: null }];
+  const bodies = [];
+  const hashFile = path.join(tempRoot, 'prior-hashes.txt');
+  const got = await hashCli.downloadCaseHashes({
+    apiUrl: 'https://x.supabase.co/functions/v1/corpus-api', apiKey: 'k', outFile: hashFile,
+    fetchImpl: async (url, init) => { assert.match(url, /action=case_hashes/); bodies.push(JSON.parse(init.body)); return new Response(JSON.stringify(pages[bodies.length - 1]), { status: 200 }); },
+  });
+  assert.equal(got.hashes, 3);
+  assert.deepEqual(bodies, [{}, { after: '17' }]);
+  assert.equal(fs.readFileSync(hashFile, 'utf8'), `${'a'.repeat(64)}\n${'b'.repeat(64)}\n${'c'.repeat(64)}\n`);
 
   // Router: the gate runs right after the context is built, before any action branch.
   const index = read('supabase/functions/corpus-upload/index.ts');

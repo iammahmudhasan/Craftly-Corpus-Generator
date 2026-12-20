@@ -1,13 +1,19 @@
-"""Batch gate for r12.1-zip/1 archives: the check before every upload (CORPUS-NOTE-20DEC-FINAL).
+"""Batch gate for r12.1-zip/1 archives: the check before every upload (CORPUS-NOTE-20DEC-NIGHT §10).
 
     python3 -I static-suite/r12_batch_gate.py <folder|zip>... [--report report.json]
         [--fixlist DIR] [--prior-hashes FILE] [--write-hashes FILE] [--no-programs]
+        [--review-sample DIR] [--review-sheet sheet.csv]
 
 Reads every archive (nothing inside is run unless the validator runs a case's tests; pass
 --no-programs to skip those), measures the batch against the scorecard targets and exits 1
-when a hard rule fails: a quote absent from its cited exhibit, a repeat, a validator error,
-a template or a four-word opening above 2%. The other targets are reported as pass / below
-target so the batch can be steered. --fixlist writes CSVs that name the exact cases.
+when a hard rule fails: a quote absent from its cited exhibit, a repeat (against
+--prior-hashes, the server's case hashes from `craftly.mjs --case-hashes`), a validator
+error, a template or a four-word opening above 2%, long-document evidence out of balance,
+refusals away from about 15% or one that did not search first, text hygiene, a sealed
+question that is malformed or overlaps training, or no passing human review sheet.
+--review-sample writes the blind 200-case sample and its sheet; --review-sheet checks the
+filled sheet. The other targets are reported as pass / below target so the batch can be
+steered. --fixlist writes CSVs that name the exact cases.
 """
 from __future__ import annotations
 
@@ -23,6 +29,10 @@ import zipfile
 from collections import Counter, defaultdict
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import r12_review_sheet  # noqa: E402
+from r12_batch_pages import PageMeasures  # noqa: E402
+from r12_case_hash import case_hash  # noqa: E402
 
 UNQUOTABLE_EXTS = {".pdf", ".docx", ".xlsx"}
 OWN_TEXT_ROLES = {"deliverable", "output"}
@@ -94,6 +104,9 @@ class Batch:
         self.thirds = Counter()
         self.near: dict[str, str] = {}
         self.case_hashes: list[str] = []
+        self.pages = PageMeasures()
+        self.sample_entries: list[dict] = []
+        self.review: dict | None = None
 
     def add_validator(self, archive: str, res: dict) -> None:
         self.c["archives"] += 1
@@ -127,9 +140,11 @@ class Batch:
         key = {"archive": archive, "case_id": cid}
         c = self.c
         c["cases"] += 1
-        h = hashlib.sha256(line.strip().encode("utf-8")).hexdigest()
+        line_hash = hashlib.sha256(line.strip().encode("utf-8")).hexdigest()
+        paths = {str(e.get("path")) for e in case.get("exhibits") or [] if isinstance(e, dict)} & names
+        h = case_hash(case, {p: zf.read(p) for p in paths})
         self.case_hashes.append(h)
-        if h in self.prior or h in self.seen_hashes:
+        if h in self.prior or line_hash in self.prior or h in self.seen_hashes:
             c["repeats"] += 1
             self.rows["repeats"].append({**key, "first_seen": self.seen_hashes.get(h, "earlier batch")})
         self.seen_hashes.setdefault(h, f"{archive}:{cid}")
@@ -210,6 +225,14 @@ class Batch:
 
         self._check_quotes(key, task, case, exhibits, texts)
         self._check_doc_reads(key, messages, calls, texts)
+        self.pages.add_case(key, case, messages, calls, exhibits, texts, sig)
+        first_q = next((str(m.get("content") or "") for m in messages if m.get("role") == "user"), "")
+        self.sample_entries.append({
+            **key, "hash": h, "group": r12_review_sheet.group_of(case), "question": first_q, "final": final,
+            "answer": str(case.get("answer") or ""), "refusal": refusal,
+            "quotes": " | ".join(f"[{p.get('exhibit_id')}] {p.get('quote')}" for p in case.get("passages") or [] if isinstance(p, dict)),
+            "exhibits": [{"exhibit_id": i, "path": str(e.get("path") or "")} for i, e in exhibits.items() if str(e.get("role") or "").lower() not in OWN_TEXT_ROLES],
+        })
 
     def _check_quotes(self, key: dict, task: str, case: dict, exhibits: dict, texts: dict) -> None:
         c = self.c
@@ -296,9 +319,9 @@ class Batch:
             **{f"{t}_pct": (_pct(self.tasks[t], n), f">= {v}", _pct(self.tasks[t], n) >= v, False) for t, v in THIN_ROW_TARGETS.items()},
             "real_source_exhibits_pct": (_pct(c["real_source_exhibits"], c["source_exhibits"]), ">= 50", _pct(c["real_source_exhibits"], c["source_exhibits"]) >= 50, False),
             "source_bytes_median": (int(statistics.median(self.source_lengths)) if self.source_lengths else 0, "the real page's length", None, False),
-            "long_doc_evidence_thirds_pct": (thirds, "each 20-47", long_total == 0 or all(20 <= t <= 47 for t in thirds), False),
-            "refusals_pct": (_pct(c["refusals"], n), "about 15 (13-20)", 13 <= _pct(c["refusals"], n) <= 20, False),
-            "refusals_searched_pct": (_pct(c["refusals_searched"], c["refusals"]), "== 100", c["refusals_searched"] == c["refusals"], False),
+            "long_doc_evidence_thirds_pct": (thirds, "each 20-47", long_total == 0 or all(20 <= t <= 47 for t in thirds), True),
+            "refusals_pct": (_pct(c["refusals"], n), "about 15 (13-20)", 13 <= _pct(c["refusals"], n) <= 20, True),
+            "refusals_searched_pct": (_pct(c["refusals_searched"], c["refusals"]), "== 100", c["refusals_searched"] == c["refusals"], True),
             "refusals_with_kind_pct": (_pct(c["refusals_with_kind"], c["refusals"]), "== 100", c["refusals_with_kind"] == c["refusals"], False),
             "user_turns_p90": (_p90(self.user_turns), ">= 5", _p90(self.user_turns) >= 5, False),
             "tool_calls_p90": (_p90(self.tool_calls), ">= 8", _p90(self.tool_calls) >= 8, False),
@@ -319,6 +342,13 @@ class Batch:
             "warnings_repeated_turn": (c["warn_repeated_turn"], "== 0", c["warn_repeated_turn"] == 0, False),
             "warnings_near_duplicate": (c["warn_near_duplicate"], "== 0", c["warn_near_duplicate"] == 0, False),
             "sealed_cases": (c["sealed"], "about 1,000 in the sealed pack", None, False),
+            **self.pages.finish(c["cases"]),
+            "human_review_sheet": (
+                {k: self.review[k] for k in ("rows", "expected_rows", "defect_pct", "readers")} if self.review else "not attached",
+                f"attached, two readers, <= {r12_review_sheet.MAX_DEFECT_PCT}% defects",
+                bool(self.review and self.review["pass"]),
+                True,
+            ),
         }
         hard_fail = [k for k, (_, _, ok, hard) in measures.items() if hard and ok is False]
         return {
@@ -331,12 +361,14 @@ class Batch:
             "tasks_pct": {t: _pct(k, n) for t, k in self.tasks.most_common()},
             "top_templates": [{"template_id": t, "pct": _pct(k, n)} for t, k in self.templates.most_common(15)],
             "top_openings": [{"opening": o, "pct": _pct(k, n)} for o, k in top_openings],
+            "review_sheet_problems": (self.review or {}).get("problems", []),
         }
 
     def write_fixlist(self, out_dir: pathlib.Path) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("broken-citations", "overused-templates", "late-evidence-long-docs", "refusals-without-search", "validator-errors", "doc-read-mismatch", "near-duplicates", "repeats"):
-            rows = self.rows.get(name, [])
+        rows_by_name = {**self.pages.rows, **self.rows}
+        for name in ("broken-citations", "overused-templates", "late-evidence-long-docs", "refusals-without-search", "validator-errors", "doc-read-mismatch", "near-duplicates", "repeats", "overused-pages", "exhibits-without-url-licence", "text-hygiene", "sealed-problems"):
+            rows = rows_by_name.get(name, [])
             fields = list(rows[0].keys()) if rows else ["archive", "case_id"]
             with open(out_dir / f"{name}.csv", "w", newline="", encoding="utf-8") as fh:
                 w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
@@ -361,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-hashes", default="")
     ap.add_argument("--no-programs", action="store_true", help="do not run the cases' program tests")
     ap.add_argument("--skip-validator", action="store_true", help="measure only; do not run the R12 validator")
+    ap.add_argument("--review-sample", default="", help="write the blind 200-case review sample (sheet.csv, key.csv, sources/) here")
+    ap.add_argument("--review-sheet", default="", help="the filled review sheet to check")
     a = ap.parse_args(argv)
     prior = set()
     if a.prior_hashes:
@@ -368,7 +402,8 @@ def main(argv: list[str] | None = None) -> int:
     import r12_validator
 
     batch = Batch(prior)
-    for zp in _archives(a.targets):
+    archives = _archives(a.targets)
+    for zp in archives:
         raw = zp.read_bytes()
         if not a.skip_validator:
             batch.add_validator(zp.name, r12_validator.validate_r12_zip_bytes(raw, run_programs=not a.no_programs))
@@ -380,6 +415,17 @@ def main(argv: list[str] | None = None) -> int:
         except (zipfile.BadZipFile, KeyError) as exc:
             batch.c["validator_errors"] += 1
             batch.rows["validator-errors"].append({"archive": zp.name, "error": f"unreadable archive: {exc}"})
+    if a.review_sheet:
+        batch.review = r12_review_sheet.check_sheet(batch.sample_entries, pathlib.Path(a.review_sheet))
+    if a.review_sample:
+        by_name = {zp.name: zp for zp in archives}
+
+        def read_exhibit(archive: str, path: str) -> bytes | None:
+            with zipfile.ZipFile(by_name[archive]) as zf:
+                return zf.read(path) if path in zf.namelist() else None
+
+        count = r12_review_sheet.write_sample(batch.sample_entries, pathlib.Path(a.review_sample), read_exhibit)
+        print(f"[gate] review sample: {count} cases in {a.review_sample}/sheet.csv", file=sys.stderr)
     rep = batch.report()
     text = json.dumps(rep, ensure_ascii=False, indent=2)
     if a.report:

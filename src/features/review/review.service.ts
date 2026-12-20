@@ -2,7 +2,7 @@ import { supabase } from '../../lib/supabase';
 import { createArchiveLink } from '../uploads';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { describeReviewError, parseArchiveCases } from './review.model';
-import type { ReviewAssignmentRef, ReviewCase, ReviewSubmission, ReviewTask } from './review.types';
+import type { GateFlagRow, ReviewAssignmentRef, ReviewCase, ReviewSubmission, ReviewTask } from './review.types';
 
 /** Throws a readable error for a database error code. */
 export const fail = (message: string): never => {
@@ -71,4 +71,11 @@ export async function submitCaseReview(
     p_language: context.language,
   });
   if (error) fail(error.message);
+}
+
+/** Open batch-gate flags of one archive's cases. A failed read returns none: the server still refuses the approval. */
+export async function fetchGateFlags(uploadId: string): Promise<GateFlagRow[]> {
+  const { data, error } = await supabase.rpc('gate_flags_for_review', { p_upload_id: uploadId });
+  if (error || !Array.isArray(data)) return [];
+  return data as GateFlagRow[];
 }

@@ -4,6 +4,7 @@ import { EXHIBIT_PREVIEW_CHARS } from '../review.constants';
 import { guidanceForTask } from '../review.rubric';
 import type { ReviewCase, ReviewExhibit, ReviewHighlight, ReviewMessage } from '../review.types';
 import { HighlightableText } from './HighlightableText';
+import { QuoteCheckSection } from './QuoteCheckSection';
 
 interface HighlightProps {
   highlights: readonly ReviewHighlight[];
@@ -97,7 +98,7 @@ const ExhibitBlock: React.FC<{ exhibit: ReviewExhibit }> = ({ exhibit }) => {
  * Read-only view of one case: metadata, task guidance, the conversation, exhibits and the
  * expected answer. Selecting text in a message or the answer lets the reviewer flag it.
  */
-export const ReviewCaseViewer: React.FC<{ reviewCase: ReviewCase } & HighlightProps> = ({ reviewCase, highlights, onFlag }) => {
+export const ReviewCaseViewer: React.FC<{ reviewCase: ReviewCase; gateFlags?: readonly string[] } & HighlightProps> = ({ reviewCase, gateFlags, highlights, onFlag }) => {
   const guidance = guidanceForTask(reviewCase.task);
   return (
     <div className="space-y-5">
@@ -134,6 +135,8 @@ export const ReviewCaseViewer: React.FC<{ reviewCase: ReviewCase } & HighlightPr
           />
         </section>
       )}
+
+      <QuoteCheckSection checks={reviewCase.quoteChecks ?? []} gateFlags={gateFlags} />
 
       {reviewCase.exhibits.length > 0 && (
         <section aria-label="Exhibits" className="space-y-2">

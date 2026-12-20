@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { downloadCaseHashes } from './lib/cli-case-hashes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
@@ -1221,6 +1222,7 @@ Commands:
   9) CLI Bug Reports & Upload Failure Diagnostics:
      node scripts/craftly-corpus.mjs --report-bug --title "Short summary" [--description "..."] [--priority low|medium|high|critical] [--attach-last-error]
      node scripts/craftly-corpus.mjs --my-bugs [--limit 25]            (your own reports, status and admin note; any key)
+     node scripts/craftly-corpus.mjs --case-hashes prior-hashes.txt     (every case hash on the server, for the batch gate's --prior-hashes; any key)
      node scripts/craftly-corpus.mjs --bugs [--status open|in_review|in_progress|resolved|closed|all] [--limit 25]
      node scripts/craftly-corpus.mjs --resolve-bug <uuid> [--status resolved|in_progress|in_review|planned|closed] [--notes "Fix details"]
      node scripts/craftly-corpus.mjs --upload-failures [--status open|resolved|ignored|all] [--limit 30]
@@ -1332,6 +1334,7 @@ async function runFromCli() {
     subcmd === 'report-bug' ||
     subcmd === 'bug-report';
   const myBugsMode = args.includes('--my-bugs') || subcmd === 'my-bugs';
+  const caseHashesOut = getCliArgValue(args, '--case-hashes');
   const listBugsMode =
     args.includes('--bugs') ||
     args.includes('--bug-reports') ||
@@ -1485,6 +1488,9 @@ async function runFromCli() {
       attachLastError,
     });
     console.log(JSON.stringify(bugRes, null, 2));
+  } else if (caseHashesOut) {
+    const out = await downloadCaseHashes({ apiUrl, apiKey, outFile: caseHashesOut, log: (m) => process.stderr.write(`${m}\r`) });
+    console.log(`\n[craftly] Wrote ${out.hashes} case hashes to ${out.file}. Run the gate with --prior-hashes ${out.file}`);
   } else if (myBugsMode) {
     const mine = await listMyCliBugReports({ apiUrl, apiKey, limit: Number(getCliArgValue(args, '--limit') || '25') || 25 });
     console.log(JSON.stringify(mine, null, 2));

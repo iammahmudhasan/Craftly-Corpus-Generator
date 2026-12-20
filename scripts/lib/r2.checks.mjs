@@ -175,11 +175,13 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
     assert.equal(bucket2.has(pC), true, 'a failed switch never deletes the Supabase copy');
 
     // Scheduled run: day-old .staged_commit_ orphans go; browser .staging_ copies and canonical archives stay.
-    const sc = `${owner}/.staged_commit_${owner}_abcd1234.zip`;
+    // Real staged names end in the part number (production had 69 like this), older ones in .zip.
+    const sc = `${owner}/.staged_commit_${owner}_7`;
+    const scZip = `${owner}/.staged_commit_${owner}_abcd1234.zip`;
     const st = `${owner}/.staging_${owner}.zip`;
-    const bucket3 = new Map([[sc, enc.encode('x')], [st, enc.encode('y')], [pC, enc.encode('archive C')]]);
-    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, st, pC] }), {}, true);
-    assert.equal(out.staged_orphans_removed, 1, JSON.stringify(out));
+    const bucket3 = new Map([[sc, enc.encode('x')], [scZip, enc.encode('x')], [st, enc.encode('y')], [pC, enc.encode('archive C')]]);
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, scZip, st, pC] }), {}, true);
+    assert.equal(out.staged_orphans_removed, 2, JSON.stringify(out));
     assert.deepEqual([...bucket3.keys()].sort(), [st, pC].sort(), 'only .staged_commit_ orphans are pruned');
     out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: new Map([[sc, enc.encode('x')]]), calls: [], orphans: [sc] }), { dry_run: false }, false);
     assert.equal(out.staged_orphans_removed, 0, 'admin runs never prune');

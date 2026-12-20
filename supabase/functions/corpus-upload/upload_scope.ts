@@ -2,7 +2,7 @@
 //
 // Any contributor may create these keys for themselves. They can upload and
 // nothing else: an R12 archive (direct POST or the signed two-step upload)
-// and a craftly-task/1 package, plus reports of their own failed uploads and CLI bugs. Every other action, every GET included, is
+// and a craftly-task/1 package, plus reports of their own failed uploads and CLI bugs, and the case hashes the batch gate checks repeats against. Every other action, every GET included, is
 // refused before it runs, so the key reveals no corpus data. corpus-api and
 // corpus-cli refuse these keys outright.
 
@@ -16,6 +16,8 @@ export const UPLOAD_ONLY_ACTIONS: ReadonlyArray<string> = [
   // Contributors file CLI bug reports and read back their own (status, admin note).
   'cli_bug_report',
   'cli_bug_reports_mine',
+  // The batch gate's repeat check: case hashes only (sha256 of visible content), no case data.
+  'case_hashes',
 ];
 
 export const MAX_ACTIVE_UPLOAD_KEYS = 5;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useActiveSeconds } from '../review.controller';
-import { addHighlight } from '../review.model';
+import { addHighlight, approvalBlockReason } from '../review.model';
 import type { ReviewHighlight, ReviewItem, ReviewSubmission } from '../review.types';
 import { ReviewCaseViewer } from './ReviewCaseViewer';
 import { ReviewRubricForm } from './ReviewRubricForm';
@@ -28,6 +28,7 @@ export const ReviewWorkspace: React.FC<{
       <div className={cardClass}>
         <ReviewCaseViewer
           reviewCase={item.reviewCase}
+          gateFlags={item.gateFlags}
           highlights={highlights}
           onFlag={(messageIndex, quote) => setHighlights((list) => addHighlight(list, messageIndex, quote))}
         />
@@ -35,6 +36,7 @@ export const ReviewWorkspace: React.FC<{
       <div className={`${cardClass} lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto`}>
         <ReviewRubricForm
           saving={saving}
+          approvalBlock={approvalBlockReason(item)}
           seconds={timer.seconds}
           highlights={highlights}
           onHighlightsChange={setHighlights}

@@ -49,6 +49,7 @@ import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } from './coding_task_routes.ts';
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
 import { UPLOAD_ONLY_FORBIDDEN, isUploadOnlyAction } from './upload_scope.ts';
+import { handleCaseHashes } from './case_hashes_route.ts';
 import { recordRejectedUploadKey, recordUnreportedUploadFailure, type UploadFailureCaller } from './upload_failure_net.ts';
 
 
@@ -191,9 +192,8 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
       return await handleCliBugReportsList(ctx);
     }
 
-    if (req.method === 'POST' && action === 'cli_bug_reports_mine') {
-      return await handleMyCliBugReports(ctx);
-    }
+    if (req.method === 'POST' && action === 'cli_bug_reports_mine') return await handleMyCliBugReports(ctx);
+    if (req.method === 'POST' && action === 'case_hashes') return await handleCaseHashes(ctx);
 
     if (req.method === 'POST' && (action === 'cli_bug_report' || action === 'cli_bug_report_update')) {
       return await handleCliBugReportSubmit(ctx);

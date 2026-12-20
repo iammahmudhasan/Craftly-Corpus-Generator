@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { matchAssignments, pickSampleCases } from './review.model';
+import { matchAssignments, pickSampleCases, withGateFlags } from './review.model';
 import {
   claimReviewCases,
+  fetchGateFlags,
   fetchNextReviewTask,
   loadArchiveCases,
   skipReviewArchive,
@@ -21,15 +22,16 @@ async function prepareTask(task: ReviewTask): Promise<{ items: ReviewItem[] } | 
     return { skip: 'unreadable' };
   }
   if (cases.length === 0) return { skip: 'no_cases' };
+  const flags = await fetchGateFlags(task.upload_id);
   if (task.assignments) {
     const items = matchAssignments(task.assignments, cases);
-    return items ? { items } : { skip: 'case_missing' };
+    return items ? { items: withGateFlags(items, flags) } : { skip: 'case_missing' };
   }
   const picked = pickSampleCases(cases, task.cases_to_review, task.upload_id);
   try {
     const claimed = await claimReviewCases(task.upload_id, picked.map((c) => c.caseId));
     const items = matchAssignments(claimed, cases);
-    return items ? { items } : { skip: 'case_missing' };
+    return items ? { items: withGateFlags(items, flags) } : { skip: 'case_missing' };
   } catch (e) {
     // Another admin claimed it a moment earlier: just ask for the next task.
     if (errText(e).includes('Another admin')) return { retry: true };

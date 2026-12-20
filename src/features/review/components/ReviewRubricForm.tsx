@@ -13,6 +13,8 @@ import { ReviewShortcutHelp } from './ReviewShortcutHelp';
 
 interface ReviewRubricFormProps {
   saving: boolean;
+  /** Why this case cannot be approved (a broken quote or a batch-gate flag), or null. */
+  approvalBlock?: string | null;
   seconds: number;
   highlights: ReviewHighlight[];
   onHighlightsChange: (list: ReviewHighlight[]) => void;
@@ -30,7 +32,7 @@ const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /** Anchored rubric (1–5 per criterion), verdict, defect tags, flagged passages and notes for one case. */
-export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seconds, highlights, onHighlightsChange, onSubmit, onSkipRequest }) => {
+export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, approvalBlock = null, seconds, highlights, onHighlightsChange, onSubmit, onSkipRequest }) => {
   const [scores, setScores] = useState<Partial<ReviewScores>>({});
   const [verdict, setVerdict] = useState<ReviewVerdict | null>(null);
   const [errorTags, setErrorTags] = useState<ReviewErrorTag[]>([]);
@@ -51,6 +53,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
     if (s.kind === 'score') score(active, s.score);
     else if (s.kind === 'move') setActive((i) => moveCriterion(i, s.step, REVIEW_CRITERIA.length));
     else if (s.kind === 'verdict') {
+      if (s.verdict === 'approved' && approvalBlock) return;
       setVerdict(s.verdict);
       // Needs fix and Reject need a note: put the cursor there.
       if (s.verdict !== 'approved') window.setTimeout(() => notesRef.current?.focus(), 0);
@@ -62,7 +65,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
   });
 
   const overall = overallScore(scores);
-  const formError = reviewFormError(scores, verdict, notes, errorTags);
+  const formError = verdict === 'approved' && approvalBlock ? approvalBlock : reviewFormError(scores, verdict, notes, errorTags);
   const needsDetail = verdict !== null && verdict !== 'approved';
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -107,8 +110,9 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
               key={v.id}
               type="button"
               aria-pressed={verdict === v.id}
+              disabled={v.id === 'approved' && Boolean(approvalBlock)}
               onClick={() => setVerdict(v.id)}
-              className={`h-10 rounded-lg border text-[12.5px] font-semibold transition-colors cursor-pointer ${
+              className={`h-10 rounded-lg border text-[12.5px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
                 verdict === v.id ? VERDICT_ACTIVE[v.id] : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400'
               }`}
             >
@@ -116,6 +120,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, seco
             </button>
           ))}
         </div>
+        {approvalBlock && <p className="mt-1.5 text-[12px] text-red-700">{approvalBlock}</p>}
       </fieldset>
 
       <ErrorTagPicker value={errorTags} required={needsDetail} onChange={setErrorTags} />

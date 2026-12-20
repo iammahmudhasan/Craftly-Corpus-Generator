@@ -46,7 +46,8 @@ async function removeRedundantCopies(supabaseAdmin: any, limit: number): Promise
 // classifyCommitError fix left that copy behind. Scheduled runs remove such copies once
 // they are a day old and no row points at them (the RPC checks rows, staging and the
 // legacy index; the in() query re-checks rows just before the delete).
-const STAGED_COMMIT_RE = /^[0-9a-f-]{36}\/\.staged_commit_[^/]+\.zip$/;
+// Real names end in the part number (`.staged_commit_<uuid>_0`), not `.zip`.
+const STAGED_COMMIT_RE = /^[0-9a-f-]{36}\/\.staged_commit_[^/]+$/;
 const ORPHAN_MIN_AGE_MINUTES = 24 * 60;
 
 // deno-lint-ignore no-explicit-any

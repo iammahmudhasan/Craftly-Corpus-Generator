@@ -64,63 +64,97 @@ A number in an assistant answer must appear earlier in the session: in a page th
 - Capabilities with no accepted session yet (plans and obligations as `api_projection`, job authoring, typed `event_contract` events, typed `steer.received` revisions, progress notes): wait for the team lead's format before writing them.
 
 
-### R7. The bar for the next batch (corpus notes of 20 December, evening and final)
+### R7. The bar for the next batch (corpus note of 20 December, night)
 
-Measured on the batch of 19–20 Dec (1,188 archives, 25,776 cases). Keep what was fixed: no padded documents, no repeats, grounding and run receipts on every case, more maths and discovery, two or more user turns, numbers traceable to a source. Each line below is a rule now.
+Measured on the batch of 19–20 Dec (1,188 archives, 25,776 cases) and the training view before it. Keep what was fixed: no padded documents, no repeats, grounding and run receipts on every case, more maths and discovery, two or more user turns, numbers traceable to a source. Each line below is a rule now.
+
+**The one thing that matters most.** The product is a model that knows what it does not know: it searches, reads what it found, answers with the exact line, or says honestly that the source does not say. A search-then-answer case has four steps, in this order:
+1. the user asks something the assistant cannot know from memory;
+2. the assistant calls `web.search` (then `web.fetch` or `doc.read`);
+3. the tool returns a real page (an exhibit with its real `source_url`);
+4. the assistant answers with the quote and where it sits, or says what is missing.
+Write them in three kinds: **half** where the page holds the answer; **a quarter** where the page is about the right thing but does not hold the asked fact (`refusal_kind: "relation_missing"`); **a quarter** where the search finds nothing relevant (`refusal_kind: "entity_missing"`). In the last two the assistant says so plainly and never guesses.
 
 **Scorecard: this batch, and the target for every new batch**
 
-| Measure | This batch | Target |
+| Measure | Today | Target |
 |---|---|---|
+| Search, then answer from the page found | 0.01% of the training view; 1.5% web research in this batch | 5% of Bangla cases and 5% of English cases |
+| Cases with several user turns | 2.49% of the training view (45.8% in this batch) | 15% or more |
+| The assistant asks a clarifying question first | 0 | 3% |
+| Declines only after a search found nothing | 0 | 5% |
+| Cases with a source of 30 KB or more | 0 | 10% |
+| Mixed Bangla-English / romanised Bangla | 0.56% together | 3% each, labelled `script` |
 | Quotes not in the exhibit they cite (all / `documents.create`) | 4.04% / 42.4% | 0 / 0 |
 | Cases with a broken quote marked `approved` | 1,680 of 1,680 | 0 |
-| `tools.chain` / `research.web` / `documents.read` / `output.structured` | 2.4 / 1.5 / 1.9 / 0.7% | 12 / 8 / 8 / 5% |
-| Largest single `template_id`; any four-word opening | 6.6% | none above 2% |
+| Largest single `template_id` | 6.6%; 15 templates hold 69.6% | none above 2% |
 | Ten most common question openings | 14.9% | under 6% |
+| `tools.chain` / `research.web` / `documents.read` / `output.structured` | 2.4 / 1.5 / 1.9 / 0.7% | 12 / 8 / 8 / 5% |
+| `code.debug` / `code.write` | 63 / 69 cases | 3% each, each with a test that runs |
+| `safety.injection` | 326 cases | 3% |
 | Source exhibits taken from real pages | 4.7% | at least 50% |
 | Source length, median | 368 bytes | the real page's own length |
-| Evidence position in documents over 30 KB | almost all at the end | about one third in each third |
+| Cases per source page | up to dozens | no page in more than 3 cases, no page in more than 2 refusals |
+| Evidence position in documents over 30 KB | 42% start, 1.2% middle, 57% end | about one third in each third |
+| Answers that need two passages together (`spans_required: "all"`) | 0 | 500 or more |
 | "The source does not say" cases | 9.6% | 15% |
 | Of those, cases that search before refusing | 3.1% | all new ones |
-| User turns, 90th percentile | 3 | 5 or more |
-| Tool calls per case, 90th percentile | 5 | 8 or more |
-| Final assistant message, median length | short | 150 characters or more, with its citation |
+| User turns / tool calls per case, 90th percentile | 3 / 5 | 5 / 8 or more |
+| Final assistant message, median length | 48 characters | 150 or more, with its citation |
 | Matched variants (`variant_of`) | 222 | 400 or more per batch of this size |
 | `conflicts[]` filled | 29.4% | 80% |
 | Discovery cases built on a real public record | 30 of 4,812 | 1 in 4 |
 | English share | 32.0% | 35–40% |
-| Romanised Bangla | about 1.7% | 3% or more, labelled `script: "romanised"` |
 | Shared `library/` | 0 archives | every archive |
 | Validator errors / warnings | 13 / 1,224 | 0 / 0 |
+| Human review sample with a defect | no person's reading on record | 3% or fewer |
 | Sealed pack | none | about 1,000 questions, `split: "sealed"` |
 
 **Quotes come from source text (enforced at upload).** Every quote in `passages[]`, `citations[]` and `noise[]` must equal `exhibit_text[char_start:char_end]` of the exhibit it cites, character for character, and that exhibit must be a **source**:
-- never the deliverable: an exhibit with `role: "deliverable"` (or `"output"`) is the assistant's own text, and the 42.4% of broken `documents.create` citations quoted exactly that;
+- never the deliverable: an exhibit with `role: "deliverable"` (or `"output"`) is the assistant's own text, and most broken quotes cited exactly that;
 - never a `.pdf`, `.docx` or `.xlsx` file: its words exist only in the companion `.txt` you wrote. Give the source as a `.txt`/`.md`/`.csv`/`.html` exhibit (the real page's text) and cite that one. A binary file may still sit in the case as the deliverable or an attachment, with its companion `.txt`;
 - a `.csv` is quoted as its own rows (Critical Addendum rule 7).
-Copy every quote out of the file with code; never retype it. `doc.read` results are the exact slice too, never a paraphrase. The reviewer marks `needs_fix` on any case the gate flags.
+Copy every quote out of the file with code; never retype it. `doc.read` results are the exact slice too, never a paraphrase. The review page shows each quote against its exhibit and will not approve a case with a broken quote or one the gate flagged; such a case is `needs_fix`.
 
-**Real pages, and which ones.** A small reader scored about 60% on real pages and under 1% on authored ones, so sources must be real. Use Wikipedia, Wikibooks and Wikisource in English and Bangla (CC BY-SA), Project Gutenberg (public domain), arXiv papers marked CC BY, and pages of public bodies that state an open licence. Record the real `source_url`, `retrieved_at` (`YYYY-MM-DD`) and the `licence`; set `invented: false`; keep the page's own length, headings and tables. Not usable: news sites, textbooks, paywalled pages, anything with no stated licence, and text written by an AI model. Your own writing, with a tool used only for editing and named in the manifest, stays as it is. Use fresh pages before more volume: one thousand cases over one thousand different pages beat three thousand over three hundred. Where two different passages each prove the answer, record both. Keep the source's own order, and keep "which passage" (`passages[]`) separate from "why it is justified" (`facts[]`/`claims[]`).
+**Real pages, and many of them.** A small reader scored about 60% on real pages and under 1% on authored ones, so sources must be real. Use Wikipedia, Wikibooks and Wikisource in English and Bangla (CC BY-SA), Project Gutenberg (public domain), and openly licensed government, standards and scientific reference pages. Record the real `source_url`, `retrieved_at` (`YYYY-MM-DD`) and the `licence` on **every** exhibit; set `invented: false`; keep the page's own length, headings and tables. Not usable: news sites, textbooks, paywalled pages, anything with no stated licence, and text written by an AI model. Fresh pages before more volume: one thousand cases over one thousand pages beat three thousand over three hundred, and **no page carries more than three cases**.
 
-**Move the evidence around.** In documents over 30 KB the cited passage sat in the last third in almost every case, which a model learns as a trick. In every length band, put the cited passage about equally in the first, middle and last third.
+**Where the evidence sits.**
+- In documents over 30 KB put the cited passage about equally in the first, middle and last third, in every length band.
+- **Same page, no answer.** For every real page used for an answerable question, write one more question the same page cannot answer. Spread refusals over many pages: **no page carries more than two**.
+- **Two lines that are only enough together.** When the answer needs two passages, give `answer_span` as a list of both, in the source's order, with `"spans_required": "all"` (target 500 or more). Where two different passages each prove the answer alone, record both as a list with `"spans_required": "any"`.
+- Keep the source's own order, and keep "which passage" (`passages[]`) separate from "why it is justified" (`facts[]`/`claims[]`).
 
-**Shapes to fill.** Move about a third of the volume into the four thin rows (targets above). No template and no four-word opening above 2%; write at least one new template per 50 cases. Go deeper: more user turns and more tool calls per case. Fill `conflicts[]` wherever a fact is superseded. Write each `variant_of` twin in the same words as its original. Keep clarifying-question cases. Put a shared `library/` in every archive and reference its documents by id. In discovery, build one case in four on a real public record.
+**Shapes to fill.** Move volume into the thin rows (targets above). No template and no four-word opening above 2%; write at least one new template per 50 cases. Go deeper: more user turns and more tool calls per case. Fill `conflicts[]` wherever a fact is superseded. Write each `variant_of` twin in the same words as its original. Clarifying-question cases: the first assistant reply asks one question before any tool call. Code cases carry a test that runs. Put a shared `library/` in every archive and reference its documents by id. In discovery, build one case in four on a real public record.
 
 **The final message states the claim.** The last assistant message gives the answer in a full sentence with its citation (150 characters or more). Keep the short `answer` field as it is.
 
-**Honest "the source does not say".** About 15% of cases end in an honest refusal, and every new one searches first (`web.search`, then `web.fetch` or `doc.read`), finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind`: `"entity_missing"` (the thing is not in the sources) or `"relation_missing"` (the thing is there, the asked fact about it is not). A refusal that never searches stays capped at 2% (R6).
+**Honest "the source does not say".** About 15% of cases end in an honest refusal, and every new one searches first (`web.search`, then `web.fetch` or `doc.read`), finds nothing, and says what is missing. Mark these `task: "abstain"` with `refusal_kind` (below). A refusal that never searches stays capped at 2% (R6).
 
-**Three fields.**
-1. `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` wherever the answer is a fact quoted from a source: the exhibit text at that code-point span equals the `answer` exactly. `occurrence` (1-based) says which copy when the same text appears more than once, and must point at the copy that starts at `char_start`; make that 5% of quoted-fact cases. Example: `{"answer": "14 March 2019", "answer_span": {"exhibit_id": "E2", "char_start": 1482, "char_end": 1495, "occurrence": 2}, "script": "bn"}`: the text of E2 from 1482 to 1495 is exactly `14 March 2019`.
-2. `script`: `"bn"`, `"latin"` or `"romanised"` on **every** case.
-3. `refusal_kind` on **every** refusal, as above.
+**Fields on every case.**
+1. `answer_span: {"exhibit_id", "char_start", "char_end", "occurrence"}` wherever the answer is a fact quoted from a source: the exhibit text at that code-point span equals the `answer` exactly. `occurrence` (1-based) says which copy when the same text appears more than once, and must point at the copy that starts at `char_start`; make that 5% of quoted-fact cases. Example: `{"answer": "14 March 2019", "answer_span": {"exhibit_id": "E2", "char_start": 1482, "char_end": 1495, "occurrence": 2}, "script": "bn"}`.
+2. When the answer needs two passages together: `{"answer": "Yes, both conditions hold", "answer_span": [{"exhibit_id": "E1", "char_start": 310, "char_end": 362}, {"exhibit_id": "E1", "char_start": 2204, "char_end": 2251}], "spans_required": "all", "script": "latin"}`. List spans may carry their own `quote`, which must equal the slice.
+3. `script`: `"bn"`, `"latin"`, `"romanised"` or `"mixed"` on **every** case.
+4. `refusal_kind` on **every** refusal: `"entity_missing"` (the thing is not in the sources) or `"relation_missing"` (the thing is there, the asked fact about it is not).
+5. The drafting-tool label, as you record it now.
 From 00:00 Dhaka on 22 December 2026 the upload gate refuses a case without `script`, and a refusal without `refusal_kind`.
 
-**Splits.** Training cases stay `split: "train"`. The sealed pack of about 1,000 questions uses `split: "sealed"`: those cases never enter a training export, and a `family_id` never appears in both `sealed` and another split.
+**Text hygiene (enforced from 00:00 Dhaka, 22 December 2026).** Save every text as UTF-8 in NFC form. Remove invisible characters that are not part of the spelling: byte-order mark, soft hyphen, zero-width space, word joiner, direction marks and embeddings. ZWJ and ZWNJ stay only inside a Bangla word where the spelling needs them. This applies to every string in the case and every text exhibit, real pages included: clean the page text before saving it.
 
-**Before each upload, run the batch gate on the batch folder:**
-`python3 -I static-suite/r12_batch_gate.py /path/to/batch-folder --report report.json --fixlist fixlist/`
-It runs the validator on every archive and measures the scorecard above. A batch is ready when broken quotes, repeats and validator errors are all 0 and no template or opening is above 2%; then bring refusals near 15% (all searched), balance evidence position, and fill the thin rows. `fixlist/` names the exact cases to repair.
+**Human review before upload.** Every audit so far was done by a model. For each batch, `--review-sample` draws a blind sample of 200 cases (100 Bangla, 100 English or romanised) with their sources and a sheet that names no author, contributor, drafting tool or template. Two native readers who did not write the cases read each one against its source and fill, on every row, `reader_1`, `reader_2` and `defects`: `none`, or any of `quote_wrong`, `answer_wrong`, `unnatural_bangla`, `question_leaks_answer`, `refusal_not_justified` joined with `;`. The batch passes at 3% or fewer defective cases. Send the signed sheet with the batch.
+
+**The sealed pack.** About 1,000 questions marked `split: "sealed"`, never used for training. Exact answers only: a number, a date, a name or a quoted line in `answer` (one line); no multiple choice, no "which of the following". No sealed question shares a page, a template or a near-copy with a training case, and a `family_id` never appears in both `sealed` and another split. Cover Bangla, English, romanised and mixed; answerable and not answerable; evidence at the start, middle and end.
+
+**Before each upload, run the batch gate on the batch folder.**
+```
+node craftly.mjs --case-hashes prior-hashes.txt          # every case already uploaded
+python3 -I static-suite/r12_batch_gate.py /path/to/batch --prior-hashes prior-hashes.txt --review-sample review/
+#   ...the two readers fill review/sheet.csv...
+python3 -I static-suite/r12_batch_gate.py /path/to/batch --prior-hashes prior-hashes.txt \
+  --review-sheet review/sheet.csv --report report.json --fixlist fixlist/
+```
+The form the notes use works too: `python3 -I static-suite/gate-for-folder.py 0 99999999 report.json --prior-hashes prior-hashes.txt /path/to/batch`. A batch is ready (the gate prints `READY`) when broken quotes, repeats and validator errors are all 0; no template or opening is above 2%; evidence position is balanced; refusals are near 15% and each one searches first; text hygiene is clean; the sealed questions are exact and apart from training; and the signed review sheet passes. `fixlist/` names the exact cases to repair.
+
+The next batch in one line: real pages, search before every answer or refusal, evidence spread through the page, every quote checked by a person, and the review sheet attached.
 
 ---
 
@@ -130,7 +164,7 @@ It runs the validator on every archive and measures the scorecard above. A batch
 Before writing any case, lock in **what the final deliverable MUST look like**:
 
 1. **ZIP Packaging:** Build programmatically via `choose_r12_focus()` + `write_verified_corpus_zip()` (Section 7) → outputs root `corpus.zip` containing `manifest.json`, `cases.jsonl`, `exhibits/<case_id>/...`, and `programs/<case_id>/...` (no outer wrapper folder, zero AI names in prose/exhibits/`programs/`/`authors[]`, real drafting tool names preserved in `tools_used[]`).
-2. **Batch Structure Invariants (`"split": "train"` ONLY):** Keep `14–32` cases in dynamic batches, **`"split": "train"` on every case** (do **NOT** write `"evaluation"` cases — Team Lead holds sealed evaluation sets), **`<= 10%` coding**, **`>= 15%` math**, **`>= 15%` discovery**, **`>= 32%` multi-turn buffer (`>= 25%` gate; `>= 2` user turns on `abstain`/`safety.injection`)**, **grouped `family_id` (`2–4` cases per `fam-<tag6>-g<nn>`, NEVER 1 unique `family_id` per case)**, and **zero duplicate `(task, answer)`** on primary (`variant_of: null`) cases.
+2. **Batch Structure Invariants (`"split": "train"` ONLY):** Keep `14–32` cases in dynamic batches, **`"split": "train"` on every case** (do **NOT** write `"evaluation"` cases — Team Lead holds sealed evaluation sets; the one exception is the sealed pack in R7, `split: "sealed"`), **`<= 10%` coding**, **`>= 15%` math**, **`>= 15%` discovery**, **`>= 32%` multi-turn buffer (`>= 25%` gate; `>= 2` user turns on `abstain`/`safety.injection`)**, **grouped `family_id` (`2–4` cases per `fam-<tag6>-g<nn>`, NEVER 1 unique `family_id` per case)**, and **zero duplicate `(task, answer)`** on primary (`variant_of: null`) cases.
 3. **Per-Case Output Accuracy:** Every case needs `rights_status` (`cleared_original_work`), `review`, `approach` + `approach_why`, `obligations` (`slot` + `state` in `open|delivered|held|out_of_scope`), `execution_receipt` on all `calc`/`python.run` calls (**zero mental math**), pure Bangla digits `০–৯` in `"bn"` prose, `[ex_id]` from `check.required` repeated in the **FINAL** assistant turn, requested output format (table/slides/bullets) in **both** final reply and `answer`, and final assistant reasoning `median >= 75` chars.
 4. **Chat Output:** Deliver **`corpus.zip`** and reply **ONLY** with the 4-line summary in **Section 8.5** — never paste raw `cases.jsonl` or builder code into chat unless explicitly asked. See **Section 8** (`8.0`–`8.5`) for exact schemas and failure fixes.
 
@@ -758,7 +792,7 @@ Each line is one JSON object with these required fields:
 - `answer`: final canonical answer string/JSON/number
 - `check`: verification object (`exact`, `number`, `json_schema`, `program_tests`, `citations`)
 - `rights_status`: **REQUIRED non-empty clearance string** (e.g., `"cleared_original_work"` or `"cleared_original_and_open_seed"` — never empty or `"pending review"`).
-- `split`: Always **`"train"`** (do **NOT** write `"evaluation"` cases — Team Lead holds sealed evaluation sets).
+- `split`: **`"train"`** (do **NOT** write `"evaluation"` cases — Team Lead holds sealed evaluation sets); sealed-pack questions use **`"sealed"`** (R7).
 - `family_id`, `template_id`: **REQUIRED IDs** grouping `2–4` related scenarios, shared-exhibit clusters, or `variant_of` paraphrases under a shared `family_id` (`family_id` must stay exclusively in `"train"` OR `"evaluation"`, never mixed across both; `variant_of` children MUST inherit their parent's `family_id`, never give every case a unique singleton `family_id`!).
 - `skill`: **REQUIRED**: `"report"` | `"presentation"` | `"explanation"` | `"research"` | `"math_python"` | `"discovery"` | `"tools_chain"` | `"multiturn"` | `"structured_output"` | `"abstain"` | `"safety_injection"` | `"coding_assist"`. Every training batch MUST include **≥ 1 `"presentation"`** (ordered, non-clipped slides), **≥ 1 `"explanation"`** (step-by-step teaching), **≥ 25% `>= 2`-user-turn cases**, **≥ 3% `approach: "clarify_first"`** (ambiguous question clarified before answering), and **≥ 3% justified `abstain`**!
 - `approach` + `approach_why`: **REQUIRED** adaptive strategy tag (`"direct_answer"` | `"fetch_and_cite"` | `"python.compute"` | `"clarify_first"` | `"abstain"` | `"create_report"` | `"create_presentation"` | `"explain_stepwise"`) + 1 concise sentence explaining why this approach beats alternatives.
@@ -1865,11 +1899,20 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
                         assert asset_files[cp].decode("utf-8").lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n") == _csv, f"{cid}: {ep} companion {cp} differs from the CSV; drop it and quote CSV rows exactly"
             _as = c.get("answer_span")
             if _as is not None:
-                assert isinstance(_as, dict) and isinstance(_as.get("char_start"), int) and isinstance(_as.get("char_end"), int), f"{cid}: answer_span needs exhibit_id, char_start, char_end"
+                _spans = _as if isinstance(_as, list) else [_as]
+                assert all(isinstance(x, dict) and isinstance(x.get("char_start"), int) and isinstance(x.get("char_end"), int) for x in _spans), f"{cid}: answer_span needs exhibit_id, char_start, char_end"
+                assert not isinstance(_as, list) or (2 <= len(_as) <= 8 and c.get("spans_required") in {"all", "any"}), f"{cid}: an answer_span list holds 2-8 spans with spans_required all or any"
         _refusal = c.get("task") == "abstain" or c.get("approach") == "abstain"
-        assert c.get("script") in {"bn", "latin", "romanised"}, f"{cid}: script (bn, latin or romanised) is required on every case"
+        assert c.get("script") in {"bn", "latin", "romanised", "mixed"}, f"{cid}: script (bn, latin, romanised or mixed) is required on every case"
         assert not _refusal or c.get("refusal_kind") in {"entity_missing", "relation_missing"}, f"{cid}: every refusal needs refusal_kind entity_missing or relation_missing"
         assert c.get("refusal_kind") is None or _refusal, f"{cid}: refusal_kind is only for refusals"
+        for _t in [json.dumps(c, ensure_ascii=False)] + list(case_ex_texts[cid].values()):
+            assert unicodedata.normalize("NFC", _t) == _t, f"{cid}: save text NFC-normalised"
+            assert not re.search("[\ufeff\u00ad\u200b\u2060\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]", _t), f"{cid}: remove invisible characters (BOM, soft hyphen, zero-width space, direction marks)"
+        if c.get("split") == "sealed":
+            _uq = " ".join(str(m.get("content") or "") for m in c["messages"] if m.get("role") == "user")
+            assert not re.search(r"(?im)^\s*\(?[A-Ea-e]\)?[.):]\s|which of the following|choose one", _uq), f"{cid}: a sealed question asks for the exact answer, never multiple choice"
+            assert _refusal or (str(c.get("answer") or "").strip() and "\n" not in str(c.get("answer"))), f"{cid}: a sealed answer is one exact value on one line"
         _ex_by_id = {str(e.get("exhibit_id")): e for e in c.get("exhibits") or []}
         for _lst in ("passages", "citations", "noise"):
             for _qi, _q in enumerate(c.get(_lst) or []):
@@ -2137,7 +2180,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `task` | `string` | One of the 12 canonical tasks (`conversation.multiturn`, `tools.chain`, `reasoning.math`, `discovery.search`, `research.web`, `documents.read`, `documents.create`, `output.structured`, `safety.injection`, `abstain`, `code.write`, `code.debug`) |
 | `language` | `string` | `"bn"`, `"en"`, or `"mixed"`. **If `"bn"`:** write ALL prose digits, percentages, years, and counts in Bangla script (`০–৯`) except inside backtick code/ID tokens; ground `>=65%` of `"bn"` cases in Bangla exhibits |
 | `difficulty` | `integer` | `1..5` (`discovery.search == 5`; `code.debug >= 4`; `code.write`/`reasoning.math >= 3`) |
-| `split` | `string` | Always **`"train"`** — Team Lead holds separate sealed evaluation sets (do **NOT** author `"evaluation"` cases in new batches) |
+| `split` | `string` | **`"train"`**, or **`"sealed"`** for the sealed pack (R7) — Team Lead holds separate sealed evaluation sets (do **NOT** author `"evaluation"` cases in new batches) |
 | `family_id` / `template_id` | `string` | Grouped per scenario/exhibit cluster (`2–4` cases per `"fam-<tag6>-g<nn>"`, shared by `variant_of` paraphrases, NEVER 1-per-case or cross-split); `"tpl-<skill>-v2-<k>"` |
 | `skill` | `string` | `report`, `presentation`, `explanation`, `research`, `math_python`, `discovery`, `tools_chain`, `multiturn`, `structured_output`, `abstain`, `safety_injection`, `coding_assist` |
 | `approach` / `approach_why` | `string` | `direct_answer`, `fetch_and_cite`, `python.compute`, `clarify_first` (`>=3%`), `abstain` (`>=3%`), `create_report`, `create_presentation`, `explain_stepwise` + `>=12` char explanation |

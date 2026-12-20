@@ -85,12 +85,34 @@ export interface ReviewCase {
   exhibits: ReviewExhibit[];
   answer: string | null;
   selfReportedVerdict: string | null;
+  /** Every quote checked against its exhibit (absent on old exemplar snapshots). */
+  quoteChecks?: ReviewQuoteCheck[];
+}
+
+/** One quote of passages/citations/noise and whether the exhibit really holds it. */
+export interface ReviewQuoteCheck {
+  list: 'passages' | 'citations' | 'noise';
+  index: number;
+  exhibitId: string;
+  quote: string;
+  /** The exhibit text at char_start:char_end, when the quote gives offsets. */
+  atSpan: string | null;
+  ok: boolean;
+  reason: string;
 }
 
 /** A case ready to review: the claimed assignment and its content. */
 export interface ReviewItem {
   assignmentId: string;
   reviewCase: ReviewCase;
+  /** Open batch-gate flags on this case (rule: detail); such a case cannot be approved. */
+  gateFlags?: string[];
+}
+
+export interface GateFlagRow {
+  case_id: string;
+  rule: string;
+  detail: string | null;
 }
 
 export interface ReviewSubmission {

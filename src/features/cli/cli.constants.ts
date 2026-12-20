@@ -227,8 +227,16 @@ export function buildContributorGuide(uploadBaseUrl: string, cliUrl: string): Cl
       code: `# R12 archive\ncurl -s -X POST "$CRAFTLY_CORPUS_URL" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus.zip" \\\n  --data-binary @corpus.zip\n\n# Coding task\ncurl -s -X POST "$CRAFTLY_CORPUS_URL?action=task_upload" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  --data-binary @ct-yourname-0001.zip`,
     },
     {
-      id: 'bugs',
+      id: 'gate',
       num: '5',
+      title: 'Check a batch before upload',
+      description:
+        'Run the batch gate on the folder first (needs Python 3 and a clone of the repository for static-suite/). --case-hashes saves every case already uploaded, so the gate catches repeats. --review-sample writes the blind 200-case sheet for the two readers; pass the signed sheet back with --review-sheet. The batch is ready when the gate prints READY.',
+      code: '# Every case already on the server (any key)\nnode craftly.mjs --case-hashes prior-hashes.txt\n\n# Blind review sample for the two readers\npython3 -I static-suite/r12_batch_gate.py ./batch --prior-hashes prior-hashes.txt \\\n  --review-sample ./review\n\n# The check before upload, with the signed sheet\npython3 -I static-suite/r12_batch_gate.py ./batch --prior-hashes prior-hashes.txt \\\n  --review-sheet ./review/sheet.csv --report report.json --fixlist ./fixlist',
+    },
+    {
+      id: 'bugs',
+      num: '6',
       title: 'Report a bug',
       description:
         'Something wrong with the CLI, or an idea for it? File a report from the terminal; admins see it under Feedback → Bug report. Right after a failed command, --attach-last-error adds the command and error (keys and tokens are removed). Failed uploads also reach the admins on their own.',

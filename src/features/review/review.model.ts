@@ -1,6 +1,8 @@
 import { HIGHLIGHT_QUOTE_MAX, HIGHLIGHTS_MAX } from './review.constants';
+import { checkCaseQuotes } from './review.quotes';
 import { REVIEW_CRITERIA } from './review.rubric';
 import type {
+  GateFlagRow,
   ReviewAssignmentRef,
   ReviewCase,
   ReviewErrorTag,
@@ -69,6 +71,7 @@ export function normaliseCase(line: string, readText: (path: string) => string |
     exhibits: normaliseExhibits(c.exhibits, readText),
     answer: c.answer == null ? null : asText(c.answer),
     selfReportedVerdict: review ? asText(review.verdict) || null : null,
+    quoteChecks: checkCaseQuotes(c, readText),
   };
 }
 
@@ -150,6 +153,21 @@ export function matchAssignments(assignments: readonly ReviewAssignmentRef[], ca
   return items;
 }
 
+/** Attaches each case's open batch-gate flags ("rule: detail"). */
+export function withGateFlags(items: readonly ReviewItem[], flags: readonly GateFlagRow[]): ReviewItem[] {
+  const byCase = new Map<string, string[]>();
+  for (const f of flags) byCase.set(f.case_id, [...(byCase.get(f.case_id) ?? []), f.detail ? `${f.rule}: ${f.detail}` : f.rule]);
+  return items.map((it) => (byCase.has(it.reviewCase.caseId) ? { ...it, gateFlags: byCase.get(it.reviewCase.caseId) } : it));
+}
+
+/** Why the case cannot be approved, or null: a broken quote or an open batch-gate flag. */
+export function approvalBlockReason(item: ReviewItem): string | null {
+  const broken = (item.reviewCase.quoteChecks ?? []).filter((q) => !q.ok).length;
+  if (broken > 0) return `${broken} quote${broken === 1 ? ' is' : 's are'} not in the cited source. Mark it needs fix.`;
+  if (item.gateFlags?.length) return 'The batch gate flagged this case. Mark it needs fix.';
+  return null;
+}
+
 /** Adds a flagged passage, ignoring empty or duplicate selections and the 20-item cap. */
 export function addHighlight(list: readonly ReviewHighlight[], messageIndex: number, quote: string): ReviewHighlight[] {
   const clean = quote.trim().slice(0, HIGHLIGHT_QUOTE_MAX);
@@ -207,6 +225,7 @@ const ERROR_MESSAGES: readonly [string, string][] = [
   ['not_exemplar_quality', 'Only approved cases scoring 4.5 or more can be featured.'],
   ['invalid_exemplar_content', 'The case content could not be saved as an exemplar.'],
   ['exemplar_too_large', 'This case is too large to feature.'],
+  ['gate_flagged_case', 'The batch gate found this case broken (a quote that is not in its source). Mark it needs fix.'],
 ];
 
 /** Maps database error codes to readable messages. */

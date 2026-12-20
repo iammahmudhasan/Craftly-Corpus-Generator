@@ -5,7 +5,11 @@ import tempfile
 import unittest
 import zipfile
 
+import csv
+import importlib.util
+
 import r12_batch_gate as gate
+import r12_review_sheet as sheet
 
 def _word(n):
     return "".join(chr(97 + (n // 26 ** k) % 26) for k in range(3))
@@ -34,6 +38,34 @@ def _case(cid, **over):
     return case
 
 
+def _refusal(cid):
+    """A refusal that searched first: the search found nothing relevant."""
+    return _case(
+        cid, task="abstain", refusal_kind="entity_missing", passages=[],
+        messages=[
+            {"role": "user", "content": f"{_word(int(cid[-4:]))} who signed the order?"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"q": "order signatory"}}]},
+            {"role": "tool", "tool_call_id": "s1", "content": "No results."},
+            {"role": "assistant", "content": "The source does not say who signed it [e1]."},
+        ],
+    )
+
+
+def _batch(n=60, refusals=9):
+    return [_refusal(f"c-{i:04d}") if i < refusals else _case(f"c-{i:04d}") for i in range(n)]
+
+
+def _fill_sheet(path, rows, defects="none"):
+    with open(path, newline="", encoding="utf-8") as fh:
+        data = list(csv.DictReader(fh))
+    for i, r in enumerate(data):
+        r.update(reader_1="Rahim", reader_2="Karim", defects=defects if i < rows else "none")
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=sheet.SHEET_FIELDS)
+        w.writeheader()
+        w.writerows(data)
+
+
 def _zip(cases, library=True):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -48,24 +80,28 @@ def _zip(cases, library=True):
 
 
 class BatchGateTests(unittest.TestCase):
-    def run_gate(self, cases, library=True, prior=None):
+    def run_gate(self, cases, library=True, prior=None, reviewed=True):
         b = gate.Batch(prior or set())
         with zipfile.ZipFile(io.BytesIO(_zip(cases, library))) as zf:
             b.add_archive("a.zip", zf)
         b.c["archives"] += 1
+        if reviewed:
+            b.review = {"rows": 60, "expected_rows": 60, "defect_pct": 0.0, "readers": ["A", "B"], "problems": [], "pass": True}
         return b, b.report()
 
     def test_clean_batch_is_ready(self):
-        cases = [_case(f"c-{i:04d}") for i in range(60)]
-        _, rep = self.run_gate(cases)
+        _, rep = self.run_gate(_batch())
         self.assertTrue(rep["ready"], rep["hard_failures"])
+        self.assertEqual(rep["measures"]["declined_after_search_pct"]["value"], 15.0)
+        _, unreviewed = self.run_gate(_batch(), reviewed=False)
+        self.assertEqual(unreviewed["hard_failures"], ["human_review_sheet"])
         self.assertEqual(rep["measures"]["real_source_exhibits_pct"]["value"], 100.0)
         self.assertEqual(rep["measures"]["archives_without_library"]["value"], 0)
 
     def test_quotes_from_deliverable_binary_or_wrong_span_are_broken(self):
-        cases = [_case(f"c-{i:04d}") for i in range(60)]
-        cases[0]["passages"] = [{"exhibit_id": "d1", "quote": "x"}]
-        cases[1]["passages"] = [{"exhibit_id": "e1", "quote": "The fee is 500 taka.", "char_start": 24, "char_end": 44}]
+        cases = _batch()
+        cases[20]["passages"] = [{"exhibit_id": "d1", "quote": "x"}]
+        cases[21]["passages"] = [{"exhibit_id": "e1", "quote": "The fee is 500 taka.", "char_start": 24, "char_end": 44}]
         b, rep = self.run_gate(cases)
         self.assertFalse(rep["ready"])
         self.assertIn("quotes_absent_pct", rep["hard_failures"])
@@ -89,11 +125,47 @@ class BatchGateTests(unittest.TestCase):
     def test_cli_writes_report_and_fixlist(self):
         with tempfile.TemporaryDirectory() as tmp:
             zp = pathlib.Path(tmp, "batch.zip")
-            zp.write_bytes(_zip([_case(f"c-{i:04d}") for i in range(60)]))
-            code = gate.main([tmp, "--skip-validator", "--report", f"{tmp}/r.json", "--fixlist", f"{tmp}/fix", "--write-hashes", f"{tmp}/h.txt"])
+            zp.write_bytes(_zip(_batch()))
+            common = ["--skip-validator", "--report", f"{tmp}/r.json"]
+            self.assertEqual(gate.main([str(zp), *common, "--review-sample", f"{tmp}/review"]), 1)  # no sheet yet
+            sheet_path = pathlib.Path(tmp, "review", "sheet.csv")
+            self.assertTrue(pathlib.Path(tmp, "review", "sources").is_dir())
+            _fill_sheet(sheet_path, 0)
+            code = gate.main([str(zp), *common, "--fixlist", f"{tmp}/fix", "--write-hashes", f"{tmp}/h.txt", "--review-sheet", str(sheet_path)])
             self.assertEqual(code, 0)
             self.assertTrue(pathlib.Path(tmp, "fix", "broken-citations.csv").exists())
+            self.assertTrue(pathlib.Path(tmp, "fix", "overused-pages.csv").exists())
             self.assertEqual(len(pathlib.Path(tmp, "h.txt").read_text().split()), 60)
+            _fill_sheet(sheet_path, 5, defects="quote_wrong")  # 5 of 60 is over 3%
+            self.assertEqual(gate.main([str(zp), *common, "--review-sheet", str(sheet_path)]), 1)
+            spec = importlib.util.spec_from_file_location("gff", pathlib.Path(gate.__file__).with_name("gate-for-folder.py"))
+            gff = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(gff)
+            _fill_sheet(sheet_path, 0)
+            self.assertEqual(gff.main(["0", "99999999", f"{tmp}/r2.json", "--skip-validator", "--review-sheet", str(sheet_path), tmp]), 0)
+            numbered = pathlib.Path(tmp, "numbered")
+            numbered.mkdir()
+            (numbered / "corpus_000005.zip").write_bytes(zp.read_bytes())
+            self.assertEqual(gff.main(["1", "2", f"{tmp}/r3.json", str(numbered)]), 2)  # nothing numbered 1-2
+
+    def test_pages_sealed_and_hygiene(self):
+        cases = _batch()
+        cases[30]["split"] = "sealed"  # same page and a training-like template family
+        cases[30]["answer"] = "450 taka"
+        cases[31]["messages"][0]["content"] = "a\u200bb question?"
+        b, rep = self.run_gate(cases)
+        self.assertIn("sealed_overlap_with_training", rep["hard_failures"])
+        self.assertIn("text_hygiene_cases", rep["hard_failures"])
+        self.assertEqual(rep["measures"]["pages_over_3_cases"]["value"], 1)
+        self.assertTrue(any("shares a page" in r["problem"] for r in b.pages.rows["sealed-problems"]))
+
+    def test_review_sample_is_blind_and_balanced(self):
+        entries = [{"hash": f"{i:064x}", "archive": "a.zip", "case_id": f"c{i}", "group": "bn" if i % 2 else "en_or_romanised"} for i in range(500)]
+        drawn = sheet.draw(entries)
+        self.assertEqual(len(drawn), 200)
+        self.assertEqual(sum(1 for e in drawn if e["group"] == "bn"), 100)
+        self.assertEqual([e["sample_id"] for e in drawn], [e["sample_id"] for e in sheet.draw(list(reversed(entries)))])
+        self.assertNotIn("contributor", sheet.SHEET_FIELDS)
 
 
 if __name__ == "__main__":

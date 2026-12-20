@@ -7763,6 +7763,42 @@ async function runTests() {
     assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, citations: [{ exhibit_id: 'p1' }] }), /citations\[0\] cites "p1" \(\.docx\)/);
     assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, passages: [{ exhibit_id: 'd1' }] }), /deliverable the assistant writes/);
 
+    // Two passages only enough together: an answer_span list with spans_required, in source order.
+    const pairEx = new Map([['e1', 'Rule A holds here. Filler text. Rule B holds too.']]);
+    const pairSpans = [{ exhibit_id: 'e1', char_start: 0, char_end: 17 }, { exhibit_id: 'e1', char_start: 32, char_end: 49 }];
+    assert.equal(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: pairSpans, spans_required: 'all', script: 'latin' }, pairEx, nAfter), null);
+    assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: pairSpans, script: 'latin' }, pairEx, nAfter), /spans_required/);
+    assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: [pairSpans[1], pairSpans[0]], spans_required: 'all', script: 'latin' }, pairEx, nAfter), /source's own order/);
+    assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', spans_required: 'all', script: 'latin' }, pairEx, nAfter), /goes with an answer_span list/);
+
+    // Text hygiene and the sealed pack: identical copies, same rules.
+    for (const [a, b] of [['r12.textHygiene.ts', 'r12_text_hygiene.ts'], ['r12.sealed.ts', 'r12_sealed.ts']]) {
+      assert.equal(
+        fs.readFileSync(path.resolve('src/features/r12', a), 'utf8'),
+        fs.readFileSync(path.resolve('supabase/functions/corpus-upload', b), 'utf8')
+      );
+    }
+    const hygBundle = path.join(tempRoot, 'r12TextHygiene.mjs');
+    await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.textHygiene.ts')], outfile: hygBundle, bundle: true, platform: 'node', format: 'esm' });
+    const hygMod = await import(pathToFileURL(hygBundle).href);
+    assert.equal(hygMod.textHygieneProblem('কি\u200Dছু ঠিক'), null);
+    assert.match(hygMod.textHygieneProblem('a\u200Bb'), /zero-width space/);
+    assert.match(hygMod.textHygieneProblem('\uFEFFtext'), /byte-order mark/);
+    assert.match(hygMod.textHygieneProblem('a\u200Db'), /not inside a Bangla word/);
+    assert.match(hygMod.textHygieneProblem('\u09DF'), /NFC/);
+    assert.equal(hygMod.textHygieneProblem('\u09AF\u09BC'), null);
+    assert.equal(hygMod.validateTextHygiene('h-1', { q: 'a\u00ADb' }, new Map(), nBefore), null);
+    assert.match(hygMod.validateTextHygiene('h-1', { q: 'a\u00ADb' }, new Map(), nAfter), /q contains a soft hyphen/);
+    assert.match(hygMod.validateTextHygiene('h-1', {}, new Map([['e1', 'x\u200Ey']]), nAfter), /exhibit "e1"/);
+    const sealBundle = path.join(tempRoot, 'r12Sealed.mjs');
+    await esbuild({ entryPoints: [path.resolve('src/features/r12/r12.sealed.ts')], outfile: sealBundle, bundle: true, platform: 'node', format: 'esm' });
+    const sealMod = await import(pathToFileURL(sealBundle).href);
+    const sealQ = (content) => ({ split: 'sealed', answer: '14 March 2019', messages: [{ role: 'user', content }] });
+    assert.equal(sealMod.validateSealedCase('s-1', sealQ('When did the rule start?')), null);
+    assert.match(sealMod.validateSealedCase('s-1', sealQ('When?\nA) 2018\nB) 2019\nC) 2020')), /may not offer choices/);
+    assert.match(sealMod.validateSealedCase('s-1', { ...sealQ('When?'), answer: '' }), /exact answer/);
+    assert.equal(sealMod.validateSealedCase('s-1', { ...sealQ('When?'), split: 'test', answer: '' }), null);
+
     const needsFixCases = JSON.parse(JSON.stringify(dec15BaseCases));
     needsFixCases[0].exhibits[0].source_url = null;
     const needsFixRawZip = repackWithCases(needsFixCases);
@@ -7986,6 +8022,8 @@ async function runTests() {
     await runTaskChecks(tempRoot);
     const { runUploadScopeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-scope.checks.mjs')).href);
     await runUploadScopeChecks(tempRoot);
+    const { runReviewQuoteChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review-quotes.checks.mjs')).href);
+    await runReviewQuoteChecks(tempRoot);
     const { runCliTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/cli-tasks.checks.mjs')).href);
     await runCliTaskChecks();
     const { runTaskReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/task-review.checks.mjs')).href);

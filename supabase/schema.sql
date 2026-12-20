@@ -19367,3 +19367,81 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.list_case_gate_flags(BOOLEAN, INTEGER) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.list_case_gate_flags(BOOLEAN, INTEGER) TO authenticated;
+
+-- 66. Case hashes for the batch gate's repeat check
+--     (migration 20261220050000_case_hash_export)
+-- reveals nothing of the case. Service role only (called by the edge function).
+create or replace function public.export_case_hashes(p_after bigint default null, p_limit integer default 20000)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with page as (
+    select hkey from public.corpus_case_hashes
+    where hkey > coalesce(p_after, -9223372036854775808)
+    order by hkey
+    limit greatest(1, least(coalesce(p_limit, 20000), 50000))
+  ), edge as (
+    select max(hkey) as last_key, count(*) as n from page
+  )
+  select jsonb_build_object(
+    'hashes', coalesce((
+      select string_agg(distinct h.hash, E'\n')
+      from public.corpus_case_hashes h, edge
+      where h.hkey > coalesce(p_after, -9223372036854775808) and h.hkey <= edge.last_key
+    ), ''),
+    'next_after', (select case when n >= greatest(1, least(coalesce(p_limit, 20000), 50000)) then last_key end from edge)
+  );
+$$;
+
+revoke all on function public.export_case_hashes(bigint, integer) from public, anon, authenticated;
+grant execute on function public.export_case_hashes(bigint, integer) to service_role;
+
+-- 67. Review: gate-flagged cases cannot be approved; reviewers see open flags
+--     (migration 20261220060000_review_gate_flags)
+create or replace function private.refuse_approving_gate_flagged()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, private, pg_temp
+as $$
+begin
+  if new.verdict = 'approved' and exists (
+    select 1 from private.case_gate_flags f
+    where f.upload_id = new.upload_id and f.case_id = new.case_id and f.resolved_at is null
+  ) then
+    raise exception 'gate_flagged_case' using errcode = '22023',
+      detail = 'The batch gate found this case broken (for example a quote that is not in its source). Mark it needs_fix.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists case_reviews_refuse_gate_flagged on public.case_reviews;
+create trigger case_reviews_refuse_gate_flagged
+  before insert or update of verdict on public.case_reviews
+  for each row execute function private.refuse_approving_gate_flagged();
+
+create or replace function public.gate_flags_for_review(p_upload_id uuid)
+returns table (case_id text, rule text, detail text, created_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = public, private, pg_temp
+as $$
+begin
+  if auth.uid() is null or not private.is_current_user_admin() then
+    raise exception 'admin_only' using errcode = '42501';
+  end if;
+  return query
+    select f.case_id, f.rule, f.detail, f.created_at
+    from private.case_gate_flags f
+    where f.upload_id = p_upload_id and f.resolved_at is null
+    order by f.case_id, f.rule;
+end;
+$$;
+
+revoke all on function public.gate_flags_for_review(uuid) from public, anon;
+grant execute on function public.gate_flags_for_review(uuid) to authenticated;

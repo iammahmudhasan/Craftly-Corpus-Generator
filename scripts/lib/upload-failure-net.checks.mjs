@@ -117,7 +117,7 @@ export async function runUploadFailureNetChecks(tempRoot) {
   assert.match(mineReq.url, /action=cli_bug_reports_mine/);
   assert.equal(mineReq.init.method, 'POST', 'upload-only keys may only POST');
   const guide = read('src/features/cli/cli.constants.ts');
-  assert.match(guide, /id: 'bugs',\s*num: '5',\s*title: 'Report a bug'/, 'the contributor guide must show the bug report commands');
+  assert.match(guide, /id: 'bugs',\s*num: '6',\s*title: 'Report a bug'/, 'the contributor guide must show the bug report commands');
   assert.match(guide, /node craftly\.mjs --report-bug --attach-last-error/);
   assert.match(guide, /node craftly\.mjs --my-bugs/);
   const cli = read('scripts/craftly-corpus.mjs');
