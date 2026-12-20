@@ -1,6 +1,6 @@
 /**
- * Source checks for where people land and where prompt alerts live:
- * a fresh sign-in or sign-up opens Home, and the Web Push opt-in sits at the top of Notifications.
+ * Source checks for where people land and where the notifications switch lives:
+ * a fresh sign-in or sign-up opens Home, and one notifications switch sits at the top of Notifications.
  * Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
@@ -14,16 +14,23 @@ export function runWorkspaceEntryChecks() {
   assert.match(ctrl, /sawSignedOutRef\.current && !isPasswordRecovery[\s\S]{0,120}handleSelectSection\('home'\)/);
 
   const notifications = read('src/features/workspace/sections/NotificationsSection.tsx');
-  const card = notifications.indexOf('<PromptNotifyCard />');
-  assert.ok(card > 0, 'Notifications page shows the prompt-alerts card');
+  const card = notifications.indexOf('<NotificationsOptInCard isAdmin={isAdmin} />');
+  assert.ok(card > 0, 'Notifications page shows the notifications switch');
   assert.ok(card < notifications.indexOf('divide-y divide-zinc-100'), 'card comes before the feed');
 
-  const cardSrc = read('src/features/workspace/components/PromptNotifyCard.tsx');
-  assert.match(cardSrc, /notify\.enable\(\)\) === 'granted'\) await push\.enable\(\)/, 'Allow also turns on Web Push');
-  assert.match(read('src/features/workspace/components/PromptNotifyToggle.tsx'), /Allow notifications/);
+  // One switch for every push: no topic picker; admins are told about the admin alerts they get too.
+  const cardSrc = read('src/features/workspace/components/NotificationsOptInCard.tsx');
+  assert.match(cardSrc, /if \(permission === 'granted'\) await push\.enable\(\)/, 'the switch also turns on Web Push');
+  assert.equal((cardSrc.match(/Turn on notifications/g) ?? []).length >= 1, true);
+  assert.match(cardSrc, /isAdmin \? \[\.\.\.EVERYONE, \.\.\.ADMINS_ALSO\]/);
+  assert.doesNotMatch(cardSrc, /topics/);
+  // Admin pushes go to every device of an admin account, whatever it subscribed for.
+  const subs = read('supabase/functions/prompt-push/subscriptions.ts');
+  const forUsers = subs.slice(subs.indexOf('export async function loadSubscriptionsForUsers'));
+  assert.doesNotMatch(forUsers, /topics/);
 
   // The opt-in is no longer buried in the collapsed release-notes panel.
-  assert.doesNotMatch(read('src/features/workspace/components/PromptUpdateNotice.tsx'), /PromptNotifyToggle/);
+  assert.doesNotMatch(read('src/features/workspace/components/PromptUpdateNotice.tsx'), /PromptNotifyToggle|NotificationsOptInCard/);
 
   // Bell dots in both navs until the device answers; one event keeps every copy in step.
   assert.match(read('src/features/workspace/components/mobile/MobileTopBar.tsx'), /askAlerts/);

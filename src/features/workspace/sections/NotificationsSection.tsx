@@ -5,7 +5,7 @@ import {
   formatRowDisplayFilename,
   type WorkspaceSectionSharedProps,
 } from '../workspaceFormats';
-import { PromptNotifyCard } from '../components/PromptNotifyCard';
+import { NotificationsOptInCard } from '../components/NotificationsOptInCard';
 
 /** Notifications feed combining pipeline status transitions and system announcements. */
 export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
@@ -105,7 +105,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
         </div>
       </div>
 
-      <PromptNotifyCard />
+      <NotificationsOptInCard isAdmin={isAdmin} />
 
       <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
         {items.map((item) => {

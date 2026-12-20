@@ -13,7 +13,7 @@ interface MobileTopBarProps {
 export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSelectSection }) => {
   const childTitle = profileChildTitle(activeSection);
   const onNotifications = activeSection === 'notifications';
-  // A dot on the bell until this device answers the alerts question on the Notifications page.
+  // A dot on the bell until this device answers the notifications question on the Notifications page.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
 
   return (
@@ -43,7 +43,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
         <button
           type="button"
           onClick={() => onSelectSection('notifications')}
-          aria-label={askAlerts ? 'Notifications: turn on prompt alerts' : 'Notifications'}
+          aria-label={askAlerts ? 'Notifications: turn them on for this device' : 'Notifications'}
           aria-current={onNotifications ? 'page' : undefined}
           className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
             onNotifications ? 'bg-[#09090B] text-white' : 'text-zinc-700 active:bg-zinc-100'

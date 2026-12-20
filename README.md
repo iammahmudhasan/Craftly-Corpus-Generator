@@ -234,9 +234,11 @@ Prompt-Changelog:
 ```
 
 Contributors see the notes on the Data Generation page and get a phone/laptop notification
-(Web Push, also when the site is closed). They turn it on with **Allow notifications** in the
-**Prompt update alerts** card at the top of the Notifications page (`PromptNotifyCard`); until a
-device answers, the bell in the sidebar and on the phone header shows a red dot. A fresh sign-in
+(Web Push, also when the site is closed). There is one switch for every push: **Turn on
+notifications** at the top of the Notifications page (`NotificationsOptInCard`). Nobody picks
+topics; the server picks the audience by role. Every device gets prompt updates, and an admin's
+devices also get sign-ups waiting for approval, ops health alerts and the weekly review report.
+Until a device answers, the bell in the sidebar and on the phone header shows a red dot. A fresh sign-in
 or sign-up always opens Home (`workspace.controller.ts`); a reload keeps the page in the URL hash.
 Checks in `scripts/lib/workspace-entry.checks.mjs`. Setup and design:
 [`docs/decisions/0002-prompt-release-and-push.md`](docs/decisions/0002-prompt-release-and-push.md).

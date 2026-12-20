@@ -69,3 +69,11 @@ Generation page, where few people found it, to a **Prompt update alerts** card a
 Notifications page (`PromptNotifyCard.tsx`). Its **Allow notifications** button asks the browser and,
 once granted, subscribes this device to Web Push. The sidebar and phone bells show a red dot until
 the device has answered. The small bell button on the prompt notice still works as a shortcut.
+
+**Update (20 Dec 2026, later).** The card became one switch for every push, **Turn on
+notifications** (`NotificationsOptInCard.tsx`, replacing `PromptNotifyCard` and
+`PromptNotifyToggle`). There is no topic picker. One subscription per device is enough because
+the server already picks the audience: prompt releases go to every subscribed device, and the
+admin pushes (sign-ups, ops health, the weekly review report) go to every device of an admin
+account (`list_ops_alert_user_ids` → `loadSubscriptionsForUsers`). The card lists what this
+account will get, and the test push no longer talks only about prompts.

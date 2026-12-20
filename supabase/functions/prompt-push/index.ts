@@ -127,7 +127,7 @@ async function sendTest(admin: Admin, vapid: VapidConfig, req: Request): Promise
   if (!subs.length) return json({ error: 'No notification-enabled device for this account' }, 404);
   const outcomes = await sendPushToAll(subs, {
     title: 'Craftly test notification',
-    body: 'Notifications are working. You will be alerted like this when a new prompt is released.',
+    body: 'Notifications are working on this device. Every Craftly alert meant for you will arrive like this.',
     tag: 'craftly-test',
     url: '/',
   }, vapid);

@@ -70,8 +70,8 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
             <button
               type="button"
               onClick={onEnableNotify}
-              title="Get notified about prompt updates"
-              aria-label="Enable prompt update notifications"
+              title="Turn on notifications"
+              aria-label="Turn on notifications"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-black cursor-pointer"
             >
               <Bell className="h-3.5 w-3.5" />

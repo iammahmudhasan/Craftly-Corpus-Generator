@@ -1,0 +1,115 @@
+import React from 'react';
+import { Bell, BellOff, BellRing, Check, Send } from 'lucide-react';
+import { usePromptNotifyPermission } from '../promptNotify.controller';
+import { usePromptPush } from '../promptPush.controller';
+
+/** What a device gets once notifications are on. The server picks the audience by role. */
+const EVERYONE = ['New corpus prompt versions, with what changed'];
+const ADMINS_ALSO = [
+  'New sign-ups waiting for approval',
+  'Ops health alerts (failed jobs, storage, edge errors)',
+  'Weekly review report on Sundays',
+];
+
+const primaryBtn =
+  'inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50';
+const secondaryBtn =
+  'inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:border-black cursor-pointer disabled:cursor-wait disabled:opacity-50';
+
+/**
+ * Top of the Notifications page: one switch for every Craftly push on this device.
+ * Contributors get prompt updates; admins also get admin alerts. No per-category choices.
+ */
+export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
+  const notify = usePromptNotifyPermission();
+  const push = usePromptPush(notify.permission, false);
+  const turnOn = async () => {
+    const permission = notify.permission === 'granted' ? 'granted' : await notify.enable();
+    if (permission === 'granted') await push.enable();
+  };
+
+  const blocked = notify.permission === 'denied';
+  const unsupported = notify.permission === 'unsupported' || push.state === 'unsupported';
+  const on = notify.permission === 'granted' && push.state === 'on';
+  const openOnly = notify.permission === 'granted' && push.state === 'unavailable';
+  const items = isAdmin ? [...EVERYONE, ...ADMINS_ALSO] : EVERYONE;
+
+  let icon = <Bell className="h-5 w-5 text-black" />;
+  let title = 'Turn on notifications';
+  let detail = 'One tap, and this phone or laptop gets every Craftly alert meant for you, even with the site closed.';
+  if (unsupported) {
+    icon = <BellOff className="h-5 w-5 text-zinc-400" />;
+    title = 'This browser can’t show notifications';
+    detail = 'On iPhone or iPad, add this site to your Home Screen (Share → Add to Home Screen) and open it from there.';
+  } else if (blocked) {
+    icon = <BellOff className="h-5 w-5 text-zinc-400" />;
+    title = 'Notifications are blocked';
+    detail = 'Allow notifications for this site in your browser settings, then come back here.';
+  } else if (on) {
+    icon = <BellRing className="h-5 w-5 text-emerald-600" />;
+    title = 'Notifications are on';
+    detail = 'This device gets every Craftly alert meant for you, even when the site is closed.';
+  } else if (openOnly) {
+    icon = <BellRing className="h-5 w-5 text-zinc-600" />;
+    title = 'Notifications while the site is open';
+    detail = 'Background notifications are not set up on the server yet.';
+  } else if (push.state === 'checking' && notify.permission === 'granted') {
+    title = 'Checking notifications…';
+    detail = '';
+  }
+  const showTurnOn = !unsupported && !blocked && !on && !openOnly && !(push.state === 'checking' && notify.permission === 'granted');
+
+  return (
+    <section
+      aria-label="Notifications on this device"
+      className={`rounded-2xl border px-4 py-5 sm:px-6 ${showTurnOn ? 'border-black bg-white shadow-sm' : 'border-zinc-200 bg-zinc-50/70'}`}
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 shrink-0">{icon}</span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-black">{title}</h2>
+            {detail && <p className="mt-0.5 text-[12px] leading-relaxed text-zinc-500">{detail}</p>}
+            <ul className="mt-3 space-y-1">
+              {items.map((item) => (
+                <li key={item} className="flex items-start gap-2 text-[12px] text-zinc-700">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {showTurnOn && (
+            <button type="button" onClick={() => void turnOn()} className={`${primaryBtn} w-full sm:w-auto`} disabled={push.busy}>
+              <Bell className="h-4 w-4" />
+              Turn on notifications
+            </button>
+          )}
+          {on && (
+            <>
+              <button type="button" onClick={() => void push.sendTest()} className={secondaryBtn} disabled={push.busy}>
+                <Send className="h-3.5 w-3.5" />
+                Send test
+              </button>
+              <button
+                type="button"
+                onClick={() => void push.disable()}
+                disabled={push.busy}
+                className="rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-black cursor-pointer disabled:cursor-wait"
+              >
+                Turn off
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {push.message && (
+        <p className="mt-3 text-[11px] text-zinc-600" role="status">
+          {push.message}
+        </p>
+      )}
+    </section>
+  );
+};

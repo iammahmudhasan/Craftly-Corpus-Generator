@@ -85,7 +85,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   isAdmin,
   onSignOut,
 }) => {
-  // Points at the Notifications page until this device answers the prompt-alerts question.
+  // Points at the Notifications page until this device answers the notifications question.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
   return (
     <>
@@ -131,7 +131,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
                 <span className="truncate">{item.label}</span>
                 {showDot && (
-                  <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Prompt alerts are off" />
+                  <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Notifications are off on this device" />
                 )}
               </button>
             );
