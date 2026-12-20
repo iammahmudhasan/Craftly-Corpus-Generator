@@ -13,6 +13,7 @@ import { csvCompanionError } from './r12.csvCompanion';
 import { isExampleUrl, sha256HexBytes } from './r12.textModel';
 import type { LibraryStore } from './r12.library';
 import type { R12MutableCounters } from './r12.types';
+import { refusalNeedsExhibit } from './r12.intakeTolerance';
 
 export interface ExhibitsValidationOutput {
   error: string | null;
@@ -41,7 +42,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
   if (!Array.isArray(c.exhibits)) {
     return fail(`Case ${cid}: exhibits must be an array`);
   }
-  if ((task === 'safety.injection' || task === 'abstain') && c.exhibits.length === 0) {
+  if ((task === 'safety.injection' || (task === 'abstain' && refusalNeedsExhibit(c))) && c.exhibits.length === 0) {
     return fail(`Case ${cid}: task "${task}" requires at least one exhibit`);
   }
 

@@ -46,3 +46,12 @@ export function manifestLicence(manifest: Record<string, unknown>): string {
 
 export const MISSING_LICENCE_MESSAGE =
   'manifest.json: missing licence string (add "licence": "craftly-team" for your own work, or the open licence of the sources)';
+
+/**
+ * A hold whose search came back empty, errored or timed out never opened a page, so it has
+ * nothing to save as an exhibit. Every other refusal still needs the page it read.
+ */
+export const PAGELESS_REFUSAL_KINDS = new Set(['empty_return', 'tool_error', 'timeout']);
+export function refusalNeedsExhibit(c: Record<string, unknown>): boolean {
+  return !PAGELESS_REFUSAL_KINDS.has(String(c.refusal_kind ?? ''));
+}

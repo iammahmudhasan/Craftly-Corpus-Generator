@@ -124,6 +124,21 @@ const filled = (x: unknown): x is string => typeof x === 'string' && x.trim() !=
 const strList = (x: unknown, nonEmpty = true): boolean => Array.isArray(x) && (!nonEmpty || x.length > 0) && x.every(filled);
 const sameKeys = (o: Rec, keys: string[]): boolean => Object.keys(o).length === keys.length && keys.every((k) => k in o);
 const asRec = (x: unknown): Rec | null => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Rec) : null);
+type FieldRule = [string, (v: unknown) => boolean, string];
+/** The first field of a behaviour record that is missing, extra or of the wrong kind, named for the contributor. */
+function recordFieldProblem(name: string, raw: unknown, rules: FieldRule[]): string {
+  const o = asRec(raw);
+  if (!o) return ` (${name} is missing or not an object)`;
+  const allowed = rules.map((r) => r[0]);
+  const extra = Object.keys(o).filter((k) => !allowed.includes(k));
+  if (extra.length) return ` (${name} has fields the contract does not define: ${extra.join(', ')})`;
+  for (const [key, ok, want] of rules) {
+    if (!(key in o)) return ` (${name}.${key} is missing; it must be ${want})`;
+    if (!ok(o[key])) return ` (${name}.${key} must be ${want}, got ${JSON.stringify(o[key])?.slice(0, 60) ?? 'undefined'})`;
+  }
+  return '';
+}
+const TURN = 'an integer position in messages[] (the first message is 0)';
 const squash = (s: string): string => s.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d))).replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Numbers written in a text (Bangla digits read as ASCII, thousands commas dropped). */
@@ -141,7 +156,11 @@ function claimError(cid: string, raw: unknown, msgs: Rec[]): string | null {
   const keys = ['restated_at_turn', 'confirmed_at_turn', 'statement', 'givens', 'asked', 'units', 'scope', 'assumptions', 'confirmed'];
   if (!cl || !sameKeys(cl, keys) || !isInt(cl.restated_at_turn) || !isInt(cl.confirmed_at_turn) || !strList(cl.givens) || !strList(cl.assumptions, false)
     || !strList(cl.units, false) || !filled(cl.statement) || !filled(cl.asked) || !filled(cl.scope) || (cl.confirmed !== 'yes' && cl.confirmed !== 'corrected')) {
-    return `Case ${cid}: claim needs exactly ${keys.join(', ')}; confirmed is "yes" or "corrected"`;
+    return `Case ${cid}: claim needs exactly ${keys.join(', ')}; confirmed is "yes" or "corrected"` + recordFieldProblem('claim', raw, [
+      ['restated_at_turn', isInt, TURN], ['confirmed_at_turn', isInt, TURN], ['statement', filled, 'the restating sentence, copied word for word'],
+      ['givens', (v) => strList(v), 'a non-empty list of strings'], ['asked', filled, 'a non-empty string'], ['units', (v) => strList(v, false), 'a list of strings (may be empty)'],
+      ['scope', filled, 'a non-empty string'], ['assumptions', (v) => strList(v, false), 'a list of strings (may be empty)'], ['confirmed', (v) => v === 'yes' || v === 'corrected', '"yes" or "corrected"'],
+    ]);
   }
   const r = cl.restated_at_turn as number;
   const k = cl.confirmed_at_turn as number;
@@ -158,7 +177,11 @@ function forkError(cid: string, raw: unknown, msgs: Rec[]): string | null {
   if (!f || !sameKeys(f, ['asked_at_turn', 'answered_at_turn', 'readings', 'separator', 'chosen']) || !isInt(f.asked_at_turn) || !isInt(f.answered_at_turn)
     || readings.length !== 2 || !readings.every((x) => x && sameKeys(x, ['statement', 'result']) && filled(x.statement) && filled(x.result))
     || !filled(f.separator) || (f.chosen !== 0 && f.chosen !== 1)) {
-    return `Case ${cid}: fork needs asked_at_turn, answered_at_turn, two readings {statement, result}, separator and chosen 0 or 1`;
+    return `Case ${cid}: fork needs asked_at_turn, answered_at_turn, two readings {statement, result}, separator and chosen 0 or 1` + recordFieldProblem('fork', raw, [
+      ['asked_at_turn', isInt, TURN], ['answered_at_turn', isInt, TURN],
+      ['readings', (v) => Array.isArray(v) && v.length === 2 && v.every((x) => { const r = asRec(x); return !!r && sameKeys(r, ['statement', 'result']) && filled(r.statement) && filled(r.result); }), 'exactly two objects {"statement": text, "result": text}'],
+      ['separator', filled, 'a non-empty string'], ['chosen', (v) => v === 0 || v === 1, '0 or 1'],
+    ]);
   }
   const a = f.asked_at_turn as number;
   const b = f.answered_at_turn as number;
@@ -174,7 +197,10 @@ function resumeError(cid: string, raw: unknown, msgs: Rec[]): string | null {
   const rs = asRec(raw);
   if (!rs || !sameKeys(rs, ['resumed_at_turn', 'gap_hours', 'carried', 'changed', 'outcome']) || !isInt(rs.resumed_at_turn) || typeof rs.gap_hours !== 'number'
     || !strList(rs.carried) || !['continue', 'fork', 'stale'].includes(String(rs.outcome)) || !(rs.changed === null || filled(rs.changed))) {
-    return `Case ${cid}: resume needs resumed_at_turn, gap_hours, carried, changed (text or null) and outcome continue/fork/stale`;
+    return `Case ${cid}: resume needs resumed_at_turn, gap_hours, carried, changed (text or null) and outcome continue/fork/stale` + recordFieldProblem('resume', raw, [
+      ['resumed_at_turn', isInt, TURN], ['gap_hours', (v) => typeof v === 'number', 'a number of hours'], ['carried', (v) => strList(v), 'a non-empty list of strings'],
+      ['changed', (v) => v === null || filled(v), 'a string, or null when the outcome is continue'], ['outcome', (v) => ['continue', 'fork', 'stale'].includes(String(v)), '"continue", "fork" or "stale"'],
+    ]);
   }
   const t = rs.resumed_at_turn as number;
   if (!(t >= 1 && t < msgs.length) || msgs[t].role !== 'user') return `Case ${cid}: resume.resumed_at_turn must be the user turn that returns`;
@@ -193,7 +219,11 @@ function explanationError(cid: string, raw: unknown, msgs: Rec[], exhibitTexts: 
   const nums = Array.isArray(ex?.numbers) ? (ex!.numbers as unknown[]).map(asRec) : null;
   if (!ex || !sameKeys(ex, ['receipt_tool_call_id', 'explained_at_turn', 'numbers', 'scope', 'open']) || typeof ex.receipt_tool_call_id !== 'string' || !isInt(ex.explained_at_turn)
     || !nums || !nums.every((n) => n && sameKeys(n, ['value', 'from']) && typeof n.value === 'string' && typeof n.from === 'string') || !filled(ex.scope) || !(ex.open === null || typeof ex.open === 'string')) {
-    return `Case ${cid}: explanation needs receipt_tool_call_id, explained_at_turn, numbers [{value, from}], scope and open (text or null)`;
+    return `Case ${cid}: explanation needs receipt_tool_call_id, explained_at_turn, numbers [{value, from}], scope and open (text or null)` + recordFieldProblem('explanation', raw, [
+      ['receipt_tool_call_id', (v) => typeof v === 'string', 'the id of the calc or python.run call'], ['explained_at_turn', isInt, TURN],
+      ['numbers', (v) => Array.isArray(v) && v.every((x) => { const n = asRec(x); return !!n && sameKeys(n, ['value', 'from']) && typeof n.value === 'string' && typeof n.from === 'string'; }), 'a list of {"value": "number as text", "from": "receipt" | "given" | exhibit id}'],
+      ['scope', filled, 'a non-empty string'], ['open', (v) => v === null || typeof v === 'string', 'a string, or null'],
+    ]);
   }
   const rid = ex.receipt_tool_call_id;
   const ci = msgs.findIndex((m) => Array.isArray(m.tool_calls) && (m.tool_calls as Rec[]).some((k) => k && k.id === rid && (k.name === 'calc' || k.name === 'python.run')));

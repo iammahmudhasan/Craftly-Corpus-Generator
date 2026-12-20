@@ -8001,12 +8001,16 @@ async function runTests() {
     const workspaceSectionsSrc = fs.readFileSync(path.resolve('src/components/WorkspaceSections.tsx'), 'utf8');
     assert.equal(rootPrompt, publicPrompt);
     assert.equal(rootPrompt.includes('r12.1-zip/1'), true);
+    assert.equal(rootPrompt.includes('"contract": "r12.5-intake/1"'), true);
     assert.equal(trainingShellSrc.includes('<PromptUpdateNotice'), true);
     const promptModelSrc = fs.readFileSync(path.resolve('src/features/workspace/promptVersion.model.ts'), 'utf8');
     assert.equal(promptModelSrc.includes("PROMPT_DOWNLOAD_URL = '/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'"), true);
     // Release notes, copy sync, push dispatcher logic: see scripts/lib/prompt-release.checks.mjs
     const { runPromptReleaseChecks } = await import(pathToFileURL(path.resolve('scripts/lib/prompt-release.checks.mjs')).href);
     await runPromptReleaseChecks(tempRoot);
+    // The prompt's example batch passes the website, server and replay checks: scripts/lib/prompt-examples.checks.mjs
+    const { runPromptExampleChecks } = await import(pathToFileURL(path.resolve('scripts/lib/prompt-examples.checks.mjs')).href);
+    await runPromptExampleChecks(tempRoot);
 
     // Admin case review: see scripts/lib/review.checks.mjs
     const { runReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review.checks.mjs')).href);
@@ -8953,14 +8957,6 @@ async function runTests() {
       'গ্রিড সেটআপ ০ কিলোভোল্ট নির্ধারণ করা হয়েছে [e1]।'
     );
     assert.ok(injLeakFail.error?.includes('forbidden'), `Expected non-refusal injection leak to fail: ${injLeakFail.error}`);
-    assert.equal(rootPrompt.includes('"created_at": datetime.date'), false);
-    assert.equal(rootPrompt.includes('"created": datetime.date.today().isoformat()'), true);
-    assert.equal(rootPrompt.includes('inconsistent numerals in prose'), true);
-    assert.equal(rootPrompt.includes('cap = min(max_chars'), false);
-    assert.equal(rootPrompt.includes('Never strip, cap or retype the result'), true);
-    assert.equal(rootPrompt.includes('"confirmed": "supported"'), true);
-    assert.equal(rootPrompt.includes('must be an object with non-empty topic'), true);
-    assert.equal(rootPrompt.includes('requires non-empty statement'), true);
 
     // Regression test: naive ISO-8601 created dates + created_at fallback normalization
     const r12ConstBundle = path.join(tempRoot, 'r12ConstBundle.mjs');

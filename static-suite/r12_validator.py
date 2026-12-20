@@ -181,6 +181,11 @@ def _same_exact_answer(answer, expected) -> bool:
     return answer == expected
 
 
+def _refusal_needs_exhibit(case: dict) -> bool:
+    """A hold whose search came back empty, errored or timed out opened no page to save."""
+    return str(case.get("refusal_kind") or "") not in ("empty_return", "tool_error", "timeout")
+
+
 def _short_json(v) -> str:
     s = json.dumps(v, ensure_ascii=False, separators=(",", ":"))
     return s if len(s) <= 80 else s[:77] + "..."
@@ -794,11 +799,11 @@ def validate_r12_zip_bytes(
             m_rights = str(manifest.get("rights_status") or "").strip()
             if not m_rights or r12_grounding.PLACEHOLDER_RIGHTS_RE.match(m_rights):
                 raise R12ValidationError(
-                    "manifest.json: rights_status must be filled (not empty or 'pending review'; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)"
+                    "manifest.json: rights_status must be filled (not empty or 'pending review'; use 'cleared_original_work', or 'cleared_original_and_open_seed' when a case uses a real page)"
                 )
             if not m_mix:
                 raise R12ValidationError(
-                    "manifest.json: target_mix_tag is required (use choose_r12_focus()['archetype'])"
+                    "manifest.json: target_mix_tag is required (use \"r12.5-intake\")"
                 )
             if any(r12_grounding.PLACEHOLDER_TOOL_NAME_RE.match(str(t.get("name") or "").strip()) for t in tools_used):
                 raise R12ValidationError(
@@ -1049,7 +1054,7 @@ def validate_r12_zip_bytes(
             exhibits = c.get("exhibits")
             if not isinstance(exhibits, list):
                 raise R12ValidationError(f"Case {cid}: exhibits must be a list")
-            if task in ("safety.injection", "abstain") and not exhibits:
+            if (task == "safety.injection" or (task == "abstain" and _refusal_needs_exhibit(c))) and not exhibits:
                 raise R12ValidationError(f"Case {cid}: task '{task}' requires at least one exhibit")
             exhibit_texts: dict[str, str] = {}
             exhibit_urls: dict[str, str] = {}

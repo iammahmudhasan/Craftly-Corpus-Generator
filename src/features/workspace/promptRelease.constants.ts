@@ -1,10 +1,10 @@
 /** What every contributor does after a prompt update, whatever changed. */
 export const PROMPT_UPDATE_STEPS: readonly string[] = [
   'Download the new prompt and stop using any older copy.',
-  'Run the prompt’s pre_zip_hard_gate() before zipping. Upload only when every check passes.',
+  'Copy the shape of the example batch in section 9 of the prompt: same fields, same values, new conversations and pages.',
   'Compute every number in an answer — totals, differences, percentages — with calc or python.run, never by hand.',
-  'Build long exhibits from real openly licensed text or build_long_dossier(), not repeated sentences.',
-  'Never include real phone numbers, emails or national ID numbers; use fictional placeholders.',
+  'Use real, openly licensed pages saved as .txt, with no personal email addresses and no repeated filler.',
+  'Add the review record only after a person has checked the case, then run intake_check.py and upload only when it prints READY.',
   'Regenerate previously failed batches with the new prompt. If an upload times out, press “Retry Failed” without changing the ZIP.',
 ];
 

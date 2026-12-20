@@ -4,7 +4,8 @@ import zlib
 import r12_anti_repetition
 import r12_grounding
 from fixtures.bangla_prose_gen import bangla_prose
-from r12_validator import _is_role_email, _manifest_licence, _same_exact_answer
+import r12_note_fields
+from r12_validator import _is_role_email, _manifest_licence, _refusal_needs_exhibit, _same_exact_answer
 
 
 class CompressionSampleTests(unittest.TestCase):
@@ -40,6 +41,19 @@ class ToleranceTests(unittest.TestCase):
 
     def test_skill_message_lists_choices(self):
         self.assertIn("research", ", ".join(sorted(r12_grounding.VALID_SKILLS)))
+
+
+class NullAndPagelessTests(unittest.TestCase):
+    def test_null_note_fields_mean_absent(self):
+        case = {"task": "reasoning.math", "script": "latin", "answer": "12", "refusal_kind": None, "spans_required": None,
+                "messages": [{"role": "user", "content": "6 + 6?"}, {"role": "assistant", "content": "12"}]}
+        self.assertIsNone(r12_note_fields.validate_note_fields("c-1", case, {}))
+
+    def test_pageless_holds_need_no_exhibit(self):
+        for kind in ("empty_return", "tool_error", "timeout"):
+            self.assertFalse(_refusal_needs_exhibit({"refusal_kind": kind}))
+        for kind in ("relation_missing", "entity_missing", "conflict", "superseded", None):
+            self.assertTrue(_refusal_needs_exhibit({"refusal_kind": kind}))
 
 
 if __name__ == "__main__":

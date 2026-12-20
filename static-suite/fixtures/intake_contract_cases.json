@@ -2414,6 +2414,204 @@
    },
    "declared": true,
    "error": "not in its source"
+  },
+  {
+   "name": "claim field named: units as text",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": "m/s",
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "yes"
+    }
+   },
+   "declared": true,
+   "error": "(claim.units must be a list of strings (may be empty), got \"m/s\")"
+  },
+  {
+   "name": "claim field named: extra key",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "yes",
+     "facts": []
+    }
+   },
+   "declared": true,
+   "error": "(claim has fields the contract does not define: facts)"
+  },
+  {
+   "name": "claim field named: missing scope",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "assumptions": [],
+     "confirmed": "yes"
+    }
+   },
+   "declared": true,
+   "error": "(claim.scope is missing; it must be a non-empty string)"
+  },
+  {
+   "name": "claim field named: turn as text",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": "1",
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "yes"
+    }
+   },
+   "declared": true,
+   "error": "(claim.restated_at_turn must be an integer position in messages[] (the first message is 0), got \"1\")"
   }
  ]
 }

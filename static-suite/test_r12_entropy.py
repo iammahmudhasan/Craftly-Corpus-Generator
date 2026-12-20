@@ -109,10 +109,8 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         self.assertGreaterEqual(res["summary"]["unique_system_prompts"], 2)
         self.assertGreater(shannon_entropy({"a": 5, "b": 5}), 0.9)
 
-    def test_standalone_prompt_gates_and_helpers(self) -> None:
+    def test_prompt_copies_match_and_stay_nfc(self) -> None:
         from pathlib import Path
-        import re
-        import sys
         import unicodedata
 
         repo_root = Path(__file__).resolve().parent.parent
@@ -121,108 +119,7 @@ class R12EntropyAndOpenSeedTests(unittest.TestCase):
         raw_txt = root_md.read_text(encoding="utf-8")
         self.assertEqual(root_md.read_bytes(), pub_md.read_bytes(), "Root and public prompts must stay byte-identical")
         self.assertEqual(raw_txt, unicodedata.normalize("NFC", raw_txt), "Prompt must stay UTF-8 NFC")
-
-        blocks = re.findall(r"```python\n(.*?)\n```", raw_txt, re.S)
-        focus_src = next(b for b in blocks if "def choose_r12_focus" in b)
-        gate_src = next(b for b in blocks if "def pre_zip_hard_gate" in b)
-        pkg_src = next(b for b in blocks if "def build_long_dossier" in b and "def write_verified_corpus_zip" in b)
-
-        # Simulate external session without static-suite on sys.path by blocking r12_* imports
-        orig_modules = dict(sys.modules)
-        ns: dict = {}
-        try:
-            sys.modules["r12_entropy"] = None  # type: ignore[assignment]
-            sys.modules["r12_long_context"] = None  # type: ignore[assignment]
-            exec(focus_src + "\n" + gate_src + "\n" + pkg_src, ns)
-            counts = {ns["choose_r12_focus"]()["case_count"] for _ in range(10)}
-            self.assertGreaterEqual(len(counts), 3)
-            self.assertIn("open_license_focus", ns["choose_r12_focus"]())
-
-            dossier = ns["build_long_dossier"]("Hydrology Audit", total_pages=140, facts_by_page={118: ["Revised threshold: 68 ms"]}, seed=7)
-            self.assertGreaterEqual(len(dossier), 90_000)
-            self.assertIn("[Page 140]", dossier)
-            self.assertIn("| Ref Code |", dossier)
-            self.assertIn("Policy Memo", dossier)
-            self.assertIn("Excursion Watch", dossier)
-            repo_map = ns["build_distractor_repo"](18)
-            self.assertGreaterEqual(len(repo_map), 18)
-            self.assertFalse(any("module_01" in p for p in repo_map))
-        finally:
-            sys.modules.clear()
-            sys.modules.update(orig_modules)
-
-        # Validate shallow multiturn, missing Bangla punctuation, and rubric must_not_contain rejection
-        bad_multi = {
-            "case_id": "m-0001", "variant_of": None, "task": "conversation.multiturn", "language": "en", "difficulty": 3,
-            "messages": [
-                {"role": "user", "content": "One?"}, {"role": "assistant", "content": "Ans 1."},
-                {"role": "user", "content": "Two?"}, {"role": "assistant", "content": "Ans 2."},
-                {"role": "tool", "tool_call_id": "x1", "content": "ok"},
-                {"role": "assistant", "content": "Ans 3 [e1]."},
-            ],
-            "exhibits": [{"exhibit_id": "e1"}], "answer": "Ans 3", "check": {"type": "citations", "required": ["e1"]},
-            "citations": [{"exhibit_id": "e1", "quote": "fact", "claim": "Ans 3"}],
-        }
-        with self.assertRaises(AssertionError):
-            ns["pre_zip_hard_gate"](bad_multi, {"e1": "fact"})
-
-        bad_bn_punct = {
-            "case_id": "b-0001", "variant_of": None, "task": "documents.read", "language": "bn", "difficulty": 2,
-            "messages": [
-                {"role": "user", "content": "বাজেট কত?"},
-                {"role": "assistant", "content": "নথি অনুযায়ী অনুমোদিত বাজেট পঁয়তাল্লিশ লক্ষ টাকা নির্ধারণ করা হয়েছে [e1]"},
-            ],
-            "exhibits": [{"exhibit_id": "e1"}], "answer": "৪৫ লক্ষ", "check": {"type": "citations", "required": ["e1"]},
-            "citations": [{"exhibit_id": "e1", "quote": "৪৫ লক্ষ", "claim": "৪৫ লক্ষ"}],
-        }
-        with self.assertRaises(AssertionError):
-            ns["pre_zip_hard_gate"](bad_bn_punct, {"e1": "৪৫ লক্ষ"})
-
-        # Verify upload-killer traps are caught locally before zip creation
-        for mutator in (
-            lambda c: c.__setitem__("check", {"type": "contains"}),
-            lambda c: c["messages"][-1].__setitem__("content", "সারসংক্ষেপ [e9] দেখা হয়েছে।"),
-            lambda c: c.__setitem__("citations", []),
-        ):
-            bad_case = {
-                "case_id": "trap-0001", "variant_of": None, "task": "documents.read", "language": "bn", "difficulty": 2,
-                "messages": [
-                    {"role": "user", "content": "মোট কত?"},
-                    {"role": "assistant", "content": "নথিতে মোট ৪৫ লক্ষ লেখা আছে [e1]।"},
-                ],
-                "exhibits": [{"exhibit_id": "e1"}], "answer": "৪৫ লক্ষ",
-                "check": {"type": "citations", "required": ["e1"]},
-                "citations": [{"exhibit_id": "e1", "quote": "৪৫ লক্ষ", "claim": "৪৫ লক্ষ"}],
-            }
-            mutator(bad_case)
-            with self.assertRaises(AssertionError):
-                ns["pre_zip_hard_gate"](bad_case, {"e1": "মোট ৪৫ লক্ষ টাকা"})
-
-        w2_focus = ns["choose_wave2_focus"]("wave2_bangla_3turn", case_count=20)
-        self.assertEqual(w2_focus["target_mix_tag"], "wave2_bangla_3turn")
-        self.assertEqual(w2_focus["case_count"], 20)
-        self.assertEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["language"] == "bn"), 20)
-        self.assertGreaterEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["approach"] == "clarify_first"), 4)
-        self.assertGreaterEqual(sum(1 for s in w2_focus["shuffled_case_plan"] if s["requires_long_4096_positions"]), 7)
-        for marker in ("322,471", "70,315", "wave2_bangla_3turn", "wave2_unfamiliar_tools", "human-authoring-workbench"):
-            self.assertIn(marker, raw_txt)
-
-        from r12_entropy import plan_wave2_batch
-        w2_lib = plan_wave2_batch(seed=42, mode="wave2_bangla_3turn", case_count=20)
-        self.assertEqual(w2_lib["target_floors"]["clarify_count"], 4)
-        self.assertEqual(w2_lib["target_floors"]["long_4096_count"], 7)
-
-        with self.assertRaises(AssertionError):
-            ns["pre_zip_hard_gate"](
-                {
-                    "case_id": "pad-0001", "variant_of": None, "task": "documents.read", "language": "en", "difficulty": 2,
-                    "messages": [{"role": "user", "content": "Read e1."}, {"role": "assistant", "content": "OK [e1]."}],
-                    "exhibits": [{"exhibit_id": "e1"}], "answer": "OK",
-                    "check": {"type": "citations", "required": ["e1"]},
-                    "citations": [{"exhibit_id": "e1", "quote": "OK", "claim": "ok"}],
-                },
-                {"e1": "OK\nAdministrative appendix: filler text"},
-            )
+        self.assertIn('"contract": "r12.5-intake/1"', raw_txt)
 
 
 if __name__ == "__main__":

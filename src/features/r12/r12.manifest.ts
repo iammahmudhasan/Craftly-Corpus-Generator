@@ -132,11 +132,11 @@ export async function validateR12ManifestAndLayout(
     const rights = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rights || PLACEHOLDER_RIGHTS_RE.test(rights)) {
       return errOut(
-        'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
+        'manifest.json: rights_status must be filled (not empty or "pending review"; use "cleared_original_work", or "cleared_original_and_open_seed" when a case uses a real page)'
       );
     }
     if (!targetMixTag) {
-      return errOut('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
+      return errOut('manifest.json: target_mix_tag is required (use "r12.5-intake")');
     }
     if (
       (manifest.tools_used as Record<string, unknown>[]).some((t) =>

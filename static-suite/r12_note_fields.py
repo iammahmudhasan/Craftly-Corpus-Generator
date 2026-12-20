@@ -148,11 +148,12 @@ def validate_note_fields(cid: str, case: dict, exhibit_texts: dict[str, str], no
         err = _answer_span_error(cid, case["answer_span"], ans, exhibit_texts, spoken_all)
         if err:
             return err
-    if "spans_required" in case and not isinstance(case.get("answer_span"), list):
+    if case.get("spans_required") is not None and not isinstance(case.get("answer_span"), list):
         return f"Case {cid}: spans_required goes with an answer_span list"
     if "script" in case and str(case["script"]) not in VALID_SCRIPTS:
         return f'Case {cid}: script must be "bn", "latin", "romanised" or "mixed", got "{str(case["script"])[:20]}"'
-    if "refusal_kind" in case:
+    # null means "not a refusal", the same as leaving the field out.
+    if case.get("refusal_kind") is not None:
         if str(case["refusal_kind"]) not in VALID_REFUSAL_KINDS:
             return f'Case {cid}: refusal_kind must be {KINDS_TEXT}, got "{str(case["refusal_kind"])[:30]}"'
         if not is_refusal:

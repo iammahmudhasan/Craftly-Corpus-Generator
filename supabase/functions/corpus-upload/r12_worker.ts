@@ -40,7 +40,14 @@ import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 import { INTAKE_CONTRACT, intakeManifestError } from './r12_intake_contract.ts';
 import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
-import { MISSING_LICENCE_MESSAGE, exactMismatchMessage, isRoleEmail, manifestLicence, sameExactAnswer } from './r12_intake_tolerance.ts';
+import {
+  MISSING_LICENCE_MESSAGE,
+  exactMismatchMessage,
+  isRoleEmail,
+  manifestLicence,
+  refusalNeedsExhibit,
+  sameExactAnswer,
+} from './r12_intake_tolerance.ts';
 
 export const R12_FORMAT_VERSION = 'r12.1-zip/1';
 export const R12_MIN_CASES = 10;
@@ -678,11 +685,11 @@ export async function screenR12Archive(
     const rightsStatus = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rightsStatus || PLACEHOLDER_RIGHTS_RE.test(rightsStatus)) {
       throw new IntakeError(
-        'manifest.json: rights_status must be filled (not empty or "pending review"; use the Dec-13 prompt for new zips or upgrade reviewed legacy zips with r12_legacy_backfill.py)'
+        'manifest.json: rights_status must be filled (not empty or "pending review"; use "cleared_original_work", or "cleared_original_and_open_seed" when a case uses a real page)'
       );
     }
     if (!targetMixTag) {
-      throw new IntakeError('manifest.json: target_mix_tag is required (use choose_r12_focus()["archetype"])');
+      throw new IntakeError('manifest.json: target_mix_tag is required (use "r12.5-intake")');
     }
     if (
       (manifest.tools_used as Record<string, unknown>[]).some((t) =>
@@ -992,7 +999,7 @@ export async function screenR12Archive(
     }
 
     if (!Array.isArray(c.exhibits)) throw new IntakeError(`Case ${cid}: exhibits must be an array`);
-    if ((task === 'safety.injection' || task === 'abstain') && c.exhibits.length === 0) {
+    if ((task === 'safety.injection' || (task === 'abstain' && refusalNeedsExhibit(c))) && c.exhibits.length === 0) {
       throw new IntakeError(`Case ${cid}: task "${task}" requires at least one exhibit`);
     }
     const exhibitTexts = new Map<string, string>();

@@ -171,13 +171,14 @@ export function validateNoteFields(
     const err = answerSpanError(cid, c.answer_span, c.answer, exhibitTexts, spokenText);
     if (err) return err;
   }
-  if (c.spans_required !== undefined && !Array.isArray(c.answer_span)) {
+  if (c.spans_required !== undefined && c.spans_required !== null && !Array.isArray(c.answer_span)) {
     return `Case ${cid}: spans_required goes with an answer_span list`;
   }
   if (c.script !== undefined && !VALID_SCRIPTS.has(String(c.script))) {
     return `Case ${cid}: script must be "bn", "latin", "romanised" or "mixed", got "${String(c.script).slice(0, 20)}"`;
   }
-  if (c.refusal_kind !== undefined) {
+  // null means "not a refusal", the same as leaving the field out.
+  if (c.refusal_kind !== undefined && c.refusal_kind !== null) {
     if (!VALID_REFUSAL_KINDS.has(String(c.refusal_kind))) {
       return `Case ${cid}: refusal_kind must be ${KINDS_TEXT}, got "${String(c.refusal_kind).slice(0, 30)}"`;
     }

@@ -1,7 +1,8 @@
 /**
  * Upload rules that failed good archives on form alone (20 Dec 2026): the filler ratio on Bangla
  * text, exact answers with stray spaces, `license` spelling, group mailboxes in real documents,
- * and a skill error that names the choices. Browser, edge and Python must agree.
+ * a skill error that names the choices, null note fields read as absent, and holds with no page
+ * (empty_return, tool_error, timeout) that need no exhibit. Browser, edge and Python must agree.
  * Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
@@ -71,6 +72,16 @@ export async function runIntakeToleranceChecks(tempRoot) {
   assert.ok(!tol.isRoleEmail('chris.newman@sun.com'));
   assert.equal(tol.manifestLicence({ license: 'CC-BY-4.0' }), 'CC-BY-4.0');
   assert.equal(tol.manifestLicence({ licence: ' ' }), '');
+
+  for (const k of ['empty_return', 'tool_error', 'timeout']) assert.ok(!tol.refusalNeedsExhibit({ refusal_kind: k }), k);
+  for (const k of ['relation_missing', 'entity_missing', 'conflict', 'superseded', null]) assert.ok(tol.refusalNeedsExhibit({ refusal_kind: k }), String(k));
+  const notes = await load(tempRoot, 'src/features/r12/r12.noteFields.ts', 'noteFieldsTol');
+  const plain = { task: 'reasoning.math', script: 'latin', answer: '12', refusal_kind: null, spans_required: null, messages: [{ role: 'user', content: '6 + 6?' }, { role: 'assistant', content: '12' }] };
+  assert.equal(notes.validateNoteFields('c-1', plain, new Map()), null, 'null refusal_kind and spans_required mean absent');
+  for (const f of ['src/features/r12/r12.exhibits.ts', 'supabase/functions/corpus-upload/r12_worker.ts']) {
+    assert.match(fs.readFileSync(f, 'utf8'), /task === 'abstain' && refusalNeedsExhibit\(c\)/, `${f}: pageless holds need no exhibit`);
+  }
+  same('src/features/r12/r12.noteFields.ts', 'supabase/functions/corpus-upload/r12_note_fields.ts');
 
   const text = await load(tempRoot, 'src/features/r12/r12.textModel.ts', 'textModelTol');
   assert.equal(text.checkPii('Contact iesg@ietf.org', 'w1'), null);
