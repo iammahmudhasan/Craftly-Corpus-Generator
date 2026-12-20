@@ -6,6 +6,7 @@ export * from './promptVersion.model';
 export { usePromptUpdateStatus } from './promptVersion.controller';
 export { PromptDownloadButton } from './components/PromptDownloadButton';
 export { PromptUpdateWatcher } from './components/PromptUpdateWatcher';
+export { usePromptNotifyPermission } from './promptNotify.controller';
 export * from './promptRelease.constants';
 export * from './promptChangelog.model';
 export { useWorkspaceAppController } from './workspace.controller';

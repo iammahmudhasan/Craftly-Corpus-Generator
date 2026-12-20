@@ -49,6 +49,21 @@ export function useWorkspaceAppController() {
     }
   }, []);
 
+  // A fresh sign-in or sign-up opens Home; only a reload of a signed-in page keeps its #section.
+  // Without this the hash left from the last visit (often #training) chose the first page.
+  const sawSignedOutRef = useRef(false);
+  useEffect(() => {
+    if (loading) return;
+    if (!user) {
+      sawSignedOutRef.current = true;
+      return;
+    }
+    if (sawSignedOutRef.current && !isPasswordRecovery) {
+      sawSignedOutRef.current = false;
+      handleSelectSection('home');
+    }
+  }, [user, loading, isPasswordRecovery, handleSelectSection]);
+
   useEffect(() => {
     const onHashChange = () => {
       setActiveSection(resolveWorkspaceSectionFromHash(window.location.hash));

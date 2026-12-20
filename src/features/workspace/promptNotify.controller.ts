@@ -15,18 +15,26 @@ export interface PromptNotifyResult {
   enable: () => Promise<PromptNotifyPermission>;
 }
 
+/** Fired after the browser answers, so every bell, dot and card using this hook updates at once. */
+const PERMISSION_EVENT = 'craftly:prompt-notify-permission';
+
 /** Permission state for prompt-update notifications. */
 export function usePromptNotifyPermission(): PromptNotifyResult {
   const [permission, setPermission] = useState<PromptNotifyPermission>(() => getPromptNotifyPermission());
   const enable = useCallback(async () => {
     const next = await requestPromptNotifyPermission();
     setPermission(next);
+    window.dispatchEvent(new Event(PERMISSION_EVENT));
     return next;
   }, []);
   useEffect(() => {
     const sync = () => setPermission(getPromptNotifyPermission());
     window.addEventListener('focus', sync);
-    return () => window.removeEventListener('focus', sync);
+    window.addEventListener(PERMISSION_EVENT, sync);
+    return () => {
+      window.removeEventListener('focus', sync);
+      window.removeEventListener(PERMISSION_EVENT, sync);
+    };
   }, []);
   return { permission, enable };
 }

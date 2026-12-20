@@ -3,8 +3,6 @@ import { Bell, ChevronDown, Download, FileText } from 'lucide-react';
 import { PROMPT_DOWNLOAD_FILENAME, PROMPT_DOWNLOAD_URL, PromptUpdateStatusKind } from '../promptVersion.model';
 import type { PromptReleaseHistory as History } from '../promptChangelog.controller';
 import type { PromptNotifyPermission } from '../promptNotify.service';
-import type { PromptPushResult } from '../promptPush.controller';
-import { PromptNotifyToggle } from './PromptNotifyToggle';
 import { PromptReleaseHistory, PromptUpdateSteps, formatReleaseDate } from './PromptReleaseDetails';
 
 export interface PromptUpdateNoticeProps {
@@ -16,7 +14,6 @@ export interface PromptUpdateNoticeProps {
   onDownloaded: () => void;
   notifyPermission: PromptNotifyPermission;
   onEnableNotify: () => void;
-  push: PromptPushResult;
 }
 
 /**
@@ -32,7 +29,6 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
   onDownloaded,
   notifyPermission,
   onEnableNotify,
-  push,
 }) => {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -121,9 +117,6 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
           <div className="grid gap-8 border-t border-zinc-200 px-4 py-5 sm:px-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <PromptReleaseHistory notes={history.notes} activeHash={activeHash} />
             <PromptUpdateSteps />
-          </div>
-          <div className="border-t border-zinc-200 bg-zinc-50/70 px-4 py-3.5 sm:px-5">
-            <PromptNotifyToggle permission={notifyPermission} onEnable={onEnableNotify} push={push} />
           </div>
         </div>
       </div>

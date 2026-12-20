@@ -91,7 +91,6 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
         onDownloaded={promptUpdate.markPromptDownloaded}
         notifyPermission={promptNotify.permission}
         onEnableNotify={() => void enableNotifications()}
-        push={push}
       />
 
       {/* Active Training Module Content */}

@@ -63,3 +63,9 @@ shows a local notification when push is off for that device; both use the tag
 - Editing the prompt needs nothing else; adding a `Prompt-Changelog:` block gives better text.
 - iPhone/iPad receive push only after the site is added to the Home Screen (iOS 16.4+).
 - Rotating VAPID keys invalidates all subscriptions; devices re-subscribe on their next visit.
+
+**Update (20 Dec 2026).** The opt-in moved out of the collapsed release-notes panel on the Data
+Generation page, where few people found it, to a **Prompt update alerts** card at the top of the
+Notifications page (`PromptNotifyCard.tsx`). Its **Allow notifications** button asks the browser and,
+once granted, subscribes this device to Web Push. The sidebar and phone bells show a red dot until
+the device has answered. The small bell button on the prompt notice still works as a shortcut.

@@ -2,6 +2,7 @@ import React from 'react';
 import { Bell, ChevronLeft } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { profileChildTitle } from '../../mobileNav.model';
+import { usePromptNotifyPermission } from '../../promptNotify.controller';
 
 interface MobileTopBarProps {
   activeSection: WorkspaceSection;
@@ -12,6 +13,8 @@ interface MobileTopBarProps {
 export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSelectSection }) => {
   const childTitle = profileChildTitle(activeSection);
   const onNotifications = activeSection === 'notifications';
+  // A dot on the bell until this device answers the alerts question on the Notifications page.
+  const askAlerts = usePromptNotifyPermission().permission === 'default';
 
   return (
     <header className="lg:hidden sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
@@ -40,13 +43,16 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
         <button
           type="button"
           onClick={() => onSelectSection('notifications')}
-          aria-label="Notifications"
+          aria-label={askAlerts ? 'Notifications: turn on prompt alerts' : 'Notifications'}
           aria-current={onNotifications ? 'page' : undefined}
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
             onNotifications ? 'bg-[#09090B] text-white' : 'text-zinc-700 active:bg-zinc-100'
           }`}
         >
           <Bell className="h-[18px] w-[18px]" />
+          {askAlerts && !onNotifications && (
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" aria-hidden="true" />
+          )}
         </button>
       </div>
     </header>

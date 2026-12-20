@@ -15,7 +15,13 @@ import {
   type WorkspacePrimaryNavSection,
   type WorkspaceSection,
 } from '../lib/workspaceNav';
-import { ChatTabIcon, DepartmentTabIcon, HomeTabIcon, WorkTabIcon } from '../features/workspace';
+import {
+  ChatTabIcon,
+  DepartmentTabIcon,
+  HomeTabIcon,
+  WorkTabIcon,
+  usePromptNotifyPermission,
+} from '../features/workspace';
 import { UserAvatar } from './UserAvatar';
 
 interface WorkspaceSidebarProps {
@@ -79,6 +85,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   isAdmin,
   onSignOut,
 }) => {
+  // Points at the Notifications page until this device answers the prompt-alerts question.
+  const askAlerts = usePromptNotifyPermission().permission === 'default';
   return (
     <>
       {/* Desktop (phones use MobileTopBar + MobileTabBar) Full-Height Monochrome Sidebar Matching Reference */}
@@ -101,6 +109,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           {visibleNavItems(isAdmin).map((item) => {
             const Icon = SECTION_ICONS[item.id];
             const isActive = activeSection === item.id;
+            const showDot = item.id === 'notifications' && askAlerts && !isActive;
             return (
               <button
                 key={item.id}
@@ -121,6 +130,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
+                {showDot && (
+                  <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Prompt alerts are off" />
+                )}
               </button>
             );
           })}

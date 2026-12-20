@@ -12,6 +12,9 @@ export interface PromptNotifyToggleProps {
 const secondaryBtn =
   'inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:border-black cursor-pointer disabled:cursor-wait disabled:opacity-50';
 
+const primaryBtn =
+  'inline-flex items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50';
+
 const Row: React.FC<{ icon: React.ReactNode; title: string; detail?: string; children?: React.ReactNode }> = ({
   icon,
   title,
@@ -56,11 +59,11 @@ export const PromptNotifyToggle: React.FC<PromptNotifyToggleProps> = ({ permissi
       <Row
         icon={<Bell className="h-4 w-4 text-zinc-600" />}
         title="Get notified about prompt updates"
-        detail="Receive an alert on your phone or laptop as soon as a new prompt is released."
+        detail="When the corpus prompt changes, this phone or laptop gets an alert, even with the site closed. Tap Allow, then Allow again in the browser."
       >
-        <button type="button" onClick={onEnable} className={secondaryBtn} disabled={push.busy}>
+        <button type="button" onClick={onEnable} className={primaryBtn} disabled={push.busy}>
           <Bell className="h-3.5 w-3.5" />
-          Enable notifications
+          Allow notifications
         </button>
       </Row>
     );
@@ -92,7 +95,7 @@ export const PromptNotifyToggle: React.FC<PromptNotifyToggleProps> = ({ permissi
         title="Alerts only while this site is open"
         detail="Turn on background alerts to be notified even when the site is closed."
       >
-        <button type="button" onClick={() => void push.enable()} className={secondaryBtn} disabled={push.busy}>
+        <button type="button" onClick={() => void push.enable()} className={primaryBtn} disabled={push.busy}>
           <BellRing className="h-3.5 w-3.5" />
           Enable background alerts
         </button>

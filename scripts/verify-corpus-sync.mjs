@@ -8071,6 +8071,8 @@ async function runTests() {
     await runAuthEmailChecks();
     const { runCliBuildChecks } = await import(pathToFileURL(path.resolve('scripts/lib/cli-build.checks.mjs')).href);
     await runCliBuildChecks(tempRoot);
+    const { runWorkspaceEntryChecks } = await import(pathToFileURL(path.resolve('scripts/lib/workspace-entry.checks.mjs')).href);
+    runWorkspaceEntryChecks();
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);
 
     // Verify 200 MB Signed CLI Upload handler & CLI upload helper
