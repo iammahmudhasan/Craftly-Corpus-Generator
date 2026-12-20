@@ -27,6 +27,7 @@ export const REASON_LABELS: Record<string, string> = {
   tier_excluded: 'Contributor tier not selected',
   rejected: 'Rejected',
   needs_fix: 'Needs fix',
+  needs_fix_gate: 'Needs fix (batch gate)',
   disputed: 'Disputed (not adjudicated)',
   below_min_overall: 'Below minimum score',
 };
