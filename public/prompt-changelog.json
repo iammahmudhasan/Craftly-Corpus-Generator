@@ -2,6 +2,21 @@
   "version": 1,
   "entries": [
     {
+      "hash": "6cd13a5d9067",
+      "date": "2026-12-21",
+      "title": "Prompt update — Dec 21, 2026",
+      "changes": [
+        "Rewritten as one spec for r12.5-intake/1: ZIP layout, every manifest and case field with its allowed values",
+        "One table maps each behaviour to its task, skill, approach and check (skills like web_research do not exist)",
+        "Holds: relation_missing/entity_missing quote the nearby line in passages; empty_return, tool_error and timeout have no page and an exact check",
+        "Tool rules the replay check enforces: search words only from the user, exact snippets, receipts with stdout as printed",
+        "Section 9: a complete 12-case batch that passes every upload check; copy its shape, never its wording",
+        "A table of common refusals with the fix for each"
+      ],
+      "source": "commit",
+      "commit": "5803743"
+    },
+    {
       "hash": "dd4aa916e6bc",
       "date": "2026-12-20",
       "title": "Prompt update — Dec 20, 2026",
