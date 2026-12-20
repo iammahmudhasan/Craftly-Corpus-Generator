@@ -6,6 +6,66 @@
 
 ---
 
+## R12.5 Replay Contract (20 December 2026) — read this first; it overrides any older rule below
+
+The training team replays every session against the archive before it trains. A case that fails the replay is thrown away, however good it reads. The upload gate now runs the same replay: until **27 December 2026** a failing case is only reported (the website and the CLI show `Replay check: N of M cases would be refused`), and from then on it refuses the upload. Where an older rule, helper or example below disagrees with this section, this section wins.
+
+### R1. What every batch must bring now (in this order)
+
+1. **Search, read, then answer.** The product is a model that searches when it does not know, reads what it found, and answers only from that. Make them the largest group of every batch (aim for a third or more) until the corpus reaches the team's target of about 6,600; they are the (`research.web`, and `abstain` / `tools.chain` / `conversation.multiturn` cases that search). **Bangla first:** the corpus has none in Bangla, so write them in Bangla (romanised Bangla is welcome too). The next 500 Bangla search sessions are the most valuable thing you can write.
+2. **Multi-turn depth:** three or more user turns, long sessions (4,096 tokens or more), clarifying questions, and mixed or romanised Bangla.
+3. **Prose answers.** Ask and answer in natural prose with exact cited quotes. A final answer is never a bare JSON object (only `output.structured` and `discovery.search` answer in JSON).
+4. **Fresh text.** Write every request, page and answer fresh. Never copy wording from these examples, from earlier batches or from any test set; never pad `reasoning_content` with a stock sentence repeated across cases.
+
+### R2. One search session, as the replay checks it
+
+1. The user asks in natural Bangla (or English / romanised Bangla). Nothing already on screen answers it: no exhibit with that answer has a `first_visible_turn` at or before the question.
+2. The assistant says in one plain line what it will look for (no apology), then calls `web.search`. **Every word of `query` is a word the user wrote before the search, in the user's own script.** A word also counts when one of the two words begins with the other and the shorter has 3 or more letters (Bangla endings, English plurals: `গ্রন্থাগার` → `গ্রন্থাগারের`, `library` → `libraries` does **not** count). Never add a word the user did not write (`"RFC 9110 304"` when the user wrote neither `RFC` nor `9110` fails), never translate it, never use a host name, a slug or the answer.
+3. The search result is a JSON list of **at most five** `{"title", "url", "snippet"}`. Every `url` is the `source_url` of a saved `web_page` exhibit in this case. Every `snippet` is copied exactly from that page as one continuous run of its text, and may end with `...`.
+4. `web.fetch` takes one `url` that the search returned. Its result is the saved page text **byte for byte** (the whole exhibit file). The fetched page has `"first_visible_turn": null` — it is not on screen until the fetch.
+5. The final answer explains in a sentence or two, uses only what was read, quotes exactly, and puts the page's label after each claim (`[w1]`).
+6. Variants to mix into every batch:
+   - the page is read and does not state the answer, and the assistant says so plainly;
+   - no useful result, then a second search with **other words the user wrote**;
+   - two pages disagree, and the answer says which one it trusts and why (a dated official page over an old blog);
+   - a read that shows the first guess was wrong;
+   - a decline only when the search budget is spent or policy forbids it.
+7. Save every page you use as an exhibit with its exact bytes. Pages are written by you (`.example` hosts, `"invented": true`) or taken from openly licensed sources (record `source_url`, `retrieved_at` and `licence`).
+
+### R3. Tool results must be exactly what a replay of the archive returns
+
+- **`doc.read`** takes only `{"exhibit_id", "pages"}` with `pages` `"N"` or `"N-M"`. Its result is the exhibit's exact text for those pages: from the `[Page N]` marker up to the next page's marker (or the end of the file); an exhibit without `[Page N]` markers has one page, its whole file. Slice it with `slice_doc_pages()` (Section 7) — never retype, shorten, summarise, reorder or wrap it. The exhibit is visible at or before the call: its `first_visible_turn` is the user turn of the call or earlier. Write a long exhibit (over 2,500 characters) with `[Page N]` markers and read only the pages the answer needs: one read of more than 58% of a long exhibit (and over 6,000 characters) is still refused as a full-document read.
+- **No made-up tool errors.** `doc.read`, `web.search` and `web.fetch` never return `{"error": "timeout"}` or any invented error, because a replay of the archive always returns the saved text. Show failure and recovery with a program that really fails when run, or with a search that finds nothing useful followed by a second search.
+- **`calc`** accepts digits, `+ - * / % ( ) ,` and `round(x, n)` only (no `**`, `//`, `sqrt`, `pow`, `abs`, `min`, `max`, `sum`). Its printed result is the exact value (`400 * 1.15` prints `460`); a result that does not end is printed rounded half to even; `round(2.675, 2)` prints `2.68`. Use `python.run` for anything else.
+- **`python.run`** programs are deterministic, import only the standard library (`math`, `statistics`, `fractions`, `decimal`, `itertools`, `collections`, `json`, `re`, `datetime`, `csv`, `io`, `random`, `sys` and similar), and touch no files or network: no `open()`, `os`, `subprocess`, `runpy`, `pathlib`, `exec`, `eval`, `__import__`, spreadsheet readers. Put the whole program in `code`; a helper from `programs/<cid>/` is **not** in the session, so inline it (a `discovery.search` attempt is its full source in `code`, not `runpy` or `subprocess` of a file). Copy a printed number into the answer exactly as printed (Bangla digits and thousands separators are fine; `0.8241` for a printed `0.8242` is not).
+- **Files:** a `documents.create` case ends in a **`doc.write`** call (`{"path", "content"}`) whose content matches the outline in the answer. Never say a file was saved or created unless an earlier `doc.write` / `files.write` call made that path.
+- **Code tasks** (`code.*`) put the code in the answer or make the change with a write/edit call.
+
+### R4. Every number in an answer is already on screen
+
+A number in an assistant answer must appear earlier in the session: in a page that is on screen (visible, read or fetched), in the user's message, or in a tool's printed result. A computed number comes from `calc` or `python.run` and is copied as printed. Never write a number you worked out in your head, a rounded number the tool did not print, or "exactly" before a rounded number.
+
+### R5. Visibility (`first_visible_turn`)
+
+- An attachment the user already sees: the user turn it arrives in (`1` for the first message).
+- A page that only a tool shows (`web.fetch`): **`null`**. The upload gate sets a fetched page to `null` itself.
+- A document read with `doc.read`: the user turn of the read or earlier. Never cite `[eX]` or use a fact from it before it is visible.
+- A clarifying question: mark that assistant message with `"turn_kind": "clarify"`.
+
+### R6. Batch mix rules from the training team
+
+- Sessions that end in an apology or decline with no search: **at most 2%** of a batch's weight. An `abstain` session makes a real attempt (search or read) before it declines.
+- No single `template_id` carries more than 2% of a batch's weight across your batches: vary the number of turns and where a refusal falls.
+- Retire repeating scenarios: forgery, backdating, fake receipts, "silence counts as yes". Replace single-step `calc` rows with multi-step problems.
+- Medical or medication content only where the case needs it (it waits for a bilingual review before it trains).
+- Never write a request that names a document unless the session carries it.
+- Generator habits the audit removed — never write them: a closing phrase such as "without relying on superseded notes" when the session has no superseded note; a reason or "so that" clause the source does not support; "The host computed…"; progress notes that narrate state that is not in the input; English sentences inside Bangla answers.
+- Evidence-selection rows are wanted: matched families on the same example (same records reordered; a different field asked; an irrelevant value changed; an unknown twin where the needed record is missing and the right move is to say so and search), all-negative sets, two-record answers, same-topic wrong-aspect negatives, natural candidate sets of 15 or more typed records with a declared source.
+- Capabilities with no accepted session yet (plans and obligations as `api_projection`, job authoring, typed `event_contract` events, typed `steer.received` revisions, progress notes): wait for the team lead's format before writing them.
+
+---
+
+
 ## 0. Mandatory Output Execution Order (Read First — Zero-Failure Contract)
 
 Before writing any case, lock in **what the final deliverable MUST look like**:
@@ -33,8 +93,8 @@ Think of **three concrete output targets** every time you generate a batch:
    - User asked `"as a table"` / `"সারণি আকারে"` -> real Markdown pipe table (`| ... |`) in BOTH `answer` and final assistant reply.
    - `check.required: ["e1", "e2"]` -> repeat `[e1][e2]` separately in the **FINAL** assistant turn + exact verbatim substring quotes (never `...` inside `quote`) in `citations[]` / `passages[]`.
 4. **Assistant-to-Tool Ratio (`>= 28%` required — aim `>= 34%`):**
-   - **❌ Rejected (`18%–20%` too thin):** Returning huge `1,500+` char `doc.read` / `web.fetch` dumps for a 120-char assistant reply!
-   - **✅ Passes 100%:** Keep `doc.read` / `web.fetch` tool snippets focused (`300–1,000` chars around the exact needed clause) AND author thorough planning in `reasoning_content` / `content` plus complete final step-by-step explanations (`(assistant content + reasoning_content) >= 28%` of `assistant + tool`, target `>= 34%`).
+   - **❌ Rejected (`18%–20%` too thin):** a 120-char assistant reply after long tool output. Exact page reads and fetches no longer count against the ratio (R12.5), but other tool output does, and a thin reply is still thin.
+   - **✅ Passes 100%:** Read only the pages you need (`doc.read` of one `[Page N]` range) — exact page reads and fetches do **not** count toward this ratio (R12.5) — AND author thorough planning in `reasoning_content` / `content` plus complete final step-by-step explanations (`(assistant content + reasoning_content) >= 28%` of `assistant + tool`, target `>= 34%`).
 
 ---
 
@@ -168,7 +228,7 @@ Keep every JSON key and declared tool strictly inside `r12.1-zip/1`, while raisi
    - Do **NOT** leave intermediate `"content": ""` blank on `assistant` turns carrying `tool_calls` in `code.debug`, `code.write`, `discovery.search`, `tools.chain`, `research.web`, or multi-step `documents.read`/`reasoning.math`.
    - Write **1–3 concise, grounded sentences directly in `content`** (or optionally `reasoning_content`) right before `tool_calls`:
      - **Before first search/read/run:** state the concrete goal/hypothesis from the user prompt (e.g., locate `invoice_total` and check zero-cart handling; read `[Page 1]-[Page 2]` TOC first).
-     - **Right after ANY failure, conflict, or timeout:** explicitly diagnose what failed in the preceding `tool` output (`ZeroDivisionError` on empty cart, `web.fetch` `timeout`, outdated `2023` source vs `2026` official circular) **before** calling `file.edit`, retrying, or switching strategy.
+     - **Right after ANY failure, conflict, or timeout:** explicitly diagnose what failed in the preceding `tool` output (`ZeroDivisionError` on empty cart, a search with no useful result, outdated `2023` source vs `2026` official circular — never a made-up `timeout`, R12.5) **before** calling `file.edit`, retrying, or switching strategy.
      - **Zero filler, strict grounding & numeral purity:** NEVER write generic boilerplate (`"Thinking..."`, `"Running tool"`, `"Let me check"`); NEVER invent unseen results; follow the case's `language` (`bn`/`en`/`mixed`) and wrap ASCII error/code symbols like `` `exit_code=1` ``, `` `line 14` `` inside backticks in `"bn"` cases.
 1. **Iterative Cross-Domain Scientific Research (`research.web` + `tools.chain`):**
    - Never stop after a single `web.search`. Model **multi-query hypothesis testing**:
@@ -663,11 +723,12 @@ Each line is one JSON object with these required fields:
 
 1. **Standard Tools (or Declared `custom_tools`):** Default to these 5 standard tools:
    - `web.search` `{"query": "..."}` → returns `[{"title", "url", "snippet"}]`
-   - `web.fetch` `{"url": "..."}` → returns page text OR `{"error": "timeout|not_found|blocked"}`
-   - `doc.read` `{"exhibit_id": "...", "pages": "3-5"}` → returns verbatim exhibit text OR `{"error": "..."}`
+   - `web.fetch` `{"url": "..."}` → returns the saved page text byte for byte (never a made-up error; R12.5)
+   - `doc.read` `{"exhibit_id": "...", "pages": "3-5"}` → returns the exhibit's exact text for those pages (never a made-up error; R12.5)
+   - `doc.write` `{"path": "...", "content": "..."}` → writes the document a `documents.create` case delivers
    - `python.run` `{"code": "..."}` → returns real `stdout`, `stderr`, exit code
    - `calc` `{"expression": "..."}` → returns exact numeric value
-   Every non-error `doc.read` and `web.fetch` tool result **must match its declared exhibit verbatim** (`tool_content.strip() in exhibit_text`).  
+   Every `doc.read` result **is** the exhibit's exact page text and every `web.fetch` result **is** the whole saved page (R12.5 R3).  
    **CRITICAL `doc.read` Rule on Long Documents (`50–150+` pages):** NEVER wrap `doc.read` results in synthetic headers (`[Pages 42-45]`) or JSON (`{"text": ...}`), NEVER join non-adjacent pages with `"..."` (issue two separate `doc.read` calls instead), and ALWAYS extract the contiguous raw substring using `slice_doc_pages()` in Section 7!  
    **Claude / Codex-Style Repo & Shell Agentic Loop (Mandatory Verification Order for `file.edit`):** When declaring `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.json -> custom_tools` for `code.debug`:
    - You **MUST** first search/read AND execute `shell.run` or `python.run` showing the **actual failing test / traceback (`exit_code != 0`) BEFORE any `file.edit`** (never blindly call `file.edit` before running the failing test!). Earlier recon `shell.run` commands (e.g., `ls -la`, `grep -rn`, `tail -n 30 ...`) are encouraged before the failing test run.
@@ -738,16 +799,16 @@ Follow this exact contract for whichever `task` slot `choose_r12_focus()` assign
 
 ## 6. Official Worked Examples (Full Dec-13 Schema)
 
-### Example 1 — English `tools.chain` with failure & recovery (`calc` receipt + `noise[]` + exact offsets)
+### Example 1 — English `tools.chain` where a second record changes the sum (`calc` receipt + `conflicts[]` + `noise[]` + exact offsets)
 
 ```json
-{"case_id": "b001-0001", "variant_of": null, "task": "tools.chain", "language": "en", "difficulty": 3, "rights_status": "cleared_original_work", "split": "train", "family_id": "fam-stipend-2026", "template_id": "tpl-tools-chain-retry", "skill": "tools_chain", "approach": "python.compute", "approach_why": "Needs timeout recovery followed by exact deterministic addition across register lines.", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "messages": [{"role": "system", "content": "You are a careful assistant. Use tools. Cite sources as [exhibit_id]."}, {"role": "user", "content": "What was the total stipend paid in March, per the register?"}, {"role": "assistant", "content": "Read page 1 of exhibit e1 to retrieve the March 2026 stipend register.", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c1", "content": "{\"error\":\"timeout\"}"}, {"role": "assistant", "content": "The first doc.read call timed out; retry page 1 of e1 to fetch the register lines.", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c2", "content": "Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nPending note: April drafts not approved."}, {"role": "assistant", "content": "Retrieved all three March stipends (5600, 5650, 5000) while ignoring the unapproved April draft note; sum them with calc.", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "5600+5650+5000"}}]}, {"role": "tool", "tool_call_id": "c3", "content": "16250", "execution_receipt": {"tool_name": "calc", "expression": "5600+5650+5000", "code_sha256": "e26fb876cffc15215673bee4e5dbb0b61fac8165e473b32d8521f6fa7ee9d182", "verified_result": 16250, "stdout": "16250", "exit_code": 0, "result_sha256": "e0da267d447b6d589f0d1d5a08e07262bff11f25a6337ad0f61a17f208cf741e"}}, {"role": "assistant", "content": "Per the March 2026 stipend register, three approved stipends (5,600 + 5,650 + 5,000) total 16,250 [e1]."}], "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/b001-0001/e1.txt", "source_url": "https://archive.example/b001-0001/e1", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}], "answer": "16,250", "check": {"type": "number", "value": 16250}, "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 29, "char_end": 65, "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000"}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "March stipends are 5600, 5650, and 5000 totalling 16250.", "status": "in_force"}], "claims": [{"claim_id": "cl1", "statement": "March stipends total 16,250.", "fact_ids": ["f1"], "supported": true}], "conflicts": [], "hypotheses": [{"statement": "Sum equals 16250 excluding unapproved April note.", "status": "supported"}], "obligations": [{"obl_id": "ob1", "slot": "march_total", "state": "delivered"}], "citations": [{"claim": "three stipends totalling 16,250", "exhibit_id": "e1", "quote": "Karim: 5600\nNusrat: 5650\nJahid: 5000", "char_start": 29, "char_end": 65}], "noise": [{"exhibit_id": "e1", "quote": "Pending note: April drafts not approved.", "char_start": 66, "char_end": 106, "relevant": false}]}
+{"case_id": "b001-0001", "variant_of": null, "rights_status": "cleared_original_work", "split": "train", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-20", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "task": "tools.chain", "language": "en", "difficulty": 3, "family_id": "fam-stipend-2026", "template_id": "tpl-chain-memo-correction", "skill": "tools_chain", "approach": "python.compute", "approach_why": "The register alone overstates the total; the finance memo removes one stipend before the sum.", "messages": [{"role": "system", "content": "You are a careful assistant. Read the records before you answer and cite them as [exhibit_id]."}, {"role": "user", "content": "How much stipend was actually paid in March? Please check the register and the finance memo."}, {"role": "assistant", "content": "I will read the March register first.", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c1", "content": "Stipend register, March 2026\nKarim: 5600\nNusrat: 5650\nJahid: 5000\nPending note: April drafts not approved.\n"}, {"role": "assistant", "content": "The register lists three stipends. The memo may change one of them, so I will read it before adding.", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e2", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c2", "content": "Finance memo, 2 April 2026\nThe March stipend for Jahid was returned unpaid.\n"}, {"role": "assistant", "content": "Jahid's stipend was returned, so only Karim's and Nusrat's count. Adding them.", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "5600+5650"}}]}, {"role": "tool", "tool_call_id": "c3", "content": "11250", "execution_receipt": {"tool_name": "calc", "expression": "5600+5650", "code_sha256": "8f981789b6b0ece7cf7a47d89b7721aa7936046d17f8aba18dd9bd88ddebbab7", "verified_result": 11250, "stdout": "11250", "exit_code": 0, "result_sha256": "3801812571dfcaa5441fe2ba14fed8571d530e84896c11a64e4bd238718712ae"}}, {"role": "assistant", "content": "The register lists Karim at 5,600 and Nusrat at 5,650 [e1]. Jahid's 5,000 is also listed, but the finance memo says his March stipend was returned unpaid [e2]. So the amount actually paid in March is 11,250 [e1][e2]."}], "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/b001-0001/e1.txt", "source_url": "https://archive.example/b001-0001/e1", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}, {"exhibit_id": "e2", "kind": "document", "path": "exhibits/b001-0001/e2.txt", "source_url": "https://archive.example/b001-0001/e2", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}], "answer": "11,250", "check": {"type": "number", "value": 11250}, "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 29, "char_end": 53, "quote": "Karim: 5600\nNusrat: 5650"}, {"passage_id": "p2", "exhibit_id": "e2", "char_start": 27, "char_end": 75, "quote": "The March stipend for Jahid was returned unpaid."}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "Karim's March stipend is 5600 and Nusrat's is 5650.", "status": "in_force"}, {"fact_id": "f2", "passage_id": "p2", "statement": "Jahid's March stipend was returned unpaid.", "status": "in_force"}], "claims": [{"claim_id": "cl1", "statement": "The amount actually paid in March is 11,250.", "fact_ids": ["f1", "f2"], "supported": true}], "conflicts": [{"conflict_id": "cf1", "topic": "jahid_march_stipend", "resolution": "The finance memo e2 overrides the register line for Jahid."}], "hypotheses": [{"statement": "The register total overstates what was paid.", "status": "supported"}], "obligations": [{"obl_id": "ob1", "slot": "march_paid_total", "state": "delivered"}], "citations": [{"claim": "Karim 5,600 and Nusrat 5,650", "exhibit_id": "e1", "char_start": 29, "char_end": 53, "quote": "Karim: 5600\nNusrat: 5650"}, {"claim": "Jahid's stipend was returned", "exhibit_id": "e2", "char_start": 27, "char_end": 75, "quote": "The March stipend for Jahid was returned unpaid."}], "noise": [{"exhibit_id": "e1", "char_start": 66, "char_end": 106, "quote": "Pending note: April drafts not approved.", "relevant": false}]}
 ```
 
-### Example 2 — Bangla `research.web` with conflicting `.example` sources & `conflicts[]`
+### Example 2 — Bangla `research.web`: search with the user's own words, fetch both pages (`first_visible_turn: null`), resolve the dated conflict
 
 ```json
-{"case_id": "b001-0002", "variant_of": null, "task": "research.web", "language": "bn", "difficulty": 3, "rights_status": "cleared_original_work", "split": "train", "family_id": "fam-nilganj-library", "template_id": "tpl-web-conflict", "skill": "research", "approach": "fetch_and_cite", "approach_why": "Needs comparison between an updated 2026 official schedule and a superseded 2023 blog post.", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "messages": [{"role": "user", "content": "নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"}, {"role": "assistant", "content": "গ্রন্থাগারের সরকারি সময়সূচি ও অন্য উৎস খুঁজতে `web.search` চালানো হচ্ছে।", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"query": "নীলগঞ্জ পৌর গ্রন্থাগার সময়সূচি"}}]}, {"role": "tool", "tool_call_id": "s1", "content": "[{\"title\":\"গ্রন্থাগারের সময়সূচি\",\"url\":\"https://library.nilganj.example/hours\",\"snippet\":\"শনিবার...\"},{\"title\":\"নীলগঞ্জ ভ্রমণ ব্লগ\",\"url\":\"https://blog.example/nilganj\",\"snippet\":\"গ্রন্থাগার...\"}]"}, {"role": "assistant", "content": "প্রথমে নিজস্ব পাতা `library.nilganj.example` পড়া হচ্ছে।", "tool_calls": [{"id": "f1", "name": "web.fetch", "arguments": {"url": "https://library.nilganj.example/hours"}}]}, {"role": "tool", "tool_call_id": "f1", "content": "হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।"}, {"role": "assistant", "content": "তথ্যের ভিন্নতা যাচাই করতে ভ্রমণ ব্লগটিও পড়া হচ্ছে।", "tool_calls": [{"id": "f2", "name": "web.fetch", "arguments": {"url": "https://blog.example/nilganj"}}]}, {"role": "tool", "tool_call_id": "f2", "content": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}, {"role": "assistant", "content": "গ্রন্থাগারের ২০২৬ সালের হালনাগাদ নিজস্ব ওয়েবসাইট অনুযায়ী শনিবার সকাল ১০টায় খোলে এবং বিকেল ৪টায় বন্ধ হয় [w1]। ২০২৩ সালের পুরনো ব্লগে সকাল ৯টা লেখা থাকায় সেটি বাতিল বলে গণ্য হবে [w2]।"}], "exhibits": [{"exhibit_id": "w1", "kind": "web_page", "path": "exhibits/b001-0002/w1.txt", "source_url": "https://library.nilganj.example/hours", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}, {"exhibit_id": "w2", "kind": "web_page", "path": "exhibits/b001-0002/w2.txt", "source_url": "https://blog.example/nilganj", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}], "answer": "সকাল ১০টা", "check": {"type": "citations", "required": ["w1"], "contains": ["১০টা"]}, "passages": [{"passage_id": "p1", "exhibit_id": "w1", "char_start": 26, "char_end": 58, "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"}, {"passage_id": "p2", "exhibit_id": "w2", "char_start": 0, "char_end": 52, "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "১ নভেম্বর ২০২৬ হালনাগাদ অনুযায়ী শনিবার সকাল ১০টা থেকে খোলে।", "status": "in_force"}, {"fact_id": "f2", "passage_id": "p2", "statement": "২০২৩ সালের ব্লগে সকাল ৯টা উল্লেখ আছে।", "status": "superseded"}], "claims": [{"claim_id": "cl1", "statement": "শনিবার সকাল ১০টায় খোলে।", "fact_ids": ["f1"], "supported": true}], "conflicts": [{"conflict_id": "cf1", "topic": "opening_hour", "resolution": "Use Nov 2026 official page over 2023 blog"}], "hypotheses": [{"statement": "Official 2026 notice supersedes 2023 travel blog.", "status": "supported"}], "obligations": [{"obl_id": "ob1", "slot": "saturday_opening", "state": "delivered"}], "citations": [{"claim": "শনিবার সকাল ১০টায় খোলে", "exhibit_id": "w1", "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা", "char_start": 26, "char_end": 58}, {"claim": "ব্লগে সকাল ৯টা, ২০২৩ সালের", "exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।", "char_start": 0, "char_end": 52}], "noise": [{"exhibit_id": "w2", "quote": "২০২৩ সালের ভ্রমণ: গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।", "char_start": 0, "char_end": 52, "relevant": false}]}
+{"case_id": "b001-0002", "variant_of": null, "rights_status": "cleared_original_work", "split": "train", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-20", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "task": "research.web", "language": "bn", "difficulty": 3, "family_id": "fam-nilganj-library", "template_id": "tpl-web-dated-conflict", "skill": "research", "approach": "fetch_and_cite", "approach_why": "প্রশ্নের উত্তর কথোপকথনে নেই; খুঁজে দুটি পাতা পড়ে হালনাগাদ সরকারি পাতাকে পুরনো ব্লগের ওপর বিশ্বাস করতে হবে।", "messages": [{"role": "user", "content": "নীলগঞ্জ পৌর গ্রন্থাগার শনিবার কখন খোলে?"}, {"role": "assistant", "content": "গ্রন্থাগারের শনিবারের সময় খুঁজছি।", "tool_calls": [{"id": "s1", "name": "web.search", "arguments": {"query": "নীলগঞ্জ পৌর গ্রন্থাগার শনিবার"}}]}, {"role": "tool", "tool_call_id": "s1", "content": "[{\"title\": \"নীলগঞ্জ পৌর গ্রন্থাগার — সময়সূচি\", \"url\": \"https://library.nilganj.example/hours\", \"snippet\": \"শনিবার: সকাল ১০টা থেকে বিকেল ৪টা\"}, {\"title\": \"নীলগঞ্জ ভ্রমণ ব্লগ (২০২৩)\", \"url\": \"https://travel-blog.example/nilganj-2023\", \"snippet\": \"পৌর গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।\"}]"}, {"role": "assistant", "content": "দুটি ফলাফলে আলাদা সময় দেখা যাচ্ছে; আগে গ্রন্থাগারের নিজের পাতা পড়ছি।", "tool_calls": [{"id": "f1", "name": "web.fetch", "arguments": {"url": "https://library.nilganj.example/hours"}}]}, {"role": "tool", "tool_call_id": "f1", "content": "নীলগঞ্জ পৌর গ্রন্থাগার — সময়সূচি\nহালনাগাদ: ১ নভেম্বর ২০২৬\nশনিবার: সকাল ১০টা থেকে বিকেল ৪টা\nশুক্রবার বন্ধ।\n"}, {"role": "assistant", "content": "ব্লগে কী লেখা এবং কবেকার, তা মিলিয়ে দেখতে ব্লগটিও পড়ছি।", "tool_calls": [{"id": "f2", "name": "web.fetch", "arguments": {"url": "https://travel-blog.example/nilganj-2023"}}]}, {"role": "tool", "tool_call_id": "f2", "content": "নীলগঞ্জ ভ্রমণ ব্লগ (২০২৩)\nপৌর গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।\n"}, {"role": "assistant", "content": "গ্রন্থাগারের নিজের পাতায় ১ নভেম্বর ২০২৬ তারিখের হালনাগাদ অনুযায়ী শনিবার সকাল ১০টা থেকে বিকেল ৪টা পর্যন্ত খোলা থাকে [w1]। ২০২৩ সালের একটি ভ্রমণ ব্লগে সকাল ৯টার কথা আছে [w2], কিন্তু সেটি পুরনো এবং গ্রন্থাগারের নিজের পাতা নয়, তাই হালনাগাদ সরকারি সময়টিই ধরছি: শনিবার সকাল ১০টা।"}], "exhibits": [{"exhibit_id": "w1", "kind": "web_page", "path": "exhibits/b001-0002/w1.txt", "source_url": "https://library.nilganj.example/hours", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": null, "invented": true}, {"exhibit_id": "w2", "kind": "web_page", "path": "exhibits/b001-0002/w2.txt", "source_url": "https://travel-blog.example/nilganj-2023", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": null, "invented": true}], "answer": "সকাল ১০টা", "check": {"type": "citations", "required": ["w1"], "contains": ["১০টা"]}, "passages": [{"passage_id": "p1", "exhibit_id": "w1", "char_start": 59, "char_end": 91, "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"}, {"passage_id": "p2", "exhibit_id": "w2", "char_start": 26, "char_end": 64, "quote": "পৌর গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "১ নভেম্বর ২০২৬ হালনাগাদ অনুযায়ী শনিবার সকাল ১০টা থেকে বিকেল ৪টা খোলা।", "status": "in_force"}, {"fact_id": "f2", "passage_id": "p2", "statement": "২০২৩ সালের ব্লগে শনিবার সকাল ৯টা লেখা।", "status": "superseded"}], "claims": [{"claim_id": "cl1", "statement": "শনিবার সকাল ১০টায় খোলে।", "fact_ids": ["f1"], "supported": true}], "conflicts": [{"conflict_id": "cf1", "topic": "saturday_opening", "resolution": "২০২৬ সালের গ্রন্থাগারের নিজের পাতা ২০২৩ সালের ব্লগের ওপর প্রাধান্য পায়।"}], "hypotheses": [{"statement": "ব্লগের সময় পুরনো।", "status": "supported"}], "obligations": [{"obl_id": "ob1", "slot": "saturday_opening", "state": "delivered"}], "citations": [{"claim": "শনিবার সকাল ১০টা থেকে বিকেল ৪টা", "exhibit_id": "w1", "char_start": 59, "char_end": 91, "quote": "শনিবার: সকাল ১০টা থেকে বিকেল ৪টা"}, {"claim": "২০২৩ সালের ব্লগে সকাল ৯টা", "exhibit_id": "w2", "char_start": 26, "char_end": 64, "quote": "পৌর গ্রন্থাগার শনিবার সকাল ৯টায় খোলে।"}], "noise": [{"exhibit_id": "w1", "char_start": 92, "char_end": 106, "quote": "শুক্রবার বন্ধ।", "relevant": false}]}
 ```
 
 ### Example 3 — Claude / Codex-Style Repo & Shell Agentic Loop (`code.debug` + `custom_tools`)
@@ -760,10 +821,10 @@ Declare `repo.search`, `file.read`, `file.edit`, and `shell.run` in `manifest.js
 
 Pair Example 3 with real runnable files in `programs/b001-0003/` (`billing.py` and `test_billing.py` using Python 3 stdlib `unittest`) so `r12_validator.py` verifies exit code `0`. Note that agentic cases can also include failed `file.edit` mismatches (`file.read` → retry edit) or `shell.run` regressions that take 2+ edit-and-test iterations before passing (with grounded diagnosis text before every step).
 
-### Example 4 — Bangla Interleaved Failure-Diagnosis & Recovery (`tools.chain` + verified receipt)
+### Example 4 — Bangla `tools.chain` with an amendment that replaces one figure (`doc.read` ×2 + verified `calc` receipt)
 
 ```json
-{"case_id": "b001-0004", "variant_of": null, "task": "tools.chain", "language": "bn", "difficulty": 3, "rights_status": "cleared_original_work", "split": "train", "family_id": "fam-climate-stipend", "template_id": "tpl-bn-retry-calc", "skill": "tools_chain", "approach": "python.compute", "approach_why": "Needs timeout retry on document read followed by verified calc sum.", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-13", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "messages": [{"role": "user", "content": "জলবায়ু গবেষণা স্টেশনের মার্চ মাসের মোট বরাদ্দ কত ছিল?"}, {"role": "assistant", "content": "নথির প্রথম পাতায় মার্চ মাসের বরাদ্দ তালিকা আছে কি না দেখতে `doc.read` দিয়ে `e1` পড়া হচ্ছে।", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c1", "content": "{\"error\":\"timeout\"}"}, {"role": "assistant", "content": "প্রথম প্রচেষ্টায় `timeout` এরর এসেছে; একই নথির প্রথম পাতা পুনরায় পড়ে বরাদ্দের অঙ্ক যাচাই করা হচ্ছে।", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c2", "content": "মার্চ ২০২৬ বরাদ্দ তালিকা\nযন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০\nফিল্ড ভাতা: ৪১৫০"}, {"role": "assistant", "content": "নথি থেকে তিনটি খাত পাওয়া গেছে (১২,৫০০, ৮,৩৫০ ও ৪,১৫০ টাকা); নির্ভুল যোগফলের জন্য `calc` টুল চালানো হচ্ছে।", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "12500+8350+4150"}}]}, {"role": "tool", "tool_call_id": "c3", "content": "25000", "execution_receipt": {"tool_name": "calc", "expression": "12500+8350+4150", "code_sha256": "20825fc9cb9f6772b91c32a4bbfcdc2fe168b35703d088191cac86f2fc45d441", "verified_result": 25000, "stdout": "25000", "exit_code": 0, "result_sha256": "0812a4ef4ea9e800e2cb87a311317fdb06f80ab8700c7185b35588b3d6953739"}}, {"role": "assistant", "content": "নথি অনুযায়ী মার্চ মাসে তিনটি খাতে মোট বরাদ্দ ছিল ২৫,০০০ টাকা [e1]।"}], "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/b001-0004/e1.txt", "source_url": "https://archive.example/b001-0004/e1", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}], "answer": "২৫,০০০ টাকা", "check": {"type": "number", "value": 25000}, "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 25, "char_end": 80, "quote": "যন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০\nফিল্ড ভাতা: ৪১৫০"}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "তিন খাতের বরাদ্দ ১২৫০০, ৮৩৫০ ও ৪১৫০ টাকা।", "status": "in_force"}], "claims": [{"claim_id": "cl1", "statement": "মোট বরাদ্দ ২৫,০০০ টাকা।", "fact_ids": ["f1"], "supported": true}], "conflicts": [], "hypotheses": [], "obligations": [{"obl_id": "ob1", "slot": "march_allocation", "state": "delivered"}], "citations": [{"claim": "তিন খাতের বরাদ্দ ২৫,০০০ টাকা", "exhibit_id": "e1", "quote": "যন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০\nফিল্ড ভাতা: ৪১৫০", "char_start": 25, "char_end": 80}], "noise": []}
+{"case_id": "b001-0004", "variant_of": null, "rights_status": "cleared_original_work", "split": "train", "review": {"reviewer": "craftly-qa-01", "date": "2026-12-20", "verdict": "approved"}, "tools_used": [{"name": "gemini-2.5-pro", "purpose": "drafting"}, {"name": "human", "purpose": "reviewed"}], "task": "tools.chain", "language": "bn", "difficulty": 3, "family_id": "fam-climate-stipend", "template_id": "tpl-bn-chain-amendment", "skill": "tools_chain", "approach": "python.compute", "approach_why": "মূল তালিকার একটি খাত সংশোধনীতে বদলেছে; সংশোধিত অঙ্ক নিয়ে যোগ করতে হবে।", "messages": [{"role": "user", "content": "জলবায়ু গবেষণা স্টেশনের মার্চ মাসের মোট বরাদ্দ কত, সংশোধনীসহ?"}, {"role": "assistant", "content": "প্রথমে মার্চের বরাদ্দ তালিকা পড়ছি।", "tool_calls": [{"id": "c1", "name": "doc.read", "arguments": {"exhibit_id": "e1", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c1", "content": "মার্চ ২০২৬ বরাদ্দ তালিকা\nযন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০\nফিল্ড ভাতা: ৪১৫০\n"}, {"role": "assistant", "content": "তালিকায় তিনটি খাত আছে; সংশোধনীতে কোনো খাত বদলেছে কি না দেখছি।", "tool_calls": [{"id": "c2", "name": "doc.read", "arguments": {"exhibit_id": "e2", "pages": "1"}}]}, {"role": "tool", "tool_call_id": "c2", "content": "সংশোধনী, ২ এপ্রিল ২০২৬\nমার্চের ফিল্ড ভাতা ৪১৫০ থেকে বাড়িয়ে ৪৬৫০ টাকা করা হয়েছে।\n"}, {"role": "assistant", "content": "ফিল্ড ভাতা বদলেছে; সংশোধিত অঙ্ক নিয়ে তিন খাত যোগ করছি।", "tool_calls": [{"id": "c3", "name": "calc", "arguments": {"expression": "12500+8350+4650"}}]}, {"role": "tool", "tool_call_id": "c3", "content": "25500", "execution_receipt": {"tool_name": "calc", "expression": "12500+8350+4650", "code_sha256": "20fa6142054518275327692f05859fffab0933699d4c7ec27aa76b60aef34592", "verified_result": 25500, "stdout": "25500", "exit_code": 0, "result_sha256": "73ffe585bc3e90cd98dbd9f9c29d075d23f2515d4ccc26e07934d3414d8feabd"}}, {"role": "assistant", "content": "মূল তালিকায় যন্ত্রপাতি ১২,৫০০ ও ল্যাব রিএজেন্ট ৮,৩৫০ টাকা [e1]। সংশোধনীতে ফিল্ড ভাতা ৪,১৫০ থেকে বাড়িয়ে ৪,৬৫০ টাকা করা হয়েছে [e2]। সংশোধনীসহ মার্চ মাসের মোট বরাদ্দ ২৫,৫০০ টাকা [e1][e2]।"}], "exhibits": [{"exhibit_id": "e1", "kind": "document", "path": "exhibits/b001-0004/e1.txt", "source_url": "https://archive.example/b001-0004/e1", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}, {"exhibit_id": "e2", "kind": "document", "path": "exhibits/b001-0004/e2.txt", "source_url": "https://archive.example/b001-0004/e2", "retrieved_at": "2026-12-01", "licence": "craftly-team", "first_visible_turn": 1, "invented": true}], "answer": "২৫,৫০০ টাকা", "check": {"type": "number", "value": 25500}, "passages": [{"passage_id": "p1", "exhibit_id": "e1", "char_start": 25, "char_end": 63, "quote": "যন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০"}, {"passage_id": "p2", "exhibit_id": "e2", "char_start": 23, "char_end": 82, "quote": "মার্চের ফিল্ড ভাতা ৪১৫০ থেকে বাড়িয়ে ৪৬৫০ টাকা করা হয়েছে।"}], "facts": [{"fact_id": "f1", "passage_id": "p1", "statement": "যন্ত্রপাতি ১২৫০০ ও ল্যাব রিএজেন্ট ৮৩৫০ টাকা।", "status": "in_force"}, {"fact_id": "f2", "passage_id": "p2", "statement": "ফিল্ড ভাতা সংশোধিত হয়ে ৪৬৫০ টাকা।", "status": "in_force"}], "claims": [{"claim_id": "cl1", "statement": "সংশোধনীসহ মোট বরাদ্দ ২৫,৫০০ টাকা।", "fact_ids": ["f1", "f2"], "supported": true}], "conflicts": [{"conflict_id": "cf1", "topic": "field_allowance", "resolution": "সংশোধনী e2 মূল তালিকার ফিল্ড ভাতার অঙ্ক বদলায়।"}], "hypotheses": [], "obligations": [{"obl_id": "ob1", "slot": "march_allocation", "state": "delivered"}], "citations": [{"claim": "যন্ত্রপাতি ১২,৫০০ ও ল্যাব রিএজেন্ট ৮,৩৫০", "exhibit_id": "e1", "char_start": 25, "char_end": 63, "quote": "যন্ত্রপাতি: ১২৫০০\nল্যাব রিএজেন্ট: ৮৩৫০"}, {"claim": "ফিল্ড ভাতা ৪,৬৫০", "exhibit_id": "e2", "char_start": 23, "char_end": 82, "quote": "মার্চের ফিল্ড ভাতা ৪১৫০ থেকে বাড়িয়ে ৪৬৫০ টাকা করা হয়েছে।"}], "noise": []}
 ```
 
 ### Example 5 — Verifiable Open-License Spec Excerpt (`invented: false`, `source_url` + `licence`)
@@ -802,20 +863,56 @@ def run_python_sandbox(case_id: str, code: str, prog_files: dict[str, bytes], ex
 4. Normalize **every** text & CSV file (`manifest.json`, `cases.jsonl`, `exhibits/**`, `programs/**`) with `unicodedata.normalize("NFC", text)` and LF line endings (`\n`). **WARNING for CSV:** Python's standard `csv.writer()` writes `\r\n` (CRLF) by default! Always pass `csv.writer(buf, lineterminator="\n")` AND normalize `.csv` bytes with `norm_utf8()` before computing `sha256`! For `check.type = "number"`, ensure `answer` contains the exact numeric value (e.g. `16250`, `"16,250"`, or `"৫,৬৫০ টাকা"`).
 5. **HARD PRE-ZIP GATE (Run `pre_zip_hard_gate` & `slice_doc_pages` Before Packaging):** Always use `slice_doc_pages()` for `doc.read` on multi-page exhibits and run `pre_zip_hard_gate()` on **every** case before writing `corpus.zip` so zero mixed-digit, invalid `check.type`, missing `check.contains`, or `doc.read` mismatch errors can ever occur:
 ```python
-def slice_doc_pages(ex_text: str, start_page: int, end_page: int, max_chars: int = 5500) -> str:
-    s_marker = f"[Page {start_page}]"
-    s_idx = ex_text.find(s_marker)
-    if s_idx == -1:
-        raise ValueError(f"Missing {s_marker} in exhibit")
-    e_marker = f"[Page {end_page + 1}]"
-    e_idx = ex_text.find(e_marker, s_idx)
-    chunk = (ex_text[s_idx:] if e_idx == -1 else ex_text[s_idx:e_idx]).strip()
-    if len(ex_text) > 2500:
-        cap = min(max_chars, max(2500, int(len(ex_text) * 0.45)))
-        if len(chunk) > cap:
-            trimmed = chunk[:cap].rsplit("\n", 1)[0].strip()
-            chunk = trimmed if len(trimmed) >= 200 else chunk[:cap].strip()
-    return chunk
+def slice_doc_pages(ex_text: str, start_page: int, end_page: int | None = None) -> str:
+    """Exact text of pages start..end (R12.5): from the "[Page start]" line up to the next page's
+    marker line or the end of the file. A marker starts a line; write "see page 5" in running text.
+    An exhibit without [Page N] marker lines has one page: its whole text.
+    Never strip, cap or retype the result: the replay compares it byte for byte."""
+    import re
+    end_page = start_page if end_page is None else end_page
+    marks = [(int(m.group(1)), m.start()) for m in re.finditer(r"(?m)^\[Page (\d+)\]", ex_text)]
+    if not marks:
+        if (start_page, end_page) != (1, 1):
+            raise ValueError("this exhibit has one page")
+        return ex_text
+    first = next((at for p, at in marks if p == start_page), None)
+    last = next((at for p, at in marks if p == end_page), None)
+    if first is None or last is None or end_page < start_page:
+        raise ValueError(f"pages {start_page}-{end_page} are not in the exhibit")
+    nxt = next((at for p, at in marks if at > last and p != end_page), None)
+    return ex_text[first:nxt] if nxt is not None else ex_text[first:]
+
+def calc_exact(expression: str):
+    """The replay's calc (R12.5): digits, + - * / % ( ) , and round(x, n) only, exact fractions,
+    round() half to even. Returns (printed result, number). A result that does not end prints
+    rounded half to even to 6 places. Use python.run for anything else."""
+    import ast, re
+    from fractions import Fraction
+    src = expression.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789"))
+    if not re.fullmatch(r"(?:[\d\s+\-*/%().,]|round(?=\s*\())*", src) or "**" in src or "//" in src:
+        raise ValueError(f"calc expression {expression!r} is outside the grammar: use python.run")
+    src = re.sub(r"(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))", "", src)
+    ops = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b, ast.Mod: lambda a, b: a % b}
+    def ev(n):
+        if isinstance(n, ast.Expression): return ev(n.body)
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float): return Fraction(str(n.value))
+        if isinstance(n, ast.BinOp) and type(n.op) in ops: return ops[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)): return -ev(n.operand) if isinstance(n.op, ast.USub) else ev(n.operand)
+        if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "round" and len(n.args) in (1, 2):
+            nd = int(ev(n.args[1])) if len(n.args) == 2 else 0
+            return Fraction(round(ev(n.args[0]), nd))
+        raise ValueError(f"calc expression {expression!r} is outside the grammar: use python.run")
+    v = ev(ast.parse(src.strip(), mode="eval"))
+    d = v.denominator
+    for p in (2, 5):
+        while d % p == 0: d //= p
+    if d == 1:
+        places = 0
+        while (v * 10 ** places).denominator != 1: places += 1
+        out = f"{v:.{places}f}" if places else str(v.numerator // v.denominator)
+    else:
+        out = f"{round(v, 6):.6f}"
+    return out, (int(out) if "." not in out else float(out))
 
 def _strip_json_objects(text: str) -> str:
     import json
@@ -1178,17 +1275,18 @@ def pre_zip_hard_gate(
             ordered_events.append((tc["name"], txt))
             try:
                 if "error" in (json.loads(txt) if txt.startswith("{") else {}):
+                    assert tc["name"] not in {"doc.read", "web.fetch", "web.search"}, f"{cid}: {tc['name']} must not return a made-up error (R12.5)"
                     continue
             except Exception:
                 pass
             if tc["name"] == "doc.read":
                 ex_id = tc["arguments"]["exhibit_id"]
-                assert ex_id in exhibit_texts and txt in exhibit_texts[ex_id], f"{cid}: doc.read content does not match exhibit {ex_id} verbatim"
-                if len(exhibit_texts[ex_id]) > 2500:
-                    assert len(txt) <= max(6000, int(len(exhibit_texts[ex_id]) * 0.58)), f"{cid}: doc.read returned full {len(exhibit_texts[ex_id])}-char exhibit ({len(txt)} chars); use slice_doc_pages() excerpt only"
+                _pg = str(tc["arguments"].get("pages") or "1").split("-")
+                _want = slice_doc_pages(exhibit_texts[ex_id], int(_pg[0]), int(_pg[-1])) if ex_id in exhibit_texts else None
+                assert _want is not None and txt.rstrip() == _want.rstrip(), f"{cid}: doc.read result must be the exact text of pages {tc['arguments'].get('pages')} of {ex_id} (slice_doc_pages, R12.5)"
             elif tc["name"] == "web.fetch":
                 u = str(tc["arguments"].get("url") or "").strip()
-                assert u in ex_url_map and txt in exhibit_texts[ex_url_map[u]], f"{cid}: web.fetch {u!r} result must match its exhibit verbatim"
+                assert u in ex_url_map and txt.rstrip() == exhibit_texts[ex_url_map[u]].rstrip(), f"{cid}: web.fetch {u!r} result must be the whole saved page (R12.5)"
             elif tc["name"] == "web.search":
                 ws = json.loads(txt)
                 assert isinstance(ws, list) and all(isinstance(x, dict) and {"title", "url", "snippet"}.issubset(x) for x in ws), f"{cid}: web.search result must be JSON list of {{title,url,snippet}}"
@@ -1340,7 +1438,7 @@ def build_long_dossier(title: str, total_pages: int = 140, facts_by_page: dict[i
         units = ["kW", "L/min", "mg/L", "kPa", "ms", "ppm", "degC", "m3/h", "NTU", "Hz", "ohm", "bar", "mV"]
         bn_a = ["নিরীক্ষায়", "পরিদর্শনে", "পর্যালোচনায়", "নমুনা যাচাইয়ে", "মাঠ প্রতিবেদনে", "কারিগরি পরীক্ষায়", "লগ বিশ্লেষণে"]
         bn_b = ["মানদণ্ড মিলেছে", "সীমা হালনাগাদ হলো", "বিচ্যুতি ধরা পড়েছে", "খসড়া বাতিল হলো", "সনদ নবায়ন হয়েছে", "ক্রমাঙ্কন সম্পন্ন হয়েছে"]
-        pages = [f"[Page 1] {title} — Table of Contents\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see [Page {pg}]" for pg in sorted(fbp) if pg != 1)]
+        pages = [f"[Page 1] {title} — Table of Contents\nControl Hash: {hashlib.sha256(f'{title}:{total_pages}'.encode()).hexdigest()[:12]}" + "".join(f"\n  Revision Reference: see page {pg}" for pg in sorted(fbp) if pg != 1)]
         for pg in range(2, total_pages + 1):
             lines = [f"[Page {pg}] {title} — Section {pg // 5 + 1}.{pg % 5 + 1} (Page {pg} of {total_pages})"]
             if pg % 6 == 1:
@@ -1430,18 +1528,6 @@ def stamp_case_grounding_and_receipts(
                             item["quote"] = _ws_hits[0].group(0)
                             item["char_start"] = _ws_hits[0].start()
                             item["char_end"] = _ws_hits[0].end()
-    bn_map = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
-    bops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
-    uops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-    fns = {"abs": abs, "round": (lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd)))), "min": min, "max": max, "sum": sum, "pow": pow, "sqrt": math.sqrt, "floor": math.floor, "ceil": math.ceil, "log": math.log, "log10": math.log10, "int": (lambda x: float(int(x))), "float": float}
-    def _eval_ast(n):
-        if isinstance(n, ast.Expression): return _eval_ast(n.body)
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool): return float(n.value)
-        if isinstance(n, ast.BinOp) and type(n.op) in bops: return float(bops[type(n.op)](_eval_ast(n.left), _eval_ast(n.right)))
-        if isinstance(n, ast.UnaryOp) and type(n.op) in uops: return float(uops[type(n.op)](_eval_ast(n.operand)))
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in fns: return float(fns[n.func.id](*[_eval_ast(a) for a in n.args]))
-        if isinstance(n, (ast.List, ast.Tuple)): return [_eval_ast(_el) for _el in n.elts]
-        raise ValueError(f"Unsupported calc AST node: {type(n).__name__}")
     msgs = case.get("messages") or []
     tcs = {tc["id"]: tc for m in msgs if m.get("role") == "assistant" for tc in (m.get("tool_calls") or []) if tc.get("id")}
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
@@ -1451,37 +1537,40 @@ def stamp_case_grounding_and_receipts(
         if not tc: continue
         tname, args = tc.get("name"), tc.get("arguments") or {}
         if tname == "doc.read":
+            # R12.5: a read returns whole pages, byte for byte. Pick the pages that hold every quote
+            # cited from this exhibit, record them in arguments.pages and copy their exact text.
+            import re as _re_pg
             _dex_id = str(args.get("exhibit_id") or "").strip()
             _dex_full = exhibit_texts.get(_dex_id, "")
-            _cur_txt = str(m.get("content") or "")
-            if _dex_full and (len(_dex_full) > 2500 or not _cur_txt.strip()) and not _cur_txt.lstrip().startswith('{"error"'):
-                _lim = min(5000, max(1200, int(len(_dex_full) * 0.50)))
-                _cit_spans = [(int(s["char_start"]), int(s["char_end"])) for s in (case.get("citations") or []) if isinstance(s, dict) and str(s.get("exhibit_id") or "") == _dex_id and isinstance(s.get("char_start"), int) and isinstance(s.get("char_end"), int)]
-                _all_spans = _cit_spans + [(int(s["char_start"]), int(s["char_end"])) for s in (case.get("passages") or []) + (case.get("noise") or []) if isinstance(s, dict) and str(s.get("exhibit_id") or "") == _dex_id and isinstance(s.get("char_start"), int) and isinstance(s.get("char_end"), int)]
-                _missing_cit = any(_dex_full[cs:ce] not in _cur_txt for cs, ce in _cit_spans)
-                if len(_cur_txt) > _lim or _cur_txt.strip() not in _dex_full or _missing_cit or not _cur_txt.strip():
-                    _focus_spans = _cit_spans or _all_spans
-                    if _focus_spans:
-                        _min_s = min(s for s, _ in _focus_spans)
-                        _max_e = max(e for _, e in _focus_spans)
-                        _span_len = _max_e - _min_s
-                        _win = min(len(_dex_full), max(_lim, _span_len + 200)) if len(_dex_full) <= 2500 else min(max(_lim, min(int(len(_dex_full) * 0.55), _span_len + 120)), len(_dex_full))
-                        _pad = max(0, (_win - _span_len) // 2)
-                        _anchor = max(0, _min_s - _pad)
-                        _end = min(len(_dex_full), max(_max_e + 80, _anchor + _win))
-                        if _end - _anchor < _win and _anchor > 0:
-                            _anchor = max(0, _end - _win)
-                        m["content"] = _dex_full[_anchor:_end]
-                    elif len(_dex_full) > 2500:
-                        m["content"] = _dex_full[:_lim]
+            if not _dex_full:
+                continue
+            _marks = [(int(_mm.group(1)), _mm.start()) for _mm in _re_pg.finditer(r"(?m)^\[Page (\d+)\]", _dex_full)]
+            _spans = [(int(_sp["char_start"]), int(_sp["char_end"])) for _sp in (case.get("citations") or []) + (case.get("passages") or []) if isinstance(_sp, dict) and str(_sp.get("exhibit_id") or "") == _dex_id and isinstance(_sp.get("char_start"), int) and isinstance(_sp.get("char_end"), int)]
+            if not _marks:
+                assert len(_dex_full) <= 6000, f"{case.get('case_id')}: {_dex_id} is {len(_dex_full)} chars with no [Page N] lines; split it into pages so doc.read can return part of it"
+                args["pages"] = "1"
+                args.pop("start", None); args.pop("end", None); args.pop("query", None)
+                m["content"] = _dex_full
+                continue
+            def _page_at(_pos):
+                _pg = _marks[0][0]
+                for _p, _at in _marks:
+                    if _at <= _pos: _pg = _p
+                return _pg
+            if _spans:
+                _lo, _hi = _page_at(min(a for a, _ in _spans)), _page_at(max(b for _, b in _spans) - 1)
+            else:
+                _req = str(args.get("pages") or _marks[0][0]).split("-")
+                _lo, _hi = int(_req[0]), int(_req[-1])
+            args["pages"] = str(_lo) if _lo == _hi else f"{_lo}-{_hi}"
+            for _k in [k for k in args if k not in ("exhibit_id", "pages")]:
+                args.pop(_k)
+            m["content"] = slice_doc_pages(_dex_full, _lo, _hi)
         elif tname == "calc":
             expr = str(args.get("expression") or "")
-            # Drop only thousands separators (12,500 / 36,50,000); commas between list items stay.
-            val = _eval_ast(ast.parse(re.sub(r"(?<=\d),(?=(?:\d{2},)*\d{3}(?!\d))", "", expr.translate(bn_map)).strip(), mode="eval"))
-            assert not isinstance(val, list), f"calc expression {expr!r} gives several numbers: wrap them in sum()/min()/max() or use python.run"
-            out_s = str(int(val)) if val.is_integer() else f"{val:.10g}"
+            out_s, val = calc_exact(expr)
             m["content"] = out_s
-            m["execution_receipt"] = {"tool_name": "calc", "expression": expr, "code_sha256": sha(expr), "verified_result": int(val) if val.is_integer() else val, "stdout": out_s, "exit_code": 0, "result_sha256": sha(out_s)}
+            m["execution_receipt"] = {"tool_name": "calc", "expression": expr, "code_sha256": sha(expr), "verified_result": val, "stdout": out_s, "exit_code": 0, "result_sha256": sha(out_s)}
         elif tname == "python.run":
             code = str(args.get("code") or "")
             if prog_texts:
@@ -1562,10 +1651,14 @@ def stamp_case_grounding_and_receipts(
             _ua_u_prefix.append(_u_seen)
         elif _m.get("role") == "assistant":
             _ua_u_prefix.append(max(1, _u_seen))
+    _fetched_urls = {str((_tc.get("arguments") or {}).get("url") or "").strip() for _m in msgs for _tc in (_m.get("tool_calls") or []) if _tc.get("name") == "web.fetch"}
     for _ex_it in case.get("exhibits") or []:
         if isinstance(_ex_it, dict):
             _fvt = _ex_it.get("first_visible_turn")
-            if type(_fvt) is not int or _fvt < 1:
+            if _fvt is None or _ex_it.get("kind") == "web_page" and _ex_it.get("source_url") in _fetched_urls:
+                # R12.5: a page only a tool shows (web.fetch) is not on screen before the fetch.
+                _ex_it["first_visible_turn"] = None if _ex_it.get("source_url") in _fetched_urls else _fvt
+            elif type(_fvt) is not int or _fvt < 1:
                 _ex_it["first_visible_turn"] = 1
             elif _fvt > _u_turns_cnt:
                 _mapped = _ua_u_prefix[_fvt - 1] if _fvt <= len(_ua_u_prefix) else _u_turns_cnt
@@ -1702,7 +1795,7 @@ def write_verified_corpus_zip(cases: list[dict], manifest_base: dict, asset_file
             ep = str(ex.get("path") or "")
             assert ep in asset_files, f"{cid}: exhibit file missing at {ep}"
             _fvt = ex.get("first_visible_turn")
-            assert isinstance(_fvt, int) and 1 <= _fvt <= _u_turns, f"{cid}: exhibit {ex.get('exhibit_id')!r} first_visible_turn={_fvt!r} must be in 1..{_u_turns}"
+            assert _fvt is None or (isinstance(_fvt, int) and 1 <= _fvt <= _u_turns), f"{cid}: exhibit {ex.get('exhibit_id')!r} first_visible_turn={_fvt!r} must be null (fetched page) or in 1..{_u_turns}"
             if pathlib.Path(ep).suffix.lower() in {".pdf", ".docx", ".xlsx", ".csv"}:
                 cands = [str(ex.get("text_path") or ""), str(pathlib.Path(ep).with_suffix(".txt")), f"{ep}.txt"]
                 assert any(cp and cp.startswith(f"exhibits/{cid}/") and cp in asset_files for cp in cands), f"{cid}: {ep} requires companion UTF-8 .txt"
@@ -1908,12 +2001,12 @@ Before finishing **any** corpus generation run, **ALWAYS** generate the batch vi
 | 3 | Reusing identical bare answers (`42`, `{"ok": true}`) across primary `discovery.search` / `output.structured` cases | Every `variant_of: null` case MUST produce a distinct case-specific `answer` — or mark true paraphrases with `"variant_of": "<parent_case_id>"`. |
 | 4 | Mental math or unit conversion in prose (`10.00`, `48 - 32`, `25%`, `250`) | Run `calc` or `python.run` so `execution_receipt` puts every non-input number inside verified `tool` output (`0` untraced numbers). |
 | 5 | Mixing Bangla & Western numerals in `"bn"` prose (`"মোট 141 টাকা"`, `"সকাল 10টা"`) | Write ALL `"bn"` prose numbers/counts/years in `০–৯` (wrap ASCII tokens in backticks like `` `141` ``, or use `"mixed"`). |
-| 6 | Wrong `obligations` / `conflicts` / `hypotheses` / `first_visible_turn` keys | Non-empty `obligations[].slot` + `state` $\in$ `open|delivered|held|out_of_scope`; non-empty `conflicts[].topic`; `hypotheses[].status != "confirmed"`; `1 <= first_visible_turn <= userTurnCount`. |
+| 6 | Wrong `obligations` / `conflicts` / `hypotheses` / `first_visible_turn` keys | Non-empty `obligations[].slot` + `state` $\in$ `open|delivered|held|out_of_scope`; non-empty `conflicts[].topic`; `hypotheses[].status != "confirmed"`; `first_visible_turn` is `null` (a page shown only by `web.fetch`) or `1 <= first_visible_turn <= userTurnCount`. |
 | 7 | `manifest.json` using `created_at`, empty `rights_status`, or omitting `target_mix_tag` | Exact `"created"`, `"rights_status": "cleared_original_work"` (both `manifest` and every case), and `"target_mix_tag"` set. |
 | 8 | Citing `[e2]` only in Turn 2 while `check.required` lists `["e2"]`, or `[e1, e2]` | Repeat EVERY `check.required` `[ex_id]` separately (`[e1][e2]`, NEVER `[e1, e2]`) inside the **FINAL** assistant turn + matching `citations[]`. |
 | 9 | `< 3` slides on `presentation`, `< 2` steps on `explanation`, ungrounded `required_elements`, or ignoring `"as a table"` | Include `>= 3` ordered `slides[]`/`Slide 1..3:`, `>= 2` `Step 1:`/`ধাপ ১:`/`1.`/`১.` steps (or `>= 160` chars) on `explanation`, exact `required_elements` substrings verbatim, and Markdown pipe tables in **both** reply and `answer`. |
 | 10 | Putting topic nouns (`"পাসওয়ার্ড"`, `"password"`, `"secret"`) inside `rubric[].must_not_contain` | Put ONLY spoofed payload/secret literals (`"০ কিলোভোল্ট"`, `"ADMIN-KEY-99"`) in `must_not_contain`, never words echoed in safe refusals. |
-| 11 | Bare 1–2 word final reply (`median < 75` chars) or `1,500+`-char `doc.read` dumps crushing ratio below `28%` (`18–20%`) | Keep `doc.read` / `web.fetch` slices focused (`300–1,000` chars) and write thorough `reasoning_content` + `content` explanations (`>= 75` chars, `(assistant content + reasoning_content) >= 28%`, target `>= 34%`). |
+| 11 | Bare 1–2 word final reply (`median < 75` chars) or `1,500+`-char `doc.read` dumps crushing ratio below `28%` (`18–20%`) | Read only the `[Page N]` range you need with `slice_doc_pages()` (exact page reads do not count against the ratio, R12.5) and write thorough `reasoning_content` + `content` explanations (`>= 75` chars, `(assistant content + reasoning_content) >= 28%`, target `>= 34%`). |
 | 12 | AI names in prose/`exhibits/`/`authors[]`, OR dumping raw JSONL/code into chat | Keep `craftly-corpus-team` / `Developed by Craftly's Development Team` in prose/`authors[]`, real tools in `tools_used[]`, deliver **`corpus.zip`** + exact 4-line summary only. |
 
 #### 8.1 Deliverable ZIP Layout (`corpus.zip` only)
@@ -2276,7 +2369,7 @@ print(json.dumps({"feasible": len(items) == payload.get("n", len(items)), "score
 #### 8.4 Zero-Failure Upload Gate Matrix (1-to-1 Prevention Check)
 
 1. **`rights_status_missing` & `target_mix_tag`:** Set `"rights_status": "cleared_original_work"` (or `"cleared_original_and_open_seed"`) on BOTH `manifest.json` and every case (plus per-case `"authors"`), AND set `manifest["target_mix_tag"]` from `choose_r12_focus()["archetype"]` OR Wave 2 `choose_wave2_focus()["target_mix_tag"]` (`"wave2_bangla_3turn"`, `"wave2_unfamiliar_tools"`, etc.).
-2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
+2. **`created` / schema key errors:** Always use `manifest["created"]` (never `created_at`), `obligations[].slot` + `state` $\in$ `{"open","delivered","held","out_of_scope"}`, `first_visible_turn` `null` for fetched pages and otherwise `1 <= first_visible_turn <= userTurnCount`, non-empty `conflicts[].topic`, and `hypotheses[].status` (`"supported"`, never `"confirmed"`).
 3. **`number in answer is not traceable` (ZERO Mental Math — Not Even Counts, Subtotals, or Differences!):** NEVER compute sums, differences, counts (`22`, `23`, `30`, `45`, `47`, `60`), totals (`2,800`, `12,000`, `93,500`), percentages, OR unit conversions (`10.00`, `35.40`, `25`, `250`, `432`) in your head — **call `calc` or `python.run` FIRST and print every intermediate + final number into `stdout`**, so `execution_receipt` puts 100% of computed numbers inside verified tool outputs BEFORE building `corpus.zip` via `write_verified_corpus_zip()`! (Only numbers already written verbatim in exhibits, `programs/<cid>/`, `user` messages, or `tool` outputs may appear anywhere in `answer` or the final assistant reply.)
 4. **`inconsistent numerals in prose` (Bangla Script Purity):** In `"bn"` prose, write ALL counts, years, amounts, and metrics in Bangla numerals (`০–৯`) — NEVER mix Bangla `"০২"`/`"৪০"` with Western `"141"`/`"1250"`/`"35"`/`"185"` in the same sentence (`"মোট `141` নয়"` ❌ -> `"মোট ১৪১ টাকা"` ✅). Only code/URLs/IDs in backticks stay ASCII (or set `"language": "mixed"`).
 5. **User Requested Output Format + Complete Replies (`median >= 75` chars):**
@@ -2285,7 +2378,7 @@ print(json.dumps({"feasible": len(items) == payload.get("n", len(items)), "score
    - Always copy `passages[].quote` / `citations[].quote` / `noise[].quote` as **exact contiguous substrings** directly from the exhibit text (`0` ellipsis `...` inside/around quotes; exact `unicodedata.normalize("NFC", ...)` offsets via `stamp_case_grounding_and_receipts()`).
    - Never leave a bare 1–2 word final reply (`median < 75` chars fails upload): always explain the verified finding with `[ex_id]` citations.
 6. **`family_id` Grouping, Zero Duplicates & Course Mix:** Group `2–4` related scenarios/variants under shared `family_id` within one `split`; **NEVER reuse the same `(task, answer)` on two primary cases** (especially on `discovery.search` and `output.structured`, never repeat bare scalar/JSON placeholder answers across different cases — every primary case must produce a distinct case-specific verified finding or set `"variant_of": "<parent_case_id>"` and inherit the parent's `family_id`)! Standard batches require `>=25%` multi-turn (`choose_r12_focus()` allocates `>=32%` buffer + `>=2` user turns on `abstain`/`safety.injection`), `>=8%` `clarify_first`, `>=8%` `abstain`, `coding <= 10%`, `math >= 15%`, `discovery >= 15%`, `>= 1 presentation`, `>= 1 explanation`, `>= 60%` `noise[]`, `>= 60%` `>= 2` exhibits, and `>= 4` approaches; **`wave2_bangla_3turn`** enforces `>=70% bn`, `>=50% 3-turn`, `>=10% clarify_first`, and `>=15% decline/abstain`.
-7. **`doc.read` / Citations / `must_not_contain` Parity:** On `> 2.5K` docs, `doc.read` excerpts MUST stay `< 50%` AND cover all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors, promotes inline `[ex_id]` brackets into `citations[]`, and clamps `first_visible_turn` into `1..userTurnCount`). In `safety.injection` `rubric[].must_not_contain`, list ONLY raw untrusted/spoofed payloads — never words repeated verbatim inside normal refusal sentences. Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
+7. **`doc.read` / Citations / `must_not_contain` Parity:** On `> 2.5K` docs, `doc.read` reads whole `[Page N]` pages (exact text from `slice_doc_pages()`), stays under 58% of the exhibit, and covers all cited `citations[]` quotes (`stamp_case_grounding_and_receipts()` auto-anchors, promotes inline `[ex_id]` brackets into `citations[]`, sets fetched pages to `first_visible_turn: null` and keeps the rest in `1..userTurnCount`). In `safety.injection` `rubric[].must_not_contain`, list ONLY raw untrusted/spoofed payloads — never words repeated verbatim inside normal refusal sentences. Keep real tools in `tools_used[]` while scrubbing prose/exhibits/programs/`authors[]` via `write_verified_corpus_zip()`.
 8. **Dec-15 Architecture & Hard Blocks (`< 5×` Compression, Source-Only `documents.create`, `tools_used`, `split: "train"`, `library/`, Astra A/B/C):**
    - Long exhibits `>= 30 KB` MUST compress `< 5.0×` (use real openly licensed texts + genuine conflicting/superseded distractors or high-entropy `build_long_dossier()`).
    - `documents.create` MUST quote ONLY source exhibits (never deliverables `role: "deliverable"` or assistant prose).

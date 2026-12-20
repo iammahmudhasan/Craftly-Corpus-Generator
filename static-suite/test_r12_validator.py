@@ -1020,9 +1020,14 @@ class R12ValidatorTests(unittest.TestCase):
                 exec(blk, ns)
         dossier = ns["build_long_dossier"]("Parity Check", 140)
         self.assertGreaterEqual(len(dossier), 90_000)
-        excerpt = ns["slice_doc_pages"](dossier, 2, 100)
+        excerpt = ns["slice_doc_pages"](dossier, 2, 3)
         self.assertIn(excerpt, dossier)
-        self.assertLessEqual(len(excerpt), 5500)
+        self.assertTrue(excerpt.startswith("[Page 2]"))
+        self.assertIn("[Page 3]", excerpt)
+        self.assertNotIn("[Page 4]", excerpt)
+        self.assertEqual(ns["slice_doc_pages"]("one page only", 1), "one page only")
+        with self.assertRaises(ValueError):
+            ns["slice_doc_pages"]("one page only", 2)
         syn_case = {
             "case_id": "parity-0001",
             "task": "documents.read",
@@ -1161,7 +1166,7 @@ class R12ValidatorTests(unittest.TestCase):
             _r12g.validate_batch_course_mix(thirty_cases, thirty_meta, {"noise_cases": 25, "multi_exhibit_2plus": 25, "assistant_chars": 8000, "tool_chars": 4000})
 
         # Verify prompt stamp_case_grounding_and_receipts auto-trims oversized doc.read dumps, snaps wrapped whitespace quotes, promotes inline [e1], & pre_zip_hard_gate catches untraced mental math
-        long_ex_body = ("Approved schedule metric row 100.\n" * 200) + "Final audited rate\n   is 750 BDT.\n" + ("Trailing note.\n" * 120)
+        long_ex_body = "[Page 1]\n" + ("Approved schedule metric row 100.\n" * 200) + "[Page 2]\nFinal audited rate\n   is 750 BDT.\n" + ("Trailing note.\n" * 120) + "[Page 3]\n" + ("Appendix row.\n" * 150)
         heal_doc_case = {
             "case_id": "heal-doc-0001",
             "task": "documents.read",
@@ -1187,7 +1192,16 @@ class R12ValidatorTests(unittest.TestCase):
             "noise": [],
         }
         ns["stamp_case_grounding_and_receipts"](heal_doc_case, {"e1": long_ex_body})
-        self.assertLessEqual(len(heal_doc_case["messages"][2]["content"]), 5000)
+        self.assertEqual(heal_doc_case["messages"][1]["tool_calls"][0]["arguments"], {"exhibit_id": "e1", "pages": "2"})
+        self.assertEqual(heal_doc_case["messages"][2]["content"], ns["slice_doc_pages"](long_ex_body, 2))
+        self.assertEqual(ns["calc_exact"]("400 * 1.15"), ("460", 460))
+        self.assertEqual(ns["calc_exact"]("round(2.675, 2)"), ("2.68", 2.68))
+        self.assertEqual(ns["calc_exact"]("১২,৫০০ + 8350"), ("20850", 20850))
+        self.assertEqual(ns["calc_exact"]("10 / 3")[0], "3.333333")
+        with self.assertRaises(ValueError):
+            ns["calc_exact"]("sqrt(16)")
+        with self.assertRaises(ValueError):
+            ns["calc_exact"]("2 ** 8")
         self.assertEqual(len(heal_doc_case["citations"]), 1)
         self.assertEqual(heal_doc_case["obligations"][0]["slot"], "audited_rate_bdt")
         ns["pre_zip_hard_gate"](heal_doc_case, {"e1": long_ex_body})

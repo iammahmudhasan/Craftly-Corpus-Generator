@@ -8797,7 +8797,8 @@ async function runTests() {
     assert.equal(rootPrompt.includes('"created_at": datetime.date'), false);
     assert.equal(rootPrompt.includes('"created": datetime.date.today().isoformat()'), true);
     assert.equal(rootPrompt.includes('inconsistent numerals in prose'), true);
-    assert.equal(rootPrompt.includes('cap = min(max_chars'), true);
+    assert.equal(rootPrompt.includes('cap = min(max_chars'), false);
+    assert.equal(rootPrompt.includes('Never strip, cap or retype the result'), true);
     assert.equal(rootPrompt.includes('"confirmed": "supported"'), true);
     assert.equal(rootPrompt.includes('must be an object with non-empty topic'), true);
     assert.equal(rootPrompt.includes('requires non-empty statement'), true);
