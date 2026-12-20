@@ -2,6 +2,16 @@
   "version": 1,
   "entries": [
     {
+      "hash": "dd4aa916e6bc",
+      "date": "2026-12-20",
+      "title": "Prompt update — Dec 20, 2026",
+      "changes": [
+        "New R8: intake contract r12.5-intake/1 (behaviour, at, tool status,"
+      ],
+      "source": "commit",
+      "commit": "b6b3b2b"
+    },
+    {
       "hash": "ac021e192743",
       "date": "2026-12-20",
       "title": "Prompt update — Dec 20, 2026",
