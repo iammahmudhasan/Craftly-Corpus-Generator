@@ -22,6 +22,7 @@ try:
     from r12_quote_sources import validate_quote_sources
     from r12_sealed import validate_sealed_case
     from r12_text_hygiene import validate_text_hygiene
+    from r12_intake_contract import INTAKE_CONTRACT, intake_manifest_error, validate_intake_case
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -37,6 +38,7 @@ except ModuleNotFoundError:  # pragma: no cover
     from r12_quote_sources import validate_quote_sources
     from r12_sealed import validate_sealed_case
     from r12_text_hygiene import validate_text_hygiene
+    from r12_intake_contract import INTAKE_CONTRACT, intake_manifest_error, validate_intake_case
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -714,6 +716,10 @@ def validate_r12_zip_bytes(
             raise R12ValidationError(
                 f"Unsupported format_version '{manifest.get('format_version')}' (expected '{R12_FORMAT_VERSION}')"
             )
+        contract_err = intake_manifest_error(manifest)
+        if contract_err:
+            raise R12ValidationError(contract_err)
+        intake_declared = manifest.get("contract") == INTAKE_CONTRACT
 
         batch_id = str(manifest.get("batch_id") or "").strip()
         if not SAFE_ID_RE.fullmatch(batch_id):
@@ -1144,6 +1150,10 @@ def validate_r12_zip_bytes(
                     parsed_t = None
                 if is_err_json:
                     continue
+                # An empty return ("", [], {} or {"results": []}; intake status "none") found nothing to match.
+                vals_t = list(parsed_t.values()) if isinstance(parsed_t, dict) else []
+                if t_content.strip() in ("", "[]", "{}") or (len(vals_t) == 1 and vals_t[0] == []):
+                    continue
                 if t_name == "doc.read":
                     target_ex = str(t_args.get("exhibit_id") or "").strip()
                     if target_ex not in exhibit_texts:
@@ -1412,6 +1422,9 @@ def validate_r12_zip_bytes(
                     hygiene_err = validate_text_hygiene(cid, c, exhibit_texts)
                     if hygiene_err:
                         raise ValueError(hygiene_err)
+                    intake_err = validate_intake_case(cid, c, exhibit_texts, intake_declared)
+                    if intake_err:
+                        raise ValueError(intake_err)
                     m_res = r12_grounding.validate_case_course_metadata(
                         cid, c, last_assistant_text, exhibit_texts, allow_unreviewed_legacy=training_mode
                     )

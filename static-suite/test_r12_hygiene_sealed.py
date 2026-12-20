@@ -52,10 +52,13 @@ class SpanListTests(unittest.TestCase):
         case = {"answer": "Yes", "answer_span": self.SPANS, "spans_required": "all", "script": "latin"}
         self.assertIsNone(nf.validate_note_fields("n-2", case, self.EX, now=AFTER))
 
-    def test_pair_needs_mode_and_order(self):
+    def test_pair_needs_mode(self):
         self.assertIn("spans_required", nf.validate_note_fields("n-2", {"answer": "Yes", "answer_span": self.SPANS, "script": "latin"}, self.EX, now=AFTER))
+        # The intake contract dropped the source-order rule; overlaps still fail.
         rev = {"answer": "Yes", "answer_span": self.SPANS[::-1], "spans_required": "all", "script": "latin"}
-        self.assertIn("source's own order", nf.validate_note_fields("n-2", rev, self.EX, now=AFTER))
+        self.assertIsNone(nf.validate_note_fields("n-2", rev, self.EX, now=AFTER))
+        lap = {"answer": "Yes", "answer_span": [self.SPANS[0], {**self.SPANS[0], "char_start": 2}], "spans_required": "any", "script": "latin"}
+        self.assertIn("overlaps", nf.validate_note_fields("n-2", lap, self.EX, now=AFTER))
         self.assertIn("goes with an answer_span list", nf.validate_note_fields("n-2", {"answer": "Yes", "spans_required": "all", "script": "latin"}, self.EX, now=AFTER))
 
 

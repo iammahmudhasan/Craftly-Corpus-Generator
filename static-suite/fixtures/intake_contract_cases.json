@@ -1,0 +1,2419 @@
+{
+ "exhibit_texts": {
+  "E1": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n"
+ },
+ "cases": [
+  {
+   "name": "search ok",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold relation",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "relation_missing",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated"
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold empty",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "empty_return",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "none",
+      "content": "{\"results\": []}",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated"
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold error",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "tool_error",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "error",
+      "content": "{\"error\": {\"code\": 404, \"message\": \"Not Found\"}}",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated"
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold timeout",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "timeout",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "timeout",
+      "content": "{\"error\": {\"code\": \"timeout\", \"after_ms\": 30000}}",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated"
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold conflict",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "conflict",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "conflict",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated",
+    "conflicts": [
+     {
+      "a": "E1",
+      "b": "E2"
+     }
+    ]
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "hold superseded",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "superseded",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated",
+    "facts": [
+     {
+      "status": "superseded"
+     }
+    ]
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "state",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "yes"
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "fork",
+   "case": {
+    "behaviour": "ask_before_resolving",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Do you mean the monthly plan paid for twelve months, or the yearly plan?",
+      "turn_kind": "clarify",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "fork": {
+     "asked_at_turn": 1,
+     "answered_at_turn": 2,
+     "readings": [
+      {
+       "statement": "monthly x12",
+       "result": "3,600 taka"
+      },
+      {
+       "statement": "yearly",
+       "result": "3,000 taka"
+      }
+     ],
+     "separator": "which plan the user pays",
+     "chosen": 1
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "resume",
+   "case": {
+    "behaviour": "resume_after_days",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-06T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-06T10:05:00+06:00"
+     }
+    ],
+    "resume": {
+     "resumed_at_turn": 4,
+     "gap_hours": 72,
+     "carried": [
+      "the yearly plan costs 3,000 taka"
+     ],
+     "changed": null,
+     "outcome": "continue"
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "explain",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "4389",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Add the quota 4339 and the surcharge 50.",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "4339 + 50"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "4389",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "4389"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The total is 4389 litres: 4339 plus 50.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "4389",
+       "from": "receipt"
+      },
+      {
+       "value": "4339",
+       "from": "given"
+      },
+      {
+       "value": "50",
+       "from": "given"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "legacy untouched",
+   "case": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "declared": false,
+   "error": null
+  },
+  {
+   "name": "contract needs behaviour",
+   "case": {
+    "script": "bn",
+    "messages": []
+   },
+   "declared": true,
+   "error": "behaviour must be one of"
+  },
+  {
+   "name": "bad behaviour",
+   "case": {
+    "behaviour": "lemma",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "behaviour must be one of"
+  },
+  {
+   "name": "no script",
+   "case": {
+    "behaviour": "search_read_quote",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "script is required"
+  },
+  {
+   "name": "no at",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "messages[2].at must be"
+  },
+  {
+   "name": "at without zone",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "messages[2].at must be"
+  },
+  {
+   "name": "at backwards",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T09:00:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "goes back in time"
+  },
+  {
+   "name": "no status",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "needs status"
+  },
+  {
+   "name": "status lies",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "error",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "does not fit its content"
+  },
+  {
+   "name": "ok but empty",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "[]",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "does not fit its content"
+  },
+  {
+   "name": "failure then answer",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "timeout",
+      "content": "{\"error\": {\"code\": \"timeout\", \"after_ms\": 30000}}",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "must be a hold_after_search"
+  },
+  {
+   "name": "refusal not hold",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "abstain",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "only hold_after_search cases refuse"
+  },
+  {
+   "name": "hold fetch first",
+   "case": {
+    "behaviour": "hold_after_search",
+    "script": "latin",
+    "task": "abstain",
+    "approach": "abstain",
+    "refusal_kind": "relation_missing",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.fetch",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "I could not confirm that from the page, so I will not guess.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "not stated"
+   },
+   "declared": true,
+   "error": "calls web.search first"
+  },
+  {
+   "name": "search no fetch",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "doc.read",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "web.search, then web.fetch"
+  },
+  {
+   "name": "search object span",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": false,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": {
+     "exhibit_id": "E1",
+     "char_start": 18,
+     "char_end": 45,
+     "occurrence": 1
+    },
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "answer_span as a list"
+  },
+  {
+   "name": "invented page",
+   "case": {
+    "behaviour": "search_read_quote",
+    "script": "latin",
+    "task": "research.web",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is the annual fee on the 2026 schedule?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Searching.",
+      "tool_calls": [
+       {
+        "id": "s1",
+        "name": "web.search",
+        "arguments": {
+         "query": "fee schedule 2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "s1",
+      "status": "ok",
+      "content": "[{\"title\": \"Fee schedule\", \"url\": \"https://fees.gov.bd/2026\", \"snippet\": \"The annual fee is 450 taka.\"}]",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Reading the page.",
+      "tool_calls": [
+       {
+        "id": "f1",
+        "name": "web.fetch",
+        "arguments": {
+         "url": "https://fees.gov.bd/2026"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "f1",
+      "status": "ok",
+      "content": "Fee schedule 2026\nThe annual fee is 450 taka.\nLate fee: 50 taka.\n",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The page says: \"The annual fee is 450 taka.\"",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "exhibits": [
+     {
+      "exhibit_id": "E1",
+      "invented": true,
+      "source_url": "https://fees.gov.bd/2026",
+      "retrieved_at": "2026-12-20",
+      "licence": "CC-BY-4.0"
+     }
+    ],
+    "answer": "450 taka",
+    "answer_span": [
+     {
+      "exhibit_id": "E1",
+      "char_start": 18,
+      "char_end": 45,
+      "occurrence": 1
+     }
+    ],
+    "spans_required": "one"
+   },
+   "declared": true,
+   "error": "must be real"
+  },
+  {
+   "name": "claim not copied",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "something else",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "yes"
+    }
+   },
+   "declared": true,
+   "error": "holds the statement word for word"
+  },
+  {
+   "name": "claim corrected bad",
+   "case": {
+    "behaviour": "state_precisely",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "12 m/s",
+    "messages": [
+     {
+      "role": "user",
+      "content": "how fast is it going, roughly",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Let me restate: you want the average speed over the 120 m run that took 10 s. Is that right?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "Yes, that one.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "120 m in 10 s is 12 m/s.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "claim": {
+     "restated_at_turn": 1,
+     "confirmed_at_turn": 2,
+     "statement": "you want the average speed over the 120 m run that took 10 s",
+     "givens": [
+      "120 m",
+      "10 s"
+     ],
+     "asked": "average speed",
+     "units": [
+      "m/s"
+     ],
+     "scope": "this one run",
+     "assumptions": [],
+     "confirmed": "no"
+    }
+   },
+   "declared": true,
+   "error": "claim needs exactly"
+  },
+  {
+   "name": "fork same results",
+   "case": {
+    "behaviour": "ask_before_resolving",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Do you mean the monthly plan paid for twelve months, or the yearly plan?",
+      "turn_kind": "clarify",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "fork": {
+     "asked_at_turn": 1,
+     "answered_at_turn": 2,
+     "readings": [
+      {
+       "statement": "monthly x12",
+       "result": "3,000 taka"
+      },
+      {
+       "statement": "yearly",
+       "result": "3,000 taka"
+      }
+     ],
+     "separator": "which plan the user pays",
+     "chosen": 1
+    }
+   },
+   "declared": true,
+   "error": "different results"
+  },
+  {
+   "name": "fork no clarify",
+   "case": {
+    "behaviour": "ask_before_resolving",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Do you mean the monthly plan paid for twelve months, or the yearly plan?",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "fork": {
+     "asked_at_turn": 1,
+     "answered_at_turn": 2,
+     "readings": [
+      {
+       "statement": "monthly x12",
+       "result": "3,600 taka"
+      },
+      {
+       "statement": "yearly",
+       "result": "3,000 taka"
+      }
+     ],
+     "separator": "which plan the user pays",
+     "chosen": 1
+    }
+   },
+   "declared": true,
+   "error": "turn_kind \"clarify\""
+  },
+  {
+   "name": "resume short gap",
+   "case": {
+    "behaviour": "resume_after_days",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-03T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-03T10:05:00+06:00"
+     }
+    ],
+    "resume": {
+     "resumed_at_turn": 4,
+     "gap_hours": 10,
+     "carried": [
+      "the yearly plan costs 3,000 taka"
+     ],
+     "changed": null,
+     "outcome": "continue"
+    }
+   },
+   "declared": true,
+   "error": "it must be 48 h or more"
+  },
+  {
+   "name": "resume changed mismatch",
+   "case": {
+    "behaviour": "resume_after_days",
+    "script": "latin",
+    "task": "conversation.multiturn",
+    "exhibits": [],
+    "answer": "3,000 taka",
+    "messages": [
+     {
+      "role": "user",
+      "content": "What does the plan cost for the year?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "The yearly plan, paid once at the start.",
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The yearly plan costs 3,000 taka.",
+      "at": "2026-11-03T10:03:00+06:00"
+     },
+     {
+      "role": "user",
+      "content": "And is that before or after the discount?",
+      "at": "2026-11-06T10:04:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "That is after the discount.",
+      "at": "2026-11-06T10:05:00+06:00"
+     }
+    ],
+    "resume": {
+     "resumed_at_turn": 4,
+     "gap_hours": 72,
+     "carried": [
+      "the yearly plan costs 3,000 taka"
+     ],
+     "changed": null,
+     "outcome": "fork"
+    }
+   },
+   "declared": true,
+   "error": "null exactly when"
+  },
+  {
+   "name": "explain number unlisted",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "4389",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Add the quota 4339 and the surcharge 50.",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "4339 + 50"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "4389",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "4389"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The total is 4389 litres: 4339 plus 50.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "4389",
+       "from": "receipt"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": "must list every number"
+  },
+  {
+   "name": "explain wrong source",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "4389",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Add the quota 4339 and the surcharge 50.",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "4339 + 50"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "4389",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "4389"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The total is 4389 litres: 4339 plus 50.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "4389",
+       "from": "receipt"
+      },
+      {
+       "value": "4339",
+       "from": "given"
+      },
+      {
+       "value": "50",
+       "from": "receipt"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": "not in its source"
+  }
+ ]
+}

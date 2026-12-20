@@ -1,3 +1,4 @@
+import { validateIntakeCase } from './r12_intake_contract.ts';
 import { validateNoteFields } from './r12_note_fields.ts';
 import { validateQuoteSources } from './r12_quote_sources.ts';
 import { validateSealedCase } from './r12_sealed.ts';
@@ -127,7 +128,8 @@ export function validateCaseGroundingAndMeta(
   cid: string,
   c: Record<string, unknown>,
   exhibitTexts: Map<string, string>,
-  lastAssistantText: string
+  lastAssistantText: string,
+  intakeContractDeclared = false
 ): { error: string | null; meta?: CaseMetaSummary } {
   for (const key of ['passages', 'facts', 'claims', 'conflicts', 'hypotheses', 'obligations']) {
     if (!Array.isArray(c[key])) return { error: `Case ${cid}: '${key}' must be an array (Evidence Grounding Layer)` };
@@ -244,6 +246,8 @@ export function validateCaseGroundingAndMeta(
   if (sealedError) return { error: sealedError };
   const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
   if (hygieneError) return { error: hygieneError };
+  const intakeError = validateIntakeCase(cid, c, exhibitTexts, intakeContractDeclared);
+  if (intakeError) return { error: intakeError };
   if (!Array.isArray(c.tools_used) || c.tools_used.length === 0) {
     return { error: `Case ${cid}: per-case tools_used array is required` };
   }

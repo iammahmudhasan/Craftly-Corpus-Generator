@@ -37,6 +37,7 @@ import {
   validateDependentToolChain,
 } from './r12_semantics.ts';
 import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
+import { INTAKE_CONTRACT, intakeManifestError } from './r12_intake_contract.ts';
 import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
 
@@ -629,6 +630,9 @@ export async function screenR12Archive(
   if (manifest.format_version !== R12_FORMAT_VERSION) {
     throw new IntakeError(`Unsupported format_version "${String(manifest.format_version ?? '')}" — expected "${R12_FORMAT_VERSION}"`);
   }
+  const contractError = intakeManifestError(manifest);
+  if (contractError) throw new IntakeError(contractError);
+  const intakeContract = manifest.contract === INTAKE_CONTRACT;
 
   const batchId = typeof manifest.batch_id === 'string' ? manifest.batch_id.trim() : '';
   if (!SAFE_ID_REGEX.test(batchId)) {
@@ -1170,6 +1174,10 @@ export async function screenR12Archive(
         parsedT = null;
       }
       if (isErrJson) continue;
+      // An empty return ("", [], {} or {"results": []}; intake status "none") found nothing to match.
+      const trimmedT = tContent.trim();
+      const parsedVals = parsedT && typeof parsedT === 'object' && !Array.isArray(parsedT) ? Object.values(parsedT as Record<string, unknown>) : [];
+      if (trimmedT === '' || trimmedT === '[]' || trimmedT === '{}' || (parsedVals.length === 1 && Array.isArray(parsedVals[0]) && parsedVals[0].length === 0)) continue;
       if (tc.name === 'doc.read') {
         const targetEx = String(tc.arguments.exhibit_id ?? '').trim();
         const exTxt = exhibitTexts.get(targetEx);
@@ -1467,7 +1475,7 @@ export async function screenR12Archive(
     }
 
     if (requireCourseCorrection) {
-      const gmRes = validateCaseGroundingAndMeta(cid, c, exhibitTexts, lastAssistantText);
+      const gmRes = validateCaseGroundingAndMeta(cid, c, exhibitTexts, lastAssistantText, intakeContract);
       if (gmRes.error || !gmRes.meta) {
         throw new IntakeError(gmRes.error || `Case ${cid}: invalid grounding metadata`);
       }

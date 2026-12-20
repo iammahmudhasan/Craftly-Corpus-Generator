@@ -33,8 +33,8 @@ class NoteFieldTests(unittest.TestCase):
     def test_bad_script_and_refusal_kind(self):
         self.assertIn("script must be", nf.validate_note_fields("n-1", {"answer": "x", "script": "roman"}, EX, now=BEFORE))
         wrong_name = {"answer": "x", "script": "bn", "task": "abstain", "refusal_kind": "missing_entity"}
-        self.assertIn('"entity_missing" or "relation_missing"', nf.validate_note_fields("n-1", wrong_name, EX, now=AFTER))
-        self.assertIn("only on abstain", nf.validate_note_fields("n-1", {"answer": "x", "script": "bn", "task": "research.web", "refusal_kind": "entity_missing"}, EX, now=AFTER))
+        self.assertIn('"tool_error" or "timeout"', nf.validate_note_fields("n-1", wrong_name, EX, now=AFTER))
+        self.assertIn("only on abstain or hold_after_search", nf.validate_note_fields("n-1", {"answer": "x", "script": "bn", "task": "research.web", "refusal_kind": "entity_missing"}, EX, now=AFTER))
 
 
 if __name__ == "__main__":

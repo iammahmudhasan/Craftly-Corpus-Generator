@@ -66,7 +66,7 @@ export async function validateR12ArchiveBytes(
 
   const rootCheck = await validateR12ManifestAndLayout(extracted, { requireCourseCorrection });
   if (rootCheck.error) return fail(rootCheck.error);
-  const { batchId, targetMixTag, declaredTools, members, caseIds, parsedCases } = rootCheck;
+  const { batchId, targetMixTag, declaredTools, members, caseIds, parsedCases, intakeContract } = rootCheck;
   const libCheck = await validateLibraryArchiveStore(members);
   if (libCheck.error) return fail(libCheck.error);
 
@@ -251,7 +251,7 @@ export async function validateR12ArchiveBytes(
     if (chkRes.caseRawHash) caseRawHashes.push(chkRes.caseRawHash);
 
     if (requireCourseCorrection) {
-      const gmRes = validateCaseGroundingAndMeta(cid, c, exRes.exhibitTexts, lastAssistantText);
+      const gmRes = validateCaseGroundingAndMeta(cid, c, exRes.exhibitTexts, lastAssistantText, intakeContract);
       if (gmRes.error || !gmRes.meta) {
         pushDefect(gmRes.error || `Case ${cid}: invalid grounding metadata`);
       } else {

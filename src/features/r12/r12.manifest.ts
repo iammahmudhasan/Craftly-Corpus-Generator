@@ -16,6 +16,7 @@ import {
 } from './r12.textModel';
 import { extractDeclaredTools, unwrapR12ArchiveMembers } from './r12.toolModel';
 import { PLACEHOLDER_RIGHTS_RE } from './r12.grounding';
+import { INTAKE_CONTRACT, intakeManifestError } from './r12.intakeContract';
 
 export interface ManifestLayoutResult {
   error: string | null;
@@ -25,6 +26,8 @@ export interface ManifestLayoutResult {
   members: Map<string, Uint8Array>;
   caseIds: string[];
   parsedCases: Record<string, unknown>[];
+  /** The manifest declares contract r12.5-intake/1: every case is held to it. */
+  intakeContract: boolean;
 }
 
 /** Validates root manifest fields, member SHA-256 digests, cases.jsonl JSONL lines, and layout. */
@@ -41,6 +44,7 @@ export async function validateR12ManifestAndLayout(
     members: rawMembers,
     caseIds: [],
     parsedCases: [],
+    intakeContract: false,
   });
 
   const { members, wrapperPrefix } = unwrapR12ArchiveMembers(rawMembers);
@@ -74,6 +78,8 @@ export async function validateR12ManifestAndLayout(
   if (manifest.format_version !== R12_FORMAT_VERSION) {
     return errOut(`Unsupported format_version "${String(manifest.format_version ?? '')}" — expected "${R12_FORMAT_VERSION}"`);
   }
+  const contractError = intakeManifestError(manifest);
+  if (contractError) return errOut(contractError);
 
   const batchId = typeof manifest.batch_id === 'string' ? manifest.batch_id.trim() : '';
   if (!SAFE_ID_REGEX.test(batchId)) {
@@ -241,5 +247,5 @@ export async function validateR12ManifestAndLayout(
     }
   }
 
-  return { error: null, batchId, targetMixTag, declaredTools, members, caseIds, parsedCases };
+  return { error: null, batchId, targetMixTag, declaredTools, members, caseIds, parsedCases, intakeContract: manifest.contract === INTAKE_CONTRACT };
 }

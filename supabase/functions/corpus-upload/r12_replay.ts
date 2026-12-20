@@ -127,6 +127,10 @@ export function validateCaseReplay(cid: string, task: string, c: Rec, exhibitTex
       const call = calls.get(str(m.tool_call_id).trim());
       if (!call) continue;
       const { name, args } = call;
+      // Intake contract r12.5-intake/1: a result labelled none, error or timeout is a recorded
+      // failure (its status is checked against the content in r12.intakeContract.ts), so the
+      // replay keeps it as written and the case must recover or hold.
+      if (m.status === 'none' || m.status === 'error' || m.status === 'timeout') continue;
       if (isErrorResult(content)) {
         // A replay of the archive cannot reproduce a made-up timeout; show recovery with a real failure.
         if (REPLAYED_TOOLS.has(name)) return fail(`${name} returns a made-up error; a replay of the archive always returns the saved text, so show recovery with a program that really fails or a second search`);

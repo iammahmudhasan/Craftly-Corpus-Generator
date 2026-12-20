@@ -227,6 +227,10 @@ export async function validateCaseExhibitsAndDiscovery(params: {
       parsedT = null;
     }
     if (isErrJson) continue;
+    // An empty return ("", [], {} or {"results": []}; intake status "none") found nothing to match.
+    const trimmedT = tContent.trim();
+    const parsedVals = parsedT && typeof parsedT === 'object' && !Array.isArray(parsedT) ? Object.values(parsedT as Record<string, unknown>) : [];
+    if (trimmedT === '' || trimmedT === '[]' || trimmedT === '{}' || (parsedVals.length === 1 && Array.isArray(parsedVals[0]) && parsedVals[0].length === 0)) continue;
     if (tc.name === 'doc.read') {
       const targetEx = String(tc.arguments.exhibit_id ?? '').trim();
       const exTxt = exhibitTexts.get(targetEx);

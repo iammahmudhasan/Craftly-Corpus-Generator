@@ -7742,8 +7742,8 @@ async function runTests() {
     assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০ টাকা', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13 } }, noteEx, nAfter), /occurs 2 times/);
     assert.match(noteMod.validateNoteFields('n-1', { answer: '৪৫০', script: 'bn', answer_span: { exhibit_id: 'e1', char_start: 5, char_end: 13, occurrence: 1 } }, noteEx, nAfter), /must equal the answer/);
     assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'roman' }, noteEx, nBefore), /script must be/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'abstain', refusal_kind: 'missing_entity' }, noteEx, nAfter), /"entity_missing" or "relation_missing"/);
-    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'research.web', refusal_kind: 'entity_missing' }, noteEx, nAfter), /only on abstain/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'abstain', refusal_kind: 'missing_entity' }, noteEx, nAfter), /"tool_error" or "timeout"/);
+    assert.match(noteMod.validateNoteFields('n-1', { answer: 'x', script: 'bn', task: 'research.web', refusal_kind: 'entity_missing' }, noteEx, nAfter), /only on abstain or hold_after_search/);
 
     // Quotes come from source text: never a .pdf/.docx/.xlsx exhibit or the deliverable; same rule in both runtimes.
     assert.equal(
@@ -7763,12 +7763,13 @@ async function runTests() {
     assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, citations: [{ exhibit_id: 'p1' }] }), /citations\[0\] cites "p1" \(\.docx\)/);
     assert.match(quoteMod.validateQuoteSources('q-1', { exhibits: qEx, passages: [{ exhibit_id: 'd1' }] }), /deliverable the assistant writes/);
 
-    // Two passages only enough together: an answer_span list with spans_required, in source order.
+    // Two passages only enough together: an answer_span list with spans_required (any order since the intake contract).
     const pairEx = new Map([['e1', 'Rule A holds here. Filler text. Rule B holds too.']]);
     const pairSpans = [{ exhibit_id: 'e1', char_start: 0, char_end: 17 }, { exhibit_id: 'e1', char_start: 32, char_end: 49 }];
     assert.equal(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: pairSpans, spans_required: 'all', script: 'latin' }, pairEx, nAfter), null);
     assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: pairSpans, script: 'latin' }, pairEx, nAfter), /spans_required/);
-    assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: [pairSpans[1], pairSpans[0]], spans_required: 'all', script: 'latin' }, pairEx, nAfter), /source's own order/);
+    assert.equal(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: [pairSpans[1], pairSpans[0]], spans_required: 'all', script: 'latin' }, pairEx, nAfter), null);
+    assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', answer_span: [pairSpans[0], { ...pairSpans[0], char_start: 2 }], spans_required: 'any', script: 'latin' }, pairEx, nAfter), /overlaps/);
     assert.match(noteMod.validateNoteFields('n-2', { answer: 'Yes', spans_required: 'all', script: 'latin' }, pairEx, nAfter), /goes with an answer_span list/);
 
     // Text hygiene and the sealed pack: identical copies, same rules.
@@ -8024,6 +8025,8 @@ async function runTests() {
     await runUploadScopeChecks(tempRoot);
     const { runReviewQuoteChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review-quotes.checks.mjs')).href);
     await runReviewQuoteChecks(tempRoot);
+    const { runIntakeContractChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-intake.checks.mjs')).href);
+    await runIntakeContractChecks(tempRoot);
     const { runCliTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/cli-tasks.checks.mjs')).href);
     await runCliTaskChecks();
     const { runTaskReviewChecks } = await import(pathToFileURL(path.resolve('scripts/lib/task-review.checks.mjs')).href);
