@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const MIGRATION = 'supabase/migrations/20261219010000_upload_diagnostics_autoresolve.sql';
+const SWEEP_MIGRATION = 'supabase/migrations/20261220020000_upload_diagnostics_autoresolve_sweep.sql';
 
 export async function runUploadDiagnosticsChecks(tempRoot) {
   const outfile = path.join(tempRoot, 'upload-diagnostics-model.mjs');
@@ -48,4 +49,13 @@ export async function runUploadDiagnosticsChecks(tempRoot) {
   const schema = read('supabase/schema.sql');
   const body = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION private.is_content_diagnostic'), sql.indexOf('-- Rows already open'));
   assert.ok(schema.includes(body.trim()), 'schema.sql must hold the auto-resolve functions and trigger verbatim');
+
+  const sweep = read(SWEEP_MIGRATION);
+  assert.match(sweep, /RAISE WARNING 'autoresolve_content_diagnostics skipped/, 'a trigger failure must be logged, not swallowed');
+  assert.doesNotMatch(sweep, /EXCEPTION WHEN OTHERS THEN\s+NULL;/, 'the trigger must not swallow errors silently any more');
+  assert.match(sweep, /CREATE OR REPLACE FUNCTION private\.sweep_content_diagnostics\(\)/, 'the sweep function must exist');
+  assert.match(sweep, /private\.is_content_diagnostic\(d\.source, d\.stage, d\.error_code, d\.diagnostics\)/, 'the sweep resolves only rule rejections');
+  assert.match(sweep, /c\.created_at >= d\.last_seen_at/, 'the sweep needs an upload after the failure was last seen');
+  assert.match(sweep, /cron\.schedule\(\s+'diagnostics-autoresolve-sweep'/, 'the sweep must run on a schedule');
+  assert.ok(schema.includes(sweep.trim()), 'schema.sql must hold the sweep migration verbatim');
 }
