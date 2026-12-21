@@ -110,6 +110,10 @@ def clean_page(t):
 
 **8. Write plainly.** No backticks around numbers in prose (11% of cases: `` `7500` taka ``): backticks are for code. Never end a message with a loose quoted fragment that belongs to no sentence. Vary how the assistant restates a request: "Is that right?" closed more than a third of the `state_precisely` cases.
 
+**9. A template with new names is not a new case: the upload now measures it.** The server compares the first question and the last answer of every case with all other cases in the ZIP and with every archive uploaded before, ignoring numbers. If 20% or more of the cases repeat the wording of another one, the whole ZIP is refused ("Templated cases: 20 of 60 cases repeat the wording ..."). Do not write one question and loop it over a list of names, shops, prices or districts, in a script or by hand. Start each case from its own page or its own problem, and let the page decide what is asked, how it is asked and how the answer runs. Before you pack, read the 60 questions one after another; where two differ only in names and numbers, write one of them again.
+
+**10. When you drop a case, drop its files.** Many refused ZIPs still held `exhibits/<case_id>/...` of a case that was no longer in `cases.jsonl`, or a manifest line for a file that was gone. Delete the folder of a dropped case first, and write `manifest.json` last, from the files that are really in the ZIP.
+
 ### R1. What every batch must bring now (in this order)
 
 1. **Search, read, then answer.** The product is a model that searches when it does not know, reads what it found, and answers only from that. Make them the largest group of every batch (aim for a third or more) until the corpus reaches the team's target of about 6,600; they are the (`research.web`, and `abstain` / `tools.chain` / `conversation.multiturn` cases that search). **Bangla first:** the corpus has none in Bangla, so write them in Bangla (romanised Bangla is welcome too). The next 500 Bangla search sessions are the most valuable thing you can write.
