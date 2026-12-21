@@ -2,6 +2,16 @@
   "version": 1,
   "entries": [
     {
+      "hash": "13b069721b28",
+      "date": "2026-12-21",
+      "title": "Prompt update — Dec 21, 2026",
+      "changes": [
+        "Output Specification O8: fixes for \"explanation.numbers must list every number\", \"explanation number … is not in its source\" and \"answer missing check.contains substring\""
+      ],
+      "source": "commit",
+      "commit": "edb9387"
+    },
+    {
       "hash": "c68437bd2b8a",
       "date": "2026-12-21",
       "title": "Prompt update — Dec 21, 2026",
