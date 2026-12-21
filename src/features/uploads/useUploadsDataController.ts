@@ -17,7 +17,7 @@ import {
 import { emitContributorsLeaderboardSync } from '../../lib/workspaceLeaderboard';
 import type { CorpusUpload, UserProfile } from '../../types/database';
 import { drainRemainingSerialStorageAlignment } from './uploadRow.service';
-import { subscribeCorpusUploadsRealtime, fetchEdgeContributorsDirectory, fetchUploadsOverviewBundle } from './uploadsData.service';
+import { subscribeCorpusUploadsChanges, fetchEdgeContributorsDirectory, fetchUploadsOverviewBundle } from './uploadsData.service';
 import {
   applyProfileUpdatesToContributors,
   applyProfileUpdatesToUploads,
@@ -330,11 +330,12 @@ export function useUploadsDataController(params: {
 
   useEffect(() => {
     void fetchUploadsCore(false);
-    return subscribeCorpusUploadsRealtime({
+    return subscribeCorpusUploadsChanges({
+      scope: canManageTraining ? 'all' : 'mine',
       onUploadsChanged: () => void fetchUploadsCore(true),
       onProfilesChanged: () => void refreshContributorsDirectory(true),
     });
-  }, [fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
+  }, [canManageTraining, fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {

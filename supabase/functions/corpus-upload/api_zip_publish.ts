@@ -11,12 +11,7 @@ import { classifyCommitError, formatSerialFilename, jsonResponse, rpcWithBusyRet
 export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: ApiZipScreened): Promise<Response> {
   const { caller, supabaseAdmin } = ctx;
   const { rawBytes, originalFilename, datasetName, modelVersion } = body;
-  const { screened, sourceSha, origStagePath } = gate;
-  // Stage repaired candidate archive before atomic Postgres commit
-  const candStagePath = `candidates/${screened.candidate_sha256}.zip`;
-  await supabaseAdmin.storage
-    .from('corpus-staging')
-    .upload(candStagePath, screened.repaired_bytes, { contentType: 'application/zip', upsert: false });
+  const { screened, sourceSha } = gate;
 
   const sanitizedBase = originalFilename.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.+/g, '.');
   const sanitizedName = sanitizedBase.toLowerCase().endsWith('.zip')
@@ -95,8 +90,9 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       model_version: modelVersion,
       storage_path: stagedArchivePath,
       stage_first: true,
-      original_storage_path: origStagePath,
-      candidate_storage_path: candStagePath,
+      // The archive is stored once; the index points at it (as browser and signed uploads do).
+      original_storage_path: stagedArchivePath,
+      candidate_storage_path: stagedArchivePath,
       file_size_bytes: screened.repaired_bytes.length,
       format_version: R12_FORMAT_VERSION,
       r12_summary: screened.summary,
@@ -114,7 +110,10 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
     // new row points at stagedArchivePath. Keep the object: orphan pruning removes it later
     // only if no row references it.
     console.error('[corpus-upload] commit_screened_corpus_batch failed:', rpcError);
-    await captureServerUploadFailure(supabaseAdmin, caller, {
+    const kind = classifyCommitError(rpcError);
+    // A busy refusal (commit slots full) is backpressure: the CLI retries and reports
+    // only a final failure, so nothing is recorded here (upload_failure_net.ts).
+    if (!(kind.definite && kind.retryable)) await captureServerUploadFailure(supabaseAdmin, caller, {
       source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
       stage: 'db_commit',
       errorCode: 'atomic_commit_failed',
@@ -124,7 +123,6 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       batchId: screened.batch_id,
       errorMessage: rpcError?.message || 'Atomic commit failed',
     });
-    const kind = classifyCommitError(rpcError);
     if (kind.definite) {
       // Rolled back: nothing was stored, so the staged object can go.
       await supabaseAdmin.storage.from('corpus-archives').remove([stagedArchivePath]).catch(() => null);
@@ -135,6 +133,7 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
             ? 'The database was busy and nothing was stored; retry the upload.'
             : `The database refused the commit and nothing was stored: ${rpcError?.message || 'unknown error'}`,
           retryable: kind.retryable,
+          ...(kind.retryable ? { retry_after_seconds: 5 } : {}),
         },
         kind.retryable ? 503 : 500
       );

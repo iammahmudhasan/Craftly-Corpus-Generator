@@ -5,12 +5,7 @@ import {
   type CorpusLeaderboardRow,
 } from '../../lib/workspaceLeaderboard';
 import { filterLeaderboardEntries } from './leaderboard.model';
-import {
-  applyLeaderboardRealtimeEvent,
-  fetchLeaderboardData,
-  subscribeLeaderboardRealtime,
-  writeLeaderboardCache,
-} from './leaderboard.service';
+import { fetchLeaderboardData, subscribeLeaderboardChanges, writeLeaderboardCache } from './leaderboard.service';
 import type { UseCorpusLeaderboardParams } from './leaderboard.types';
 
 /** Controller hook managing live leaderboard fetching, realtime updates, and filtering. */
@@ -98,31 +93,16 @@ export function useCorpusLeaderboardController({
     void loadLeaderboard(rows.length > 0, refreshTrigger > 0);
   }, [loadLeaderboard, refreshTrigger]);
 
-  // Live Supabase Realtime subscription for instant updates (<1ms on table delta)
+  // Change polling (no realtime fan-out): reload when the corpus change marker moves.
   useEffect(() => {
-    const unsubscribe = subscribeLeaderboardRealtime({
-      statsTable,
-      onStatsDelta: (eventType, newRow, oldRow) => {
-        setRows((prev) => {
-          const next = applyLeaderboardRealtimeEvent(prev, {
-            eventType,
-            newRow,
-            oldRow,
-          });
-          writeLeaderboardCache(next);
-          return next;
-        });
-        setLoading(false);
-        setIsFallbackScopedMine(false);
-        setLastSyncedAt(new Date().toISOString());
-      },
-      onUploadsChanged: () => {
+    const unsubscribe = subscribeLeaderboardChanges({
+      onChanged: () => {
         if (debounceTimerRef.current) {
           window.clearTimeout(debounceTimerRef.current);
         }
         debounceTimerRef.current = window.setTimeout(() => {
           void loadLeaderboard(true, false);
-        }, 2000);
+        }, 500);
       },
     });
 
@@ -132,7 +112,7 @@ export function useCorpusLeaderboardController({
       }
       unsubscribe();
     };
-  }, [loadLeaderboard, statsTable]);
+  }, [loadLeaderboard]);
 
   const summary = useMemo(
     () => rankLeaderboardEntries(rows, currentUserId),

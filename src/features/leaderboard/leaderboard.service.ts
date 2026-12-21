@@ -20,7 +20,7 @@ import {
   isMissingLeaderboardRelationError,
 } from './leaderboard.model';
 import type { OwnUploadSummaryRecord } from './leaderboard.types';
-import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
+import { startChangePoller } from '../../lib/changePoller';
 
 /** Read a session-cached negative capability flag. */
 export function readCachedCapabilitySkip(key: string): boolean {
@@ -216,41 +216,22 @@ export async function fetchLeaderboardData(options: {
   return null;
 }
 
-/** Subscribe to Supabase Realtime deltas on stats and corpus upload tables. */
-export function subscribeLeaderboardRealtime(params: {
-  statsTable: string;
-  onStatsDelta: (
-    eventType: 'INSERT' | 'UPDATE' | 'DELETE',
-    newRow: Partial<CorpusLeaderboardRow> | null,
-    oldRow: { user_id?: string | null } | null
-  ) => void;
-  onUploadsChanged: () => void;
-}): () => void {
-  const channel = supabase
-    .channel(uniqueRealtimeChannelName('corpus-live-leaderboard-realtime'))
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: params.statsTable },
-      (payload) => {
-        params.onStatsDelta(
-          payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
-          (payload.new ?? null) as Partial<CorpusLeaderboardRow> | null,
-          (payload.old ?? null) as { user_id?: string | null } | null
-        );
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'corpus_uploads' },
-      () => {
-        params.onUploadsChanged();
-      }
-    )
-    .subscribe();
-
-  return () => {
-    void supabase.removeChannel(channel);
-  };
+/**
+ * Watch the leaderboard for changes. No realtime subscription (upload_load_safety
+ * migration): every open tab used to get every corpus_uploads and stats change and reload,
+ * so a burst of uploads multiplied by the open tabs. The tab polls the corpus change
+ * marker every 60-90 seconds while visible and reloads when it moved.
+ */
+export function subscribeLeaderboardChanges(params: { onChanged: () => void }): () => void {
+  return startChangePoller({
+    readMarker: async () => {
+      const { data, error } = await supabase.rpc('corpus_change_marker', { p_scope: 'all' });
+      return error || typeof data !== 'string' ? null : data;
+    },
+    onChange: params.onChanged,
+    minIntervalMs: 60000,
+    maxIntervalMs: 90000,
+  });
 }
 
 export { applyLeaderboardRealtimeEvent, writeLeaderboardCache };

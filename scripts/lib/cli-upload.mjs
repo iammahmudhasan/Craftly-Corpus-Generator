@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { reportCliUploadFailure } from './cli-bug-report.mjs';
+import { fetchWithBusyRetry } from './cli-busy-retry.mjs';
 
 export const MAX_CLI_SIGNED_UPLOAD_BYTES = 209_715_200; // 200 MB
 const DIRECT_HTTP_MAX_BYTES = 5_242_880; // 5 MB direct POST limit
@@ -187,6 +188,7 @@ export async function uploadCorpusArchiveViaCli({
   skipValidator = false,
   forceSigned = false,
   fetchImpl = fetch,
+  busyOptions = {},
 }) {
   const resolvedPath = path.resolve(filePath);
   if (!fs.existsSync(resolvedPath)) {
@@ -220,7 +222,7 @@ export async function uploadCorpusArchiveViaCli({
       }
       capturedStage = 'cli_upload';
       const rawBuf = fs.readFileSync(uploadPath);
-      const res = await fetchImpl(uploadUrl, {
+      const res = await fetchWithBusyRetry(fetchImpl, uploadUrl, () => ({
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -230,7 +232,7 @@ export async function uploadCorpusArchiveViaCli({
           'X-Model-Version': modelVersion,
         },
         body: rawBuf,
-      });
+      }), busyOptions);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw serverResponseError(`CLI upload failed (${res.status}): ${JSON.stringify(body)}`, res);
@@ -249,7 +251,7 @@ export async function uploadCorpusArchiveViaCli({
     capturedBatchId = meta.batch_id;
 
     capturedStage = 'cli_upload';
-    const prepRes = await fetchImpl(`${uploadUrl}?action=cli_prepare_signed_upload`, {
+    const prepRes = await fetchWithBusyRetry(fetchImpl, `${uploadUrl}?action=cli_prepare_signed_upload`, () => ({
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -260,7 +262,7 @@ export async function uploadCorpusArchiveViaCli({
         content_sha256: meta.content_sha256,
         case_raw_hashes: meta.case_raw_hashes,
       }),
-    });
+    }), busyOptions);
     const prepBody = await prepRes.json().catch(() => ({}));
     if (prepRes.status === 200 && prepBody.idempotent) {
       return prepBody;
@@ -286,7 +288,7 @@ export async function uploadCorpusArchiveViaCli({
     }
 
     capturedStage = 'db_commit';
-    const commitRes = await fetchImpl(`${uploadUrl}?action=cli_commit_signed_upload`, {
+    const commitRes = await fetchWithBusyRetry(fetchImpl, `${uploadUrl}?action=cli_commit_signed_upload`, () => ({
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -297,7 +299,7 @@ export async function uploadCorpusArchiveViaCli({
         source_sha256: sourceSha,
         screened_metadata: meta,
       }),
-    });
+    }), busyOptions);
     const commitBody = await commitRes.json().catch(() => ({}));
     if (!commitRes.ok) {
       throw serverResponseError(`Signed upload commit failed (${commitRes.status}): ${JSON.stringify(commitBody)}`, commitRes);

@@ -11,6 +11,7 @@ import {
   verifyCommittedCandidates,
 } from './uploadCommitVerify.service';
 import { withUploadTimeout } from './uploadZone.model';
+import { COMMIT_BUSY_MAX_RETRIES, UPLOAD_BUSY_REASON, busyBackoffMs, isCommitBusyError } from './uploadBackpressure.model';
 import type {
   BatchSubmitRpcRow,
   FinalizeCandidate,
@@ -77,6 +78,7 @@ export async function commitStagedBatchToDb(
   let rpcRows: BatchSubmitRpcRow[] | null = null;
   let rpcError: { code?: string; message: string } | null = null;
 
+  let busyRetries = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     const attemptPayload = chunk.map((cand) => ({
       id: cand.item.id,
@@ -113,6 +115,16 @@ export async function commitStagedBatchToDb(
       rpcError = {
         message: err instanceof Error ? err.message : 'Batch database commit timed out',
       };
+    }
+
+    // Every commit slot busy (craftly_busy, nothing stored): back off and try again
+    // without using up one of the three normal attempts.
+    if (isCommitBusyError(rpcError) && busyRetries < COMMIT_BUSY_MAX_RETRIES) {
+      ctx.updateItemsBatch(new Map(chunk.map((c) => [c.item.id, { reason: UPLOAD_BUSY_REASON.commit_busy }])));
+      await new Promise((r) => setTimeout(r, busyBackoffMs(busyRetries)));
+      busyRetries++;
+      attempt--;
+      continue;
     }
 
     const msg = rpcError?.message || '';

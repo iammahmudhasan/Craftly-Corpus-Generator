@@ -45,6 +45,15 @@ export function describeFailureBody(status: number, body: unknown): { code: stri
   return { code, message };
 }
 
+/** Codes of a 503 that asks the client to wait and retry (upload_capacity.ts, commit slots). */
+export const BACKPRESSURE_CODES = new Set(['storage_busy', 'queue_full', 'commit_busy']);
+
+export function isBackpressure(status: number, body: unknown): boolean {
+  const code = body && typeof body === 'object' ? (body as Record<string, unknown>).code : null;
+  if (status === 429 && code === 'rate_limited') return true;
+  return status === 503 && typeof code === 'string' && BACKPRESSURE_CODES.has(code);
+}
+
 /** Header that tells the CLI the server recorded this failure, so it does not report it again. */
 export const RECORDED_HEADER = 'x-craftly-diagnostic';
 
@@ -66,6 +75,10 @@ export async function recordUnreportedUploadFailure(
   if (response.status < 400 || !isUploadRequest(req.method, action)) return response;
   if (wasUploadFailureRecorded(caller)) return markRecorded(response);
   const body = await response.clone().json().catch(() => null);
+  // Backpressure (server busy, retry later) is not a failure: the client waits and
+  // retries, and reports only if every retry fails. Recording each refusal would add
+  // a database write per request at exactly the moment the database is busiest.
+  if (isBackpressure(response.status, body)) return response;
   const { code, message } = describeFailureBody(response.status, body);
   const size = Number(req.headers.get('content-length'));
   await captureServerUploadFailure(supabaseAdmin, caller, {

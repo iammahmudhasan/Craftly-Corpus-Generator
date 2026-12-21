@@ -1,0 +1,35 @@
+/**
+ * Pure rules for upload backpressure (upload_load_safety migration). When Supabase Storage
+ * is near its ceiling or the commit slots are full, the server says "busy, retry later";
+ * the browser waits with jittered exponential backoff instead of failing the file.
+ */
+
+/** Longest a file waits for room before it fails with a busy message. */
+export const UPLOAD_ROOM_MAX_WAIT_MS = 15 * 60 * 1000;
+/** Busy commit retries, on top of the normal three attempts: with the 30 s cap about 11 minutes, enough for a burst of 1,000 uploads to drain through six commit slots. */
+export const COMMIT_BUSY_MAX_RETRIES = 24;
+
+/** True when a commit RPC was refused because every commit slot was busy (nothing stored). */
+export function isCommitBusyError(err: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  return msg.includes('craftly_busy') || (err.code === '55P03' && !msg.includes('timeout'));
+}
+
+/** 2, 4, 8, 16, 30, 30 ... seconds, each with up to 40% jitter so waiting tabs spread out. */
+export function busyBackoffMs(retry: number, random: () => number = Math.random): number {
+  const base = Math.min(30_000, 2_000 * 2 ** Math.max(0, retry));
+  return Math.round(base * (1 + 0.4 * random()));
+}
+
+/** Wait for a server-given Retry-After (seconds), with jitter, clamped to 5..120 s. */
+export function retryAfterMs(seconds: unknown, random: () => number = Math.random): number {
+  const s = Math.min(120, Math.max(5, Number(seconds) || 30));
+  return Math.round(s * 1000 * (0.8 + 0.4 * random()));
+}
+
+export const UPLOAD_BUSY_REASON: Record<string, string> = {
+  storage_busy: 'সার্ভার ব্যস্ত: আগের আর্কাইভগুলো স্থায়ী স্টোরেজে যাচ্ছে, একটু পরে নিজে থেকেই আবার চেষ্টা করবে…',
+  queue_full: 'আপনার অনেক আর্কাইভ স্টোর হওয়ার অপেক্ষায়, একটু পরে নিজে থেকেই আবার চেষ্টা করবে…',
+  commit_busy: 'ডেটাবেস ব্যস্ত, কয়েক সেকেন্ড পরে নিজে থেকেই আবার চেষ্টা করবে…',
+};

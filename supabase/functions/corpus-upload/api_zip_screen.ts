@@ -5,6 +5,7 @@ import { type RouteContext } from './route_context.ts';
 import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, GENERATION_TIP, REPEAT_AUTHOR_MESSAGE, sha256Hex } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
+import { uploadCapacityRefusal } from './upload_capacity.ts';
 import { formatSerialFilename, jsonResponse, SAFE_BATCH_ID_REGEX } from './upload_http.ts';
 
 export type ScreenedR12Archive = Awaited<ReturnType<typeof screenR12Archive>>;
@@ -13,7 +14,6 @@ export type ScreenedR12Archive = Awaited<ReturnType<typeof screenR12Archive>>;
 export interface ApiZipScreened {
   screened: ScreenedR12Archive;
   sourceSha: string;
-  origStagePath: string;
 }
 
 export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise<ApiZipScreened | Response> {
@@ -36,20 +36,14 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
     );
   }
 
-  // Stream/store immutable original bytes to private corpus-staging bucket
-  const sourceSha = await sha256Hex(rawBytes);
-  const origStagePath = `originals/${sourceSha}.zip`;
-  await supabaseAdmin.storage
-    .from('corpus-staging')
-    .upload(origStagePath, rawBytes, { contentType: 'application/zip', upsert: false });
+  // Backpressure: while Supabase Storage is near its ceiling or this uploader already has
+  // many archives waiting for R2, refuse with 503 + Retry-After before any work is done.
+  const busy = await uploadCapacityRefusal(supabaseAdmin, caller.userId, caller.isAdmin);
+  if (busy) return busy;
 
-  await supabaseAdmin.from('corpus_staging').insert({
-    uploaded_by: caller.userId,
-    source_sha256: sourceSha,
-    storage_path: origStagePath,
-    file_size_bytes: rawBytes.length,
-    status: 'staged',
-  });
+  // No copy goes to corpus-staging any more: the archive itself is stored once (corpus-archives,
+  // then R2), and a rejected upload leaves nothing behind (load and security plan, 22 Dec 2026).
+  const sourceSha = await sha256Hex(rawBytes);
 
   // Optional external Python static-suite sidecar bridge if configured
   const staticWorkerUrl = Deno.env.get('CRAFTLY_STATIC_WORKER_URL')?.trim();
@@ -237,5 +231,5 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       422
     );
   }
-  return { screened, sourceSha, origStagePath };
+  return { screened, sourceSha };
 }

@@ -6,9 +6,14 @@
 
 import { sha256Hex } from '../_shared/r2_sigv4.ts';
 import { r2Configured, r2PutVerified } from '../_shared/r2_store.ts';
+import { sweepSupabaseStorage } from './storage_sweep.ts';
 
 const BUCKET = 'corpus-archives';
 const TIME_BUDGET_MS = 110_000;
+// The cron runs every minute (upload_load_safety); a scheduled run stops starting new
+// work after 40 s so two runs do not overlap. An archive reaches R2 about a minute
+// after it is finalized, long before Supabase Storage can fill.
+const SCHEDULED_BUDGET_MS = 40_000;
 
 interface Candidate {
   id: string;
@@ -72,17 +77,18 @@ async function pruneStagedCommitOrphans(supabaseAdmin: any): Promise<{ removed: 
 
 /**
  * body: { dry_run?: boolean (default true for admin calls), limit?: 1..500,
- *         concurrency?: 1..8, min_age_minutes?: 5..10080 }
- * Scheduled runs pass dry_run=false.
+ *         concurrency?: 1..8, min_age_minutes?: 1..10080 }
+ * Scheduled runs pass dry_run=false and move archives a minute old, 500 at a time.
  */
 // deno-lint-ignore no-explicit-any
 export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record<string, unknown>, scheduled: boolean) {
   const started = Date.now();
   if (!r2Configured()) return { ok: false, error: 'R2 is not configured' };
   const dryRun = scheduled ? false : body.dry_run !== false;
-  const limit = clampInt(body.limit, 1, 500, scheduled ? 150 : 20);
-  const concurrency = clampInt(body.concurrency, 1, 8, 4);
-  const minAgeMinutes = clampInt(body.min_age_minutes, 5, 10080, 30);
+  const limit = clampInt(body.limit, 1, 500, scheduled ? 500 : 20);
+  const concurrency = clampInt(body.concurrency, 1, 8, scheduled ? 8 : 4);
+  const minAgeMinutes = clampInt(body.min_age_minutes, 1, 10080, scheduled ? 1 : 30);
+  const budgetMs = scheduled ? SCHEDULED_BUDGET_MS : TIME_BUDGET_MS;
 
   const { data: rows, error } = await supabaseAdmin.rpc('list_r2_offload_candidates', {
     p_limit: limit,
@@ -98,7 +104,7 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
 
   const worker = async () => {
     while (cursor < candidates.length) {
-      if (Date.now() - started > TIME_BUDGET_MS) return;
+      if (Date.now() - started > budgetMs) return;
       const c = candidates[cursor++];
       const base = { upload_id: c.id, storage_path: c.storage_path };
       try {
@@ -162,6 +168,9 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
   // Supabase copies go only after their rows read from R2; the RPC lists exactly those.
   const cleanup = dryRun ? { removed: 0 } : await removeRedundantCopies(supabaseAdmin, Math.max(200, switched.length));
   const orphans = scheduled ? await pruneStagedCommitOrphans(supabaseAdmin) : { removed: 0 };
+  const sweep = scheduled ? await sweepSupabaseStorage(supabaseAdmin, started + budgetMs + 10_000) : null;
+  // Fresh storage reading for the upload capacity gate (upload_capacity).
+  if (scheduled) await supabaseAdmin.rpc('refresh_upload_capacity').then(() => null, () => null);
 
   const { count: remaining } = await supabaseAdmin
     .from('corpus_uploads')
@@ -180,6 +189,7 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
     cleanup_error: 'error' in cleanup ? cleanup.error : undefined,
     staged_orphans_removed: orphans.removed,
     orphan_error: 'error' in orphans ? orphans.error : undefined,
+    storage_sweep: sweep,
     failed: failures.length,
     failures: failures.slice(0, 50),
     remaining_in_supabase: remaining ?? null,

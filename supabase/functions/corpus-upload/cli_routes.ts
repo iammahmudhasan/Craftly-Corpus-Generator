@@ -7,6 +7,8 @@ import { handleCliCommitSignedUpload, handleCliPrepareSignedUpload, type SignedC
 import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, sha256Hex } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
+import { uploadCapacityRefusal } from './upload_capacity.ts';
+import { isBackpressure } from './upload_failure_net.ts';
 import { classifyCommitError, jsonResponse, rpcWithBusyRetry } from './upload_http.ts';
 
 export async function handleCliKeysCreate(ctx: RouteContext): Promise<Response> {
@@ -205,13 +207,18 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
     },
     randomUuid: () => crypto.randomUUID(),
   };
+  if (action === 'cli_prepare_signed_upload') {
+    // Backpressure before a signed upload URL is issued (upload_capacity.ts).
+    const busy = await uploadCapacityRefusal(supabaseAdmin, caller.userId, caller.isAdmin);
+    if (busy) return busy;
+  }
   const allowMatchIds = caller.isAdmin && req.headers.get('X-Allow-Match-Ids') !== 'false';
   const result = action === 'cli_prepare_signed_upload'
     ? await handleCliPrepareSignedUpload(signedAdapter, caller, bodyParams)
     : await handleCliCommitSignedUpload(signedAdapter, caller, bodyParams, allowMatchIds);
   if (result.httpStatus >= 400) {
     const errCode = typeof result.body?.code === 'string' ? result.body.code : 'signed_upload_failed';
-    if (errCode !== 'duplicate') {
+    if (errCode !== 'duplicate' && !isBackpressure(result.httpStatus, result.body)) {
       const errText =
         (Array.isArray(result.body?.defects) && result.body.defects[0]
           ? String(result.body.defects[0])

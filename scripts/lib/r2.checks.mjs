@@ -233,5 +233,7 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
   assert.match(fast, /REVOKE ALL ON FUNCTION public\.schedule_r2_archive_offload\(TEXT\) FROM PUBLIC, anon, authenticated;/);
   const offload = fs.readFileSync(path.resolve('supabase/functions/corpus-upload/r2_offload.ts'), 'utf8');
   assert.match(offload, /const TIME_BUDGET_MS = 110_000;/, 'a run stops starting copies well before the next one');
-  assert.match(offload, /scheduled \? 150 : 20/, 'scheduled batch size is unchanged');
+  // upload_load_safety: the cron runs every minute and a scheduled run moves up to 500
+  // archives within 40 s (load-safety.checks.mjs).
+  assert.match(offload, /scheduled \? 500 : 20/, 'scheduled runs move up to 500 archives');
 }

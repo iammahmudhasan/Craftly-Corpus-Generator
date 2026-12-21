@@ -2,8 +2,8 @@
  * Checks that keep the shared-CPU database free for sign-in and uploads: the coverage
  * snapshot is cached, the storage/index audit reads no case-hash array and skips a
  * clean result under two minutes old, no edge fallback loads whole tables, API keys
- * write last_used_at at most every 10 minutes, and open tabs reload the upload list
- * at most every 20 seconds and not while hidden. Run from verify-corpus-sync.
+ * write last_used_at at most every 10 minutes, and open tabs poll the upload list's
+ * change marker at most every 30 seconds and not while hidden. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -83,7 +83,8 @@ export async function runDbLoadChecks(tempRoot) {
   const failed = await retryDbRead(async () => { calls += 1; return { error: { message: 'down' } }; }, [0, 0]);
   assert.ok(failed.error); assert.equal(calls, 3, 'gives up after two retries');
 
-  const realtime = read('src/features/uploads/uploadsData.service.ts');
-  assert.match(realtime, /UPLOADS_REALTIME_MIN_GAP_MS = 20000/, 'upload-list reloads are at most every 20 seconds');
-  assert.match(realtime, /document\.visibilityState === 'hidden'/, 'hidden tabs do not reload');
+  // Upload-list reloads come from change polling now (load-safety.checks.mjs), not realtime.
+  const uploadsSvc = read('src/features/uploads/uploadsData.service.ts');
+  assert.match(uploadsSvc, /UPLOADS_POLL_MIN_MS = 30000/, 'the upload list polls its change marker at most every 30 seconds');
+  assert.match(read('src/lib/changePoller.ts'), /document\.visibilityState === 'hidden'/, 'hidden tabs do not poll');
 }

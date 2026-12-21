@@ -8029,6 +8029,8 @@ async function runTests() {
     await runUploadFailureNetChecks(tempRoot);
     const { runDbLoadChecks } = await import(pathToFileURL(path.resolve('scripts/lib/db-load.checks.mjs')).href);
     await runDbLoadChecks(tempRoot);
+    const { runLoadSafetyChecks } = await import(pathToFileURL(path.resolve('scripts/lib/load-safety.checks.mjs')).href);
+    await runLoadSafetyChecks(tempRoot);
     const { runSecurityAuditChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security-audit.checks.mjs')).href);
     await runSecurityAuditChecks(tempRoot);
     const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);

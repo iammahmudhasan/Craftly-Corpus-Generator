@@ -1,4 +1,6 @@
 import { BUCKET_NAME, supabase, supabaseUrl } from '../../lib/supabase';
+import { UPLOAD_BUSY_REASON } from './uploadBackpressure.model';
+import { fetchUploadCapacity, waitForUploadRoom } from './uploadBackpressure.service';
 import { fetchWithNetworkRetry } from '../../lib/networkRetry';
 import {
   formatUploadFailureReason,
@@ -80,6 +82,19 @@ export async function stageSingleQueueItem(params: {
   });
 
   try {
+    // Backpressure: wait while Supabase Storage is near its ceiling (upload_capacity).
+    const waitRoom = () =>
+      waitForUploadRoom({
+        isCancelled: () => cancelRequestedRef.current,
+        onWait: (why) => updateItem(item.id, { status: 'uploading', reason: UPLOAD_BUSY_REASON[why] ?? UPLOAD_BUSY_REASON.storage_busy }),
+      });
+    const room = await waitRoom();
+    if (room === 'cancelled') {
+      releaseFingerprints();
+      updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+      return;
+    }
+    updateItem(item.id, { status: 'uploading', reason: undefined });
     const safeMimeType = normalizeZipMimeType(memoryFile.type);
     const batchId = crypto.randomUUID();
     let storagePath = stagingPathFor(userId, stagingPrefix, resolvedSha256, batchId);
@@ -118,6 +133,16 @@ export async function stageSingleQueueItem(params: {
       await new Promise((resolve) => setTimeout(resolve, 400));
       const retryNetworkRes = await attemptStorageUpload(storagePath);
       storageError = retryNetworkRes.error;
+    }
+
+    // The storage policy refuses a staging insert while there is no room (row-level
+    // security error): wait for room and try once more instead of failing the file.
+    if (!cancelRequestedRef.current && storageError && /row-level security/i.test(storageError.message || '')) {
+      const cap = await fetchUploadCapacity();
+      if (!cap.ok && (await waitRoom()) === 'ok') {
+        updateItem(item.id, { status: 'uploading', reason: undefined });
+        storageError = (await attemptStorageUpload(storagePath)).error;
+      }
     }
 
     if (storageError) {

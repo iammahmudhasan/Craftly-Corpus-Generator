@@ -12,6 +12,7 @@ import { supabase, supabaseUrl } from '../../lib/supabase';
 import { buildProfileMapFromContributors } from '../../lib/uploadsCache';
 import type { CorpusUpload, UserProfile } from '../../types/database';
 import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
+import { startChangePoller } from '../../lib/changePoller';
 
 export async function fetchEdgeContributorsDirectory(
   tokenHint: string | null
@@ -202,51 +203,40 @@ export async function fetchCorpusUploadsPageRpc(params: {
   );
 }
 
-/** Shortest gap between two upload-list reloads caused by realtime changes. */
-export const UPLOADS_REALTIME_MIN_GAP_MS = 20000;
+/** Poll interval of the upload list's change marker (jittered per tab). */
+export const UPLOADS_POLL_MIN_MS = 30000;
+export const UPLOADS_POLL_MAX_MS = 45000;
+
+/** The change marker of the caller's own uploads ('mine') or of the whole corpus ('all'). */
+export async function fetchCorpusChangeMarker(scope: 'mine' | 'all'): Promise<string | null> {
+  const { data, error } = await supabase.rpc('corpus_change_marker', { p_scope: scope });
+  if (error) return null;
+  return typeof data === 'string' ? data : null;
+}
 
 /**
- * Subscribe to corpus_uploads and profiles realtime changes.
- * Upload changes come in bursts (bulk uploads, the R2 offload marking rows every few
- * minutes), and every open tab used to reload the whole list after each one. Reloads
- * are now at most one per UPLOADS_REALTIME_MIN_GAP_MS, and none while the tab is
- * hidden: a hidden tab reloads once when it is shown again.
+ * Watch for upload changes and profile changes.
+ * Uploads are no longer pushed over realtime (upload_load_safety migration): each tab polls
+ * corpus_change_marker every 30-45 seconds while visible and reloads only when its own data
+ * changed (managers watch the whole corpus, contributors their own rows), so the reload rate
+ * no longer grows with the number of open tabs times the upload rate. Profiles change
+ * rarely and stay on realtime.
  */
-export function subscribeCorpusUploadsRealtime(params: {
+export function subscribeCorpusUploadsChanges(params: {
+  scope: 'mine' | 'all';
   onUploadsChanged: () => void;
   onProfilesChanged: () => void;
 }): () => void {
-  let uploadsTimer: ReturnType<typeof setTimeout> | null = null;
   let profileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastUploadsReload = 0;
-  let pendingWhileHidden = false;
-  const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-
-  const reloadUploads = () => {
-    uploadsTimer = null;
-    if (isHidden()) {
-      pendingWhileHidden = true;
-      return;
-    }
-    lastUploadsReload = Date.now();
-    params.onUploadsChanged();
-  };
-  const scheduleUploadsReload = () => {
-    if (uploadsTimer) return;
-    const wait = Math.max(2500, lastUploadsReload + UPLOADS_REALTIME_MIN_GAP_MS - Date.now());
-    uploadsTimer = setTimeout(reloadUploads, wait);
-  };
-  const onVisibility = () => {
-    if (!isHidden() && pendingWhileHidden) {
-      pendingWhileHidden = false;
-      scheduleUploadsReload();
-    }
-  };
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  const stopPoller = startChangePoller({
+    readMarker: () => fetchCorpusChangeMarker(params.scope),
+    onChange: params.onUploadsChanged,
+    minIntervalMs: UPLOADS_POLL_MIN_MS,
+    maxIntervalMs: UPLOADS_POLL_MAX_MS,
+  });
 
   const channel = supabase
-    .channel(uniqueRealtimeChannelName('corpus_uploads_realtime'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'corpus_uploads' }, scheduleUploadsReload)
+    .channel(uniqueRealtimeChannelName('corpus_profiles_realtime'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
       if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
       profileDebounceTimer = setTimeout(() => {
@@ -256,9 +246,8 @@ export function subscribeCorpusUploadsRealtime(params: {
     .subscribe();
 
   return () => {
-    if (uploadsTimer) clearTimeout(uploadsTimer);
+    stopPoller();
     if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
     supabase.removeChannel(channel);
   };
 }

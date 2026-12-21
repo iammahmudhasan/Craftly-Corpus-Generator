@@ -24,11 +24,12 @@ with `submit_corpus_uploads_batch`, so every check at submit time is unchanged. 
 is never in R2.
 
 **A scheduled job moves finalized archives.** `corpus-upload?action=offload_archives_to_r2` runs
-every 10 minutes from pg_cron, as `r2-archive-offload`, authenticated with the staged-recovery
+every minute from pg_cron (every 10 minutes at first, every 3 from `faster_r2_offload`, every
+minute from `upload_load_safety` on 22 Dec 2026), as `r2-archive-offload`, authenticated with the staged-recovery
 vault secret. It takes rows that meet all of these conditions:
 
 - at their canonical `corpus_NNNNNN.zip` path;
-- untouched for 30 minutes;
+- untouched for one minute (30 minutes before `upload_load_safety`);
 - still in Supabase Storage.
 
 For each one, the job:
@@ -83,7 +84,8 @@ published GET, PUT (encoded key) and presigned-URL examples in `scripts/lib/r2.c
 
 ## Consequences
 
-- Supabase Storage holds only in-flight uploads and the last 30 minutes of archives.
+- Supabase Storage holds only in-flight uploads and the last minute or two of archives. Scheduled
+  runs also empty `corpus-staging` into R2 (`staging-archive/`), so Supabase Storage stays small.
 - The one-time move of the existing 886 MB downloads it once from Supabase Storage. That counts
   toward Supabase egress (5 GB a month on the free plan). Reads from R2 have no egress fees.
 - R2 keys are Edge Function secrets. A bucket-scoped "Object Read & Write" token is enough.
