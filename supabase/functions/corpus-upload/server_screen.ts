@@ -27,6 +27,8 @@ export interface ScreenRow {
   original_filename: string | null;
   batch_id: string | null;
   corpus_seq: number | null;
+  /** Commit time; the screen applies the rules in force then, not the rules of the sweep. */
+  created_at: string | null;
 }
 
 export type ScreenOutcome = 'passed' | 'rejected' | 'error';
@@ -54,7 +56,8 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
         serverSha = await sha256Hex(bytes);
         matches = row.sha256 ? row.sha256.toLowerCase() === serverSha : null;
         try {
-          await screenR12Archive(bytes, SCREEN_MAX_BYTES);
+          const madeAt = row.created_at ? Date.parse(row.created_at) : NaN;
+          await screenR12Archive(bytes, SCREEN_MAX_BYTES, Number.isFinite(madeAt) ? { rulesAt: madeAt } : undefined);
         } catch (err) {
           if (!(err instanceof IntakeError)) throw err;
           outcome = 'rejected';

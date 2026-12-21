@@ -183,7 +183,7 @@ export async function runR12ReplayChecks(tempRoot) {
   assert.deepEqual([t.checked, t.failed], [2, 2]);
 
   // Wiring: both screens run it, exact reads leave the ratio, null visibility is accepted, doc.write is a standard tool.
-  for (const [rel, call_] of [['src/features/r12/r12.service.ts', /trackCaseReplay\(replay, cid, task, c, exRes\.exhibitTexts\)/], ['supabase/functions/corpus-upload/r12_worker.ts', /trackCaseReplay\(replay, cid, task, c, exhibitTexts\)/]]) {
+  for (const [rel, call_] of [['src/features/r12/r12.service.ts', /trackCaseReplay\(replay, cid, task, c, exRes\.exhibitTexts\)/], ['supabase/functions/corpus-upload/r12_worker.ts', /trackCaseReplay\(replay, cid, task, c, exhibitTexts, options\?\.rulesAt \?\? Date\.now\(\)\)/]]) {
     const src = read(rel);
     assert.match(src, call_, `${rel} runs the replay`);
     assert.match(src, /toolChars - replay\.exactChars/, `${rel} leaves exact reads out of the ratio`);

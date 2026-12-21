@@ -91,7 +91,7 @@ export async function runSecurityAuditChecks(tempRoot) {
   assert.doesNotMatch(sql, /list_unscreened_corpus_uploads\(TIMESTAMPTZ, INTEGER\) TO authenticated/);
   assert.match(sql, /'upload-server-screen',\s+'1-59\/5 \* \* \* \*'/, 'the sweep runs every 5 minutes');
   const screen = read('supabase/functions/corpus-upload/server_screen.ts');
-  assert.match(screen, /await screenR12Archive\(bytes, SCREEN_MAX_BYTES\)/, 'the sweep runs the API upload screen');
+  assert.match(screen, /await screenR12Archive\(bytes, SCREEN_MAX_BYTES, /, 'the sweep runs the API upload screen (with the rules of the upload time)');
   assert.match(screen, /errorCode: 'server_screen_rejected'/);
   assert.match(screen, /diagnostics: \{ kind: 'system'/, 'a rejection stays open for admins (not auto-resolved)');
   assert.doesNotMatch(screen, /from\('corpus_uploads'\)/, 'the sweep writes nothing to corpus_uploads');

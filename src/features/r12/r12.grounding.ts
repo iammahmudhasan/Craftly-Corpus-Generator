@@ -131,7 +131,9 @@ export function validateCaseGroundingAndMeta(
   c: Record<string, unknown>,
   exhibitTexts: Map<string, string>,
   lastAssistantText: string,
-  intakeContractDeclared = false
+  intakeContractDeclared = false,
+  /** When the rules apply: the upload time for a later re-screen, otherwise now. */
+  rulesAt: number = Date.now()
 ): { error: string | null; meta?: CaseMetaSummary } {
   for (const key of ['passages', 'facts', 'claims', 'conflicts', 'hypotheses', 'obligations']) {
     if (!Array.isArray(c[key])) return { error: `Case ${cid}: '${key}' must be an array (Evidence Grounding Layer)` };
@@ -242,7 +244,7 @@ export function validateCaseGroundingAndMeta(
   }
   const reviewError = reviewRecordError(cid, c.review);
   if (reviewError) return { error: reviewError };
-  const noteFieldError = validateNoteFields(cid, c, exhibitTexts);
+  const noteFieldError = validateNoteFields(cid, c, exhibitTexts, rulesAt);
   if (noteFieldError) return { error: noteFieldError };
   const quoteSourceError = validateQuoteSources(cid, c);
   if (quoteSourceError) return { error: quoteSourceError };
@@ -250,7 +252,7 @@ export function validateCaseGroundingAndMeta(
   if (sealedError) return { error: sealedError };
   const ownCheckError = validateOwnCheck(cid, c);
   if (ownCheckError) return { error: ownCheckError };
-  const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
+  const hygieneError = validateTextHygiene(cid, c, exhibitTexts, rulesAt);
   if (hygieneError) return { error: hygieneError };
   const intakeError = validateIntakeCase(cid, c, exhibitTexts, intakeContractDeclared);
   if (intakeError) return { error: intakeError };

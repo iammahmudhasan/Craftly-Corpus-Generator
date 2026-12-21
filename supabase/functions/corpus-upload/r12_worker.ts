@@ -594,6 +594,8 @@ export async function screenR12Archive(
     requireToolReasoning?: boolean;
     requireRepoGrounding?: boolean;
     requireCourseCorrection?: boolean;
+    /** Apply the rules in force at this time (ms); the server re-screen passes the upload time. */
+    rulesAt?: number;
   }
 ): Promise<ScreenedR12Archive> {
   const requireToolReasoning = options?.requireToolReasoning ?? true;
@@ -1483,7 +1485,7 @@ export async function screenR12Archive(
     }
 
     if (requireCourseCorrection) {
-      const gmRes = validateCaseGroundingAndMeta(cid, c, exhibitTexts, lastAssistantText, intakeContract);
+      const gmRes = validateCaseGroundingAndMeta(cid, c, exhibitTexts, lastAssistantText, intakeContract, options?.rulesAt ?? Date.now());
       if (gmRes.error || !gmRes.meta) {
         throw new IntakeError(gmRes.error || `Case ${cid}: invalid grounding metadata`);
       }
@@ -1497,7 +1499,7 @@ export async function screenR12Archive(
         members
       );
       if (recRes.error) throw new IntakeError(recRes.error);
-      const replayErr = trackCaseReplay(replay, cid, task, c, exhibitTexts);
+      const replayErr = trackCaseReplay(replay, cid, task, c, exhibitTexts, options?.rulesAt ?? Date.now());
       if (replayErr) throw new IntakeError(replayErr);
       const chainErr = validateDependentToolChain(cid, task, c.messages as Record<string, unknown>[]);
       if (chainErr) throw new IntakeError(chainErr);

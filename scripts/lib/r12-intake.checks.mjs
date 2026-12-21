@@ -34,7 +34,7 @@ export async function runIntakeContractChecks(tempRoot) {
   assert.match(read('src/features/r12/r12.service.ts'), /validateCaseGroundingAndMeta\(cid, c, exRes\.exhibitTexts, lastAssistantText, intakeContract\)/);
   const worker = read('supabase/functions/corpus-upload/r12_worker.ts');
   assert.match(worker, /intakeManifestError\(manifest\)/);
-  assert.match(worker, /validateCaseGroundingAndMeta\(cid, c, exhibitTexts, lastAssistantText, intakeContract\)/);
+  assert.match(worker, /validateCaseGroundingAndMeta\(cid, c, exhibitTexts, lastAssistantText, intakeContract, options\?\.rulesAt \?\? Date\.now\(\)\)/);
   for (const p of ['src/features/r12/r12.grounding.ts', 'supabase/functions/corpus-upload/r12_grounding.ts']) {
     assert.match(read(p), /validateIntakeCase\(cid, c, exhibitTexts, intakeContractDeclared\)/, `${p} runs the intake check`);
   }

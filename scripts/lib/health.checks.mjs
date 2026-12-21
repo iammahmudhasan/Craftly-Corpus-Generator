@@ -259,4 +259,21 @@ export async function runHealthChecks(tempRoot) {
   assert.match(wkCode, /SET search_path = ''/);
   assert.match(wkCode, /REVOKE ALL ON FUNCTION public\.get_ops_health_report\(\) FROM PUBLIC, anon, authenticated;/);
   assert.equal(/TO (anon|authenticated)\b/.test(wkCode), false, 'weekly-jobs SQL is service-only');
+
+  // 22 Dec: a pg_cron startup timeout the job recovered from is no failure, and the
+  // server re-screen applies the rules in force when the upload was made.
+  const rulesSql = read('supabase/migrations/20261222010000_screen_rules_at_upload_time.sql');
+  assert.match(rulesSql, /ILIKE 'job startup timeout%'\s+AND EXISTS \(\s+SELECT 1 FROM cron\.job_run_details l\s+WHERE l\.jobid = d\.jobid AND l\.start_time > d\.start_time AND l\.status = 'succeeded'/);
+  assert.match(rulesSql, /original_filename TEXT, batch_id UUID, corpus_seq INTEGER, created_at TIMESTAMPTZ/);
+  assert.match(rulesSql, /GRANT EXECUTE ON FUNCTION public\.get_ops_health_report\(\) TO service_role;/);
+  assert.equal(/TO (anon|authenticated)\b/.test(rulesSql), false, 'screen-rules SQL is service-only');
+  const screen = read('supabase/functions/corpus-upload/server_screen.ts');
+  assert.match(screen, /screenR12Archive\(bytes, SCREEN_MAX_BYTES, Number\.isFinite\(madeAt\) \? \{ rulesAt: madeAt \} : undefined\)/);
+  const worker = read('supabase/functions/corpus-upload/r12_worker.ts');
+  assert.match(worker, /intakeContract, options\?\.rulesAt \?\? Date\.now\(\)\)/);
+  assert.match(worker, /trackCaseReplay\(replay, cid, task, c, exhibitTexts, options\?\.rulesAt \?\? Date\.now\(\)\)/);
+  for (const g of ['src/features/r12/r12.grounding.ts', 'supabase/functions/corpus-upload/r12_grounding.ts']) {
+    assert.match(read(g), /validateTextHygiene\(cid, c, exhibitTexts, rulesAt\)/, g);
+    assert.match(read(g), /validateNoteFields\(cid, c, exhibitTexts, rulesAt\)/, g);
+  }
 }
