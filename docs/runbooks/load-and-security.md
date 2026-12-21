@@ -104,7 +104,21 @@ What was **not** done: a real 1,000-user write test against production. That wou
 test archives into the live corpus and the live index. The figures above come from measured
 timings and limits; the offload and sweep throughput were measured on production while clearing
 the 536 MB backlog: 1,793 `corpus-staging` objects went to R2 in about ten minutes (200 a
-minute, 0 failures), and Supabase Storage fell from 536 MB to 14 MB. A real load test needs a staging project (section 6).
+minute, 0 failures), and Supabase Storage fell from 536 MB to 14 MB.
+
+The database half was load-tested on a local copy (section 8), with production's PostgreSQL
+settings, two CPU cores, 12,000 archives already stored and ten pooled connections:
+
+| Burst | Time to clear | Stored | Whole upload, median / p95 |
+| --- | --- | --- | --- |
+| 50 people × 5 archives | 3 s | 250 of 250 | — |
+| 1,000 people × 5 archives | 30 s | 5,000 of 5,000 | 13 s / 21 s |
+| 3,000 people × 3 archives | 53 s | 9,000 of 9,000 | 17 s / 31 s |
+
+No archive was lost and no serial repeated; 931 commits in the 1,000-person run were told
+"busy" and got through on a retry. This proves the queueing and retry rules, not production
+speed: the local CPU is faster than the shared one on the free plan, and the network, Storage
+and the edge functions were not part of it. Production will be slower than this table.
 
 ## 5. Attacks, including AI-driven ones
 
@@ -126,14 +140,23 @@ and faster to try. What matters is that every request is checked on the server.
 1. **Supabase Pro plan** (about $25 a month): turns on leaked-password protection (HaveIBeenPwned
    check; the API refused it on the free plan), raises storage to 100 GB, adds daily backups
    and point-in-time recovery, and allows a larger compute size. Recommended first.
-2. **Larger database compute** (the micro add-on or above) if the busy-wait times in section 4
-   become a daily occurrence.
-3. **Cloudflare in front of the website** (WAF and rate limiting) if the site is ever attacked
-   with request floods; the free plan covers basic bot protection.
-4. **R2 bucket lock or a second R2 bucket** for archive copies that nobody, including a leaked
-   R2 token, can delete for a set period.
-5. **A staging Supabase project** for real load tests and for trying migrations before
-   production.
+2. **Larger database compute** if "server busy" becomes a daily occurrence. Add-ons need the Pro
+   plan. Prices read from the project on 21 Dec 2026: Micro about $10 a month (1 GB), Small $15
+   (2 GB), Medium $60 (4 GB), Large $111. Changing size restarts the database, so do it at a
+   quiet hour, and go one size at a time.
+3. **Firewall for the website: use Vercel's, not Cloudflare's.** Vercel advises against a proxy in
+   front of it, a Cloudflare WAF needs our own domain on Cloudflare (the site is on `vercel.app`),
+   and uploads go straight to `supabase.co`, which a WAF on the website never sees. In Vercel:
+   project → Firewall → new rule: request path starts with `/`, action Rate Limit, key IP,
+   300 requests per 60 seconds, answer 429 (the free plan allows one such rule). Uploads are already limited
+   per account on the server (section 3). Sources:
+   [Cloudflare with Vercel](https://vercel.com/kb/guide/cloudflare-with-vercel),
+   [Vercel rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting),
+   [limits and prices](https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing).
+4. **A second, locked R2 bucket** for archive copies that nobody with a leaked R2 key can delete.
+   The current Cloudflare token can only read R2; this needs one with *Workers R2 Storage: Edit*.
+5. **A hosted staging Supabase project** for what the local copy cannot show (section 8). It has
+   to be created by the owner: the project token may not create projects.
 
 ## 7. What to check every week (keeps this true)
 
@@ -148,3 +171,21 @@ and faster to try. What matters is that every request is checked on the server.
 - `npm outdated` and `npm audit` empty (the compliance gate already runs the first).
 - Revoke CLI keys of people who left (API & CLI page). Admin keys expire after 90 days anyway.
 - Any new table added to the realtime publication must not be one that changes on every upload.
+
+## 8. Local staging: try a migration or a burst without touching production
+
+`scripts/local-staging/up.sh` starts an empty PostgreSQL with stand-ins for Supabase's own
+schemas, loads `supabase/schema.sql`, then runs the newest migration a second time. If either
+step fails, the migration is not ready for production. Run it as a normal user (PostgreSQL
+refuses root) before applying any migration; CI runs it on every push (job `schema`).
+
+```bash
+scripts/local-staging/up.sh                       # ./.local/staging, port 5499
+pip install asyncpg
+python3 scripts/local-staging/load-test.py --dir "$PWD/.local/staging" --users 1000
+scripts/local-staging/up.sh --stop                # then delete ./.local/staging
+```
+
+It does not cover Supabase Auth, Storage, PostgREST, the edge functions, R2, or production's
+data: a migration that is slow or invalid only on real rows still needs a dry run
+(`BEGIN … ROLLBACK`) on production.

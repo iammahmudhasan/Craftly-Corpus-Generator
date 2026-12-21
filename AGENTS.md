@@ -228,7 +228,7 @@ npm run test:sync
 
 - Small, single-purpose commits on `main` only.
 - Never mix behavior changes with refactors or formatting.
-- CI must be green: `typecheck`, `build`, `gate`, `python`, `sync`.
+- CI must be green: `typecheck`, `build`, `gate`, `python`, `sync`, `schema`.
 
 ---
 
@@ -290,9 +290,10 @@ npm run test:sync
 - `src/features/appUpdate/` — open tabs notice a new deploy: `vite.config.ts` bakes `__APP_BUILD_ID__` (the Vercel commit) into the bundle and writes `app-version.json`; `useAppUpdate` checks it every 5 minutes and when the tab returns, shows a Reload banner and reloads by itself when the tab is hidden, unless an upload queue is on screen (`holdAppReload` in `useUploadQueue.ts`); every web diagnostic records `app_build`; checks in `scripts/lib/app-update.checks.mjs`
 - `src/features/r12/r12.intakeTolerance.ts` (edge `corpus-upload/r12_intake_tolerance.ts`, Python in `r12_validator.py`) — exact answers compare after NFC and whitespace folding, the manifest's `license` spelling counts as `licence`, group mailboxes in real documents (`iesg@ietf.org`, `*-chairs@`) are not personal data, and the skill error names the choices; the filler ratio of long exhibits is measured on `compressionSample` (one byte per Bangla code point, whitespace runs folded), because raw UTF-8 made genuine Bangla prose look like filler; `null` `refusal_kind`/`spans_required` read as absent, and holds of kind `empty_return`, `tool_error` and `timeout` need no exhibit (`refusalNeedsExhibit`); checks in `scripts/lib/intake-tolerance.checks.mjs` and `static-suite/test_intake_tolerance.py`
 - `scripts/prompt-release.mjs` — prompt copy sync + release-notes generator
-- `public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md` — the generator prompt: the earlier sections (R1–R8 and older) followed by an **Output Specification** for `r12.5-intake/1` (O1–O9) whose section O9 is a 15-case example batch (cases 13–15 show `tools.chain`, `documents.read` and `output.structured` inside the six behaviours), and whose section R9 holds the targets of the 21 December batch review; `static-suite/prompt_examples.py` builds it into a ZIP that `scripts/lib/prompt-examples.checks.mjs` (website, server screen, replay) and `static-suite/test_prompt_examples.py` (Python validator, intake contract) must pass (ADR 0016)
+- `public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md` — the generator prompt: the earlier sections (R1–R8 and older) followed by an **Output Specification** for `r12.5-intake/1` (O1–O9) whose section O9 is a 15-case example batch (cases 13–15 show `tools.chain`, `documents.read` and `output.structured` inside the six behaviours), and whose section R9 holds the targets of the 21 December batch review and R10 the faults and improvements found in the 213 best archives; `static-suite/prompt_examples.py` builds it into a ZIP that `scripts/lib/prompt-examples.checks.mjs` (website, server screen, replay) and `static-suite/test_prompt_examples.py` (Python validator, intake contract) must pass (ADR 0016)
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
-- `.github/workflows/ci.yml` — CI (five checks)
+- `.github/workflows/ci.yml` — CI (six checks)
+- `scripts/local-staging/` — a throwaway local PostgreSQL with Supabase stand-ins and `supabase/schema.sql` (`up.sh`, not as root) and an upload burst against it (`load-test.py`); CI job `schema` runs both; it never touches production; runbook `docs/runbooks/load-and-security.md` section 8
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push
 - `scripts/lib/auth-email-templates.mjs`, `scripts/auth-emails.mjs` — subjects, Bangla + English bodies and settings of all 13 Supabase Auth emails (30-minute links, security notices on), pushed with `--apply` through the Management API; checks in `scripts/lib/auth-email.checks.mjs`; SMTP and custom-domain steps in `docs/runbooks/auth-email.md`
 - `.github/workflows/db-backup.yml`, `scripts/db-backup.sh` — nightly encrypted, restore-tested `pg_dump` to R2 as the read-only `craftly_backup` role (`backup_role` migration); runbook `docs/runbooks/db-backup.md`

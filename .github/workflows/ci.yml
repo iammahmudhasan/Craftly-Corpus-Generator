@@ -85,3 +85,17 @@ jobs:
       - name: Sync prompt copies (as the prompt-release workflow will)
         run: node scripts/prompt-release.mjs sync-copies --base "${{ github.event.before || github.event.pull_request.base.sha }}"
       - run: npm run test:sync
+
+  # supabase/schema.sql must load into an empty database, the newest migration must be safe to
+  # run twice, and a small upload burst must lose nothing.
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install asyncpg
+      - run: scripts/local-staging/up.sh "$RUNNER_TEMP/staging"
+      - run: python scripts/local-staging/load-test.py --dir "$RUNNER_TEMP/staging" --users 50 --existing 500

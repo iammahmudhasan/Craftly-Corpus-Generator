@@ -29,13 +29,14 @@ Re-checked 2026-12-18 with TypeScript `7.1.2`: the latest `typescript-eslint`
 Defer ESLint (and the related Prettier enforcement) until `typescript-eslint`
 supports TypeScript 7.
 
-The CI baseline is the five checks currently on `main`:
+The CI baseline is the six checks currently on `main`:
 
 - `typecheck`
 - `build`
 - `gate`
 - `python`
 - `sync`
+- `schema`
 
 ## Consequences
 
