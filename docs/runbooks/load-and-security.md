@@ -93,8 +93,9 @@ Assume 1,000 people each start a batch at the same moment, average archive 124 K
   11 minutes.
 - **Database connections:** bounded by six commit slots plus short lock waits, not by the number
   of uploaders.
-- **Tabs:** 1,000 tabs poll at about 27 marker queries a second (a few milliseconds each) plus
-  about 13 a second for the leaderboard, instead of 1,000 heavy reloads per upload.
+- **Tabs:** 1,000 tabs poll at about 27 marker queries a second plus about 13 a second for the
+  leaderboard, each about 0.2 ms on production (one trigger-kept row; `cheap_change_marker`),
+  instead of 1,000 heavy reloads per upload.
 
 So the system slows down under that burst (some uploads take minutes instead of seconds) but
 does not fall over, and nothing is lost: a refused upload stored nothing and is retried.

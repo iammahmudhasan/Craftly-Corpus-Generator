@@ -34,6 +34,10 @@ export async function runLoadSafetyChecks(tempRoot) {
     assert.match(doc, /FUNCTION public\.list_storage_sweep_objects/, 'stale staging objects can be listed for the sweep');
   }
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.refresh_upload_capacity\(\) TO service_role;/);
+  // The 'mine' marker reads one trigger-kept row (0.2 ms), not every row of the caller (29 ms).
+  const cheap = read('supabase/migrations/20261222030000_cheap_change_marker.sql');
+  for (const doc of [cheap, schema]) assert.match(doc, /FROM public\.corpus_leaderboard_stats l WHERE l\.user_id = v_uid/);
+  assert.ok(schema.lastIndexOf('FROM public.corpus_leaderboard_stats l WHERE l.user_id = v_uid') > schema.lastIndexOf("FROM public.corpus_uploads u\n    WHERE u.uploaded_by = v_uid"), 'schema.sql ends with the cheap marker');
   assert.doesNotMatch(sql, /GRANT EXECUTE ON FUNCTION public\.list_storage_sweep_objects\(TEXT, INTEGER\) TO authenticated/, 'the sweep list is service-only');
 
   // No browser code subscribes to corpus_uploads or the leaderboard stats over realtime.
