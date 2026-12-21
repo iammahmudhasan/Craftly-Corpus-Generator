@@ -32,7 +32,9 @@ export async function sendPush(sub: StoredSubscription, payload: unknown, vapid:
     details = webpush.generateRequestDetails(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       JSON.stringify(payload),
-      { vapidDetails: vapid, TTL: 24 * 60 * 60, urgency: 'normal', contentEncoding: 'aes128gcm' }
+      // 'high' reaches a sleeping Android phone at once; with 'normal' FCM holds the message
+      // until the phone wakes or Chrome is opened. Kept three days for a phone that is off.
+      { vapidDetails: vapid, TTL: 3 * 24 * 60 * 60, urgency: 'high', contentEncoding: 'aes128gcm' }
     );
   } catch (err) {
     // Malformed keys can never succeed: treat as gone so the row is cleaned up.

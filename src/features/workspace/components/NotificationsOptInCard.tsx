@@ -97,6 +97,11 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
           </li>
         ))}
       </ul>
+      {on && /Android/i.test(navigator.userAgent) && (
+        <p className="mt-3 pl-8 text-[12px] leading-relaxed text-zinc-500">
+          Alerts only show when Chrome is open? On the phone, open Settings → Apps → Chrome → Battery and choose Unrestricted.
+        </p>
+      )}
       {on && !push.tested && (
         <div className="mt-4 flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">

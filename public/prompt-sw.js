@@ -17,6 +17,10 @@ self.addEventListener('push', (event) => {
   const options = {
     body: typeof data.body === 'string' && data.body ? data.body : DEFAULT_BODY,
     tag: typeof data.tag === 'string' && data.tag ? data.tag : 'craftly-prompt',
+    // Same tag as an older alert: show and sound again instead of replacing it silently.
+    renotify: true,
+    vibrate: [200, 100, 200],
+    timestamp: Date.now(),
     icon: '/craftly-logo.png',
     badge: '/craftly-logo.png',
     data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
