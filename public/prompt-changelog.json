@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "c8783aed3853",
+      "date": "2026-12-22",
+      "title": "Prompt update — Dec 22, 2026",
+      "changes": [
+        "New upload rule: one corpus ZIP is 200-800 KB on the website, the API and the CLI.",
+        "Reach the size with about 60 cases and the full text of their real source pages (replaces 14-32 cases); never pad, repeat text or copy a case with new names or numbers.",
+        "A ZIP over 800 KB is split in two."
+      ],
+      "source": "commit",
+      "commit": "dfb15df"
+    },
+    {
       "hash": "50fb472c5f0a",
       "date": "2026-12-21",
       "title": "Prompt update — Dec 21, 2026",
