@@ -59,7 +59,8 @@ export async function sweepIntakeHashes(admin: any): Promise<Record<string, unkn
     try {
       const { data: blob, error: dlErr } = await archiveStorage(admin).download(row.storage_path);
       if (dlErr || !blob) throw new Error(`download failed: ${dlErr?.message ?? 'object missing'}`);
-      const { members } = await readZipMembers(new Uint8Array(await blob.arrayBuffer()), SWEEP_MAX_BYTES);
+      // Only cases.jsonl is needed: r12.5-intake archives have no V21 MANIFEST.json root.
+      const { members } = await readZipMembers(new Uint8Array(await blob.arrayBuffer()), SWEEP_MAX_BYTES, { requireV21Roots: false });
       const jsonl = casesJsonlOf(members);
       if (!jsonl) throw new Error('archive has no cases.jsonl');
       hashes = await intakeHashesOfCasesJsonl(new TextDecoder().decode(jsonl));

@@ -48,6 +48,8 @@ print(json.dumps(out))`;
   assert.match(index, /scheduledAction === 'intake_hash_sweep'\) return jsonResponse\(await sweepIntakeHashes\(supabaseAdmin\), 200\)/);
   const route = read('supabase/functions/corpus-upload/intake_hashes_route.ts');
   for (const rpc of ['export_intake_hashes', 'list_uploads_for_intake_hashes', 'record_intake_hashes']) assert.match(route, new RegExp(`rpc\\('${rpc}'`));
+  // r12.5-intake archives have no V21 MANIFEST.json: the sweep reads cases.jsonl without that rule.
+  assert.match(route, /SWEEP_MAX_BYTES, \{ requireV21Roots: false \}\)/);
   const sql = read('supabase/migrations/20261220070000_intake_hashes.sql');
   const schema = read('supabase/schema.sql');
   for (const fn of ['export_intake_hashes(text, integer)', 'list_uploads_for_intake_hashes(integer)', 'record_intake_hashes(uuid, text[], text)']) {
