@@ -82,6 +82,34 @@ pos = text.index(quote) / len(text)   # under 0.33 start, 0.33-0.67 middle, over
 
 **One taxonomy, as it is.** `script` is `bn`, `latin`, `romanised` or `mixed`; `mixed` is Bangla and English in one message (1,334 cases, correct). `refusal_kind` has exactly seven values, as section O6 defines them: `relation_missing`, `entity_missing`, `conflict`, `superseded`, `empty_return`, `tool_error` and `timeout`. All seven are intended. Use no other labels.
 
+### R10. What the best archives still get wrong (audit of 21 December): fix these first
+
+The 213 best archives so far (12,486 cases, 200 KB or more, 90% clean) were checked again, case by case. 39% of them would be refused today for one invisible character, and most of the rest could teach more. R8 still sets the format; nothing here adds a field.
+
+**1. Clean every saved page with this function.** Real Bangla pages carry stray joiners (ZWNJ/ZWJ) at the ends of words; 82 of the 213 archives copied them. Clean the page once, before saving it, and only then take quotes and count `char_start`/`char_end`. The exhibit, the `web.fetch` result, the snippet and the quotes must all come from the same cleaned text.
+```python
+import re, unicodedata
+def clean_page(t):
+    t = unicodedata.normalize("NFC", t.replace("\r\n", "\n").replace("\r", "\n"))
+    t = re.sub("[\ufeff\u00ad\u200b\u2060\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]", "", t)
+    t = re.sub("(?<![\u0980-\u09ff])[\u200c\u200d]+|[\u200c\u200d]+(?![\u0980-\u09ff])", "", t)  # joiners stay only inside a Bangla word
+    return unicodedata.normalize("NFC", t)
+```
+
+**2. Numbers of common knowledge count too.** "12 months", "60 minutes" and "1000 litres in a cubic metre" were stated in answers with nothing on screen showing them. Let the user say it, quote it from a page, print it from the program (`print("months:", 12)`), or leave it out of the sentence. A version, a year or a status code from memory ("TLS 1.3", "HTTP 200") is the same mistake.
+
+**3. A quote in `passages[]` or `citations[]` occurs once in its page.** If the same words stand twice, take a longer piece.
+
+**4. Make the arithmetic worth learning.** In three of four calculation cases the hardest expression had one or two operations (`22*24+120`), and only 3% used a number from a real page. In at least half of the `state_precisely`, `ask_before_resolving`, `resume_after_days` and `explain_checked_result` cases, make the answer need three or more dependent steps: a tiered or slab rate, a unit conversion, a deadline across holidays, a discount and then tax with a cap, a break-even, a comparison of two options that ends in a choice. In at least one in five, take a rate, fee, limit or formula from a real page the assistant searches and fetches, then calculate with it. Never make a sum longer only to look hard.
+
+**5. Ask questions a single sentence cannot answer.** 98% of the `search_read_quote` cases used one page, and many only turned a sentence of it into a question. In at least one in three, the answer needs two facts from different sections or from two pages (`spans_required: "all"`): a cause and its date, a rule and its exception, two values compared. Say what the facts mean together; do not only repeat them.
+
+**6. Use more pages.** Twenty pages carried 42% of all page uses (one page 303 times), and 79% were Wikipedia. Use one page in at most three cases of a batch, and take at least half of the pages from elsewhere: laws and gazettes, government and regulator sites, standards and RFCs, official software documentation, open-access papers (check that the licence allows reuse). A new page is the cheapest way to make a case new.
+
+**7. Hold on questions people really ask.** Do not invent a product or a code ("the Z-90 pathway") only to refuse it. Ask for something a reader could expect on that page and does not find there: this year's fee, the reason for a change, a figure for one district. Then say what the page does cover and where the answer would be.
+
+**8. Write plainly.** No backticks around numbers in prose (11% of cases: `` `7500` taka ``): backticks are for code. Never end a message with a loose quoted fragment that belongs to no sentence. Vary how the assistant restates a request: "Is that right?" closed more than a third of the `state_precisely` cases.
+
 ### R1. What every batch must bring now (in this order)
 
 1. **Search, read, then answer.** The product is a model that searches when it does not know, reads what it found, and answers only from that. Make them the largest group of every batch (aim for a third or more) until the corpus reaches the team's target of about 6,600; they are the (`research.web`, and `abstain` / `tools.chain` / `conversation.multiturn` cases that search). **Bangla first:** the corpus has none in Bangla, so write them in Bangla (romanised Bangla is welcome too). The next 500 Bangla search sessions are the most valuable thing you can write.
@@ -2766,8 +2794,8 @@ corpus.zip
 
 - The ZIP is 200–800 KB (R9), written with normal ZIP compression.
 - Files sit at the root of the ZIP, not inside a folder.
-- Nothing else goes in: no `library/`, no `programs/`, no `review-sheet.csv` (it stays beside the ZIPs, section O8), no `.pdf`, `.docx` or `.xlsx`.
-- Every text is UTF-8 in NFC form, with no BOM, soft hyphen, zero-width space, word joiner or direction marks. ZWJ and ZWNJ are allowed only inside a Bangla word that needs them. Clean real page text before you save it.
+- `library/` with `library/index.json` is welcome (R9): an exhibit read from it carries `doc_id` and a `path` under `library/`. Nothing else goes in: no `programs/`, no `review-sheet.csv` (it stays beside the ZIPs, section O8), no `.pdf`, `.docx` or `.xlsx`.
+- Every text is UTF-8 in NFC form, with no BOM, soft hyphen, zero-width space, word joiner or direction marks. ZWJ and ZWNJ are allowed only inside a Bangla word that needs them. Clean real page text with `clean_page` (R10) before you save it.
 
 ### O3. `manifest.json`
 

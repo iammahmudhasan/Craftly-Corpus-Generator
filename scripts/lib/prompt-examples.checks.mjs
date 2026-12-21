@@ -29,6 +29,13 @@ export async function runPromptExampleChecks(tempRoot) {
   assert.ok(spec > prompt.indexOf('### R8. Intake contract'), 'the output spec comes after everything else');
   assert.ok(prompt.indexOf('### O9. ') > spec, 'the output spec ends with the example batch');
 
+  // The page cleaner in R10 gives text the hygiene rule accepts and keeps joiners inside Bangla words.
+  const cleaner = /```python\n(import re, unicodedata\ndef clean_page[\s\S]*?)```/.exec(prompt)?.[1];
+  assert.ok(cleaner, 'R10 has clean_page');
+  const cleaned = JSON.parse(execFileSync('python3', ['-I', '-c', `${cleaner}\nimport json\nprint(json.dumps([clean_page(t) for t in json.loads(${JSON.stringify(JSON.stringify(
+    ['\ufeffa\u00adb\r\nc', 'করা\u200c হয়', 'র\u200d্যাব', 'x\u200dy', 'শেষ\u200c\u200b।', 'cafe\u0301']))})]))`], { encoding: 'utf8' }));
+  assert.deepEqual(cleaned, ['ab\nc', 'করা হয়'.normalize('NFC'), 'র\u200d্যাব', 'xy', 'শেষ।', 'caf\u00e9']);
+
   const zipPath = path.join(tempRoot, 'prompt-example.zip');
   execFileSync('python3', ['-I', 'static-suite/prompt_examples.py', PROMPT, zipPath]);
   const bytes = new Uint8Array(fs.readFileSync(zipPath));
