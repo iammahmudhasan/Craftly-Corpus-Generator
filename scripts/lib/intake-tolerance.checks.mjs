@@ -85,6 +85,9 @@ export async function runIntakeToleranceChecks(tempRoot) {
 
   const text = await load(tempRoot, 'src/features/r12/r12.textModel.ts', 'textModelTol');
   assert.equal(text.checkPii('Contact iesg@ietf.org', 'w1'), null);
+  // 21 Dec diagnostics: registry and working-group lists in RFCs, and names that cannot exist.
+  for (const a of ['jose-reg-review@ietf.org', 'cbor@ietf.org', 'review@ietf.org', 'ipr@tools.ietf.org', 'redacted@example.invalid']) assert.equal(text.checkPii(`Mail ${a}`, 'w1'), null, a);
+  assert.match(text.checkPii('Mail someone@notietf.org', 'w1') ?? '', /possible personal email/);
   assert.match(text.checkPii('Mail chris.newman@sun.com', 'w1') ?? '', /possible personal email/);
 
   for (const f of ['src/features/r12/r12.grounding.ts', 'supabase/functions/corpus-upload/r12_grounding.ts']) {

@@ -33,6 +33,9 @@ class ToleranceTests(unittest.TestCase):
     def test_role_emails(self):
         self.assertTrue(_is_role_email("iesg@ietf.org"))
         self.assertTrue(_is_role_email("httpbis-chairs@ietf.org"))
+        for a in ("jose-reg-review@ietf.org", "cbor@ietf.org", "redacted@example.invalid"):
+            self.assertTrue(_is_role_email(a), a)
+        self.assertFalse(_is_role_email("someone@notietf.org"))
         self.assertFalse(_is_role_email("chris.newman@sun.com"))
 
     def test_licence_spelling(self):

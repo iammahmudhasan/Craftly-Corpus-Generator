@@ -182,7 +182,7 @@ export async function validateR12ManifestAndLayout(
   }
   for (const listedPath of Object.keys(rawHashMap)) {
     if (listedPath !== 'manifest.json' && !members.has(listedPath)) {
-      return errOut(`manifest.json: lists sha256 for missing file ${listedPath}`);
+      return errOut(`manifest.json: lists sha256 for missing file ${listedPath} (build the manifest last, from the files that are in the ZIP)`);
     }
   }
 
@@ -234,7 +234,7 @@ export async function validateR12ManifestAndLayout(
     }
     const parts = entryPath.split('/');
     if (parts.length < 3 || (parts[0] !== 'exhibits' && parts[0] !== 'programs') || !caseIdSet.has(parts[1])) {
-      return errOut(`Unexpected file outside r12.1-zip/1 layout: ${entryPath}`);
+      return errOut(`Unexpected file outside r12.1-zip/1 layout: ${entryPath} (no case in cases.jsonl has that id: when you drop a case, delete its files and their lines in manifest.json too)`);
     }
     if (isLikelyTextPath(entryPath)) {
       const dec = decodeStrictText(members.get(entryPath)!, entryPath);

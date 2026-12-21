@@ -163,9 +163,15 @@ _ROLE_LOCAL_RE = re.compile(
 )
 
 
+_LIST_DOMAIN_RE = re.compile(
+    r"^(?:(?:[a-z0-9-]+\.)*(?:ietf|irtf|iana|iab|rfc-editor)\.org|(?:.+\.)?(?:invalid|example|test|localhost))$",
+    re.IGNORECASE,
+)
+
+
 def _is_role_email(address: str) -> bool:
     at = address.rfind("@")
-    return at > 0 and bool(_ROLE_LOCAL_RE.match(address[:at]))
+    return at > 0 and bool(_ROLE_LOCAL_RE.match(address[:at]) or _LIST_DOMAIN_RE.match(address[at + 1 :]))
 
 
 def _manifest_licence(manifest: dict) -> str:
@@ -838,7 +844,7 @@ def validate_r12_zip_bytes(
                 raise R12ValidationError(f"manifest.json: sha256 mismatch for {path}")
         for listed in hash_map:
             if listed != "manifest.json" and listed not in members:
-                raise R12ValidationError(f"manifest.json: lists sha256 for missing file {listed}")
+                raise R12ValidationError(f"manifest.json: lists sha256 for missing file {listed} (build the manifest last, from the files that are in the ZIP)")
 
         cases_text = _decode_strict_text(members["cases.jsonl"], "cases.jsonl")
         lines = [ln for ln in cases_text.split("\n") if ln.strip()]
@@ -867,7 +873,7 @@ def validate_r12_zip_bytes(
                 continue
             parts = path.split("/")
             if len(parts) < 3 or parts[0] not in ("exhibits", "programs") or parts[1] not in case_id_set:
-                raise R12ValidationError(f"Unexpected file outside r12.1-zip/1 layout: {path}")
+                raise R12ValidationError(f"Unexpected file outside r12.1-zip/1 layout: {path} (no case in cases.jsonl has that id: when you drop a case, delete its files and their lines in manifest.json too)")
             if Path(path).suffix.lower() in TEXT_EXTS:
                 txt = _decode_strict_text(data, path)
                 if parts[0] == "exhibits":
