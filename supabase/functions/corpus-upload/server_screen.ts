@@ -57,7 +57,14 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
         matches = row.sha256 ? row.sha256.toLowerCase() === serverSha : null;
         try {
           const madeAt = row.created_at ? Date.parse(row.created_at) : NaN;
-          await screenR12Archive(bytes, SCREEN_MAX_BYTES, Number.isFinite(madeAt) ? { rulesAt: madeAt } : undefined);
+          const screened = await screenR12Archive(bytes, SCREEN_MAX_BYTES, Number.isFinite(madeAt) ? { rulesAt: madeAt } : undefined);
+          // Keys the server computed itself; null when the browser sent the same ones at commit.
+          const { data: templated, error: shapeError } = await admin.rpc('record_case_shapes', { p_upload_id: row.id, p_keys: screened.summary?.shape_keys ?? null });
+          if (shapeError) console.error('[corpus-upload] record_case_shapes failed:', shapeError.message);
+          if (typeof templated === 'string' && templated) {
+            outcome = 'rejected';
+            reason = clip(templated);
+          }
         } catch (err) {
           if (!(err instanceof IntakeError)) throw err;
           outcome = 'rejected';

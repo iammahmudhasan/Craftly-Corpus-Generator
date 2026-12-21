@@ -38,6 +38,7 @@ import {
 } from './r12_semantics.ts';
 import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 import { INTAKE_CONTRACT, intakeManifestError } from './r12_intake_contract.ts';
+import { caseShapeKeys } from './r12_case_shape.ts';
 import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
 import {
@@ -139,6 +140,8 @@ export interface R12Summary {
   open_license_cases?: number;
   unique_system_prompts?: number;
   rubric_cases?: number;
+  /** Shape keys per case_id for the templated-work check; the database moves them out (r12.caseShape.ts). */
+  shape_keys?: Record<string, number[]>;
   replay?: ReplaySummary;
 }
 
@@ -735,7 +738,7 @@ export async function screenR12Archive(
   }
   for (const listedPath of Object.keys(rawHashMap)) {
     if (listedPath !== 'manifest.json' && !members.has(listedPath)) {
-      throw new IntakeError(`manifest.json: lists sha256 for missing file ${listedPath}`);
+      throw new IntakeError(`manifest.json: lists sha256 for missing file ${listedPath} (build the manifest last, from the files that are in the ZIP)`);
     }
   }
 
@@ -818,7 +821,7 @@ export async function screenR12Archive(
     }
     const parts = entryPath.split('/');
     if (parts.length < 3 || (parts[0] !== 'exhibits' && parts[0] !== 'programs') || !caseIdSet.has(parts[1])) {
-      throw new IntakeError(`Unexpected file outside r12.1-zip/1 layout: ${entryPath}`);
+      throw new IntakeError(`Unexpected file outside r12.1-zip/1 layout: ${entryPath} (no case in cases.jsonl has that id: when you drop a case, delete its files and their lines in manifest.json too)`);
     }
     if (isLikelyTextPath(entryPath)) {
       const txt = decodeStrictText(members.get(entryPath)!, entryPath);
@@ -1647,6 +1650,7 @@ export async function screenR12Archive(
       reasoned_tool_turns: reasonedToolTurns,
       tool_reasoning_cases: toolReasoningCases,
       replay: replaySummary(replay),
+      shape_keys: Object.fromEntries(parsedCases.map((c) => [String(c.case_id).trim(), caseShapeKeys(c)])),
     },
   };
 }

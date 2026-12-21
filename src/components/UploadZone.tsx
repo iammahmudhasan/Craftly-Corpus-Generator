@@ -159,7 +159,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'skipped_duplicate':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (Duplicate)
+            {item.reason?.startsWith('Templated cases') ? 'Rejected (Templated)' : 'Rejected (Duplicate)'}
           </span>
         );
       case 'rejected_size':

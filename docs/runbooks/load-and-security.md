@@ -153,8 +153,7 @@ and faster to try. What matters is that every request is checked on the server.
    [Cloudflare with Vercel](https://vercel.com/kb/guide/cloudflare-with-vercel),
    [Vercel rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting),
    [limits and prices](https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing).
-4. **A second, locked R2 bucket** for archive copies that nobody with a leaked R2 key can delete.
-   The current Cloudflare token can only read R2; this needs one with *Workers R2 Storage: Edit*.
+4. **A second, locked R2 bucket: done on 21 December** (section 9).
 5. **A hosted staging Supabase project** for what the local copy cannot show (section 8). It has
    to be created by the owner: the project token may not create projects.
 
@@ -189,3 +188,31 @@ scripts/local-staging/up.sh --stop                # then delete ./.local/staging
 It does not cover Supabase Auth, Storage, PostgREST, the edge functions, R2, or production's
 data: a migration that is slow or invalid only on real rows still needs a dry run
 (`BEGIN … ROLLBACK`) on production.
+
+## 9. The locked vault (`craftly-corpus-vault`)
+
+Every archive is copied from the main bucket to `archives/<owner>/corpus_N.<sha256>.zip`, and the
+nightly database backup to `db-backups/daily/`. The bucket's lock rules refuse deletes and
+overwrites, whoever asks: archives for good, daily backups for 35 days
+([ADR 0018](../decisions/0018-locked-vault-copy.md)).
+
+- **Is it up to date?** `select count(*) from corpus_r2_objects where vaulted_at is null;` should be
+  near zero. The `vault_lag` health alert fires when a copy is more than two hours late.
+- **Restore one archive:** copy the object back to the main bucket under the name in
+  `corpus_r2_objects.name`, in the Cloudflare dashboard or with any S3 client. The SHA-256 in the
+  vault key must equal `corpus_uploads.sha256`.
+- **An archive deleted by an admin stays in the vault.** To remove it there (a privacy request, for
+  example), first remove the lock rule in Cloudflare → R2 → `craftly-corpus-vault` → Settings →
+  Bucket lock rules, delete the object, and put the rule back.
+
+## 10. Templated-work gate
+
+Who was refused, and how much of their work repeated ([ADR 0019](../decisions/0019-templated-work-gate.md)):
+
+```sql
+select p.full_name, count(*) refused, sum(r.repeated) repeated_cases, sum(r.cases) cases, max(r.refused_at) last_time
+from private.case_shape_refusals r left join public.profiles p on p.id = r.uploaded_by
+where r.refused_at > now() - interval '7 days' group by 1 order by 2 desc;
+```
+
+`private.corpus_case_shapes` grows by about 4 KB an archive (45 MB for the first 11,875).

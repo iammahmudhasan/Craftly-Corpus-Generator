@@ -1,4 +1,5 @@
 import { type ApiZipBody } from './api_zip_body.ts';
+import { caseShapeRefusal, TEMPLATED_CODE, TEMPLATED_NEXT_ACTION } from './case_shapes.ts';
 import { auditStorageAndIndexReadOnly } from './index_reconcile_slice.ts';
 import { R12_FORMAT_VERSION, screenR12Archive } from './r12_worker.ts';
 import { type RouteContext } from './route_context.ts';
@@ -166,6 +167,34 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
         409
       );
     }
+  }
+
+  const templated = await caseShapeRefusal(supabaseAdmin, screened.summary, caller.userId);
+  if (templated) {
+    await captureServerUploadFailure(supabaseAdmin, caller, {
+      source: caller.authMethod === 'cli_key' ? 'cli' : 'server',
+      stage: 'preflight',
+      errorCode: TEMPLATED_CODE,
+      fileName: originalFilename,
+      fileSizeBytes: rawBytes.length,
+      fileSha256: sourceSha,
+      batchId: screened.batch_id,
+      errorMessage: templated,
+      diagnostics: { kind: 'content', dataset_name: datasetName, model_version: modelVersion },
+    });
+    return jsonResponse(
+      {
+        code: TEMPLATED_CODE,
+        decision: 'REJECT',
+        message: templated,
+        defects: [templated],
+        batch_id: screened.batch_id,
+        source_sha256: screened.source_sha256,
+        training_authorized: false,
+        next_action: TEMPLATED_NEXT_ACTION,
+      },
+      422
+    );
   }
 
   const allowMatchIds =

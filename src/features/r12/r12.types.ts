@@ -32,6 +32,8 @@ export interface R12Summary {
   open_license_cases?: number;
   unique_system_prompts?: number;
   rubric_cases?: number;
+  /** Shape keys per case_id for the templated-work check; the database moves them out (r12.caseShape.ts). */
+  shape_keys?: Record<string, number[]>;
   /** R12.5 replay check: reported until it is enforced (see r12.replayGate.ts). */
   replay?: { checked_cases: number; failed_cases: number; reasons: string[]; enforced_from: string };
 }

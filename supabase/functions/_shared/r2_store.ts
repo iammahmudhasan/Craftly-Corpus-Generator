@@ -1,6 +1,7 @@
 // Cloudflare R2 client for corpus archives (S3 API, SigV4 in r2_sigv4.ts).
 // Configured by four Edge Function secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
 // R2_SECRET_ACCESS_KEY, R2_BUCKET. Secret values never leave this module.
+// R2_VAULT_BUCKET (optional) names the locked second bucket (corpus-upload/r2_vault.ts).
 
 import { hexToBase64, presignUrl, sha256Hex, signHeaders, uriEncode, type SigV4Credentials } from './r2_sigv4.ts';
 
@@ -51,11 +52,11 @@ function requireConfig(): R2Config {
   return cfg;
 }
 
-function objectUrl(cfg: R2Config, key: string): URL {
+function objectUrl(cfg: R2Config, key: string, bucket = cfg.bucket): URL {
   if (!SAFE_KEY.test(key) || key.startsWith('/') || key.includes('//') || key.split('/').includes('..')) {
     throw new Error('Unsafe R2 object key');
   }
-  return new URL(`${cfg.endpoint}/${cfg.bucket}/${uriEncode(key, true)}`);
+  return new URL(`${cfg.endpoint}/${bucket}/${uriEncode(key, true)}`);
 }
 
 async function send(method: string, url: URL, init: { headers?: Record<string, string>; body?: Uint8Array; payloadSha256?: string; timeoutMs?: number } = {}): Promise<Response> {
@@ -97,9 +98,42 @@ export async function r2Put(key: string, bytes: Uint8Array, sha256: string, cont
   return res.ok ? { ok: true, status: res.status } : { ok: false, status: res.status, error: text };
 }
 
-export async function r2Head(key: string): Promise<R2Head> {
+function vaultBucket(cfg: R2Config): string | null {
+  const name = (Deno.env.get('R2_VAULT_BUCKET') ?? '').trim();
+  return /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name) && name !== cfg.bucket ? name : null;
+}
+
+export function r2VaultConfigured(): boolean {
+  const cfg = loadConfig();
+  return cfg !== null && vaultBucket(cfg) !== null;
+}
+
+function requireVault(cfg: R2Config): string {
+  const name = vaultBucket(cfg);
+  if (!name) throw new Error('R2_VAULT_BUCKET is not configured');
+  return name;
+}
+
+/** Copies an object of the main bucket into the vault bucket, inside R2. */
+export async function r2CopyToVault(key: string, vaultKey: string): Promise<{ ok: boolean; error?: string }> {
   const cfg = requireConfig();
-  const res = await send('HEAD', objectUrl(cfg, key), { headers: { 'x-amz-checksum-mode': 'ENABLED' } });
+  objectUrl(cfg, key); // refuses unsafe source keys
+  const res = await send('PUT', objectUrl(cfg, vaultKey, requireVault(cfg)), {
+    headers: { 'x-amz-copy-source': `/${cfg.bucket}/${uriEncode(key, true)}` },
+    timeoutMs: 60000,
+  });
+  // S3 may answer 200 with an error document.
+  const text = (await res.text()).slice(0, 300);
+  return res.ok && !text.includes('<Error>') ? { ok: true } : { ok: false, error: `HTTP ${res.status} ${text}`.trim() };
+}
+
+export async function r2VaultHead(key: string): Promise<R2Head> {
+  return r2Head(key, requireVault(requireConfig()));
+}
+
+export async function r2Head(key: string, bucket?: string): Promise<R2Head> {
+  const cfg = requireConfig();
+  const res = await send('HEAD', objectUrl(cfg, key, bucket), { headers: { 'x-amz-checksum-mode': 'ENABLED' } });
   await res.body?.cancel();
   if (res.status === 404) return { exists: false, size: null, sha256Base64: null, status: 404 };
   if (!res.ok) throw new Error(`R2 HEAD failed with HTTP ${res.status}`);

@@ -35,6 +35,7 @@ import { checkPii } from './r12.textModel';
 import { validateRepoEditDebugLoop, validateStandardToolCall } from './r12.toolModel';
 import type { R12ValidationResult } from './r12.types';
 import { newR12Counters } from './r12.counters';
+import { caseShapeKeys } from './r12.caseShape';
 import { newReplayTracker, replaySummary, trackCaseReplay } from './r12.replayGate';
 
 /** Validates an entire `r12.1-zip/1` archive buffer and returns aggregate quality metrics. */
@@ -372,6 +373,7 @@ export async function validateR12ArchiveBytes(
       reasoned_tool_turns: counters.reasonedToolTurns,
       tool_reasoning_cases: counters.toolReasoningCases,
       replay: replaySummary(replay),
+      shape_keys: Object.fromEntries(parsedCases.map((c) => [String(c.case_id).trim(), caseShapeKeys(c)])),
     },
   };
 }

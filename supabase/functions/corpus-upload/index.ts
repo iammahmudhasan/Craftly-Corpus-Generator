@@ -3,6 +3,7 @@ import { IntakeError, MAX_CRAFTLY_UPLOAD_BYTES } from './static_worker.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
 import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';
 import { handleOffloadArchivesToR2 } from './r2_offload.ts';
+import { handleVaultSync } from './r2_vault.ts';
 import { corsHeaders, jsonResponse } from './upload_http.ts';
 import { authenticateCaller } from './caller_auth.ts';
 import { sweepUnscreenedUploads } from './server_screen.ts';
@@ -107,12 +108,13 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
     if (
       req.method === 'POST' &&
       recoverySecret &&
-      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2' || scheduledAction === 'screen_uploads' || scheduledAction === 'intake_hash_sweep')
+      (scheduledAction === 'recover_staged_uploads' || scheduledAction === 'offload_archives_to_r2' || scheduledAction === 'screen_uploads' || scheduledAction === 'intake_hash_sweep' || scheduledAction === 'vault_sync')
     ) {
       const { data: valid } = await supabaseAdmin.rpc('verify_staged_recovery_secret', { p_secret: recoverySecret });
       if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
       if (scheduledAction === 'screen_uploads') return jsonResponse(await sweepUnscreenedUploads(supabaseAdmin), 200);
       if (scheduledAction === 'intake_hash_sweep') return jsonResponse(await sweepIntakeHashes(supabaseAdmin), 200);
+      if (scheduledAction === 'vault_sync') return jsonResponse(await handleVaultSync(supabaseAdmin), 200);
       if (scheduledAction === 'offload_archives_to_r2') {
         return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, {}, true), 200);
       }

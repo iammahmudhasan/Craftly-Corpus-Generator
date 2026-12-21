@@ -8047,6 +8047,10 @@ async function runTests() {
     await runRecoveryChecks(tempRoot);
     const { runR2Checks } = await import(pathToFileURL(path.resolve('scripts/lib/r2.checks.mjs')).href);
     await runR2Checks(tempRoot);
+    const { runR2VaultChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r2-vault.checks.mjs')).href);
+    await runR2VaultChecks(tempRoot);
+    const { runCaseShapeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/case-shapes.checks.mjs')).href);
+    await runCaseShapeChecks(tempRoot);
     const { runBackupChecks } = await import(pathToFileURL(path.resolve('scripts/lib/backup.checks.mjs')).href);
     await runBackupChecks();
     const { runHardeningChecks } = await import(pathToFileURL(path.resolve('scripts/lib/hardening.checks.mjs')).href);

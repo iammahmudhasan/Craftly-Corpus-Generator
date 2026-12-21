@@ -1,3 +1,4 @@
+import { caseShapeRefusal } from './case_shapes.ts';
 import { createSupabaseCliKeysAdapter } from './cli_keys_adapter.ts';
 import { copyOwnedCliKey, createAdminCliKey, deleteOwnedCliKey, revokeOwnedCliKey } from './cli_keys_handler.ts';
 import { auditStorageAndIndexReadOnly } from './index_reconcile_slice.ts';
@@ -164,6 +165,7 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
     },
     sha256HexBytes: (data) => sha256Hex(data),
     screenR12Bytes: (rawBytes, limitBytes) => screenR12Archive(rawBytes, limitBytes),
+    shapeRefusal: (summary) => caseShapeRefusal(supabaseAdmin, summary, caller.userId),
     // The legacy V21 index (view_json, role targets) is no longer loaded: it held only
     // archives up to 2026-12-10 and did not fit in edge memory. Exact duplicates are
     // checked against corpus_case_hashes (findDuplicateUpload and the insert trigger);

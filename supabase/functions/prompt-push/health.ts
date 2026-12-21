@@ -95,6 +95,7 @@ const LABELS: Record<string, string> = {
   upload_system_errors: 'আপলোডে সিস্টেম error',
   staged_needs_attention: 'আপলোড উদ্ধার আটকে আছে',
   backup_fresh: 'নাইটলি ব্যাকআপ পাওয়া যায়নি',
+  vault_lag: 'দ্বিতীয় (লকড) বাকেটে কপি পিছিয়ে আছে',
   bulk_downloads: 'এক ঘণ্টায় অনেক আর্কাইভ ডাউনলোড',
 };
 

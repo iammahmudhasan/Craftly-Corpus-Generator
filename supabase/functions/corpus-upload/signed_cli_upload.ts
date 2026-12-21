@@ -5,6 +5,7 @@ import type {
   R12Summary,
   ScreenedR12Archive,
 } from './r12_worker.ts';
+import { publicSummary, TEMPLATED_CODE, TEMPLATED_NEXT_ACTION } from './case_shapes.ts';
 import { corpusSizeError, MAX_CORPUS_ZIP_BYTES } from './upload_size.ts';
 
 export const MAX_SIGNED_CLI_UPLOAD_BYTES = 209_715_200; // 200 MB Downstream r12.1-zip/1 limit
@@ -35,6 +36,8 @@ export interface SignedCliUploadAdapter {
   moveObject: (fromPath: string, toPath: string) => Promise<{ ok: boolean; error?: string }>;
   removeObject: (path: string) => Promise<void>;
   sha256HexBytes: (data: Uint8Array) => Promise<string>;
+  /** Refusal text when too many cases repeat the wording of others (ADR 0019), else null. */
+  shapeRefusal?: (summary: R12Summary) => Promise<string | null>;
   screenR12Bytes: (rawBytes: Uint8Array, maxBytes: number) => Promise<ScreenedR12Archive>;
   loadDiversityContext: () => Promise<{
     existingCases: ExistingCaseIndexRecord[];
@@ -316,6 +319,12 @@ export async function handleCliCommitSignedUpload(
     return { httpStatus: 409, body: { code: 'skipped_duplicate', error: commitDup } };
   }
 
+  const templated = (await adapter.shapeRefusal?.(screened.summary)) ?? null;
+  if (templated) {
+    await adapter.removeObject(pendingPath);
+    return { httpStatus: 422, body: { code: TEMPLATED_CODE, error: templated, batch_id: screened.batch_id, next_action: TEMPLATED_NEXT_ACTION } };
+  }
+
   const { existingCases, existingRoles } = await adapter.loadDiversityContext();
   const diversity = adapter.assessDiversity(screened, existingCases, existingRoles, caller.userId, allowMatchIds);
   if (diversity.decision !== 'PASS') {
@@ -344,7 +353,7 @@ export async function handleCliCommitSignedUpload(
     source_sha256: screened.source_sha256,
     candidate_sha256: screened.candidate_sha256,
     case_count: screened.case_count,
-    r12_summary: screened.summary,
+    r12_summary: publicSummary(screened.summary),
     signed_cli_upload: true,
     server_screened: serverScreened,
   };

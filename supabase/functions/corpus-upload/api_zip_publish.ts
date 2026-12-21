@@ -1,5 +1,6 @@
 import { type ApiZipBody } from './api_zip_body.ts';
 import { type ApiZipScreened } from './api_zip_screen.ts';
+import { publicSummary } from './case_shapes.ts';
 import { R12_FORMAT_VERSION } from './r12_worker.ts';
 import { type RouteContext } from './route_context.ts';
 import { buildCanonicalSerialStoragePath } from './serial_storage.ts';
@@ -55,7 +56,7 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
     candidate_sha256: screened.candidate_sha256,
     case_count: screened.case_count,
     role_row_count: screened.role_row_count,
-    r12_summary: screened.summary,
+    r12_summary: publicSummary(screened.summary),
     repairs: screened.events.filter((e) => e.level === 'repair'),
     novelty: {
       primary_cases_added: screened.cases.filter((c) => c.is_root).length,

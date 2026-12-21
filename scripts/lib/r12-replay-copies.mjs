@@ -9,6 +9,7 @@ export const REPLAY_COPIES = [
   ['src/features/r12/r12.replayCalc.ts', 'supabase/functions/corpus-upload/r12_replay_calc.ts'],
   ['src/features/r12/r12.replayText.ts', 'supabase/functions/corpus-upload/r12_replay_text.ts'],
   ['src/features/r12/r12.replayGate.ts', 'supabase/functions/corpus-upload/r12_replay_gate.ts'],
+  ['src/features/r12/r12.caseShape.ts', 'supabase/functions/corpus-upload/r12_case_shape.ts'],
   ['src/features/r12/r12.visibility.ts', 'supabase/functions/corpus-upload/r12_visibility.ts'],
 ];
 
