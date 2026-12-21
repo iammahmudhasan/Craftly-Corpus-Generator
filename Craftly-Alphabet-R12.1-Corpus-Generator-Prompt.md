@@ -42,6 +42,19 @@ Batch 011415–011840 (426 archives, 15,883 cases) was the cleanest yet: no brok
 - No two cases in one batch share the same first user message and the same answer. 118 did. Change the question, the numbers or the page, or drop the copy.
 - Addresses: only a group mailbox printed on the real page (`iesg@ietf.org`, `*-chairs@`) or a reserved example domain (`example.org`, `*.example`). The 30 cases with an address in this batch were all of these kinds; never save a person's own address.
 
+**Fix the case, not the check.** A script that edits an archive after it fails can only hide the fault, and the checks now see through what such scripts did:
+- A number in backticks (`` `1600` ``) is checked like any other number. Only real code in backticks (`random.Random(42)`) is skipped. A backtick inside a number (``৭৩,২২৭.`৮৪` ``) is refused.
+- Do not move an `answer_span` to whatever sentence matches. Do not append the quote to the answer in brackets, or to the final message in quote marks. Write the answer around the passage that proves it.
+- Never edit the user's message to make a number "given".
+
+Four rejections were the checker's fault and are fixed (22 December):
+- The operands of a `calc` expression or `python.run` code you ran count as shown: `(1800*28+4500)*12` shows 12.
+- An `explanation.numbers` value may be written in Bangla digits (`"৮৫,০০০"`).
+- A value that rounds the receipt to fewer decimals is accepted (`43` for `42.857…`).
+- `**bold**`, `` `code` `` marks and curly quotes around a quoted passage no longer break the `answer_span` match.
+
+A number you work out in your head (half of 3200, 8 + 2 shirts, 1 hour as 60 minutes) still needs a `calc`, or the user must give it.
+
 **Three thin tasks, written inside the six behaviours.** The contract is frozen, so these are not new behaviours; they are the `task` of a `state_precisely` or `explain_checked_result` case. Section O5 has the full row for each, and cases `ref-chain-01`, `ref-doc-01` and `ref-json-01` in O9 show them whole. Make room by writing fewer plain `reasoning.math` (31.6%) and `conversation.multiturn` (32.8%) cases.
 
 | `task` | Target | How to write it |

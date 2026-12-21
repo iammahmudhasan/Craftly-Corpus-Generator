@@ -72,6 +72,25 @@ def numbers_in(s: str) -> set[str]:
     return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", s.translate(_BN))}
 
 
+def explanation_value_key(value: str) -> str:
+    """The number an explanation value names: "৮৫,০০০" and "85000 টাকা" both read as 85000."""
+    found = numbers_in(value)
+    return next(iter(found)) if len(found) == 1 else value.replace(",", "")
+
+
+def source_shows_value(value: str, home: set[str]) -> bool:
+    """True when the source shows the value, or a longer decimal that rounds to it (42.857 -> 43)."""
+    if value in home:
+        return True
+    try:
+        v = float(value)
+    except ValueError:
+        return False
+    places = len(value.split(".")[1]) if "." in value else 0
+    half = 0.5 * 10 ** -places + 1e-9
+    return any(len(h.split(".")[1]) > places and abs(float(h) - v) <= half for h in home if "." in h)
+
+
 def tool_status_fits(status: str, content: object, case: dict) -> bool:
     body = _text(content).strip()
     try:
@@ -267,7 +286,7 @@ def _explanation_error(cid: str, ex: object, msgs: list[dict], exhibit_texts: di
     at = ex["explained_at_turn"]
     if not (ri < at < len(msgs)) or msgs[at].get("role") != "assistant":
         return f"Case {cid}: explanation.explained_at_turn is an assistant turn after the result"
-    listed = {n["value"].replace(",", ""): n["from"] for n in nums}
+    listed = {explanation_value_key(n["value"]): n["from"] for n in nums}
     missing = sorted(numbers_in(_text(msgs[at].get("content"))) - set(listed))
     if missing:
         return f"Case {cid}: explanation.numbers must list every number in the explained turn (missing {', '.join(missing[:3])})"
@@ -281,7 +300,7 @@ def _explanation_error(cid: str, ex: object, msgs: list[dict], exhibit_texts: di
     )
     for v, src in listed.items():
         home = receipts if src == "receipt" else given if src == "given" else exhibit_texts.get(src, "")
-        if v not in numbers_in(home):
+        if not source_shows_value(v, numbers_in(home)):
             return f'Case {cid}: explanation number {v} is not in its source "{src}"'
     return None
 

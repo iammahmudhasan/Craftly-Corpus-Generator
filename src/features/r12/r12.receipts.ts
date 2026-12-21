@@ -11,6 +11,12 @@ const COMPACT_SCALE_CUE_RE = /(?<![A-Za-z])[\d০-৯]+(?:\.[\d০-৯]+)?\s*(?:
 const NUM_TOKEN_RE = /(?<![A-Za-z0-9_.-])[\d০-৯]+(?:,(?:[\d০-৯]{3}|[\d০-৯]{2}(?=,[\d০-৯]{2,3})))*(?:\.[\d০-৯]+)?(?![A-Za-z0-9_.-])/g;
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+/** Inline code that holds no code (`1600`, `১,০৯০.৫০ টাকা`) is prose: drop its backticks so its numbers are checked. */
+const CODE_MARK_RE = /[A-Za-z_=(){}[\]<>/\\:;]/;
+export function unwrapProseCode(s: string): string {
+  return s.replace(/```[\s\S]*?```|`([^`\n]*)`/g, (m: string, inner: string | undefined) =>
+    inner === undefined || CODE_MARK_RE.test(inner) ? m : inner);
+}
 export function toAsciiDigits(raw: string): string {
   return raw.replace(/[\u09E6-\u09EF]/g, (ch) => String(BN_DIGITS.indexOf(ch)));
 }
@@ -256,6 +262,8 @@ export async function validateCaseReceiptsDocReadAndNumbers(
           };
         }
         hasReceipt = true;
+        // The expression or code the model ran is on screen with its receipt: its operands are traceable.
+        toolOutputs.push(String((tc.name === 'python.run' ? tc.arguments.code : tc.arguments.expression) || ''));
         if (rec.verified_result !== undefined && rec.verified_result !== null) {
           toolOutputs.push(String(rec.verified_result));
         }
@@ -318,8 +326,7 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       const hv = Number(hm[0]);
       if (Number.isFinite(hv)) hayNums.push(hv);
     }
-    const ansText = `${typeof answer === 'string' ? answer : ''}\n${lastAssistantText}`
-      .normalize('NFC')
+    const ansText = unwrapProseCode(`${typeof answer === 'string' ? answer : ''}\n${lastAssistantText}`.normalize('NFC'))
       .replace(FENCE_AND_BRACKET_RE, ' ')
       .replace(LINE_ORDINAL_RE, ' ')
       .replace(BN_ORDINAL_DATE_RE, ' ')

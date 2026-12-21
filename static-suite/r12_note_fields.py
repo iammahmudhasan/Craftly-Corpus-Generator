@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import time
 from datetime import datetime, timezone
 
@@ -34,9 +35,12 @@ def _starts(hay: str, needle: str) -> list[int]:
     return out
 
 
+_QUOTE_FOLD = str.maketrans({"`": None, "*": None, "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "‚": "'"})
+
+
 def squash_text(s: str) -> str:
-    """Whitespace-, case- and Bangla-digit-insensitive form (mirror of squashText)."""
-    return re.sub(r"\s+", " ", s.translate(_BN_DIGITS)).strip().lower()
+    """Whitespace-, case- and Bangla-digit-insensitive form, markdown marks and curly quotes folded (mirror of squashText)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s).translate(_QUOTE_FOLD).translate(_BN_DIGITS)).strip().lower()
 
 
 def _is_int(v: object) -> bool:

@@ -67,6 +67,15 @@ EXPLANATION_STEP_RE = re.compile(
     r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,6}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Phase|পর্ব)\s*[-#:.]?\s*[\d০-৯]+|[\d০-৯]+[.):]\s+\S|(?:প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|১ম|২য়|২য়|৩য়|৩য়)\s+(?:ধাপ|পর্ব|স্তর|উপায়|উপায়ে))",
     re.I,
 )
+_CODE_MARK_RE = re.compile(r"[A-Za-z_=(){}\[\]<>/\\:;]")
+_INLINE_CODE_RE = re.compile(r"```[\s\S]*?```|`([^`\n]*)`")
+
+
+def unwrap_prose_code(s: str) -> str:
+    """Inline code that holds no code (`1600`, `১,০৯০.৫০ টাকা`) is prose: drop its backticks so its numbers are checked."""
+    return _INLINE_CODE_RE.sub(lambda m: m.group(0) if m.group(1) is None or _CODE_MARK_RE.search(m.group(1)) else m.group(1), s)
+
+
 FENCE_AND_BRACKET_RE = re.compile(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63}\]")
 LINE_ORDINAL_RE = re.compile(
     r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[\d০-৯]{1,3}|[\d০-৯]{1,3}[.):])(?=\s|\*)",
@@ -500,6 +509,8 @@ def validate_case_receipts_doc_read_and_numbers(
                     tool_text_corpus.append(str(rec["verified_result"]))
                 if isinstance(rec.get("stdout"), str) and rec["stdout"]:
                     tool_text_corpus.append(rec["stdout"])
+                # The expression or code the model ran is on screen with its receipt: its operands are traceable.
+                tool_text_corpus.append(str(args.get("code" if tname == "python.run" else "expression") or ""))
                 if tname == "python.run":
                     code = str(args.get("code") or "")
                     if rec.get("code_sha256") != sha256_text(code):
@@ -585,7 +596,7 @@ def validate_case_receipts_doc_read_and_numbers(
                     hay_nums.append(hv)
             except ValueError:
                 pass
-        ans_blob = unicodedata.normalize("NFC", f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}")
+        ans_blob = unwrap_prose_code(unicodedata.normalize("NFC", f"{answer if isinstance(answer, str) else ''}\n{last_assistant_text}"))
         cleaned = FENCE_AND_BRACKET_RE.sub(" ", ans_blob)
         cleaned = LINE_ORDINAL_RE.sub(" ", cleaned)
         cleaned = BN_ORDINAL_DATE_RE.sub(" ", cleaned)

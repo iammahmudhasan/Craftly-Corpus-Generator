@@ -148,6 +148,22 @@ export function numbersIn(s: string): Set<string> {
   return new Set((ascii.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, '').replace(/\.$/, '')));
 }
 
+/** The number an explanation value names: "৮৫,০০০" and "85000 টাকা" both read as 85000. */
+export function explanationValueKey(value: string): string {
+  const found = [...numbersIn(value)];
+  return found.length === 1 ? found[0] : value.replace(/,/g, '');
+}
+
+/** True when the source shows the value, or a longer decimal that rounds to it (42.857 → 43). */
+export function sourceShowsValue(value: string, home: Set<string>): boolean {
+  if (home.has(value)) return true;
+  const v = Number(value);
+  if (!Number.isFinite(v)) return false;
+  const places = (value.split('.')[1] ?? '').length;
+  const half = 0.5 * 10 ** -places + 1e-9;
+  return [...home].some((h) => (h.split('.')[1] ?? '').length > places && Math.abs(Number(h) - v) <= half);
+}
+
 function substance(msgs: Rec[]): number {
   return msgs.filter((m) => m.role === 'user' && text(m.content).trim().length >= 10).length;
 }
@@ -233,7 +249,7 @@ function explanationError(cid: string, raw: unknown, msgs: Rec[], exhibitTexts: 
   const at = ex.explained_at_turn as number;
   if (!(at > ri && at < msgs.length) || msgs[at].role !== 'assistant') return `Case ${cid}: explanation.explained_at_turn is an assistant turn after the result`;
   const listed = new Map<string, string>();
-  for (const n of nums) listed.set((n!.value as string).replace(/,/g, ''), n!.from as string);
+  for (const n of nums) listed.set(explanationValueKey(n!.value as string), n!.from as string);
   const missing = [...numbersIn(text(msgs[at].content))].filter((v) => !listed.has(v));
   if (missing.length) return `Case ${cid}: explanation.numbers must list every number in the explained turn (missing ${missing.slice(0, 3).join(', ')})`;
   const given = msgs.filter((m) => m.role === 'user').map((m) => text(m.content)).join(' ');
@@ -242,7 +258,7 @@ function explanationError(cid: string, raw: unknown, msgs: Rec[], exhibitTexts: 
   const receipts = msgs.slice(0, at).filter((m) => m.role === 'tool' && m.execution_receipt).map((m) => text(m.content) + text(m.execution_receipt)).join(' ');
   for (const [v, src] of listed) {
     const home = src === 'receipt' ? receipts : src === 'given' ? given : exhibitTexts.get(src) ?? '';
-    if (!numbersIn(home).has(v)) return `Case ${cid}: explanation number ${v} is not in its source "${src}"`;
+    if (!sourceShowsValue(v, numbersIn(home))) return `Case ${cid}: explanation number ${v} is not in its source "${src}"`;
   }
   return null;
 }

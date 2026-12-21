@@ -2922,6 +2922,213 @@
    },
    "declared": true,
    "error": null
+  },
+  {
+   "name": "explain values in Bangla digits",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "bn",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "৪৩৮৯",
+    "messages": [
+     {
+      "role": "user",
+      "content": "কোটা ৪৩৩৯ আর সারচার্জ ৫০ যোগ করুন।",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "4339 + 50"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "4389",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "4389"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "মোট ৪৩৮৯ লিটার: ৪৩৩৯ আর ৫০ যোগ করে।",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "৪৩৮৯",
+       "from": "receipt"
+      },
+      {
+       "value": "৪,৩৩৯",
+       "from": "given"
+      },
+      {
+       "value": "৫০",
+       "from": "given"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "explain value rounds the receipt",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "43",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Split 300 taka among 7 people.",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "300 / 7"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "42.857142857142854",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "42.857142857142854"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Each person pays about 43 taka: 300 split 7 ways.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "43",
+       "from": "receipt"
+      },
+      {
+       "value": "300",
+       "from": "given"
+      },
+      {
+       "value": "7",
+       "from": "given"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": null
+  },
+  {
+   "name": "explain value is no rounding of the receipt",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "44",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Split 300 taka among 7 people.",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Adding.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "300 / 7"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "42.857142857142854",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "42.857142857142854"
+      },
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Each person pays about 44 taka: 300 split 7 ways.",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c1",
+     "explained_at_turn": 3,
+     "numbers": [
+      {
+       "value": "44",
+       "from": "receipt"
+      },
+      {
+       "value": "300",
+       "from": "given"
+      },
+      {
+       "value": "7",
+       "from": "given"
+      }
+     ],
+     "scope": "the sum only",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": "explanation number 44 is not in its source \"receipt\""
   }
  ]
 }

@@ -28,9 +28,21 @@ export const REFUSAL_KIND_STATUS: Record<string, string> = { conflict: 'conflict
 const KINDS_TEXT = '"entity_missing", "relation_missing", "conflict", "superseded", "empty_return", "tool_error" or "timeout"';
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
 
-/** Whitespace-, case- and Bangla-digit-insensitive form, for "is this text quoted in the answer". */
+/**
+ * Whitespace-, case- and Bangla-digit-insensitive form, for "is this text quoted in the answer".
+ * Markdown marks (` and *) and curly quotes are folded on both sides, so `P4`, **৭৮০ টাকা** or
+ * “notice” still quote P4, ৭৮০ টাকা and "notice".
+ */
 export function squashText(s: string): string {
-  return s.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d))).replace(/\s+/g, ' ').trim().toLowerCase();
+  return s
+    .normalize('NFC')
+    .replace(/[`*]/g, '')
+    .replace(/[“”„«»]/g, '"')
+    .replace(/[‘’‚]/g, "'")
+    .replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 /** Uploads from this moment (00:00 Dhaka, 22 Dec 2026) must carry script and refusal_kind. */
 export const NOTE_FIELDS_REQUIRED_FROM = Date.parse('2026-12-21T18:00:00Z');
