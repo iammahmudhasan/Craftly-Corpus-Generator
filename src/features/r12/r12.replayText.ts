@@ -56,6 +56,8 @@ export function numbersIn(text: string): Set<string> {
     out.add(canon(m[0]));
     for (const t of m[0].split(',')) if (t) out.add(canon(t));
   }
+  // "19th" on a page shows 19, so a Bangla answer may write ১৯ শতক.
+  for (const m of toAsciiDigits(text).matchAll(/(?<![A-Za-z0-9_.,])(\d{1,3})(?:st|nd|rd|th)\b/gi)) out.add(canon(m[1]));
   return out;
 }
 

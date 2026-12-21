@@ -94,6 +94,19 @@ export async function runR12ReplayChecks(tempRoot) {
   assert.match(run(calcCase('মোট ১১,২৬০ টাকা।'), { e1: page }), /appears nowhere before it/);
   assert.match(run(caseOf([{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'See [e2].' }], [ex('e2', { first_visible_turn: null })]), { e2: 'x' }), /cites \[e2\] before/);
 
+  // An ordinal shows its number, and a timeout result's after_ms shows the seconds it states.
+  const ordinal = (answer) => caseOf([{ role: 'user', content: 'Built in the 19th century, was it?' }, { role: 'assistant', content: answer }], []);
+  assert.equal(run(ordinal('হ্যাঁ, ১৯ শতকে।'), {}, 'reasoning.math'), null, '"19th" shows 19');
+  assert.match(run(ordinal('না, ১৮ শতকে।'), {}, 'reasoning.math'), /appears nowhere before it/);
+  const timedOut = (status, answer) => caseOf([
+    { role: 'user', content: 'Run it.' },
+    { role: 'assistant', content: 'Running it.', tool_calls: [call('p1', 'python.run', { code: 'while True: pass' })] },
+    { role: 'tool', tool_call_id: 'p1', status, content: '{"error":"timeout","after_ms":30000}' },
+    { role: 'assistant', content: answer },
+  ], []);
+  assert.equal(run(timedOut('timeout', 'It timed out after 30 seconds.'), {}, 'reasoning.math'), null, 'after_ms 30000 is 30 seconds');
+  assert.match(run(timedOut('timeout', 'It timed out after 45 seconds.'), {}, 'reasoning.math'), /appears nowhere before it/);
+
   // False alarms the 20 Dec uploads showed: a clarifying question offers options, a CSV row or a
   // tuple lists numbers with commas, a printed result may be rounded, a planning line names its file.
   const clarify = (q) => caseOf([

@@ -137,6 +137,9 @@ export function validateCaseReplay(cid: string, task: string, c: Rec, exhibitTex
       }
     } else if (m.role === 'tool') {
       addPool(content);
+      // A timeout result says after_ms: 30000; "timed out after 30 seconds" states the same number.
+      const ms = m.status === 'timeout' ? /"after_ms"\s*:\s*(\d+)/.exec(content) : null;
+      if (ms) addPool(String(Number(ms[1]) / 1000));
       const call = calls.get(str(m.tool_call_id).trim());
       if (!call) continue;
       const { name, args } = call;
