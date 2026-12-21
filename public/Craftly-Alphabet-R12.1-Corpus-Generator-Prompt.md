@@ -2889,6 +2889,9 @@ Upload only when `intake_check.py` prints `READY`. `failures.csv` names each fai
 | `refusal_kind must be …` | Use one of the seven kinds in section O6, and leave the field out on a case that is not a hold. |
 | `the search query uses a word the user did not write` | Build `query` only from the user's own words. |
 | `an answer states a number that appears nowhere before it` | Have `calc` or `python.run` print the number first. |
+| `explanation.numbers must list every number in the explained turn` | List every number written in that turn, the user's own numbers too (`"from": "given"`). |
+| `explanation number … is not in its source` | Mark each number with where it really appears: `"receipt"` (a calc or python.run result), `"given"` (the user said it) or the exhibit id. |
+| `answer missing check.contains substring` | Every string in `check.contains` must appear in `answer` word for word. Keep them short. |
 
 ### O9. A complete batch that passes every check
 

@@ -236,8 +236,11 @@ function explanationError(cid: string, raw: unknown, msgs: Rec[], exhibitTexts: 
   const missing = [...numbersIn(text(msgs[at].content))].filter((v) => !listed.has(v));
   if (missing.length) return `Case ${cid}: explanation.numbers must list every number in the explained turn (missing ${missing.slice(0, 3).join(', ')})`;
   const given = msgs.filter((m) => m.role === 'user').map((m) => text(m.content)).join(' ');
+  // "receipt" covers every checked tool result before the explained turn: a two-step
+  // explanation quotes the first calc's result as well as the named one.
+  const receipts = msgs.slice(0, at).filter((m) => m.role === 'tool' && m.execution_receipt).map((m) => text(m.content) + text(m.execution_receipt)).join(' ');
   for (const [v, src] of listed) {
-    const home = src === 'receipt' ? text(msgs[ri].content) + text(msgs[ri].execution_receipt) : src === 'given' ? given : exhibitTexts.get(src) ?? '';
+    const home = src === 'receipt' ? receipts : src === 'given' ? given : exhibitTexts.get(src) ?? '';
     if (!numbersIn(home).has(v)) return `Case ${cid}: explanation number ${v} is not in its source "${src}"`;
   }
   return null;

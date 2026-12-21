@@ -43,3 +43,18 @@ export function classifyCommitError(err: { code?: string | null; message?: strin
   const definite = /^[0-9A-Z]{5}$/.test(code) || code.startsWith('PGRST');
   return { definite, retryable: !definite || TRANSIENT_DB_CODES.has(code) };
 }
+
+/**
+ * Runs a commit RPC and, when it fails with a rolled-back transient error (statement timeout,
+ * lock or serialization conflict), runs it once more after a short pause. Nothing was stored
+ * by the failed attempt, so the retry is safe; a brief database spike no longer reaches the user.
+ */
+export async function rpcWithBusyRetry<R>(call: () => Promise<R>, waitMs = 1500): Promise<R> {
+  const first = await call();
+  const error = (first as { error?: { code?: string | null; message?: string | null } | null }).error;
+  if (!error) return first;
+  const kind = classifyCommitError(error);
+  if (!kind.definite || !kind.retryable) return first;
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+  return await call();
+}

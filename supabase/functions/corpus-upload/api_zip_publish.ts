@@ -6,7 +6,7 @@ import { buildCanonicalSerialStoragePath } from './serial_storage.ts';
 import { GENERATION_TIP, REPEAT_AUTHOR_MESSAGE } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
-import { classifyCommitError, formatSerialFilename, jsonResponse, UUID_REGEX } from './upload_http.ts';
+import { classifyCommitError, formatSerialFilename, jsonResponse, rpcWithBusyRetry, UUID_REGEX } from './upload_http.ts';
 
 export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: ApiZipScreened): Promise<Response> {
   const { caller, supabaseAdmin } = ctx;
@@ -79,7 +79,7 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
     training_authorized: false,
   };
 
-  const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc('commit_screened_corpus_batch', {
+  const { data: rpcResult, error: rpcError } = await rpcWithBusyRetry(async () => await supabaseAdmin.rpc('commit_screened_corpus_batch', {
     p_payload: {
       batch_id: screened.batch_id,
       upload_batch_uuid: uploadBatchUuid,
@@ -107,7 +107,7 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       role_pairs: screened.role_pairs,
       receipt: receiptBase,
     },
-  });
+  }));
 
   if (rpcError || !rpcResult) {
     // The transaction may have committed before the error reached us, in which case the

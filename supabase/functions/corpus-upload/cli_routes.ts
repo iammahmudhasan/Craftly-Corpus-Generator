@@ -7,7 +7,7 @@ import { handleCliCommitSignedUpload, handleCliPrepareSignedUpload, type SignedC
 import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, sha256Hex } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
-import { classifyCommitError, jsonResponse } from './upload_http.ts';
+import { classifyCommitError, jsonResponse, rpcWithBusyRetry } from './upload_http.ts';
 
 export async function handleCliKeysCreate(ctx: RouteContext): Promise<Response> {
   const { req, caller, supabaseAdmin, serviceRoleKey } = ctx;
@@ -172,7 +172,7 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
     assessDiversity: (screened, existingCases, existingRoles, callerId, allowMatch) =>
       assessDiversityAgainstIndex(screened, existingCases, existingRoles, callerId, allowMatch),
     async commitScreenedBatch(payload) {
-      const { data, error } = await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload });
+      const { data, error } = await rpcWithBusyRetry(async () => await supabaseAdmin.rpc('commit_screened_corpus_batch', { p_payload: payload }));
       if (error || !data) {
         const kind = classifyCommitError(error);
         if (!kind.definite) return { ok: false, ambiguous: true, http_status: 503, code: 'commit_outcome_unknown', message: error?.message };

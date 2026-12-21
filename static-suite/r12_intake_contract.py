@@ -267,8 +267,15 @@ def _explanation_error(cid: str, ex: object, msgs: list[dict], exhibit_texts: di
     if missing:
         return f"Case {cid}: explanation.numbers must list every number in the explained turn (missing {', '.join(missing[:3])})"
     given = " ".join(_text(m.get("content")) for m in msgs if m.get("role") == "user")
+    # "receipt" covers every checked tool result before the explained turn: a two-step
+    # explanation quotes the first calc's result as well as the named one.
+    receipts = " ".join(
+        _text(m.get("content")) + _text(m.get("execution_receipt"))
+        for m in msgs[:at]
+        if m.get("role") == "tool" and m.get("execution_receipt")
+    )
     for v, src in listed.items():
-        home = (_text(msgs[ri].get("content")) + _text(msgs[ri].get("execution_receipt"))) if src == "receipt" else given if src == "given" else exhibit_texts.get(src, "")
+        home = receipts if src == "receipt" else given if src == "given" else exhibit_texts.get(src, "")
         if v not in numbers_in(home):
             return f'Case {cid}: explanation number {v} is not in its source "{src}"'
     return None
