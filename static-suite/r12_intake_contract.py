@@ -63,7 +63,12 @@ def _squash(s: str) -> str:
     return re.sub(r"\s+", " ", s.translate(_BN)).strip().lower()
 
 
+_LABEL_RE = re.compile(r"\[(?=[^\]]*[A-Za-z])[A-Za-z0-9._-]{1,64}\]")
+
+
 def numbers_in(s: str) -> set[str]:
+    # A citation label such as [e1] or [w2] names an exhibit; its digit is not a number of the answer.
+    s = _LABEL_RE.sub(" ", s)
     return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", s.translate(_BN))}
 
 

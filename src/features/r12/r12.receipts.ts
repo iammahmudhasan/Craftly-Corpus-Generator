@@ -25,9 +25,13 @@ async function sha256Text(raw: string): Promise<string> {
 
 const CALC_FUNCS: Record<string, (...args: number[]) => number> = {
   abs: Math.abs,
+  // Ties to the even digit on the number as written (prompt: round(2.675, 2) prints 2.68, round(2.5) prints 2).
   round: (x, d) => {
     const f = 10 ** (d ?? 0);
-    return Math.round(x * f) / f;
+    const y = Number((x * f).toPrecision(15));
+    const fl = Math.floor(y);
+    const r = y - fl > 0.5 ? fl + 1 : y - fl < 0.5 ? fl : fl % 2 === 0 ? fl : fl + 1;
+    return r / f;
   },
   min: Math.min,
   max: Math.max,

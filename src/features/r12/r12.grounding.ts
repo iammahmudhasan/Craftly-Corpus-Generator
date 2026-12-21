@@ -1,6 +1,7 @@
 export { validateBatchCourseMix } from './r12.wave2Mix';
 import { validateIntakeCase } from './r12.intakeContract';
 import { validateNoteFields } from './r12.noteFields';
+import { validateOwnCheck } from './r12.ownCheck';
 import { validateQuoteSources } from './r12.quoteSources';
 import { validateSealedCase } from './r12.sealed';
 import { validateTextHygiene } from './r12.textHygiene';
@@ -247,6 +248,8 @@ export function validateCaseGroundingAndMeta(
   if (quoteSourceError) return { error: quoteSourceError };
   const sealedError = validateSealedCase(cid, c);
   if (sealedError) return { error: sealedError };
+  const ownCheckError = validateOwnCheck(cid, c);
+  if (ownCheckError) return { error: ownCheckError };
   const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
   if (hygieneError) return { error: hygieneError };
   const intakeError = validateIntakeCase(cid, c, exhibitTexts, intakeContractDeclared);

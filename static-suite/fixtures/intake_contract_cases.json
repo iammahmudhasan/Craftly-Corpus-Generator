@@ -2820,6 +2820,108 @@
    },
    "declared": true,
    "error": "explanation number 1600 is not in its source \"receipt\""
+  },
+  {
+   "name": "explain cites [e1]: the label digit is not a number of the answer",
+   "case": {
+    "behaviour": "explain_checked_result",
+    "script": "latin",
+    "task": "reasoning.math",
+    "exhibits": [],
+    "answer": "1530",
+    "messages": [
+     {
+      "role": "user",
+      "content": "220 units at 7 taka each, with a 10 taka discount. What is the bill?",
+      "at": "2026-11-03T10:00:00+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Units first.",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "name": "calc",
+        "arguments": {
+         "expression": "220 * 7"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:01:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "status": "ok",
+      "content": "1540",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "1540"
+      },
+      "at": "2026-11-03T10:01:30+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "Now the whole bill.",
+      "tool_calls": [
+       {
+        "id": "c2",
+        "name": "calc",
+        "arguments": {
+         "expression": "220 * 7 - 10"
+        }
+       }
+      ],
+      "at": "2026-11-03T10:02:00+06:00"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c2",
+      "status": "ok",
+      "content": "1530",
+      "execution_receipt": {
+       "tool_name": "calc",
+       "verified_result": "1530"
+      },
+      "at": "2026-11-03T10:02:30+06:00"
+     },
+     {
+      "role": "assistant",
+      "content": "The bill is 1530 taka [e1]: 220 units at 7 taka come to 1540 taka, less the 10 taka discount [w2].",
+      "at": "2026-11-03T10:03:00+06:00"
+     }
+    ],
+    "explanation": {
+     "receipt_tool_call_id": "c2",
+     "explained_at_turn": 5,
+     "numbers": [
+      {
+       "value": "1530",
+       "from": "receipt"
+      },
+      {
+       "value": "220",
+       "from": "given"
+      },
+      {
+       "value": "7",
+       "from": "given"
+      },
+      {
+       "value": "1540",
+       "from": "receipt"
+      },
+      {
+       "value": "10",
+       "from": "given"
+      }
+     ],
+     "scope": "units and the discount",
+     "open": null
+    }
+   },
+   "declared": true,
+   "error": null
   }
  ]
 }

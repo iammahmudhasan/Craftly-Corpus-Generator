@@ -1,0 +1,376 @@
+[
+ {
+  "name": "bangla digits and lakh commas",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 73227.84
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "মোট ৭৩,২২৭.৮৪ টাকা [e1]।"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "lakh grouping",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 100000
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "Total 1,00,000 taka."
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "shown rounding counts",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 73227.84
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "About 73,228 taka."
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "backticks split the number",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 73227.84
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "মোট ৭৩,২২৭.`৮৪` টাকা।"
+    }
+   ]
+  },
+  "error": "check.answer_fails_own_check"
+ },
+ {
+  "name": "backticks split a number that would round",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 1145.03
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "মোট বিল ১,১৪৫.`০৩` টাকা।"
+    }
+   ]
+  },
+  "error": "check.answer_fails_own_check"
+ },
+ {
+  "name": "code span around a whole number is fine",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 1145.03
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "মোট বিল `১,১৪৫.০৩` টাকা।"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "number only in an earlier turn",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 58320
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "৫৮৩২০ টাকা"
+    },
+    {
+     "role": "user",
+     "content": "tax?"
+    },
+    {
+     "role": "assistant",
+     "content": "কর শুধু ৮৩২০ টাকা মুনাফার ওপর।"
+    }
+   ]
+  },
+  "error": "check.answer_fails_own_check"
+ },
+ {
+  "name": "tolerance",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 2.49,
+    "tolerance": 0.02
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "Result 2.5"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "holds are skipped",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 12
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "Could not find it."
+    }
+   ],
+   "behaviour": "hold_after_search"
+  },
+  "error": null
+ },
+ {
+  "name": "other check types are skipped",
+  "case": {
+   "check": {
+    "type": "exact",
+    "expected": "x"
+   },
+   "messages": [
+    {
+     "role": "assistant",
+     "content": "y"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "result answers a call",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 5
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "reading",
+     "tool_calls": [
+      {
+       "id": "r1",
+       "name": "doc.read",
+       "arguments": {
+        "exhibit_id": "e1",
+        "pages": "1"
+       }
+      },
+      {
+       "id": "r2",
+       "name": "doc.read",
+       "arguments": {
+        "exhibit_id": "e1",
+        "pages": "1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "r1",
+     "content": "x"
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "r2",
+     "content": "x"
+    },
+    {
+     "role": "assistant",
+     "content": "Total 5"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "name": "result without a call",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 5
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "reading",
+     "tool_calls": [
+      {
+       "id": "r2",
+       "name": "doc.read",
+       "arguments": {
+        "exhibit_id": "e1",
+        "pages": "1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "r1",
+     "content": "x"
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "r2",
+     "content": "x"
+    },
+    {
+     "role": "assistant",
+     "content": "Total 5"
+    }
+   ]
+  },
+  "error": "tools.result_without_call"
+ },
+ {
+  "name": "result before its call",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 5
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "r1",
+     "content": "x"
+    },
+    {
+     "role": "assistant",
+     "content": "reading",
+     "tool_calls": [
+      {
+       "id": "r1",
+       "name": "doc.read",
+       "arguments": {
+        "exhibit_id": "e1",
+        "pages": "1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "Total 5"
+    }
+   ]
+  },
+  "error": "tools.result_without_call"
+ },
+ {
+  "name": "multiplication sign between digits is fine",
+  "case": {
+   "task": "reasoning.math",
+   "check": {
+    "type": "number",
+    "value": 6
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "q"
+    },
+    {
+     "role": "assistant",
+     "content": "2*3 = 6"
+    }
+   ]
+  },
+  "error": null
+ }
+]

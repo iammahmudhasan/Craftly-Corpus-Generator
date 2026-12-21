@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from decimal import ROUND_HALF_EVEN, Decimal
 import hashlib
 import math
 import operator
@@ -94,9 +95,16 @@ _BIN_OPS = {
     ast.Pow: operator.pow,
 }
 _UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+def _calc_round(x: float, nd: float | None = None) -> float:
+    """calc's round(): the number as written in decimal, ties to the even digit (prompt: round(2.675, 2)
+    prints 2.68). Python's round() works on the binary float, where 2.675 is 2.67499..., and said 2.67."""
+    places = 0 if nd is None else int(nd)
+    return float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN))
+
+
 _MATH_FUNCS = {
     "abs": abs,
-    "round": lambda x, nd=None: float(round(x) if nd is None else round(x, int(nd))),
+    "round": lambda x, nd=None: _calc_round(x, nd),
     "min": min,
     "max": max,
     "sum": sum,

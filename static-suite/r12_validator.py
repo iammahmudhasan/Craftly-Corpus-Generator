@@ -23,6 +23,7 @@ try:
     from r12_sealed import validate_sealed_case
     from r12_text_hygiene import validate_text_hygiene
     from r12_intake_contract import INTAKE_CONTRACT, intake_manifest_error, validate_intake_case
+    from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -39,6 +40,7 @@ except ModuleNotFoundError:  # pragma: no cover
     from r12_sealed import validate_sealed_case
     from r12_text_hygiene import validate_text_hygiene
     from r12_intake_contract import INTAKE_CONTRACT, intake_manifest_error, validate_intake_case
+    from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
     import r12_reasoning
@@ -1470,6 +1472,9 @@ def validate_r12_zip_bytes(
                     sealed_err = validate_sealed_case(cid, c)
                     if sealed_err:
                         raise ValueError(sealed_err)
+                    own_err = validate_own_check(cid, c)
+                    if own_err:
+                        raise ValueError(own_err)
                     hygiene_err = validate_text_hygiene(cid, c, exhibit_texts)
                     if hygiene_err:
                         raise ValueError(hygiene_err)

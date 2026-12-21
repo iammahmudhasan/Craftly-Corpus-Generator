@@ -23,7 +23,9 @@ function checkCalc(evalCalc, where) {
     '(2+3)*4': 20,
     '((1+2))*2': 6,
     'int(7.9)': 7,
-    'round(2.345, 2)': 2.35,
+    // calc rounds the decimal as written, ties to even (prompt R1; same as the replay check).
+    'round(2.345, 2)': 2.34,
+    'round(2.675, 2)': 2.68,
     '12,500+36,50,000': 3662500,
     '1,234,567*2': 2469134,
     '১২,৫০০ + ৫০০': 13000,

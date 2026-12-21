@@ -143,7 +143,8 @@ const squash = (s: string): string => s.replace(/[০-৯]/g, (d) => String(BN_D
 
 /** Numbers written in a text (Bangla digits read as ASCII, thousands commas dropped). */
 export function numbersIn(s: string): Set<string> {
-  const ascii = s.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+  // A citation label such as [e1] or [w2] names an exhibit; its digit is not a number of the answer.
+  const ascii = s.replace(/\[(?=[^\]]*[A-Za-z])[A-Za-z0-9._-]{1,64}\]/g, ' ').replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
   return new Set((ascii.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, '').replace(/\.$/, '')));
 }
 

@@ -66,6 +66,8 @@ def txt(x):
 
 
 def numbers(s):
+    # A citation label such as [e1] or [w2] names an exhibit; its digit is not a number of the answer.
+    s = re.sub(r"\[(?=[^\]]*[A-Za-z])[A-Za-z0-9._-]{1,64}\]", " ", s)
     return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", s.translate(BN))}
 
 

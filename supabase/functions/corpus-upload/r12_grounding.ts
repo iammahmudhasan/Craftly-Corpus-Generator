@@ -1,5 +1,6 @@
 import { validateIntakeCase } from './r12_intake_contract.ts';
 import { validateNoteFields } from './r12_note_fields.ts';
+import { validateOwnCheck } from './r12_own_check.ts';
 import { validateQuoteSources } from './r12_quote_sources.ts';
 import { validateSealedCase } from './r12_sealed.ts';
 import { validateTextHygiene } from './r12_text_hygiene.ts';
@@ -246,6 +247,8 @@ export function validateCaseGroundingAndMeta(
   if (quoteSourceError) return { error: quoteSourceError };
   const sealedError = validateSealedCase(cid, c);
   if (sealedError) return { error: sealedError };
+  const ownCheckError = validateOwnCheck(cid, c);
+  if (ownCheckError) return { error: ownCheckError };
   const hygieneError = validateTextHygiene(cid, c, exhibitTexts);
   if (hygieneError) return { error: hygieneError };
   const intakeError = validateIntakeCase(cid, c, exhibitTexts, intakeContractDeclared);

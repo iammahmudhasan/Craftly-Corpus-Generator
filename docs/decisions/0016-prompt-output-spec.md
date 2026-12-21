@@ -39,8 +39,11 @@ not the field that was wrong.
   - a table that maps each common refusal to its fix.
 
   Where an older section gives a different field shape, the spec wins. A first rewrite that replaced the whole prompt with the spec alone was withdrawn the same day: the team wants the earlier guidance kept, with the output format added.
-- Section O9 is a complete 12-case batch (manifest, `cases.jsonl`, exhibits). It covers all six
-  behaviours and holds with and without a page.
+- Section O9 is a complete 15-case batch (manifest, `cases.jsonl`, exhibits). It covers all six
+  behaviours and holds with and without a page. Cases 13 to 15 (21 December) show the three
+  thin tasks of section R9 inside existing behaviours: `tools.chain` and `output.structured` in
+  `state_precisely`, `documents.read` in `explain_checked_result`. The contract checks the
+  behaviour, not the task, so these tasks need no new behaviour; O5 lists their rows.
   - `static-suite/prompt_examples.py` builds it into a ZIP.
   - `scripts/lib/prompt-examples.checks.mjs` runs it through the website validator, the server
     screen and the replay check.
