@@ -2,6 +2,21 @@
   "version": 1,
   "entries": [
     {
+      "hash": "3369fb3feab7",
+      "date": "2026-12-21",
+      "title": "Prompt update — Dec 21, 2026",
+      "changes": [
+        "New section R9 near the top: what to keep from the 21 Dec batch, the scorecard and the targets for the next batch.",
+        "Two new upload rules: every tool result answers a call made before it, and the checked number is written whole in the final answer (no backticks inside a number).",
+        "tools.chain, documents.read and output.structured are written inside state_precisely and explain_checked_result; O5 lists their rows and O9 shows one case of each.",
+        "calc round() rounds the decimal as written, ties to even: round(2.675, 2) is 2.68.",
+        "Evidence in long documents spread over all three thirds; 5+ user turns and 8+ tool calls in one case in ten; conflicts[] on four cases in five; about one variant per 40 cases; the sealed pack starts now; library/ in every archive.",
+        "script and refusal_kind keep their four and seven values; no other labels."
+      ],
+      "source": "commit",
+      "commit": "569aad6"
+    },
+    {
       "hash": "13b069721b28",
       "date": "2026-12-21",
       "title": "Prompt update — Dec 21, 2026",
