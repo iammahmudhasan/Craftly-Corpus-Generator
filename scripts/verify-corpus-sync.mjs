@@ -8193,6 +8193,25 @@ async function runTests() {
     );
     assert.equal(travCommit.httpStatus, 400);
 
+    // An upload-only key cannot send what the server cannot screen (over 25 MB), and an
+    // oversized object it pushed through a signed URL is removed, never committed.
+    const keyPrep = await signedCliMod.handleCliPrepareSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: false, uploadOnly: true },
+      { original_filename: 'corpus.zip', file_size_bytes: 50_000_000, batch_id: 'b-key-50mb', source_sha256: 'a'.repeat(64) }
+    );
+    assert.equal(keyPrep.httpStatus, 413);
+    const keyBigPath = `pending/${ownerUid}/22222222-2222-4333-8444-555555555555.zip`;
+    fakeStorage.set(keyBigPath, 60_000_000);
+    const keyBigCommit = await signedCliMod.handleCliCommitSignedUpload(
+      adapter,
+      { userId: ownerUid, isAdmin: false, uploadOnly: true },
+      { pending_path: keyBigPath, original_filename: 'corpus.zip', source_sha256: 'a'.repeat(64), screened_metadata: { format_version: 'r12.1-zip/1' } },
+      true
+    );
+    assert.equal(keyBigCommit.httpStatus, 413, 'an upload key cannot commit an unscreened large archive');
+    assert.equal(fakeStorage.has(keyBigPath), false, 'the oversized pending object is removed');
+
     const largeCases = Array.from({ length: 10 }, (_, idx) => ({
       cid: `rlarge-00${idx + 1}`,
       root_cid: `rlarge-00${idx + 1}`,

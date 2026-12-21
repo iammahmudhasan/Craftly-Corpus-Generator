@@ -115,6 +115,13 @@ export async function handleCliPrepareSignedUpload(
       body: { code: 'upload_too_large', error: `Signed CLI upload size must be between 1 and ${MAX_SIGNED_CLI_UPLOAD_BYTES} bytes (200 MB).` },
     };
   }
+  // Only an admin key may send an archive the server cannot screen itself (over 25 MB).
+  if (!caller.isAdmin && fileSizeBytes > MAX_SERVER_SCREEN_SIGNED_BYTES) {
+    return {
+      httpStatus: 413,
+      body: { code: 'upload_too_large', error: `An upload key may send archives up to ${MAX_SERVER_SCREEN_SIGNED_BYTES} bytes (25 MB); larger archives need an admin key.` },
+    };
+  }
   if (!SAFE_BATCH_ID_REGEX.test(batchId) || !SHA256_HEX_REGEX.test(sourceSha)) {
     return {
       httpStatus: 400,
@@ -188,10 +195,19 @@ export async function handleCliCommitSignedUpload(
   }
 
   const stat = await adapter.statPendingObject(pendingPath);
-  if (!stat.exists || stat.sizeBytes === null || stat.sizeBytes <= 0 || stat.sizeBytes > MAX_SIGNED_CLI_UPLOAD_BYTES) {
+  if (stat.exists && stat.sizeBytes !== null && (stat.sizeBytes > MAX_SIGNED_CLI_UPLOAD_BYTES || (!caller.isAdmin && stat.sizeBytes > MAX_SERVER_SCREEN_SIGNED_BYTES))) {
+    // The signed URL does not bind the size: an object larger than this caller may send
+    // is removed, never committed (an upload key cannot skip the server screen).
+    await adapter.removeObject(pendingPath);
+    return {
+      httpStatus: 413,
+      body: { code: 'upload_too_large', error: caller.isAdmin ? 'The uploaded object is larger than 200 MB.' : 'The uploaded object is larger than 25 MB; larger archives need an admin key.' },
+    };
+  }
+  if (!stat.exists || stat.sizeBytes === null || stat.sizeBytes <= 0) {
     return {
       httpStatus: 404,
-      body: { code: 'pending_object_missing', error: 'Uploaded ZIP object not found or exceeds 200 MB limit in pending storage.' },
+      body: { code: 'pending_object_missing', error: 'Uploaded ZIP object not found in pending storage.' },
     };
   }
 
@@ -223,7 +239,12 @@ export async function handleCliCommitSignedUpload(
       };
     }
   } else {
-    // > 25 MB up to 200 MB: locally verified via static-suite/r12_validator.py + admin CLI key
+    // > 25 MB up to 200 MB: locally verified via static-suite/r12_validator.py + admin CLI key.
+    // Checked again here: the size check above already refused this for non-admins.
+    if (!caller.isAdmin) {
+      await adapter.removeObject(pendingPath);
+      return { httpStatus: 403, body: { code: 'admin_required', error: 'Archives over 25 MB need an admin key.' } };
+    }
     const batchId = typeof meta.batch_id === 'string' ? meta.batch_id.trim() : '';
     const projHash = typeof meta.projection_hash === 'string' ? meta.projection_hash.trim().toLowerCase() : '';
     const contentSha = typeof meta.content_sha256 === 'string' ? meta.content_sha256.trim().toLowerCase() : null;
