@@ -1,5 +1,6 @@
 import { r2Configured, r2Head } from '../_shared/r2_store.ts';
 import { sendPushToAll, type VapidConfig } from './push.ts';
+import { recordInbox } from './inbox.ts';
 import { applyOutcomes, loadSubscriptionsForUsers, type Admin } from './subscriptions.ts';
 import {
   backupCheck,
@@ -86,9 +87,12 @@ export async function handleHealth(admin: Admin, vapid: VapidConfig, nowMs = Dat
     const { data: ids, error: idsErr } = await admin.rpc('list_ops_alert_user_ids');
     const userIds = idsErr ? [] : ((ids ?? []) as unknown[]).map((r) => (typeof r === 'string' ? r : String((r as Record<string, unknown>).list_ops_alert_user_ids ?? '')));
     const subs = await loadSubscriptionsForUsers(admin, userIds.filter(Boolean));
-    const outcomes = await sendPushToAll(subs, buildAlertPayload(kind, checks), vapid);
+    const payload = buildAlertPayload(kind, checks);
+    // An alert no device took is retried every hour; the inbox keeps one copy a day.
+    const inbox = await recordInbox(admin, userIds.filter(Boolean), { kind: 'ops_health', ...payload, dedupeHours: 24 });
+    const outcomes = await sendPushToAll(subs, payload, vapid);
     const counts = await applyOutcomes(admin, subs, outcomes);
-    alert = { kind, devices: subs.length, ...counts };
+    alert = { kind, devices: subs.length, inbox, ...counts };
     // Without a device that took the alert, keep the old fingerprint so the next run retries.
     if (counts.sent > 0 || kind === 'recovered') {
       patch.alert_fingerprint = current;

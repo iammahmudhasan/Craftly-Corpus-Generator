@@ -1,4 +1,5 @@
 import { sendPushToAll, type VapidConfig } from './push.ts';
+import { recordInbox } from './inbox.ts';
 import { applyOutcomes, loadSubscriptionsForUsers, type Admin } from './subscriptions.ts';
 
 /** Cron (every 5 minutes): tell admin devices about sign-ups waiting for approval. No names in the push. */
@@ -14,11 +15,13 @@ export async function handleSignupNotice(admin: Admin, vapid: VapidConfig) {
     .map((r) => (typeof r === 'string' ? r : String((r as Record<string, unknown>).list_ops_alert_user_ids ?? '')))
     .filter(Boolean);
   const subs = await loadSubscriptionsForUsers(admin, userIds);
-  const outcomes = await sendPushToAll(subs, {
+  const payload = {
     title: 'New sign-up waiting for approval',
     body: count === 1 ? '1 new account is waiting for an admin to approve it.' : `${count} new accounts are waiting for an admin to approve them.`,
     tag: 'craftly-signup',
     url: '/',
-  }, vapid);
-  return { kind: 'sent', new_signups: count, devices: subs.length, ...(await applyOutcomes(admin, subs, outcomes)) };
+  };
+  const inbox = await recordInbox(admin, userIds, { kind: 'signup', ...payload });
+  const outcomes = await sendPushToAll(subs, payload, vapid);
+  return { kind: 'sent', new_signups: count, devices: subs.length, inbox, ...(await applyOutcomes(admin, subs, outcomes)) };
 }

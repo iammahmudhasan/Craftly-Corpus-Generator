@@ -8077,6 +8077,8 @@ async function runTests() {
     await runCliBuildChecks(tempRoot);
     const { runWorkspaceEntryChecks } = await import(pathToFileURL(path.resolve('scripts/lib/workspace-entry.checks.mjs')).href);
     runWorkspaceEntryChecks();
+    const { runNotificationInboxChecks } = await import(pathToFileURL(path.resolve('scripts/lib/notification-inbox.checks.mjs')).href);
+    await runNotificationInboxChecks();
     const { runIntakeToleranceChecks } = await import(pathToFileURL(path.resolve('scripts/lib/intake-tolerance.checks.mjs')).href);
     await runIntakeToleranceChecks(tempRoot);
     const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);

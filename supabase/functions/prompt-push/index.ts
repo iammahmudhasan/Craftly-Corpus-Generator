@@ -8,6 +8,7 @@ import {
 } from './release.ts';
 import { sendPushToAll, type VapidConfig } from './push.ts';
 import { applyOutcomes, loadSubscriptions, type Admin } from './subscriptions.ts';
+import { recordInbox } from './inbox.ts';
 import { handleHealth } from './health_handler.ts';
 import { handleSignupNotice } from './signup_notice.ts';
 import { handleReviewReport } from './review_report_handler.ts';
@@ -111,9 +112,11 @@ async function dispatch(admin: Admin, vapid: VapidConfig): Promise<Response> {
 
   const subs = await loadSubscriptions(admin);
   const payload = buildPromptPayload(liveHash, entry);
+  // Every account gets the prompt update in its inbox, with or without a push device.
+  const inbox = await recordInbox(admin, null, { kind: 'prompt_update', title: payload.title, body: payload.body, url: payload.url, tag: payload.tag });
   const outcomes = await sendPushToAll(subs, payload, vapid);
   const counts = await applyOutcomes(admin, subs, outcomes);
-  const result = { kind: 'sent', hash: liveHash, has_release_notes: entry !== null, subscribers: subs.length, ...counts };
+  const result = { kind: 'sent', hash: liveHash, has_release_notes: entry !== null, subscribers: subs.length, inbox, ...counts };
   await admin.from('prompt_release_state').update({ ...seenPatch, last_checked_at: nowIso, last_result: result }).eq('id', 'primary');
   return json(result);
 }

@@ -21,6 +21,8 @@ import {
   HomeTabIcon,
   WorkTabIcon,
   usePromptNotifyPermission,
+  useUnreadNotificationCount,
+  NotificationCountBadge,
 } from '../features/workspace';
 import { UserAvatar } from './UserAvatar';
 
@@ -87,6 +89,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 }) => {
   // Points at the Notifications page until this device answers the notifications question.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
+  // Red count of server notifications not yet seen; opening the Notifications page clears it.
+  const unread = useUnreadNotificationCount(true);
   return (
     <>
       {/* Desktop (phones use MobileTopBar + MobileTabBar) Full-Height Monochrome Sidebar Matching Reference */}
@@ -109,7 +113,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           {visibleNavItems(isAdmin).map((item) => {
             const Icon = SECTION_ICONS[item.id];
             const isActive = activeSection === item.id;
-            const showDot = item.id === 'notifications' && askAlerts && !isActive;
+            const showCount = item.id === 'notifications' && unread > 0 && !isActive;
+            const showDot = item.id === 'notifications' && askAlerts && !isActive && !showCount;
             return (
               <button
                 key={item.id}
@@ -130,6 +135,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
+                {showCount && <NotificationCountBadge count={unread} placement="inline" />}
                 {showDot && (
                   <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Notifications are off on this device" />
                 )}

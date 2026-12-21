@@ -6,6 +6,8 @@ import {
   type WorkspaceSectionSharedProps,
 } from '../workspaceFormats';
 import { NotificationsOptInCard } from '../components/NotificationsOptInCard';
+import { useNotificationInbox } from '../notificationInbox.controller';
+import { inboxKindLabel } from '../notificationInbox.model';
 
 /** Notifications feed combining pipeline status transitions and system announcements. */
 export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
@@ -14,8 +16,10 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
   adminFilterMineOnly,
   onNavigateSection,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'pipeline' | 'system'>('all');
+  const [filter, setFilter] = useState<'all' | 'alerts' | 'pipeline' | 'system'>('all');
   const [readIds, setReadIds] = useState<Record<string, boolean>>({});
+  // Opening this page marks the server inbox read (the bell badge clears); new ones stay bold here.
+  const inbox = useNotificationInbox();
 
   const items = useMemo(() => {
     const pipelineItems = rows.slice(0, 8).map((row) => ({
@@ -47,12 +51,23 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
       },
     ];
 
-    const combined = [...systemItems, ...pipelineItems];
+    const alertItems = inbox.items.map((n) => ({
+      id: `inbox-${n.id}`,
+      category: 'alerts' as const,
+      title: n.title,
+      detail: `${inboxKindLabel(n.kind)} · ${n.body}`,
+      time: n.createdAt ? new Date(n.createdAt).toLocaleString() : '',
+      fresh: inbox.newIds.has(n.id),
+    }));
+
+    const combined = [...alertItems, ...systemItems, ...pipelineItems];
     if (filter === 'all') return combined;
     return combined.filter((item) => item.category === filter);
-  }, [rows, isAdmin, adminFilterMineOnly, filter]);
+  }, [rows, isAdmin, adminFilterMineOnly, filter, inbox.items, inbox.newIds]);
 
-  const unreadCount = items.filter((item) => !readIds[item.id]).length;
+  const isRead = (item: (typeof items)[number]) =>
+    Boolean(readIds[item.id]) || ('fresh' in item && !item.fresh);
+  const unreadCount = items.filter((item) => !isRead(item)).length;
 
   const markAllRead = () => {
     const next: Record<string, boolean> = { ...readIds };
@@ -80,7 +95,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center p-0.5 rounded-lg border border-zinc-200 bg-[#F7F7F7]">
-            {(['all', 'pipeline', 'system'] as const).map((tab) => (
+            {(['all', 'alerts', 'pipeline', 'system'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -109,7 +124,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
 
       <div className="rounded-2xl border border-zinc-200 bg-white divide-y divide-zinc-100">
         {items.map((item) => {
-          const isRead = Boolean(readIds[item.id]);
+          const read = isRead(item);
           return (
             <div
               key={item.id}
@@ -119,13 +134,13 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
               <div className="flex items-start gap-3 min-w-0">
                 <span
                   className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                    isRead ? 'bg-zinc-200' : 'bg-[#09090B]'
+                    read ? 'bg-zinc-200' : 'bg-[#09090B]'
                   }`}
                 />
                 <div className="min-w-0">
                   <p
                     className={`text-sm ${
-                      isRead ? 'font-medium text-zinc-700' : 'font-semibold text-black'
+                      read ? 'font-medium text-zinc-700' : 'font-semibold text-black'
                     }`}
                   >
                     {item.title}

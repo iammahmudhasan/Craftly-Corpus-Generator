@@ -3,6 +3,8 @@ import { Bell, ChevronLeft } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { profileChildTitle } from '../../mobileNav.model';
 import { usePromptNotifyPermission } from '../../promptNotify.controller';
+import { useUnreadNotificationCount } from '../../notificationInbox.controller';
+import { NotificationCountBadge } from '../NotificationCountBadge';
 
 interface MobileTopBarProps {
   activeSection: WorkspaceSection;
@@ -15,6 +17,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
   const onNotifications = activeSection === 'notifications';
   // A dot on the bell until this device answers the notifications question on the Notifications page.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
+  // Red count of server notifications not yet seen; opening the Notifications page clears it.
+  const unread = useUnreadNotificationCount(true);
+  const showCount = unread > 0 && !onNotifications;
 
   return (
     <header className="lg:hidden sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
@@ -43,14 +48,15 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
         <button
           type="button"
           onClick={() => onSelectSection('notifications')}
-          aria-label={askAlerts ? 'Notifications: turn them on for this device' : 'Notifications'}
+          aria-label={showCount ? `Notifications: ${unread} unread` : askAlerts ? 'Notifications: turn them on for this device' : 'Notifications'}
           aria-current={onNotifications ? 'page' : undefined}
           className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
             onNotifications ? 'bg-[#09090B] text-white' : 'text-zinc-700 active:bg-zinc-100'
           }`}
         >
           <Bell className="h-[18px] w-[18px]" />
-          {askAlerts && !onNotifications && (
+          {showCount && <NotificationCountBadge count={unread} placement="corner" />}
+          {askAlerts && !showCount && !onNotifications && (
             <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" aria-hidden="true" />
           )}
         </button>

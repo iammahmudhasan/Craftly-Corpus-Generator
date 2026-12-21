@@ -21,7 +21,11 @@ self.addEventListener('push', (event) => {
     badge: '/craftly-logo.png',
     data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  // Open tabs refresh the red count on the bell right away.
+  const tellPages = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clients) => clients.forEach((client) => client.postMessage({ type: 'craftly-push' })));
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), tellPages]));
 });
 
 // The push service rotated this device's subscription: subscribe again with the same key.
