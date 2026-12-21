@@ -2,6 +2,17 @@
   "version": 1,
   "entries": [
     {
+      "hash": "b3166901cca3",
+      "date": "2026-12-22",
+      "title": "Prompt update — Dec 22, 2026",
+      "changes": [
+        "R10 point 9: the upload now measures wording. A ZIP where 20% or more of the cases repeat another case with only names or numbers changed is refused; start each case from its own page.",
+        "R10 point 10: when a case is dropped, delete its files too and write manifest.json last."
+      ],
+      "source": "commit",
+      "commit": "6bb12b7"
+    },
+    {
       "hash": "4cc4a64b0978",
       "date": "2026-12-22",
       "title": "Prompt update — Dec 22, 2026",
