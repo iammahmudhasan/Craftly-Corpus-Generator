@@ -2,6 +2,17 @@
   "version": 1,
   "entries": [
     {
+      "hash": "50fb472c5f0a",
+      "date": "2026-12-21",
+      "title": "Prompt update — Dec 21, 2026",
+      "changes": [
+        "R9 \"Fix the case, not the check\": numbers in backticks are checked, do not move answer_span or append quotes, never edit the user's message.",
+        "Four checker faults fixed: calc/python operands count as shown, explanation values may be Bangla digits or a rounding of the receipt, markdown and curly quotes no longer break an answer_span quote."
+      ],
+      "source": "commit",
+      "commit": "cc0ba29"
+    },
+    {
       "hash": "3369fb3feab7",
       "date": "2026-12-21",
       "title": "Prompt update — Dec 21, 2026",
