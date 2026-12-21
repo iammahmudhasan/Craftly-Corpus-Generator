@@ -1202,7 +1202,7 @@ Commands:
   6) Quality & Augmentation Audit:
      node scripts/craftly-corpus.mjs --compare --target "<name>" [--baseline "<name>"] [--queue quality_check] [--remote]
 
-  7) Large & CLI Upload (supports 1 byte up to 200 MB via Signed Storage URL + r12_validator.py):
+  7) Large & CLI Upload (a corpus ZIP is 200–800 KB; an admin key may send up to 200 MB with --signed):
      node scripts/craftly-corpus.mjs --upload ./corpus.zip [--dataset "<name>"] [--model-version "v1.0"]
      node scripts/craftly-corpus.mjs --r12-audit ./training_zips [--sim-threshold 0.78]
      node scripts/craftly-corpus.mjs --sft-export ./training_zips --out-dir ./sft_out [--general-chat ./gen.jsonl] [--safety-chat ./saf.jsonl] [--holdout-jsonl ./golden.holdout.jsonl]

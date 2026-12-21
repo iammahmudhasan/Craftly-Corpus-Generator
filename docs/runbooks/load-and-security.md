@@ -67,7 +67,7 @@ Path of an archive:
 
 | Change | Where |
 | --- | --- |
-| Signed CLI path: upload-only keys may send at most 25 MB (the server screens everything up to that size); only admin keys may commit an archive larger than that; the committed object is checked against the size limits and removed if it is over them. | `signed_cli_upload.ts`, tests in `verify-corpus-sync.mjs` |
+| Signed CLI path: upload-only keys may send 200–800 KB (ADR 0017; the server screens all of it); only admin keys may commit an archive larger than that; the committed object is checked against the size limits and removed if it is over them. | `signed_cli_upload.ts`, tests in `verify-corpus-sync.mjs` |
 | HSTS header added to the existing anti-framing, nosniff, referrer and permissions headers. | `vercel.json` |
 | Reviewed: all 37 `SECURITY DEFINER` functions callable by signed-in users check the caller (admin functions call `private.is_current_user_admin()`, which needs a two-step `aal2` session; the rest act only on `auth.uid()`'s own rows). The advisor warning is expected for these. | — |
 | `npm audit`: 0 vulnerabilities (production and dev). | — |

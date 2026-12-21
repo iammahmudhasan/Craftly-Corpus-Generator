@@ -1102,7 +1102,7 @@ async function runTests() {
     assert.equal(classified[3].status, 'queued');
     assert.equal(classified[4].status, 'queued');
     assert.equal(classified[5].status, 'rejected_size');
-    assert.equal(classified[5].reason, 'Exceeds 5 MB limit');
+    assert.match(classified[5].reason, /^Archive is 5120\.0 KB; .* Split the cases into two ZIPs\.$/);
 
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "corpus_uploads_batch_id_key"').status, 'failed');
     assert.equal(dedupeMod.classifyUniqueViolationError('duplicate key value violates unique constraint "uq_original_filename"').status, 'skipped_duplicate');
@@ -5915,7 +5915,7 @@ async function runTests() {
     assert.equal(fastUploadZoneSrc.includes('finalize_serial_storage_batch'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-dark'), true);
     assert.equal(fastUploadZoneSrc.includes('upload-shimmer-light'), true);
-    assert.equal(fastUploadZoneSrc.includes('MAX 5 MB'), true);
+    assert.equal(fastUploadZoneSrc.includes('10–100 CASES • {CORPUS_SIZE_RANGE_LABEL}'), true);
     assert.equal(fastUploadZoneSrc.includes('r12.1-zip/1'), true);
     assert.equal(fastUploadZoneSrc.includes('uploadBadgePop'), true);
 
@@ -8031,6 +8031,8 @@ async function runTests() {
     await runDbLoadChecks(tempRoot);
     const { runLoadSafetyChecks } = await import(pathToFileURL(path.resolve('scripts/lib/load-safety.checks.mjs')).href);
     await runLoadSafetyChecks(tempRoot);
+    const { runUploadSizeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-size.checks.mjs')).href);
+    await runUploadSizeChecks(tempRoot);
     const { runSecurityAuditChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security-audit.checks.mjs')).href);
     await runSecurityAuditChecks(tempRoot);
     const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);

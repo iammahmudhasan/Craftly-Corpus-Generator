@@ -2,6 +2,13 @@ import type { OversightSummary } from './uploads.types';
 
 export const MAX_UPLOAD_ZIP_BYTES = 5242880; // 5 MB
 
+/**
+ * Accepted size of one uploaded corpus ZIP: 200–800 KB, where the audit of all 11,875
+ * archives found 95% good ones (docs/decisions/0017-upload-size-range.md).
+ */
+export const MIN_CORPUS_ZIP_BYTES = 204800;
+export const MAX_CORPUS_ZIP_BYTES = 819200;
+
 export const ALLOWED_BUCKET_ZIP_MIMES = new Set([
   'application/zip',
   'application/x-zip-compressed',

@@ -1,5 +1,6 @@
 import { type RouteContext } from './route_context.ts';
 import { jsonResponse } from './upload_http.ts';
+import { corpusSizeError, MAX_CORPUS_ZIP_BYTES } from './upload_size.ts';
 
 /** Fields of a direct API ZIP upload, read and size-checked from the request body. */
 export interface ApiZipBody {
@@ -10,7 +11,7 @@ export interface ApiZipBody {
 }
 
 export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Response> {
-  const { req, maxUploadBytes } = ctx;
+  const { req } = ctx;
   const contentType = (req.headers.get('Content-Type') || '').toLowerCase();
   let rawBytes: Uint8Array;
   let originalFilename = req.headers.get('X-Original-Filename')?.trim() || 'corpus.zip';
@@ -26,12 +27,9 @@ export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Re
         400
       );
     }
-    if (fileEntry.size > maxUploadBytes) {
-      return jsonResponse(
-        { code: 'upload_too_large', error: `Archive exceeds ${maxUploadBytes} bytes limit.`, training_authorized: false },
-        413
-      );
-    }
+    // Refused early; the size of the bytes is checked again below.
+    const tooLarge = fileEntry.size > MAX_CORPUS_ZIP_BYTES ? corpusSizeError(fileEntry.size) : null;
+    if (tooLarge) return jsonResponse(tooLarge.body, tooLarge.httpStatus);
     originalFilename = String(form.get('original_filename') || fileEntry.name || originalFilename);
     datasetName = String(form.get('dataset_name') || datasetName);
     modelVersion = String(form.get('model_version') || modelVersion);
@@ -43,12 +41,9 @@ export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Re
     contentType === ''
   ) {
     const clHeader = Number(req.headers.get('Content-Length') || '0');
-    if (clHeader > maxUploadBytes) {
-      return jsonResponse(
-        { code: 'upload_too_large', error: `Archive exceeds ${maxUploadBytes} bytes limit.`, training_authorized: false },
-        413
-      );
-    }
+    // Refused early; the size of the bytes is checked again below.
+    const tooLarge = clHeader > MAX_CORPUS_ZIP_BYTES ? corpusSizeError(clHeader) : null;
+    if (tooLarge) return jsonResponse(tooLarge.body, tooLarge.httpStatus);
     rawBytes = new Uint8Array(await req.arrayBuffer());
   } else {
     return jsonResponse(
@@ -73,11 +68,7 @@ export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Re
       400
     );
   }
-  if (rawBytes.length > maxUploadBytes) {
-    return jsonResponse(
-      { code: 'upload_too_large', error: `Archive exceeds ${maxUploadBytes} bytes limit.`, training_authorized: false },
-      413
-    );
-  }
+  const sizeError = corpusSizeError(rawBytes.length);
+  if (sizeError) return jsonResponse(sizeError.body, sizeError.httpStatus);
   return { rawBytes, originalFilename, datasetName, modelVersion };
 }

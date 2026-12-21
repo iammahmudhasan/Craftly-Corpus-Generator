@@ -89,6 +89,7 @@ export async function executeUploadPipeline(params: {
     existingCaseRawHashes,
   } = preflightQueueCandidates({
     itemsToRun,
+    minFileSizeBytes: config.minFileSizeBytes,
     maxFileSizeBytes: config.maxFileSizeBytes,
     resolvedHashes,
     resolvedContentHashes,

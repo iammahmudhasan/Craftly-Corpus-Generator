@@ -1,4 +1,5 @@
 import { ALLOWED_BUCKET_ZIP_MIMES, MAX_UPLOAD_ZIP_BYTES } from './uploads.constants';
+import { corpusSizeRefusal } from './uploadSize.model';
 import type { ClassifiedQueueCandidate, IncomingHashCandidate } from './uploads.types';
 
 /**
@@ -77,7 +78,8 @@ export function classifyIncomingFilesByHash<T>(
   maxBytes: number = MAX_UPLOAD_ZIP_BYTES,
   existingActiveContentHashes: Iterable<string> = [],
   existingActiveCaseRawHashes: Iterable<string> = [],
-  existingActiveBatchIds: Iterable<string> = []
+  existingActiveBatchIds: Iterable<string> = [],
+  minBytes = 0
 ): ClassifiedQueueCandidate<T>[] {
   const seenHashes = new Set<string>(existingActiveHashes);
   const seenContentHashes = new Set<string>(existingActiveContentHashes);
@@ -88,8 +90,9 @@ export function classifyIncomingFilesByHash<T>(
     if (!isValidZipFileMeta(cand.name, cand.type)) {
       return { id: cand.id, file: cand.file, status: 'failed', reason: 'Invalid format (.zip only)' };
     }
-    if (cand.size > maxBytes) {
-      return { id: cand.id, file: cand.file, status: 'rejected_size', reason: 'Exceeds 5 MB limit' };
+    const sizeReason = corpusSizeRefusal(cand.size, minBytes, maxBytes);
+    if (sizeReason) {
+      return { id: cand.id, file: cand.file, status: 'rejected_size', reason: sizeReason };
     }
     if (cand.readError) {
       return {

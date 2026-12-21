@@ -72,7 +72,7 @@ export function useUploadQueue(params: {
 
       const epochAtStart = clearEpochRef.current;
       const existingSnapshot = queueRef.current;
-      const provisional = buildProvisionalQueueItems(incoming, config.maxFileSizeBytes);
+      const provisional = buildProvisionalQueueItems(incoming, config.maxFileSizeBytes, config.minFileSizeBytes);
       const provisionalById = new Map(provisional.map((p) => [p.id, p]));
       setQueue((prev) => [...prev, ...provisional]);
 

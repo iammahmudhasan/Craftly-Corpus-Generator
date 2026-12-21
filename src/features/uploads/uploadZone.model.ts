@@ -1,4 +1,5 @@
 import type { R12Summary } from '../../lib/r12Validator';
+import { corpusSizeRefusal } from './uploadSize.model';
 import type { QueueCounts, QueueFilterTab, QueueItem } from './uploadZone.types';
 
 /** Format canonical sequential archive filename when corpus_seq is assigned. */
@@ -77,6 +78,7 @@ export function filterQueueItems(
 /** Partition validated queue items into preflight rejections/duplicates vs uploadable candidates. */
 export function preflightQueueCandidates(params: {
   itemsToRun: QueueItem[];
+  minFileSizeBytes?: number;
   maxFileSizeBytes: number;
   resolvedHashes: Map<string, string | null>;
   resolvedContentHashes: Map<string, string | null>;
@@ -93,6 +95,7 @@ export function preflightQueueCandidates(params: {
 } {
   const {
     itemsToRun,
+    minFileSizeBytes = 0,
     maxFileSizeBytes,
     resolvedHashes,
     resolvedContentHashes,
@@ -121,10 +124,12 @@ export function preflightQueueCandidates(params: {
       continue;
     }
 
-    if (item.file.size > maxFileSizeBytes) {
+    // The file may have been repacked while it was read, so its final size is checked here.
+    const sizeReason = corpusSizeRefusal(item.file.size, minFileSizeBytes, maxFileSizeBytes);
+    if (sizeReason) {
       preflightPatches.set(item.id, {
         status: 'rejected_size',
-        reason: 'Exceeds 5 MB limit',
+        reason: sizeReason,
       });
       continue;
     }

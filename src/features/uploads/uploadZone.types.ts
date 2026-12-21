@@ -89,6 +89,7 @@ export interface QueueCounts {
 }
 
 export interface UploadQueueConfig {
+  minFileSizeBytes: number;
   maxFileSizeBytes: number;
   storageUploadConcurrency: number;
   finalizeConcurrency: number;

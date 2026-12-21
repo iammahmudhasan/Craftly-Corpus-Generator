@@ -4,7 +4,7 @@
 
 **Format Version:** `r12.1-zip/1`  
 **Batch Target:** Next ~5,000 zips (`10–100` cases per zip)  
-**Deliverable:** One verified **`corpus.zip`** — **always name the ZIP file literally `corpus.zip`** (never a long filename like `b20261211-bn-mix-001.zip`), max **5 MB** for web/API upload (up to **200 MB** when validated locally with `static-suite/r12_validator.py`).
+**Deliverable:** One verified **`corpus.zip`** — **always name the ZIP file literally `corpus.zip`** (never a long filename like `b20261211-bn-mix-001.zip`), **200–800 KB** per ZIP for web and API upload (about 60 cases with their full real source pages; see R9).
 
 ---
 
@@ -35,6 +35,8 @@ Batch 011415–011840 (426 archives, 15,883 cases) was the cleanest yet: no brok
 **Two new upload rules (website, server, Python validator and `intake_check.py` agree).**
 1. **Every tool result answers a call made before it.** A `"role": "tool"` message's `tool_call_id` is the `id` of a `tool_calls` entry in an earlier assistant message. Three cases returned a result for `r1` when the assistant had only called `r2`. Refused as `tools.result_without_call`.
 2. **The checked number is written whole in the last answer.** When `check` is `{"type": "number"}`, the final assistant message shows that value. Bangla digits and thousands commas are fine (`৭৩,২২৭.৮৪`, `1,00,000`), and a rounding to the decimals shown counts (`about 73,228`). Backticks go around a whole number, never inside one: `` ৭৩,২২৭.`৮৪` `` and `` `1`.5x `` are refused. When the last turn answers a follow-up question, say the checked number again in that turn. Refused as `check.answer_fails_own_check`.
+
+**ZIP size: 200–800 KB (enforced on the website, the API and the CLI).** All 11,875 archives uploaded so far were read and measured. In the current formats, 95% of those over 200 KB were good and nearly every bad one was smaller: a handful of cases, invented one-paragraph sources, or the same case reworded. Reach the size with content: about 60 cases in one ZIP (this replaces the older 14–32), each with the full text of its real source page. Never reach it by padding, repeating text, copying a case with new names or numbers, or storing files uncompressed. A ZIP over 800 KB is split in two. Half of the good recent archives were 390–590 KB.
 
 **Also fix before the next upload.**
 - The text at every `answer_span` appears word for word in the final answer. Ten cases put the span on a different sentence from the one the answer quotes; from 22 December that is refused.
@@ -908,7 +910,7 @@ corpus.zip
    - **Memory Test (A):** Dated science/policy questions where `question_published_at > capture_date` (library snapshot date); set both ISO dates on the case (`capture_date`, `question_published_at`).
    - **Conflict Test (B):** Scope-scoped conflicting originals (`effective_scope`), separated question text, and `seen_anywhere` boolean flag.
    - **Discovery Test (C):** ~50% real public benchmark problems (La Jolla covering, Golomb rulers, OEIS codes, DIMACS graph colouring, QAPLIB, molecular/crystal energies) with `source_of_best_known`, size knob `n` (`problem.n`), **10–100 raw `attempts[]`** (keep invalid attempts in order with `drop_reason`, `proposal_mode`: `"direct"` | `"neutral_expansion"`, rising scores), pure stdlib sandbox `checker.py` (`JSON stdin -> {"feasible": bool, "score": number}`), `checker_hash`, replayable `witness` solution, and `scorer_only.jsonl` (when hiding public record/target from `cases.jsonl`).
-3. **Uncap Length & Depth Targets (Section 4 — Up to 200 MB via CLI `--upload`):**
+3. **Uncap Length & Depth Targets (Section 4 — within the 200–800 KB ZIP size of R9):**
    - **10%** long outputs: full reports, proofs, analyses of **`2,000–10,000` words**.
    - **5%** long conversations: **`10–40` turns**, including multi-session resumes days later.
    - **5%** long tool chains: **`30–200` tool calls** (multi-stage research/computation).
@@ -917,7 +919,7 @@ corpus.zip
 - Always save and deliver the ZIP archive named literally **`corpus.zip`** (short filename, never `<batch_id>.zip` or `b20261211-...zip`), while still giving `"batch_id"` inside `manifest.json` a unique ID per archive.
 - Place `manifest.json`, `cases.jsonl`, `exhibits/`, and `programs/` **directly at the ZIP root** (do not put them inside an outer folder), with zero stray files.
 - **Case count per ZIP:** Strictly **10 to 100 cases** (`manifest.case_count` must equal exact non-empty lines in `cases.jsonl`).
-- **Max size:** **≤ 5 MB (5,242,880 bytes)** for web browser upload, OR **5–200 MB** via CLI signed storage upload (`node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`) after passing `static-suite/r12_validator.py`.
+- **Size:** **200–800 KB (204,800–819,200 bytes)** on the website, the API and the CLI (R9). Only an admin key may send more, through the CLI's signed upload.
 
 ---
 
@@ -2316,7 +2318,7 @@ python3 static-suite/r12_eval_panel.py --plan-skill research --train-dir path/to
 python3 static-suite/r12_legacy_backfill.py --input-dir path/to/old_zips --output-dir path/to/upgraded_zips --rights-status cleared_original_work --reviewer "craftly-qa-01" --review-date 2026-12-13
 ```
 
-Only upload archives named `corpus.zip` that print `[PASS]` and are **≤ 5 MB** on the web dashboard — for heavy **`5–200 MB`** `100–200` page `.pdf`/`.xlsx` archives, run `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.
+Only upload archives named `corpus.zip` that print `[PASS]` and are **200–800 KB** (R9), on the web dashboard or with `node scripts/craftly-corpus.mjs --upload path/to/corpus.zip`.
 
 ### 8. Canonical Structured Output Contract & Zero-Failure Upload Blueprint
 
@@ -2343,7 +2345,7 @@ Before finishing **any** corpus generation run, **ALWAYS** generate the batch vi
 #### 8.1 Deliverable ZIP Layout (`corpus.zip` only)
 
 ```text
-corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-corpus.mjs --upload
+corpus.zip                       # 200–800 KB (R9)
 ├── manifest.json                # Root metadata + format_version + exact sha256 map of every file below
 ├── cases.jsonl                  # 14–32 JSON objects (1 line = 1 case; <=10% coding, >=15% math, >=15% discovery)
 ├── exhibits/
@@ -2397,7 +2399,7 @@ corpus.zip                       # Web UI: <= 5 MB | CLI (>5–200 MB): craftly-
 | `messages` | `object[]` | Non-empty chat array (`>=25%` with `>=2` user turns; final assistant reply median `>=75` chars with full reasoning; `>=85%` tool turns include `reasoning_content`; assistant text `>=28%` of `(assistant+tool)` chars) |
 | `library_refs` / `capture_date` / `question_published_at` / `effective_scope` / `seen_anywhere` | `opt` | Shared library references (`doc_id`s in `library/index.json`); Memory Test A requires `question_published_at > capture_date`; Conflict Test B supports `effective_scope` (e.g. `"Dhaka"`) and boolean `seen_anywhere` |
 | **Astra Discovery C** (`attempts`, `checker_hash`, `witness`, `scorer_only.jsonl`) | `discovery` | `10–100` raw `attempts[]` in order (including invalid ones with `drop_reason`, `proposal_mode`: `"direct" \| "neutral_expansion"`, size knob `problem.n`), `checker_hash` (SHA-256 of stdlib JSON `{feasible, score}` checker), replayable `witness`, optional `scorer_only.jsonl` |
-| **Uncapped Lengths (Sec 4)** | `batch` | **10%** `2,000–10,000`-word outputs, **5%** `10–40`-turn multi-session chats, **5%** `30–200`-step chains, unbounded `library/` (`50–5,000` docs up to 200 MB via CLI `--upload`) |
+| **Uncapped Lengths (Sec 4)** | `batch` | **10%** `2,000–10,000`-word outputs, **5%** `10–40`-turn multi-session chats, **5%** `30–200`-step chains, unbounded `library/` (`50–5,000` docs, within the ZIP size of R9) |
 | `exhibits` | `object[]` | Each: `{exhibit_id, kind ("document"\|"web_page"\|"table"\|"log"), path ("exhibits/<cid>/..."), doc_id?, source_url, retrieved_at, licence, first_visible_turn (in 1..user_turns), invented (bool)}` (`invented:true` -> `"https://archive.example/<cid>/<ex_id>"`; `invented:false` -> real `source_url` + `retrieved_at` + open licence; `>= 30 KB` exhibits MUST compress `< 5×`) |
 | `answer` | `string \| any` | Final concise/structured answer (`check.type == "json_schema"` -> valid JSON or object). Every multi-digit/decimal number MUST trace to exhibits, user prompt, or tool outputs |
 | `check` | `object` | `{"type": "exact"\|"number"\|"json_schema"\|"program_tests"\|"citations", ...}` (`documents.create`: every string in `required_elements` must appear verbatim inside exhibits / `slides[]` / final reply!) |
@@ -2758,10 +2760,11 @@ Everything above says what to write and why. This part says exactly what the out
 ```text
 corpus.zip
   manifest.json
-  cases.jsonl                          one case per line, 10 to 100 lines
+  cases.jsonl                          one case per line, 10 to 100 lines (about 60)
   exhibits/<case_id>/<exhibit_id>.txt  the saved text of each page a case uses
 ```
 
+- The ZIP is 200–800 KB (R9), written with normal ZIP compression.
 - Files sit at the root of the ZIP, not inside a folder.
 - Nothing else goes in: no `library/`, no `programs/`, no `review-sheet.csv` (it stays beside the ZIPs, section O8), no `.pdf`, `.docx` or `.xlsx`.
 - Every text is UTF-8 in NFC form, with no BOM, soft hyphen, zero-width space, word joiner or direction marks. ZWJ and ZWNJ are allowed only inside a Bangla word that needs them. Clean real page text before you save it.
@@ -2951,6 +2954,7 @@ Upload only when `intake_check.py` prints `READY`. `failures.csv` names each fai
 
 | Message starts with | Fix |
 |---|---|
+| `Archive is … KB; a corpus ZIP must be 200–800 KB` | Too small: put about 60 cases with their full real pages in one ZIP. Too large: split it in two. Never pad. |
 | `human review object is missing` | Add `review` with `verdict: "approved"` after a person has checked the case. |
 | `invalid or missing skill` | Use the skill from section O5. |
 | `claim needs exactly …` | Write the nine claim keys and no others; the text in brackets names the field. |

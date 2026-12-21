@@ -25,6 +25,7 @@ export const CORPUS_UPLOAD_SPLIT_MODULES = [
   'serial_finalize_route.ts',
   'serial_finalize_batch_route.ts',
   'api_zip_body.ts',
+  'upload_size.ts',
   'api_zip_screen.ts',
   'api_zip_publish.ts',
   'directory_routes.ts',

@@ -313,6 +313,7 @@ class Batch:
             "broken_cases_marked_approved": (c["broken_but_approved"], "== 0", c["broken_but_approved"] == 0, True),
             "repeats": (c["repeats"], "== 0", c["repeats"] == 0, True),
             "validator_errors": (c["validator_errors"], "== 0", c["validator_errors"] == 0, True),
+            "archives_outside_200_800_kb": (c["size_out_of_range"], "== 0", c["size_out_of_range"] == 0, True),
             "largest_template_pct": (_pct(top_template[1], n), "<= 2", _pct(top_template[1], n) <= 2.0, True),
             "largest_opening_pct": (_pct(top_openings[0][1], n) if top_openings else 0, "<= 2", not over_openings, True),
             "top10_openings_pct": (_pct(sum(k for _, k in top_openings), n), "< 6", _pct(sum(k for _, k in top_openings), n) < 6.0, False),
@@ -384,6 +385,10 @@ def _archives(targets: list[str]) -> list[pathlib.Path]:
     return out
 
 
+# Accepted size of one uploaded ZIP (docs/decisions/0017-upload-size-range.md).
+MIN_CORPUS_ZIP_BYTES, MAX_CORPUS_ZIP_BYTES = 204_800, 819_200
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("targets", nargs="+")
@@ -406,6 +411,9 @@ def main(argv: list[str] | None = None) -> int:
     for zp in archives:
         raw = zp.read_bytes()
         if not a.skip_validator:
+            if not MIN_CORPUS_ZIP_BYTES <= len(raw) <= MAX_CORPUS_ZIP_BYTES:
+                batch.c["size_out_of_range"] += 1
+                batch.rows["size-out-of-range"].append({"archive": zp.name, "kb": round(len(raw) / 1024, 1), "accepted": "200-800 KB"})
             batch.add_validator(zp.name, r12_validator.validate_r12_zip_bytes(raw, run_programs=not a.no_programs))
         else:
             batch.c["archives"] += 1

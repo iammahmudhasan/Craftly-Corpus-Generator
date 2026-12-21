@@ -94,7 +94,7 @@ export function buildReferenceSteps(
       num: '4',
       title: 'Upload gate',
       description:
-        'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the r12.1-zip/1 ZIP (max 5 MB) to private staging, runs structural/citation/NFC/hash/duplicate screening, and returns receipt + updated coverage.',
+        'GET checks TRAIN inventory, gaps, target population, and reconciliation status before generation; POST streams the r12.1-zip/1 ZIP (200–800 KB) to private staging, runs structural/citation/NFC/hash/duplicate screening, and returns receipt + updated coverage.',
       code: `# 1) GET coverage & target gaps before generation\ncurl -s -H "Authorization: Bearer $CLI_KEY" "${uploadBaseUrl}"\n\n# 2) POST ZIP archive for static screening & publication\ncurl -s -X POST \\\n  -H "Authorization: Bearer $CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus_new.zip" \\\n  --data-binary @corpus_new.zip \\\n  "${uploadBaseUrl}"`,
     },
     {
@@ -223,7 +223,7 @@ export function buildContributorGuide(uploadBaseUrl: string, cliUrl: string): Cl
       id: 'curl',
       num: '4',
       title: 'curl',
-      description: 'Without the CLI. R12 archives up to 5 MB.',
+      description: 'Without the CLI. R12 archives of 200–800 KB.',
       code: `# R12 archive\ncurl -s -X POST "$CRAFTLY_CORPUS_URL" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  -H "X-Original-Filename: corpus.zip" \\\n  --data-binary @corpus.zip\n\n# Coding task\ncurl -s -X POST "$CRAFTLY_CORPUS_URL?action=task_upload" \\\n  -H "Authorization: Bearer $CRAFTLY_CLI_KEY" \\\n  -H "Content-Type: application/zip" \\\n  --data-binary @ct-yourname-0001.zip`,
     },
     {

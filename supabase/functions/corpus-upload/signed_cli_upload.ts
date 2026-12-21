@@ -5,6 +5,7 @@ import type {
   R12Summary,
   ScreenedR12Archive,
 } from './r12_worker.ts';
+import { corpusSizeError, MAX_CORPUS_ZIP_BYTES } from './upload_size.ts';
 
 export const MAX_SIGNED_CLI_UPLOAD_BYTES = 209_715_200; // 200 MB Downstream r12.1-zip/1 limit
 export const MAX_SERVER_SCREEN_SIGNED_BYTES = 26_214_400; // 25 MB in-isolate full screen cap
@@ -115,13 +116,9 @@ export async function handleCliPrepareSignedUpload(
       body: { code: 'upload_too_large', error: `Signed CLI upload size must be between 1 and ${MAX_SIGNED_CLI_UPLOAD_BYTES} bytes (200 MB).` },
     };
   }
-  // Only an admin key may send an archive the server cannot screen itself (over 25 MB).
-  if (!caller.isAdmin && fileSizeBytes > MAX_SERVER_SCREEN_SIGNED_BYTES) {
-    return {
-      httpStatus: 413,
-      body: { code: 'upload_too_large', error: `An upload key may send archives up to ${MAX_SERVER_SCREEN_SIGNED_BYTES} bytes (25 MB); larger archives need an admin key.` },
-    };
-  }
+  // Everyone keeps the 200 KB minimum; only an admin key may send more than 800 KB (ADR 0017).
+  const sizeError = corpusSizeError(fileSizeBytes, caller.isAdmin ? MAX_SIGNED_CLI_UPLOAD_BYTES : MAX_CORPUS_ZIP_BYTES);
+  if (sizeError) return sizeError;
   if (!SAFE_BATCH_ID_REGEX.test(batchId) || !SHA256_HEX_REGEX.test(sourceSha)) {
     return {
       httpStatus: 400,
@@ -195,14 +192,14 @@ export async function handleCliCommitSignedUpload(
   }
 
   const stat = await adapter.statPendingObject(pendingPath);
-  if (stat.exists && stat.sizeBytes !== null && (stat.sizeBytes > MAX_SIGNED_CLI_UPLOAD_BYTES || (!caller.isAdmin && stat.sizeBytes > MAX_SERVER_SCREEN_SIGNED_BYTES))) {
-    // The signed URL does not bind the size: an object larger than this caller may send
+  if (stat.exists && stat.sizeBytes !== null && stat.sizeBytes > 0) {
+    // The signed URL does not bind the size: an object outside the range this caller may send
     // is removed, never committed (an upload key cannot skip the server screen).
-    await adapter.removeObject(pendingPath);
-    return {
-      httpStatus: 413,
-      body: { code: 'upload_too_large', error: caller.isAdmin ? 'The uploaded object is larger than 200 MB.' : 'The uploaded object is larger than 25 MB; larger archives need an admin key.' },
-    };
+    const sizeError = corpusSizeError(stat.sizeBytes, caller.isAdmin ? MAX_SIGNED_CLI_UPLOAD_BYTES : MAX_CORPUS_ZIP_BYTES);
+    if (sizeError) {
+      await adapter.removeObject(pendingPath);
+      return sizeError;
+    }
   }
   if (!stat.exists || stat.sizeBytes === null || stat.sizeBytes <= 0) {
     return {

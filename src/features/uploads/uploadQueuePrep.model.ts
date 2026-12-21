@@ -4,6 +4,7 @@ import {
   classifyIncomingFilesByHash,
   isValidZipFileMeta,
 } from './uploadDedupe.model';
+import { corpusSizeRefusal } from './uploadSize.model';
 import { createConcurrencyLimiter } from './uploadSnapshot.service';
 import type { IncomingHashCandidate } from './uploads.types';
 import type { QueueItem, SnapshotZipResult } from './uploadZone.types';
@@ -11,15 +12,17 @@ import type { QueueItem, SnapshotZipResult } from './uploadZone.types';
 /** Builds instant provisional queue items so large file selections render immediately before async hashing. */
 export function buildProvisionalQueueItems(
   incoming: File[],
-  maxFileSizeBytes: number
+  maxFileSizeBytes: number,
+  minFileSizeBytes = 0
 ): QueueItem[] {
   return incoming.map((file) => {
     const id = crypto.randomUUID();
     if (!isValidZipFileMeta(file.name, file.type)) {
       return { id, file, status: 'failed', reason: 'Invalid format (.zip only)' };
     }
-    if (file.size > maxFileSizeBytes) {
-      return { id, file, status: 'rejected_size', reason: 'Exceeds 5 MB limit' };
+    const sizeReason = corpusSizeRefusal(file.size, minFileSizeBytes, maxFileSizeBytes);
+    if (sizeReason) {
+      return { id, file, status: 'rejected_size', reason: sizeReason };
     }
     return { id, file, status: 'queued' };
   });

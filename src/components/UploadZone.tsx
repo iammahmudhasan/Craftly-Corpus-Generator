@@ -11,18 +11,18 @@ import { useAuth } from '../context/AuthContext';
 import { formatBytes, supabase } from '../lib/supabase';
 import {
   createConcurrencyLimiter,
-  MAX_UPLOAD_ZIP_BYTES,
   prepareBatchQueueSnapshots,
   snapshotZipFileToMemory,
 } from '../lib/uploadDedupe';
 import { formatSerialArchiveFilename } from '../features/uploads/uploadZone.model';
+import { MAX_CORPUS_ZIP_BYTES, MIN_CORPUS_ZIP_BYTES } from '../features/uploads/uploads.constants';
+import { CORPUS_SIZE_RANGE_LABEL } from '../features/uploads/uploadSize.model';
 import { useUploadQueue } from '../features/uploads/useUploadQueue';
 import type { QueueItem } from '../features/uploads/uploadZone.types';
 import { UploadDropArea } from '../features/uploads/components/UploadZone/UploadDropArea';
 import { UploadProgressCard } from '../features/uploads/components/UploadZone/UploadProgressCard';
 import { ReplayWarning } from '../features/uploads/components/UploadZone/ReplayWarning';
 
-const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_ZIP_BYTES; // 5 MB
 // Serialize Postgres DB commits cleanly in 20-row batch transactions while pipelining
 // 12x parallel Storage uploads and parallel batch serial-storage finalization.
 const CONCURRENCY_LIMIT = 1;
@@ -44,7 +44,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
 
   const queueConfig = useMemo(
     () => ({
-      maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
+      minFileSizeBytes: MIN_CORPUS_ZIP_BYTES,
+      maxFileSizeBytes: MAX_CORPUS_ZIP_BYTES,
       storageUploadConcurrency: STORAGE_UPLOAD_CONCURRENCY,
       finalizeConcurrency: FINALIZE_CONCURRENCY,
       dbCommitBatchSize: DB_COMMIT_BATCH_SIZE,
@@ -164,7 +165,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
       case 'rejected_size':
         return (
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-medium bg-white text-zinc-700 border border-zinc-300 whitespace-nowrap shrink-0">
-            Rejected (&gt;5 MB)
+            Rejected (Size)
           </span>
         );
       case 'cancelled':
@@ -191,11 +192,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         <h2 className="text-lg font-bold tracking-tight text-black flex flex-wrap items-center gap-2.5">
           <span>Frictionless Corpus Ingestion</span>
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] leading-none font-mono font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200/90 uppercase tracking-wider shrink-0 whitespace-nowrap">
-            .ZIP ONLY • r12.1-zip/1 • 10–100 CASES • MAX 5 MB
+            .ZIP ONLY • r12.1-zip/1 • 10–100 CASES • {CORPUS_SIZE_RANGE_LABEL}
           </span>
         </h2>
         <p className="text-xs text-zinc-600 mt-1.5 font-sans">
-          Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded">.zip</code> corpus archives at once. Processed rapidly across {STORAGE_UPLOAD_CONCURRENCY} parallel upload streams.
+          Drop one or hundreds of <code className="text-black font-mono bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 rounded">.zip</code> corpus archives at once. Processed rapidly across {STORAGE_UPLOAD_CONCURRENCY} parallel upload streams. Each ZIP must be {CORPUS_SIZE_RANGE_LABEL}: about 60 cases with their full real source pages.
         </p>
       </div>
 
