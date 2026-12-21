@@ -103,7 +103,8 @@ does not fall over, and nothing is lost: a refused upload stored nothing and is 
 What was **not** done: a real 1,000-user write test against production. That would put 1,000
 test archives into the live corpus and the live index. The figures above come from measured
 timings and limits; the offload and sweep throughput were measured on production while clearing
-the 536 MB backlog. A real load test needs a staging project (section 6).
+the 536 MB backlog: 1,793 `corpus-staging` objects went to R2 in about ten minutes (200 a
+minute, 0 failures), and Supabase Storage fell from 536 MB to 14 MB. A real load test needs a staging project (section 6).
 
 ## 5. Attacks, including AI-driven ones
 
