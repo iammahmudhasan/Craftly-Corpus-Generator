@@ -75,19 +75,24 @@ arrives from a generic sender. To send as `Craftly <no-reply@craftlyrobot.com>`:
 
 ## Custom domain `workspace.craftlyrobot.com`
 
-1. **Vercel** → project → Settings → Domains → add `workspace.craftlyrobot.com`.
-   Note the CNAME target it shows.
-2. **Cloudflare** → DNS → add record: `CNAME`, name `workspace`, target from
-   Vercel, proxy **DNS only** (grey cloud) so Vercel can issue the certificate.
-3. **Cloudflare** → Turnstile → the widget → Hostnames: add
-   `workspace.craftlyrobot.com`. Without this, the captcha fails and nobody can
-   sign in on the new domain.
-4. **Supabase**:
-   - set Site URL to `https://workspace.craftlyrobot.com`;
-   - add `https://workspace.craftlyrobot.com/**` to the redirect URLs;
-   - if Vercel has the `VITE_PUBLIC_SITE_URL` variable, set it to the new
-     address and redeploy.
-5. **Repository:** replace the old `craftly-corpus-generator.vercel.app` address
-   in the CLI download link (`src/features/cli/cli.controller.ts`), the
-   contributor prompt (`public/Craftly-Task-Generator-Prompt.md`) and the R2
-   health check (`supabase/functions/corpus-upload/storage_ops_routes.ts`).
+Already done (2026-12-22), next to the old address: R2 CORS on `craftly-corpus-archives`,
+the Supabase redirect list, and `SITE_ORIGINS` for passkeys (`account-verify/passkeys.ts`).
+
+In this order:
+
+1. **Cloudflare → Turnstile** → the widget → Hostnames: add `workspace.craftlyrobot.com` and keep
+   the old one. Without it the captcha fails and nobody can sign in on the new address.
+2. **Vercel** → project → Settings → Domains → add `workspace.craftlyrobot.com` to Production.
+   Note the CNAME target it shows (and a `_vercel` TXT record, if it asks for one).
+3. **Cloudflare → DNS**: `CNAME`, name `workspace`, that target, **DNS only** (grey cloud), so
+   Vercel can issue the certificate. Wait for "Valid Configuration" in Vercel.
+4. Test on the new address: sign in, upload, password reset.
+5. **Supabase**: Site URL `https://workspace.craftlyrobot.com`; the function secret
+   `PROMPT_SITE_URL` to the same. **Vercel**: `VITE_PUBLIC_SITE_URL`, if set, then redeploy.
+6. **Repository**: replace the old address (`git grep craftly-corpus-generator.vercel.app`).
+7. Tell the members, then set the old Vercel address to redirect (308) to the new one. Do not
+   delete it: downloaded CLI scripts and old links still use it.
+
+Bound to the address, so each member does it once more: signing in, passkeys, allowing
+notifications, installing the app. Uploads still waiting in a browser stay on the old address:
+finish them before step 7.
