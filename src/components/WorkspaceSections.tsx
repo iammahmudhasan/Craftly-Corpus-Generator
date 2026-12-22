@@ -4,10 +4,7 @@ import { PromptDownloadButton, usePromptUpdateStatus } from '../features/workspa
 export { TrainingSectionShell } from '../features/workspace/sections/TrainingSectionShell';
 export { NotificationsSection } from '../features/workspace/sections/NotificationsSection';
 import { ChatSection as ChatSectionView } from '../features/workspace/sections/ChatSection';
-import {
-  HomeSectionView,
-  type HomeSectionLabels,
-} from '../features/workspace/sections/HomeSectionView';
+export { HomeSection } from '../features/workspace/sections/home/HomeSection';
 import { WorkSectionView } from '../features/workspace/sections/WorkSectionView';
 import type { WorkspaceSection } from '../lib/workspaceNav';
 import type { WorkspaceSectionSharedProps } from '../features/workspace/workspaceFormats';
@@ -22,37 +19,7 @@ export const ChatSection: React.FC<WorkspaceSectionSharedProps> = (props) => (
   />
 );
 
-const HOME_SECTION_LABELS: HomeSectionLabels = {
-  totalAttendanceLabel: 'Total Attendance',
-  totalTaskDaysLabel: 'Total Task Days',
-  performanceSignalLabel: 'Performance Signal',
-  performanceGraphLabel: 'Performance Graph',
-};
-
-export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
-  rows,
-  loading,
-  isResolvingProfile,
-  displayName,
-  userId,
-  workTasks = [],
-  attendanceRecords = [],
-  uploadDays,
-}) => (
-  <HomeSectionView
-    rows={rows}
-    loading={loading}
-    isResolvingProfile={isResolvingProfile}
-    displayName={displayName}
-    userId={userId}
-    workTasks={workTasks}
-    attendanceRecords={attendanceRecords}
-    uploadDays={uploadDays}
-    labels={HOME_SECTION_LABELS}
-  />
-);
-
-export const WorkSection: React.FC<WorkspaceSectionSharedProps> = (props) => <WorkSectionView {...props} />;
+export const WorkSection = WorkSectionView;
 
 export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection) => void }> = ({
   onNavigateSection,

@@ -215,12 +215,6 @@ export function buildAttendanceSummary(
   };
 }
 
-export interface PerformanceGraphPoint {
-  dateKey: string;
-  signal: number;
-  count: number;
-}
-
 export function buildPerformanceMetrics(
   rows: WorkspaceUploadSummaryRow[],
   options: { nowMs?: number } = {}
@@ -232,13 +226,11 @@ export function buildPerformanceMetrics(
   needsFixCount: number;
   qualityCheckCount: number;
   completionRatePct: number;
-  performanceSignalPct: number;
   totalBytes: number;
   avgBytes: number;
   last7DaysCount: number;
   distinctActiveDays: number;
   distinctTaskDays: number;
-  series: PerformanceGraphPoint[];
 } {
   const nowMs = options.nowMs ?? Date.now();
   const sevenDaysAgo = nowMs - 7 * 86_400_000;
@@ -289,32 +281,6 @@ export function buildPerformanceMetrics(
     totalActive > 0 ? Math.round((completedCount / totalActive) * 100) : 0;
   const avgBytes = totalActive > 0 ? Math.round(totalBytes / totalActive) : 0;
 
-  const attendance14 = buildAttendanceSummary(rows, { days: 14, nowMs });
-  const maxDailyCount = Math.max(
-    1,
-    ...attendance14.buckets.map((bucket) => bucket.count)
-  );
-  const series: PerformanceGraphPoint[] = attendance14.buckets.map((bucket) => {
-    const activityRatio = bucket.count / maxDailyCount;
-    const verifiedBonus = bucket.verifiedCount > 0 ? 15 : 0;
-    const rawSignal =
-      totalActive === 0
-        ? 50
-        : Math.min(96, Math.max(18, Math.round(35 + activityRatio * 48 + verifiedBonus)));
-    return {
-      dateKey: bucket.dateKey,
-      signal: rawSignal,
-      count: bucket.count,
-    };
-  });
-
-  const activeDayRatio = Math.min(1, attendance14.activeDaysCount / 14);
-  const taskRatio = totalActive > 0 ? (completedCount + inTrainingCount * 0.5) / totalActive : 0;
-  const performanceSignalPct =
-    totalActive === 0
-      ? 0
-      : Math.min(100, Math.max(12, Math.round(activeDayRatio * 45 + taskRatio * 55)));
-
   return {
     totalActive,
     queuedCount,
@@ -323,12 +289,10 @@ export function buildPerformanceMetrics(
     needsFixCount,
     qualityCheckCount,
     completionRatePct,
-    performanceSignalPct,
     totalBytes,
     avgBytes,
     last7DaysCount,
     distinctActiveDays: activeDaySet.size,
     distinctTaskDays: taskDaySet.size,
-    series,
   };
 }

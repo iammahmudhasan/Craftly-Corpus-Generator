@@ -6,5 +6,6 @@ export {
   isCeoPosition,
   normalizeDepartmentId,
   resolveDepartmentAccess,
+  unitLabel,
 } from '../features/workspace/departments.model';
 export type { DepartmentAccessPolicy, DepartmentDefinition, DepartmentId } from '../features/workspace/departments.types';

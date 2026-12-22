@@ -1,13 +1,8 @@
-import { CANONICAL_DEPARTMENTS } from '../../lib/workspaceDepartments';
 import type { DepartmentId } from '../../types/database';
 import { HANDBOOK_MAX_BYTES, ITEM_STATES } from './departments.constants';
 import type { DepartmentItem, DepartmentOverview, UnitKey, UnitMember } from './departments.types';
 
-export const INTELLIGENCE_LABEL = 'Specialized Intelligence Team';
-
-export function unitLabel(key: UnitKey): string {
-  return CANONICAL_DEPARTMENTS.find((d) => d.id === key)?.label ?? INTELLIGENCE_LABEL;
-}
+export { unitLabel } from '../../lib/workspaceDepartments';
 
 /** What somebody sees first: a CEO all departments, a member their own, and anyone without one the choice. */
 export function firstView(overview: DepartmentOverview): 'all' | 'join' | UnitKey {

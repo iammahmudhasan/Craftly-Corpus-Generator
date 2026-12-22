@@ -1,0 +1,32 @@
+// Home and the cover of Work (docs/decisions/0032): what waits, whom we greet, and who may see which numbers.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+export async function runHomeChecks(tempRoot) {
+  const outfile = path.join(tempRoot, 'todayModel.mjs');
+  await build({ entryPoints: [path.resolve('src/features/workspace/today.model.ts')], bundle: true, platform: 'node', format: 'esm', outfile });
+  const model = await import(pathToFileURL(outfile).href);
+
+  const waiting = model.waitingItems({ scope: 'all', unplaced: 56, join_requests: 0, feedback: 1, feedback_title: 'Dark theme' }, 2, 3, 0);
+  assert.deepEqual(waiting.map((i) => [i.id, i.count]), [['signups', 2], ['tasks', 3], ['unplaced', 56], ['feedback', 1]]);
+  assert.equal(waiting[1].tab, 'review');
+  assert.deepEqual(model.waitingItems({ scope: 'unit', people: 4, present: 1 }, 0, 0, 0), []);
+
+  assert.deepEqual(['Mahmud Hasan', 'Md. Rafi Khan', 'MD', 'Mohammad  Shadhin'].map(model.firstName), ['Mahmud', 'Rafi', 'MD', 'Shadhin']);
+  assert.deepEqual(model.peopleDots(17, 80), { total: 80, filled: 17 });
+  assert.deepEqual(model.peopleDots(1, 5000), { total: 160, filled: 1 }, 'somebody came, so one dot is lit');
+  assert.deepEqual(model.peopleDots(0, 0), { total: 0, filled: 0 });
+  assert.deepEqual(model.lastDays('2027-01-01', 3), ['2026-12-30', '2026-12-31', '2027-01-01']);
+
+  const task = (id, status, created_at, notes = id) => ({ id, status, created_at, notes, attachments: [{ name: 'report.pdf' }] });
+  const work = model.recentWork([task('a', 'accepted', '4'), task('b', 'needs_revision', '1'), task('c', 'submitted', '3', ' First line\nSecond'), task('d', 'accepted', '2'), task('e', 'in_review', '5', '')]);
+  assert.deepEqual(work.map((t) => t.title), ['b', 'report.pdf', 'a'], 'what must be changed comes first');
+
+  const sql = fs.readFileSync(path.resolve('supabase/migrations/20261223020000_workspace_today.sql'), 'utf8');
+  assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(sql.trim()), true, 'schema.sql must contain the workspace_today migration verbatim');
+  assert.match(sql, /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN[\s\S]*?RETURN jsonb_build_object\('scope', NULL\)/, 'a member learns nothing about others');
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.workspace_today\(TEXT\) FROM PUBLIC, anon/);
+}

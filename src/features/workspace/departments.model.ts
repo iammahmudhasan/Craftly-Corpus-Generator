@@ -47,3 +47,8 @@ export function resolveDepartmentAccess(options: {
     positionTitle: !hasNoPosition(rawTitle) ? rawTitle : isCeo ? 'CEO' : 'Member',
   };
 }
+
+/** The name of a department, or of the one team that stands beside them. */
+export function unitLabel(key: string): string {
+  return CANONICAL_DEPARTMENTS.find((d) => d.id === key)?.label ?? 'Specialized Intelligence Team';
+}

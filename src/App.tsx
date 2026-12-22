@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BootScreen, useBootPhase } from './components/BootScreen';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
@@ -13,7 +13,7 @@ import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
 import { FeedbackSection } from './features/feedback';
 import { DepartmentSection } from './features/departments';
 import { PeopleSection, WaitingForPosition } from './features/people';
-import { WaitingSignupsNotice, useWaitingSignups } from './features/signups';
+import { useWaitingSignups } from './features/signups';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
@@ -30,13 +30,14 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
-import { hasNoPosition } from './lib/workspaceNav';
+import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
 import {
   MobileTabBar,
   MobileTopBar,
   ProfileHubSection,
   PromptUpdateWatcher,
   useWorkspaceAppController,
+  type WorkNavTabId,
 } from './features/workspace';
 
 export const App: React.FC = () => {
@@ -63,6 +64,16 @@ export const App: React.FC = () => {
     sharedSectionProps,
   } = useWorkspaceAppController();
   const signups = useWaitingSignups(isAdmin);
+  // Home opens Work on a certain tab; every other way in starts at the first one.
+  const [workTab, setWorkTab] = useState<WorkNavTabId>();
+  useEffect(() => {
+    if (activeSection !== 'work') setWorkTab(undefined);
+  }, [activeSection]);
+  const openSection = (section: WorkspaceSection, tab?: WorkNavTabId) => {
+    setWorkTab(tab);
+    handleSelectSection(section);
+    window.scrollTo(0, 0);
+  };
 
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
@@ -138,10 +149,9 @@ export const App: React.FC = () => {
               )}
 
               {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition onChoose={() => handleSelectSection('department')} />}
-              {activeSection === 'home' && <WaitingSignupsNotice count={signups.count} onOpen={() => handleSelectSection('people')} />}
-              {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
+              {activeSection === 'home' && <HomeSection {...sharedSectionProps} waitingSignups={signups.count} onOpen={openSection} />}
 
-              {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
+              {activeSection === 'work' && <WorkSection {...sharedSectionProps} firstTab={workTab} />}
 
               {activeSection === 'notifications' && (
                 <NotificationsSection {...sharedSectionProps} />

@@ -2,7 +2,6 @@ import React from 'react';
 import { CalendarCheck, CalendarOff, Files, ListChecks, Send, type LucideIcon } from 'lucide-react';
 import { SegmentTabs } from '../../../components/formControls';
 import { useWorkSectionController } from '../workSection.controller';
-import { formatDay } from '../workSection.model';
 import { WORK_TABS } from '../workspace.constants';
 import type { WorkNavTabId } from '../workspace.types';
 import type { WorkspaceSectionSharedProps } from '../workspaceFormats';
@@ -11,11 +10,11 @@ import { WorkLeavePane } from './WorkLeavePane';
 import { WorkMyWorkPane } from './WorkMyWorkPane';
 import { WorkReviewPane } from './WorkReviewPane';
 import { WorkSubmitPane } from './WorkSubmitPane';
-import { WorkTodayCard } from './WorkTodayCard';
+import { WorkCover } from './WorkCover';
 
 const ICONS: Record<WorkNavTabId, LucideIcon> = { submit: Send, 'my-work': Files, attendance: CalendarCheck, leave: CalendarOff, review: ListChecks };
 
-export const WorkSectionView: React.FC<WorkspaceSectionSharedProps> = (props) => {
+export const WorkSectionView: React.FC<WorkspaceSectionSharedProps & { firstTab?: WorkNavTabId }> = (props) => {
   const ctrl = useWorkSectionController({
     ...props,
     workTasks: props.workTasks ?? [],
@@ -27,16 +26,10 @@ export const WorkSectionView: React.FC<WorkspaceSectionSharedProps> = (props) =>
 
   return (
     <div className="mx-auto min-w-0 max-w-[1040px]">
-      <header>
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight text-black sm:text-[30px]">Work</h1>
-        <p className="mt-1 text-sm text-zinc-600">{formatDay(ctrl.todayKey, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-      </header>
+      <WorkCover ctrl={ctrl} userId={props.userId} displayName={props.displayName} isAdmin={props.isAdmin} />
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
-        <aside className="lg:order-last lg:space-y-4">
-          <WorkTodayCard ctrl={ctrl} />
-          <div className="hidden lg:block"><WorkStats ctrl={ctrl} /></div>
-        </aside>
+        <aside className="hidden lg:order-last lg:block"><WorkStats ctrl={ctrl} /></aside>
 
         <div className="min-w-0">
           <SegmentTabs

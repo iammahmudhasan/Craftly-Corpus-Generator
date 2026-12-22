@@ -15,6 +15,8 @@ interface MobileTopBarProps {
 export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSelectSection }) => {
   const childTitle = profileChildTitle(activeSection);
   const onNotifications = activeSection === 'notifications';
+  // Work starts with a black cover, and the bar is its upper edge.
+  const dark = activeSection === 'work';
   // A dot on the bell until this device answers the notifications question on the Notifications page.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
   // Red count of server notifications not yet seen; opening the Notifications page clears it.
@@ -22,7 +24,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
   const showCount = unread > 0 && !onNotifications;
 
   return (
-    <header className="lg:hidden sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+    <header className={`lg:hidden sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${dark ? 'border-[#09090B] bg-[#09090B]' : 'border-zinc-200/80 bg-white/90 backdrop-blur-md'}`}>
       <div className="flex h-14 items-center justify-between gap-3 px-4">
         {childTitle ? (
           <button
@@ -41,8 +43,8 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
             className="flex items-baseline gap-2 select-none cursor-pointer"
             aria-label="Craftly Workspace home"
           >
-            <span className="font-pacifico text-[22px] leading-none text-black">Craftly</span>
-            <span className="text-[9.5px] font-medium uppercase tracking-[0.24em] text-zinc-500">Workspace</span>
+            <span className={`font-pacifico text-[22px] leading-none ${dark ? 'text-white' : 'text-black'}`}>Craftly</span>
+            <span className={`text-[9.5px] font-medium uppercase tracking-[0.24em] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Workspace</span>
           </button>
         )}
         <button
@@ -51,7 +53,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
           aria-label={showCount ? `Notifications: ${unread} unread` : askAlerts ? 'Notifications: turn them on for this device' : 'Notifications'}
           aria-current={onNotifications ? 'page' : undefined}
           className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-            onNotifications ? 'bg-[#09090B] text-white' : 'text-zinc-700 active:bg-zinc-100'
+            onNotifications ? 'bg-[#09090B] text-white' : dark ? 'text-white active:bg-zinc-800' : 'text-zinc-700 active:bg-zinc-100'
           }`}
         >
           <Bell className="h-[18px] w-[18px]" />

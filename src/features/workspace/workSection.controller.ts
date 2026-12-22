@@ -45,6 +45,8 @@ export interface UseWorkSectionControllerParams {
   attendanceRecords: WorkAttendanceRecord[];
   leaveRequests: WorkLeaveRequestRecord[];
   uploadDays?: UploadDay[];
+  /** The tab to open with, when another page sent the person here. */
+  firstTab?: WorkNavTabId;
   onWorkTasksChange?: ListChange<WorkTaskRecord>;
   onWorkAttendanceChange?: ListChange<WorkAttendanceRecord>;
   onWorkLeavesChange?: ListChange<WorkLeaveRequestRecord>;
@@ -59,6 +61,7 @@ export function useWorkSectionController({
   attendanceRecords,
   leaveRequests,
   uploadDays,
+  firstTab = 'submit',
   onWorkTasksChange,
   onWorkAttendanceChange,
   onWorkLeavesChange,
@@ -68,7 +71,7 @@ export function useWorkSectionController({
     [profile]
   );
 
-  const [activeTab, setActiveTab] = useState<WorkNavTabId>('submit');
+  const [activeTab, setActiveTab] = useState<WorkNavTabId>(firstTab);
 
   const [taskNotes, setTaskNotes] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);

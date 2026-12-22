@@ -4899,8 +4899,6 @@ async function runTests() {
     assert.equal(perfSummary.completionRatePct, 50);
     assert.equal(perfSummary.distinctActiveDays, 2);
     assert.equal(perfSummary.distinctTaskDays, 1);
-    assert.equal(perfSummary.performanceSignalPct > 0, true);
-    assert.equal(perfSummary.series.length, 14);
     assert.equal(perfSummary.totalBytes, 4000);
     assert.equal(perfSummary.avgBytes, 2000);
 
@@ -4911,10 +4909,6 @@ async function runTests() {
       assert.equal(/bg-gradient-|from-|to-|indigo-|purple-|pink-|emerald-|sky-/.test(uiSrc), false);
     }
     assert.equal(sidebarSrc.includes('WORKSPACE'), true);
-    assert.equal(sectionsSrc.includes('Total Attendance'), true);
-    assert.equal(sectionsSrc.includes('Total Task Days'), true);
-    assert.equal(sectionsSrc.includes('Performance Signal'), true);
-    assert.equal(sectionsSrc.includes('Performance Graph'), true);
     assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
     assert.equal(appUpdatedSrc.includes('TrainingSectionShell'), true);
     assert.equal(appUpdatedSrc.includes('min-w-0'), true);
@@ -4979,6 +4973,8 @@ async function runTests() {
     // -------------------------------------------------------------------------
     const { runFeedbackChecks } = await import(pathToFileURL(path.resolve('scripts/lib/feedback.checks.mjs')).href);
     await runFeedbackChecks(tempRoot);
+    const { runHomeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/home.checks.mjs')).href);
+    await runHomeChecks(tempRoot);
 
     const feedbackMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209030000_workspace_feedback_realtime.sql'),
@@ -5192,7 +5188,6 @@ async function runTests() {
     assert.equal(unifiedWorkMetrics.totalAttendanceDays, 3);
     assert.equal(unifiedWorkMetrics.totalTaskDays, 2);
     assert.equal(unifiedWorkMetrics.acceptedTasksCount, 1);
-    assert.equal(unifiedWorkMetrics.series.length, 14);
     assert.equal(unifiedWorkMetrics.attendanceHistoryEntries[0].dateKey, '2026-12-09');
     assert.equal(unifiedWorkMetrics.attendanceHistoryEntries[0].source, 'Check-In + Work');
 

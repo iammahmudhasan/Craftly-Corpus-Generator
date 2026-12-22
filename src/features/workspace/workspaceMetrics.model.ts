@@ -1,7 +1,6 @@
 import {
   buildAttendanceSummary,
   buildPerformanceMetrics,
-  type PerformanceGraphPoint,
   type WorkspaceUploadSummaryRow,
 } from '../../lib/workspaceNav';
 import { formatWorkDateKey, getTodayDateKey } from './workspace.model';
@@ -13,7 +12,7 @@ import type {
   WorkTaskRecord,
 } from './workspace.types';
 
-/** Merges corpus uploads, submitted work tasks, and attendance check-ins into Home metrics. */
+/** Merges corpus uploads, submitted work tasks, and attendance check-ins into the days somebody was active. */
 export function mergeWorkIntoHomeMetrics(options: {
   uploadRows: WorkspaceUploadSummaryRow[];
   workTasks: WorkTaskRecord[];
@@ -28,7 +27,6 @@ export function mergeWorkIntoHomeMetrics(options: {
 }): UnifiedHomeWorkMetrics {
   const nowMs = options.nowMs ?? Date.now();
   const baseMetrics = buildPerformanceMetrics(options.uploadRows, { nowMs });
-  const baseAttendance14 = buildAttendanceSummary(options.uploadRows, { days: 14, nowMs });
   const baseAttendance30 = buildAttendanceSummary(options.uploadRows, { days: 30, nowMs });
 
   const scopedTasks = options.currentUserId
@@ -110,36 +108,6 @@ export function mergeWorkIntoHomeMetrics(options: {
     if (attendanceDayMap.has(dk)) activeDays30Count += 1;
   }
 
-  const last14Keys: string[] = [];
-  for (let i = 13; i >= 0; i -= 1) {
-    last14Keys.push(getTodayDateKey(nowMs - i * msPerDay));
-  }
-  const counts14 = last14Keys.map((dk) => {
-    const entry = attendanceDayMap.get(dk);
-    return entry ? entry.uploadCount + entry.taskCount + (entry.hasCheckIn ? 1 : 0) : 0;
-  });
-  const active14Days = counts14.filter((c) => c > 0).length;
-  const maxDailyCount = Math.max(1, ...counts14);
-  const totalCombinedWork = baseMetrics.totalActive + scopedTasks.length + scopedAttendance.length;
-
-  const series: PerformanceGraphPoint[] = last14Keys.map((dk, idx) => {
-    const count = counts14[idx];
-    const hasVerified = taskDaysSet.has(dk);
-    const activityRatio = count / maxDailyCount;
-    const verifiedBonus = hasVerified ? 15 : 0;
-    const rawSignal =
-      totalCombinedWork === 0
-        ? baseAttendance14.buckets[idx]
-          ? baseMetrics.series[idx]?.signal ?? 50
-          : 50
-        : Math.min(96, Math.max(18, Math.round(35 + activityRatio * 48 + verifiedBonus)));
-    return {
-      dateKey: dk,
-      signal: rawSignal,
-      count,
-    };
-  });
-
   let currentStreakDays = 0;
   for (let i = 0; i < 400; i += 1) {
     const dk = getTodayDateKey(nowMs - i * msPerDay);
@@ -149,21 +117,6 @@ export function mergeWorkIntoHomeMetrics(options: {
       break;
     }
   }
-
-  const activeDayRatio = Math.min(1, (ownDays ? active14Days : Math.max(active14Days, baseAttendance14.activeDaysCount)) / 14);
-  const completedCombined = baseMetrics.completedCount + scopedTasks.length;
-  const totalTasksAndUploads = baseMetrics.totalActive + scopedTasks.length;
-  const taskRatio =
-    totalTasksAndUploads > 0
-      ? (completedCombined + baseMetrics.inTrainingCount * 0.5) / totalTasksAndUploads
-      : scopedAttendance.length > 0
-        ? 0.65
-        : 0;
-
-  const performanceSignalPct =
-    totalCombinedWork === 0
-      ? 0
-      : Math.min(100, Math.max(12, Math.round(activeDayRatio * 45 + taskRatio * 55)));
 
   const attendanceHistoryEntries = Array.from(attendanceDayMap.entries())
     .sort((a, b) => b[0].localeCompare(a[0]))
@@ -204,18 +157,12 @@ export function mergeWorkIntoHomeMetrics(options: {
   return {
     totalAttendanceDays: ownDays ? attendanceDayMap.size : Math.max(attendanceDayMap.size, baseMetrics.distinctActiveDays),
     totalTaskDays: ownDays ? taskDaysSet.size : Math.max(taskDaysSet.size, baseMetrics.distinctTaskDays),
-    performanceSignalPct:
-      scopedTasks.length === 0 && scopedAttendance.length === 0
-        ? baseMetrics.performanceSignalPct
-        : performanceSignalPct,
     activeDays30Count: ownDays ? activeDays30Count : Math.max(activeDays30Count, baseAttendance30.activeDaysCount),
     currentStreakDays: ownDays ? currentStreakDays : Math.max(currentStreakDays, baseAttendance30.currentStreakDays),
     completionRatePct: baseMetrics.completionRatePct,
     totalActiveUploads: baseMetrics.totalActive,
     totalSubmittedTasks: scopedTasks.length,
     acceptedTasksCount,
-    series:
-      !ownDays && scopedTasks.length === 0 && scopedAttendance.length === 0 ? baseMetrics.series : series,
     attendanceHistoryEntries,
   };
 }

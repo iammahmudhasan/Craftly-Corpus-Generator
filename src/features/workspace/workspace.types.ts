@@ -1,5 +1,4 @@
 import type { DepartmentId } from '../../types/database';
-import type { PerformanceGraphPoint } from '../../lib/workspaceNav';
 
 export type WorkNavTabId =
   | 'submit'
@@ -85,14 +84,12 @@ export interface CachedWorkWorkspaceState {
 export interface UnifiedHomeWorkMetrics {
   totalAttendanceDays: number;
   totalTaskDays: number;
-  performanceSignalPct: number;
   activeDays30Count: number;
   currentStreakDays: number;
   completionRatePct: number;
   totalActiveUploads: number;
   totalSubmittedTasks: number;
   acceptedTasksCount: number;
-  series: PerformanceGraphPoint[];
   attendanceHistoryEntries: Array<{
     dateKey: string;
     source: 'Check-In + Work' | 'Check-In' | 'Corpus / Task';
