@@ -1,3 +1,8 @@
+/** The authenticator the server holds for passkeys and recovery codes (account-verify/server_factor.ts); never shown. */
+export const SERVER_FACTOR_NAME = 'Craftly server';
+
+export const RECOVERY_CODES_FILE = 'craftly-recovery-codes';
+
 /** Name to type when an authenticator app asks for the account name. */
 export const MFA_ACCOUNT_NAME = 'Craftly';
 

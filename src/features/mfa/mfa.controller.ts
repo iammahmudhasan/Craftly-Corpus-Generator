@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { decideMfaGate, describeMfaError, isCompleteTotpCode, normalizeTotpCode } from './mfa.model';
-import { loadMfaStatus, startTotpEnrollment, verifyTotpCode } from './mfa.service';
+import { loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
 import type { MfaGate, MfaStatus, TotpEnrollment } from './mfa.types';
 
 /**
@@ -44,7 +44,12 @@ function useCodeEntry(factorId: string | null, onVerified: () => void | Promise<
   const inFlight = useRef(false);
 
   const send = async (value: string) => {
-    if (!factorId || !isCompleteTotpCode(value) || inFlight.current) return;
+    if (!isCompleteTotpCode(value) || inFlight.current) return;
+    if (!factorId) {
+      setError('Your account has no authenticator app. Use another method.');
+      setCodeRaw('');
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -73,14 +78,22 @@ export function useTotpChallenge(factorId: string | null, onVerified: () => void
   return useCodeEntry(factorId, onVerified);
 }
 
-/** Shows a QR code, then confirms the first code from the app. */
+/** Shows a QR code, then confirms the first code from the app; an earlier app is then removed. */
 export function useTotpSetup(onVerified: () => void | Promise<void>) {
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [starting, setStarting] = useState(true);
-  const entry = useCodeEntry(enrollment?.factorId ?? null, onVerified);
+  const factorId = enrollment?.factorId ?? null;
+  const entry = useCodeEntry(factorId, async () => {
+    if (factorId) await removeOtherAuthenticators(factorId);
+    await onVerified();
+  });
   const { setError } = entry;
 
+  const startInFlight = useRef(false);
   const start = useCallback(async () => {
+    // Two starts at once would swap the QR code after it was scanned.
+    if (startInFlight.current) return;
+    startInFlight.current = true;
     setStarting(true);
     setError(null);
     try {
@@ -88,6 +101,7 @@ export function useTotpSetup(onVerified: () => void | Promise<void>) {
     } catch (err) {
       setError(describeMfaError(err));
     } finally {
+      startInFlight.current = false;
       setStarting(false);
     }
   }, [setError]);

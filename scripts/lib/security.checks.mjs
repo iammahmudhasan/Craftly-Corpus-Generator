@@ -71,7 +71,7 @@ export async function runSecurityChecks(tempRoot) {
   assert.match(mfaSql, /SELECT COALESCE\(\(SELECT auth\.jwt\(\) ->> 'aal'\), 'aal1'\) = 'aal2'\s+AND EXISTS/);
   assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /const isAdmin = isProfileAdminOrCeo\(profile\) && sessionAssuranceLevel\(token\) === 'aal2';/);
   const aalOut = path.join(tempRoot, 'sessionAal.mjs');
-  await esbuild({ entryPoints: [path.resolve('supabase/functions/corpus-upload/session_aal.ts')], outfile: aalOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
+  await esbuild({ entryPoints: [path.resolve('supabase/functions/_shared/session_aal.ts')], outfile: aalOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
   const { sessionAssuranceLevel } = await import(pathToFileURL(aalOut).href);
   const jwt = (claims) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
   assert.equal(sessionAssuranceLevel(jwt({ sub: 'u', aal: 'aal2' })), 'aal2');
@@ -98,6 +98,34 @@ export async function runSecurityChecks(tempRoot) {
   assert.match(app, /if \(mfa\.failed\) \{\s+return <MfaRetry/, 'an unread state keeps the workspace closed');
   assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /if \(hasAuthenticator && sessionAssuranceLevel\(token\) !== 'aal2'\)/);
   assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);
+
+  // Passkeys and recovery codes (docs/decisions/0020).
+  assert.equal(mfa.formatRecoveryCode(' A1B2C3D4 e5f6A7B8zz'), 'a1b2c3d4-e5f6a7b8');
+  assert.equal(mfa.isCompleteRecoveryCode('a1b2c3d4-e5f6a7b'), false);
+  assert.match(mfa.recoveryCodesFile(['a1b2c3d4-e5f6a7b8'], null), /^a1b2c3d4-e5f6a7b8$/m);
+  assert.equal(mfa.deviceName('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'), 'Chrome on Android');
+  const bundleEdge = async (name) => {
+    const out = path.join(tempRoot, `${name}.mjs`);
+    await esbuild({ entryPoints: [path.resolve(`supabase/functions/account-verify/${name}.ts`)], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
+    return import(pathToFileURL(out).href);
+  };
+  const { totpCode } = await bundleEdge('totp');
+  assert.equal(await totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59_000), '287082', 'RFC 6238 test vector');
+  assert.equal(await totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1_111_111_109_000), '081804', 'RFC 6238 test vector');
+  const rc = await bundleEdge('recovery_codes');
+  const fresh = rc.newRecoveryCodes();
+  assert.equal(new Set(fresh).size, 10);
+  assert.ok(fresh.every((c) => rc.normalizeRecoveryCode(c.toUpperCase().replace('-', ' ')) === c));
+  assert.equal(rc.normalizeRecoveryCode("a1b2c3d4-e5f6a7b8' or 1=1"), null);
+  const verifyFn = read('supabase/functions/account-verify/index.ts');
+  const guard = verifyFn.indexOf('if (!c.verified) throw');
+  assert.ok(guard > 0);
+  const open = [...verifyFn.matchAll(/if \(action === '(\w+)'\)/g)].filter((m) => m.index < guard).map((m) => m[1]);
+  assert.deepEqual(open, ['passkey_login_options', 'passkey_login', 'recovery_login'], 'a password alone reaches only the sign-in actions');
+  assert.equal((read('supabase/functions/account-verify/passkeys.ts').match(/requireUserVerification: true/g) || []).length, 2);
+  const serverName = /SERVER_FACTOR_NAME = '([^']+)'/;
+  assert.equal(read('supabase/functions/account-verify/server_factor.ts').match(serverName)[1], read('src/features/mfa/mfa.constants.ts').match(serverName)[1]);
+  assert.match(migration('20261222080000_member_verification.sql'), /REVOKE ALL ON TABLE public\.%I FROM PUBLIC, anon, authenticated/);
 
   // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.
   const ctx = read('src/context/AuthContext.tsx');

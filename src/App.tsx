@@ -69,7 +69,7 @@ export const App: React.FC = () => {
     return <MfaRetry message={mfa.failed} onRetry={() => void mfa.refresh()} onSignOut={signOut} />;
   }
   if (mfa.gate !== 'none') {
-    return <MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} onDone={mfa.refresh} onSignOut={signOut} />;
+    return <MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} email={user?.email ?? null} onDone={mfa.refresh} onSignOut={signOut} />;
   }
 
   const isAuthView = !user || isPasswordRecovery;

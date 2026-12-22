@@ -1,5 +1,5 @@
 import { sha256Hex } from './static_worker.ts';
-import { sessionAssuranceLevel } from './session_aal.ts';
+import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
 import { jsonResponse } from './upload_http.ts';
 import { touchKeyUsage } from '../_shared/key_usage.ts';
 

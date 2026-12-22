@@ -6,7 +6,7 @@ export type MfaGate = 'none' | 'challenge' | 'setup';
 export interface MfaStatus {
   currentLevel: AssuranceLevel | null;
   nextLevel: AssuranceLevel | null;
-  /** Id of the verified authenticator-app factor, if the user has one. */
+  /** Id of the member's own verified authenticator app, if they have one. */
   factorId: string | null;
 }
 
@@ -18,4 +18,16 @@ export interface TotpEnrollment {
   uri: string;
   /** The same secret as text, for typing into an app by hand. */
   secret: string;
+}
+
+export interface MemberPasskey {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface VerificationMethods {
+  passkeys: MemberPasskey[];
+  codesLeft: number;
 }

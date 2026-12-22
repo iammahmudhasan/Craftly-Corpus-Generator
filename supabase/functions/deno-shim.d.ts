@@ -30,3 +30,7 @@ declare module 'npm:web-push@3.6.7' {
   };
   export default webpush;
 }
+
+declare module 'npm:@simplewebauthn/server@14.2.1' {
+  export * from '@simplewebauthn/server';
+}

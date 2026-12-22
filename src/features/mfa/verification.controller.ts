@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { VerificationMethods } from './mfa.types';
+import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey } from './verification.service';
+
+/** Runs one action at a time and keeps its error message. */
+export function useAction() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const run = useCallback(async (name: string, work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(name);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  }, []);
+  return { busy, error, setError, run };
+}
+
+/** Account Profile: the member's passkeys and recovery codes. */
+export function useVerificationMethods() {
+  const [methods, setMethods] = useState<VerificationMethods | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const { busy, error, run } = useAction();
+
+  const load = useCallback(() => run('load', async () => setMethods(await loadVerificationMethods())), [run]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const setPasskeys = (passkeys: VerificationMethods['passkeys']) => setMethods((m) => (m ? { ...m, passkeys } : m));
+  return {
+    methods,
+    codes,
+    busy,
+    error,
+    load,
+    closeCodes: () => setCodes(null),
+    addPasskey: () => run('passkey', async () => setPasskeys(await addPasskey())),
+    removePasskey: (id: string) => run(id, async () => setPasskeys(await removePasskey(id))),
+    createCodes: () =>
+      run('codes', async () => {
+        const next = await createRecoveryCodes();
+        setCodes(next);
+        setMethods((m) => (m ? { ...m, codesLeft: next.length } : m));
+      }),
+  };
+}

@@ -2,20 +2,27 @@ import React from 'react';
 import { useTotpSetup } from '../mfa.controller';
 import { MfaCodeInput } from './MfaCodeInput';
 import { MfaManualKey } from './MfaManualKey';
-import { MfaError, MfaFrame, MfaSubmit } from './MfaFrame';
+import { MfaButton, MfaError, MfaFrame, MfaSubmit } from './MfaFrame';
 
 interface MfaSetupProps {
   onVerified: () => void | Promise<void>;
-  onSignOut: () => void;
+  onSignOut?: () => void;
+  /** Moving to a new phone instead of the first setup. */
+  replacing?: boolean;
+  onCancel?: () => void;
 }
 
 /** Every member adds an authenticator app once; after that a new sign-in asks only for its code. */
-export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut }) => {
+export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut, replacing = false, onCancel }) => {
   const s = useTotpSetup(onVerified);
   return (
     <MfaFrame
-      title="Set Up Verification"
-      intro="Every Craftly account is protected by a code from an authenticator app. Install Google Authenticator, then add Craftly to it. You do this only once."
+      title={replacing ? 'Replace Authenticator App' : 'Set Up Verification'}
+      intro={
+        replacing
+          ? 'Add Craftly to the authenticator app on your new phone. Codes from the old one stop working once you verify.'
+          : 'Every Craftly account is protected by a code from an authenticator app. Install Google Authenticator, then add Craftly to it. You do this only once.'
+      }
       onSignOut={onSignOut}
     >
       <ol className="space-y-7 text-[14px]">
@@ -66,6 +73,11 @@ export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut }) => 
           </form>
         </li>
       </ol>
+      {onCancel && (
+        <div className="mt-2">
+          <MfaButton label="Cancel" disabled={s.busy} onClick={onCancel} />
+        </div>
+      )}
     </MfaFrame>
   );
 };

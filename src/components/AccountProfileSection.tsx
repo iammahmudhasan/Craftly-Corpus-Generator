@@ -12,6 +12,7 @@ import {
 } from '../lib/accountProfile';
 import { UserAvatar } from './UserAvatar';
 import { useAccountProfileController } from '../features/profile/accountProfile.controller';
+import { VerificationMethodsCard } from '../features/mfa';
 import { AccountCredentialModal } from '../features/profile/components/AccountCredentialModal';
 import type { UserProfile } from '../types/database';
 
@@ -178,6 +179,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
               );
             })}
           </div>
+          <VerificationMethodsCard email={userEmail ?? null} />
         </div>
       </div>
 
