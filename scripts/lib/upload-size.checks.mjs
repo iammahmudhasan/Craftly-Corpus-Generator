@@ -63,11 +63,18 @@ export async function runUploadSizeChecks(tempRoot) {
   });
   assert.equal((await post(MIN - 1)).status, 422);
   assert.equal((await post(MAX + 1)).status, 413);
-  // Refused by Content-Length: the body is read first, or the gateway turns the 413 into a 503.
-  const declared = new Request('https://x.test/', { method: 'POST', headers: { 'Content-Type': 'application/zip', 'Content-Length': String(MAX + 1) }, body: new Uint8Array(MAX + 1) });
-  assert.equal(declared.headers.get('content-length'), String(MAX + 1));
-  assert.equal((await api.readApiZipBody({ req: declared })).status, 413);
-  assert.equal(declared.bodyUsed, true, 'the refused body was read');
+  // Refused before the body is read: it is read before the answer leaves, or the gateway answers 503.
+  const { drainRefusedBody } = await bundle(tempRoot, 'supabase/functions/corpus-upload/drain_body.ts', 'size-drain');
+  const declared = () => new Request('https://x.test/', { method: 'POST', headers: { 'Content-Type': 'application/zip', 'Content-Length': String(MAX + 1) }, body: new Uint8Array(MAX + 1) });
+  let refusedReq = declared();
+  const refused = await drainRefusedBody(refusedReq, await api.readApiZipBody({ req: refusedReq }));
+  assert.equal(refused.status, 413);
+  assert.equal(refusedReq.bodyUsed, true, 'the refused body was read');
+  assert.equal((await drainRefusedBody(refusedReq, refused)).status, 413, 'a body already read is left alone');
+  refusedReq = declared();
+  await drainRefusedBody(refusedReq, new Response('ok'));
+  assert.equal(refusedReq.bodyUsed, false, 'a success is not touched');
+  assert.match(read('supabase/functions/corpus-upload/index.ts'), /await drainRefusedBody\(req, await handleRequest\(req, state\)\)/);
   assert.equal((await post(MIN)).rawBytes.length, MIN);
   const form = new FormData();
   form.set('file', file(MAX + 1));

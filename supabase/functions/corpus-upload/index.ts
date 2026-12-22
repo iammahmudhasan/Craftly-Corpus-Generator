@@ -27,6 +27,7 @@ import {
 import { handleFinalizeSerialStorage } from './serial_finalize_route.ts';
 import { handleFinalizeSerialStorageBatch } from './serial_finalize_batch_route.ts';
 import { readApiZipBody } from './api_zip_body.ts';
+import { drainRefusedBody } from './drain_body.ts';
 import { screenApiZip } from './api_zip_screen.ts';
 import { publishApiZip } from './api_zip_publish.ts';
 import {
@@ -65,7 +66,7 @@ interface RequestState {
 // Every error response to an upload that no route recorded goes to upload_diagnostics.
 Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
   const state: RequestState = { admin: null, caller: null, action: '' };
-  const response = await handleRequest(req, state);
+  const response = await drainRefusedBody(req, await handleRequest(req, state));
   if (state.admin && state.caller) {
     return await recordUnreportedUploadFailure(state.admin, state.caller, req, state.action, response);
   }
