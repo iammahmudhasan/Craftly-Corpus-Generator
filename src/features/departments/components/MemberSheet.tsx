@@ -1,6 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
+import { Banner } from '../../../components/formControls';
+import { MessageButton, useCanStartChat } from '../../chat';
 import { memberNote } from '../departments.model';
 import type { MemberActivity, UnitMember } from '../departments.types';
 import { Stats } from './unitUi';
@@ -32,16 +34,21 @@ export const SheetClose: React.FC<{ onClose?: () => void }> = ({ onClose }) => (
 );
 
 /** A chief's look at one of their people, or a member's at themselves. Changing positions stays with the CEOs. */
-export const MemberSheet: React.FC<{ member: UnitMember; onClose: () => void }> = ({ member, onClose }) => (
-  <Sheet label={member.name} onClose={onClose}>
-    <header className="flex items-center gap-4 px-5 py-5">
-      <UserAvatar name={member.name} avatarUrl={member.avatar_url} size="md" />
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-[17px] font-bold text-black">{member.name}</h2>
-        <p className="truncate text-[13px] text-zinc-600">{memberNote(member)}</p>
-      </div>
-      <SheetClose onClose={onClose} />
-    </header>
-    {member.activity && <div className="px-5 pb-6"><ActivitySummary activity={member.activity} /></div>}
-  </Sheet>
-);
+export const MemberSheet: React.FC<{ member: UnitMember; userId: string; onClose: () => void }> = ({ member, userId, onClose }) => {
+  const canMessage = useCanStartChat() && member.id !== userId;
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Sheet label={member.name} onClose={onClose}>
+      <header className="flex items-center gap-4 px-5 py-5">
+        <UserAvatar name={member.name} avatarUrl={member.avatar_url} size="md" />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[17px] font-bold text-black">{member.name}</h2>
+          <p className="truncate text-[13px] text-zinc-600">{memberNote(member)}</p>
+        </div>
+        <SheetClose onClose={onClose} />
+      </header>
+      {canMessage && <div className="space-y-3 px-5 pb-5"><MessageButton userId={member.id} name={member.name} onError={setError} />{error && <Banner banner={{ kind: 'err', text: error }} />}</div>}
+      {member.activity && <div className="px-5 pb-6"><ActivitySummary activity={member.activity} /></div>}
+    </Sheet>
+  );
+};

@@ -96,7 +96,7 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
       )}
 
       {adding && <AddPeopleDialog area={adding.area} onClose={record ? undefined : closeAdding} onPick={(m) => setRecord({ member: m, startArea: adding.area })} version={version} />}
-      {sheet && <MemberSheet member={sheet} onClose={closeSheet} />}
+      {sheet && <MemberSheet member={sheet} userId={userId} onClose={closeSheet} />}
       {record && chart && (
         <MemberDialog
           key={record.member.id}

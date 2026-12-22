@@ -47,6 +47,9 @@ export interface UnitChatMessage {
   bumped_at: string | null;
   created_at: string;
   updated_at: string;
+  /** A line of a group written by the database: "added Rafi". */
+  is_event?: boolean;
+  deleted_at?: string | null;
 }
 
 export const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';
@@ -86,18 +89,6 @@ export function mapChatUnits(rows: ReadonlyArray<ChatUnitRow>, userId?: string |
       return { ...base, label: 'Members', title: 'Members', subtitle: 'Members who are not in a department yet, with their CEO.', commanderName: lead ?? 'the CEO' };
     }
     return { ...base, label: 'Everyone', title: 'Everyone', subtitle: 'The shared room from before positions. It closes for you once you have a position.', commanderName: lead ?? 'the CEO' };
-  });
-}
-
-export function formatChatTimestamp(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleString(undefined, {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
 }
 

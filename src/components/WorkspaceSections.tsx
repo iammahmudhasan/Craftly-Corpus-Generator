@@ -3,21 +3,10 @@ import { Headphones, Terminal } from 'lucide-react';
 import { PromptDownloadButton, usePromptUpdateStatus } from '../features/workspace';
 export { TrainingSectionShell } from '../features/workspace/sections/TrainingSectionShell';
 export { NotificationsSection } from '../features/workspace/sections/NotificationsSection';
-import { ChatSection as ChatSectionView } from '../features/workspace/sections/ChatSection';
 export { HomeSection } from '../features/workspace/sections/home/HomeSection';
 import { WorkSectionView } from '../features/workspace/sections/WorkSectionView';
 import type { WorkspaceSection } from '../lib/workspaceNav';
-import type { WorkspaceSectionSharedProps } from '../features/workspace/workspaceFormats';
 export type { WorkspaceSectionSharedProps } from '../features/workspace/workspaceFormats';
-
-export const ChatSection: React.FC<WorkspaceSectionSharedProps> = (props) => (
-  <ChatSectionView
-    {...props}
-    placeholder="Write a message"
-    bumpRpcName="bump_unit_chat_message"
-    seenRpcName="mark_unit_chat_seen"
-  />
-);
 
 export const WorkSection = WorkSectionView;
 

@@ -23,6 +23,7 @@ import {
   useUnreadNotificationCount,
   NotificationCountBadge,
 } from '../features/workspace';
+import { useUnreadChatCount } from '../features/chat';
 import { UserAvatar } from './UserAvatar';
 
 interface WorkspaceSidebarProps {
@@ -91,6 +92,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const askAlerts = usePromptNotifyPermission().permission === 'default';
   // Red count of server notifications not yet seen; opening the Notifications page clears it.
   const unread = useUnreadNotificationCount(true);
+  const unreadChats = useUnreadChatCount();
   return (
     <>
       {/* Desktop (phones use MobileTopBar + MobileTabBar) Full-Height Monochrome Sidebar Matching Reference */}
@@ -137,6 +139,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
                 <span className="truncate">{item.label}</span>
                 {showCount && <NotificationCountBadge count={unread} placement="inline" />}
+                {item.id === 'chat' && <NotificationCountBadge count={unreadChats} placement="inline" what="unread chat" />}
                 {waiting > 0 && <NotificationCountBadge count={waiting} placement="inline" what="sign-up" />}
                 {showDot && (
                   <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Notifications are off on this device" />

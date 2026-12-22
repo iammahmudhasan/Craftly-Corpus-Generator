@@ -27,10 +27,14 @@ self.addEventListener('push', (event) => {
     data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
   };
   // Open tabs refresh the red count on the bell right away.
-  const tellPages = self.clients
-    .matchAll({ type: 'window', includeUncontrolled: true })
-    .then((clients) => clients.forEach((client) => client.postMessage({ type: 'craftly-push' })));
-  event.waitUntil(Promise.all([self.registration.showNotification(title, options), tellPages]));
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      clients.forEach((client) => client.postMessage({ type: 'craftly-push' }));
+      // A chat message needs no alert while its reader has the workspace in front of them: the chat shows it.
+      if (options.data.url.startsWith('/#chat/') && clients.some((client) => client.focused)) return undefined;
+      return self.registration.showNotification(title, options);
+    })
+  );
 });
 
 // The push service rotated this device's subscription: subscribe again with the same key.
@@ -52,7 +56,10 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          client.postMessage({ type: 'craftly-open', url: target });
+          return client.focus();
+        }
       }
       return self.clients.openWindow(target);
     })

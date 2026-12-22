@@ -27,6 +27,10 @@ SELECT length(public.department_overview('Asia/Dhaka')::text);
 SELECT length(public.workspace_today('Asia/Dhaka')::text);
 SELECT CASE WHEN :n BETWEEN 2 AND 1500 THEN length(public.department_people('marketing', '', 'Asia/Dhaka', 0)::text) END;
 SELECT count(*) FROM (SELECT * FROM public.unit_chat_messages WHERE unit_key = 'org:dept:marketing:male' ORDER BY created_at DESC LIMIT 200) x;
+SELECT length(public.my_chat_list()::text);
+SELECT public.my_unread_chat_count();
+SELECT count(*) FROM (SELECT * FROM public.unit_chat_messages WHERE unit_key = 'chat:00000000-0000-4000-9000-' || lpad((:n % 1000 + 1)::text, 12, '0') ORDER BY created_at DESC LIMIT 200) x;
+SELECT CASE WHEN :n <= 2 THEN length(public.chat_find_people('Member 12')::text) END;
 SELECT public.mark_unit_chat_seen('org:dept:marketing:male');
 COMMIT;
 SQL

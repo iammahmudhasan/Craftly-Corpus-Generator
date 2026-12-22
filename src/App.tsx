@@ -8,6 +8,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
+import { ChatSection } from './features/chat';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
 import { FeedbackSection } from './features/feedback';
@@ -23,7 +24,6 @@ import { AppUpdateBanner } from './features/appUpdate';
 import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
-  ChatSection,
   HomeSection,
   NotificationsSection,
   SupportSection,
@@ -157,7 +157,7 @@ export const App: React.FC = () => {
                 <NotificationsSection {...sharedSectionProps} />
               )}
 
-              {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
+              {activeSection === 'chat' && <ChatSection self={{ id: user.id, name: displayName, title: roleTitle, avatarUrl: displayAvatarUrl ?? null }} />}
 
               {activeSection === 'department' && <DepartmentSection userId={user.id} onOpenPeople={() => handleSelectSection('people')} />}
 

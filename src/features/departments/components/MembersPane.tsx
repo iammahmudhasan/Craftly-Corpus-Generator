@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronRight, Search, Users } from 'lucide-react';
 import { Banner, Empty, FIELD, SMALL_LIGHT } from '../../../components/formControls';
 import { UserAvatar } from '../../../components/UserAvatar';
+import { MessageButton, useCanStartChat } from '../../chat';
 import { useUnitPeople } from '../departments.controller';
 import { TODAY_LABELS, memberNote } from '../departments.model';
 import type { UnitKey, UnitMember } from '../departments.types';
@@ -25,6 +26,8 @@ const Row: React.FC<{ member: UnitMember; self: boolean }> = ({ member: m, self 
 export const MembersPane: React.FC<{ unit: UnitKey; userId: string; canOpenAll: boolean; onOpen: (member: UnitMember) => void }> = ({ unit, userId, canOpenAll, onOpen }) => {
   const list = useUnitPeople(unit);
   const { page } = list;
+  const canMessage = useCanStartChat();
+  const [chatError, setChatError] = useState<string | null>(null);
   if (page && page.total === 0 && !list.search) {
     return <Empty icon={Users} title="Nobody here yet" text="People appear here as soon as they get a position in this department." />;
   }
@@ -37,20 +40,22 @@ export const MembersPane: React.FC<{ unit: UnitKey; userId: string; canOpenAll: 
         </div>
       )}
       {list.error && <Banner banner={{ kind: 'err', text: list.error }} />}
+      {chatError && <Banner banner={{ kind: 'err', text: chatError }} />}
       {!page && list.loading && <p className="text-[13px] text-zinc-600">Loading…</p>}
       {page && page.rows.length === 0 && <p className="py-4 text-center text-[13px] text-zinc-600">Nobody matches.</p>}
       {page && page.rows.length > 0 && (
         <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
           {page.rows.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="flex items-center">
               {canOpenAll || m.activity ? (
-                <button type="button" onClick={() => onOpen(m)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-zinc-50">
+                <button type="button" onClick={() => onOpen(m)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-zinc-50">
                   <Row member={m} self={m.id === userId} />
                   <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
                 </button>
               ) : (
-                <div className="flex items-center gap-3 px-4 py-3"><Row member={m} self={false} /></div>
+                <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"><Row member={m} self={false} /></div>
               )}
+              {canMessage && m.id !== userId && <span className="border-l border-zinc-100 px-1.5"><MessageButton compact userId={m.id} name={m.name} onError={setChatError} /></span>}
             </li>
           ))}
         </ul>

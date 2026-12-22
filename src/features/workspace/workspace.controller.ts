@@ -78,8 +78,17 @@ export function useWorkspaceAppController() {
     const onHashChange = () => {
       setActiveSection(resolveWorkspaceSectionFromHash(window.location.hash));
     };
+    // A tapped notification opens its page in the tab that is already there.
+    const onWorker = (e: MessageEvent) => {
+      const data = e.data as { type?: string; url?: string } | null;
+      if (data?.type === 'craftly-open' && data.url?.startsWith('/#')) window.location.hash = data.url.slice(2);
+    };
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    navigator.serviceWorker?.addEventListener('message', onWorker);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      navigator.serviceWorker?.removeEventListener('message', onWorker);
+    };
   }, []);
 
   useEffect(() => {

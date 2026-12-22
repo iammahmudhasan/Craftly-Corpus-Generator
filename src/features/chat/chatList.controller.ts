@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CHAT_CACHE_PREFIX, mapChatUnits, type ChatUnitRow } from '../../lib/workspaceChat';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { fetchChatList, fetchMyChatUnits } from './chat.service';
+import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
+import { toChatEntries } from './chat.model';
+import type { ChatListAnswer } from './chat.types';
+
+const POLL_MS = 9_000;
+/** Cleared with the messages when somebody signs out (userScopedCaches). */
+const LIST_CACHE_KEY = `${CHAT_CACHE_PREFIX}list`;
+
+interface ListData {
+  answer: ChatListAnswer;
+  units: ChatUnitRow[];
+}
+
+function readCache(): ListData | null {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(LIST_CACHE_KEY) ?? 'null') as ListData | null;
+    return parsed && Array.isArray(parsed.answer?.chats) && Array.isArray(parsed.units) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** All chats of this person, newest first, kept current while the Chat page is open. */
+export function useChatList(userId: string, openKey: string | null) {
+  const [data, setData] = useState<ListData | null>(readCache);
+  const [failed, setFailed] = useState(false);
+  const unitsRef = useRef<ChatUnitRow[] | null>(null);
+  const openRef = useRef(openKey);
+  openRef.current = openKey;
+  const turn = useRef(0);
+
+  const reload = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    const mine = ++turn.current;
+    try {
+      const answer = await fetchChatList();
+      const rooms = answer.chats.filter((c) => c.kind === 'room');
+      // The people of the rooms change rarely; read them again only when a room is new.
+      if (!unitsRef.current || rooms.some((r) => !unitsRef.current?.some((u) => u.unit_key === r.key))) unitsRef.current = await fetchMyChatUnits();
+      if (mine !== turn.current) return;
+      const next = { answer, units: unitsRef.current };
+      setData(next);
+      setFailed(false);
+      const reading = document.visibilityState === 'visible' ? openRef.current : null;
+      announceUnreadChats(answer.chats.filter((c) => c.unread > 0 && c.key !== reading).length);
+      try {
+        window.localStorage.setItem(LIST_CACHE_KEY, JSON.stringify(next));
+      } catch {
+        // Storage is full or closed: the list is read again next time.
+      }
+    } catch {
+      if (mine === turn.current) setFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && void reload(), POLL_MS + Math.round(Math.random() * 3_000));
+    const stopSignal = onChatSignal(() => void reload());
+    return () => {
+      turn.current++;
+      window.clearInterval(timer);
+      stopSignal();
+    };
+  }, [reload]);
+
+  const chats = useMemo(() => {
+    const entries = data ? toChatEntries(data.answer.chats, mapChatUnits(data.units, userId)) : [];
+    // What is on the screen is read, also before the server has heard of it.
+    return entries.map((c) => (c.key === openKey ? { ...c, unread: 0 } : c));
+  }, [data, userId, openKey]);
+
+  return { chats, canStart: data?.answer.can_start ?? false, loading: !data && !failed, failed: !data && failed, reload };
+}

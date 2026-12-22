@@ -79,6 +79,10 @@ export function resolveWorkspaceSectionFromHash(hash: string | null | undefined)
   if (normalized === 'signups') {
     return 'people';
   }
+  // An open chat is part of the address: #chat/<key>.
+  if (normalized.startsWith('chat/')) {
+    return 'chat';
+  }
   if (normalized === 'menu') {
     return 'menu';
   }

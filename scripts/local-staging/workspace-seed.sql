@@ -22,6 +22,11 @@ SELECT p.id, p.full_name, p.department, 'casual', current_date, current_date, 'x
 INSERT INTO public.unit_chat_messages (unit_key, unit_title, sender_id, sender_name, sender_role_title, body, seen_by, created_at)
 SELECT 'org:dept:marketing:male', 'x', '00000000-0000-4000-8000-000000000002', 'Chief', 'x', 'Message ' || n, ARRAY(SELECT id FROM public.profiles LIMIT 500), now() - n * interval '1 minute'
 FROM generate_series(1, 3000) n;
+-- 1,000 groups of 20 people: everybody is in a few, each with 100 messages.
+INSERT INTO public.chats (id, kind, name, created_by) SELECT ('00000000-0000-4000-9000-' || lpad(n::TEXT, 12, '0'))::UUID, 'group', 'Group ' || n, '00000000-0000-4000-8000-000000000002' FROM generate_series(1, 1000) n;
+INSERT INTO public.chat_people (chat_id, user_id) SELECT ('00000000-0000-4000-9000-' || lpad(n::TEXT, 12, '0'))::UUID, ('00000000-0000-4000-8000-' || lpad(((n * 5 + k * 251) % 5000 + 1)::TEXT, 12, '0'))::UUID FROM generate_series(1, 1000) n, generate_series(1, 20) k;
+INSERT INTO public.unit_chat_messages (unit_key, sender_id, sender_name, body, created_at)
+SELECT 'chat:00000000-0000-4000-9000-' || lpad(n::TEXT, 12, '0'), '00000000-0000-4000-8000-000000000002', 'Chief', 'Message ' || k, now() - k * interval '1 hour' FROM generate_series(1, 1000) n, generate_series(1, 100) k;
 INSERT INTO public.user_notifications (user_id, kind, title, created_at)
 SELECT p.id, 'work', 'Note ' || d, now() - d * interval '2 days' FROM public.profiles p, generate_series(1, 20) d WHERE p.email LIKE 'load%';
 INSERT INTO public.signup_requests (user_id, email, full_name, status) SELECT id, email, full_name, 'pending' FROM public.profiles WHERE email LIKE 'load%' ORDER BY id DESC LIMIT 1000;

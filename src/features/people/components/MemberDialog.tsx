@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
+import { MessageButton, useCanStartChat } from '../../chat';
 import { EVENT_LABELS, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
 import { areaOf, canIntern, choiceProblem, mayInternBeside } from '../people.model';
@@ -48,6 +49,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
   });
   const [history, setHistory] = useState<MemberEvent[]>([]);
   const action = useAction();
+  const canMessage = useCanStartChat() && !isSelf && member.status !== 'dismissed';
   const locked = isSelf || current?.level === 'chairman';
   const unchanged = choice.positionKey === member.position_key && choice.branch === member.branch && choice.interim === member.interim && (choice.intern === null || choice.intern === member.intern);
   const promoting = member.intern && choice.intern === false && choice.positionKey === member.position_key;
@@ -97,6 +99,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         </header>
         {action.error && <p role="alert" className="mx-5 mb-4 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700 sm:mx-6">{action.error}</p>}
 
+        {canMessage && <div className="px-5 pb-5 sm:px-6"><MessageButton userId={member.id} name={member.name} onError={action.setError} /></div>}
         {summary}
         {recordFirst && signedRecord}
         {member.status === 'dismissed' ? (

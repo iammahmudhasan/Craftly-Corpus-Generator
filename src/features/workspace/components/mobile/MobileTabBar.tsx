@@ -1,6 +1,8 @@
 import React from 'react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { UserAvatar } from '../../../../components/UserAvatar';
+import { useUnreadChatCount } from '../../../chat';
+import { NotificationCountBadge } from '../NotificationCountBadge';
 import { ChatTabIcon, DepartmentTabIcon, HomeTabIcon, WorkTabIcon, type TabIconProps } from './MobileTabIcons';
 import { MOBILE_TABS, activeMobileTab, type MobileTabId } from '../../mobileNav.model';
 
@@ -21,6 +23,7 @@ const TAB_ICONS: Record<Exclude<MobileTabId, 'menu'>, React.FC<TabIconProps>> = 
 /** Fixed bottom navigation on phones and tablets. */
 export const MobileTabBar: React.FC<MobileTabBarProps> = ({ activeSection, onSelectSection, displayName, avatarUrl }) => {
   const current = activeMobileTab(activeSection);
+  const unreadChats = useUnreadChatCount();
   return (
     <nav
       aria-label="Workspace navigation"
@@ -41,12 +44,15 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ activeSection, onSel
                 }`}
               >
                 <span
-                  className={`flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,transform] duration-200 ease-out motion-reduce:transition-none ${
+                  className={`relative flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,transform] duration-200 ease-out motion-reduce:transition-none ${
                     active ? 'bg-zinc-100' : 'bg-transparent group-active:scale-95 group-active:bg-zinc-100/70'
                   }`}
                 >
                   {Icon ? (
-                    <Icon active={active} className="h-6 w-6" />
+                    <>
+                      <Icon active={active} className="h-6 w-6" />
+                      {tab.id === 'chat' && <span className="absolute right-2.5 top-0"><NotificationCountBadge count={unreadChats} placement="corner" what="unread chat" /></span>}
+                    </>
                   ) : (
                     <span className={`rounded-full transition-shadow ${active ? 'ring-2 ring-black ring-offset-1 ring-offset-zinc-100' : ''}`}>
                       <UserAvatar name={displayName} avatarUrl={avatarUrl} size="xs" tone="dark" />

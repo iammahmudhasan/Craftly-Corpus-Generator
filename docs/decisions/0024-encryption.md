@@ -18,7 +18,7 @@ We do not encrypt archives in the browser: the server has to read them to check,
 
 ## Chat access
 
-Encryption does not help if the database hands messages to the wrong person. Until now any member could read every unit's chat except the chairmen's through the API, and send under any name. Now `private.can_use_chat_unit` admits only the unit's own people and admins, and the database writes the sender's name, title and time. CEO rights need the second sign-in step, like admin rights.
+Encryption does not help if the database hands messages to the wrong person. Until now any member could read every unit's chat except the chairmen's through the API, and send under any name. Now `private.can_use_chat_unit` admits only the unit's own people (until 0025 also admins), and the database writes the sender's name, title and time. CEO rights need the second sign-in step, like admin rights.
 
 ## Not decided: end-to-end encrypted chat
 

@@ -4977,6 +4977,8 @@ async function runTests() {
     const { runInternChecks } = await import(pathToFileURL(path.resolve('scripts/lib/interns.checks.mjs')).href);
     await runHomeChecks(tempRoot);
     await runInternChecks(tempRoot);
+    const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
+    await runChatChecks(tempRoot);
 
     const feedbackMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209030000_workspace_feedback_realtime.sql'),
@@ -5239,16 +5241,7 @@ async function runTests() {
     assert.deepEqual(ceoChatUnits.map((u) => u.title), ["Wasif's Unit", "Mahmud's Unit", 'Marketing']);
     assert.equal(ceoChatUnits[0].members[1].isCurrentUser, true);
 
-    // The unit header shows a folding member list, not a long line of names that pushes the thread down.
-    const chatSectionSrc = fs.readFileSync(path.resolve('src/features/workspace/sections/ChatSection.tsx'), 'utf8');
-    assert.match(chatSectionSrc, /<ChatUnitMembers/);
-    assert.doesNotMatch(chatSectionSrc, /buildUnitMembersSummaryText/);
-    const unitMembersSrc = fs.readFileSync(path.resolve('src/features/workspace/components/ChatUnitMembers.tsx'), 'utf8');
-    assert.match(unitMembersSrc, /aria-expanded=\{open\}/, 'the member list opens and closes');
-    assert.match(unitMembersSrc, /max-h-\[[^\]]+\] overflow-y-auto/, 'a long member list scrolls inside its panel');
-
-    // Units are tabs, chosen by the database; no person's name is written into the code.
-    assert.match(chatSectionSrc, /role="tablist"/);
+    // No person's name is written into the code.
     const chatLibSrc = fs.readFileSync(path.resolve('src/lib/workspaceChat.ts'), 'utf8');
     assert.doesNotMatch(chatLibSrc, /wasif|mahmud/i);
 
@@ -5290,9 +5283,6 @@ async function runTests() {
     assert.equal(afterIgnoredCrossUnit.length, 1);
     assert.equal(afterIgnoredCrossUnit[0].id, 'chat-m1');
 
-    assert.equal(latestWorkSectionsSrc.includes('Write a message'), true);
-    assert.equal(latestWorkSectionsSrc.includes('bump_unit_chat_message'), true);
-    assert.equal(latestWorkSectionsSrc.includes('mark_unit_chat_seen'), true);
 
     const chatMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209070000_unit_hierarchy_chat.sql'),
