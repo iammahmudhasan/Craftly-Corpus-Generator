@@ -51,7 +51,7 @@ export function writeLastNotifiedHash(hash: string): void {
 /** Shows a system notification; phones need the service worker path, desktops can fall back. */
 export async function showPromptNotification(title: string, body: string, tag: string): Promise<boolean> {
   if (getPromptNotifyPermission() !== 'granted') return false;
-  const options: NotificationOptions = { body, tag, icon: '/craftly-logo.png', data: { url: '/' } };
+  const options: NotificationOptions = { body, tag, icon: '/craftly-logo.png', badge: '/craftly-badge.png', data: { url: '/' } };
   const reg = await getPromptServiceWorker();
   if (reg) {
     try {

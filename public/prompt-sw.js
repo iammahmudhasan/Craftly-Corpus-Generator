@@ -22,7 +22,8 @@ self.addEventListener('push', (event) => {
     vibrate: [200, 100, 200],
     timestamp: Date.now(),
     icon: '/craftly-logo.png',
-    badge: '/craftly-logo.png',
+    // Android draws only the shape of this picture: it needs a transparent background, or it shows as a square.
+    badge: '/craftly-badge.png',
     data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
   };
   // Open tabs refresh the red count on the bell right away.

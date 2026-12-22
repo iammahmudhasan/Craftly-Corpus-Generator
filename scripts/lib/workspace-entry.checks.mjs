@@ -32,6 +32,9 @@ export function runWorkspaceEntryChecks() {
   // The subscription is refreshed on every visit and after the push service rotates it, so no retest is needed.
   assert.match(read('src/features/workspace/components/PromptUpdateWatcher.tsx'), /usePromptPush\(permission, true\)/);
   assert.match(read('public/prompt-sw.js'), /pushsubscriptionchange/);
+  // The small notification icon has an alpha channel (PNG colour type 6); without one phones show a square.
+  assert.match(read('public/prompt-sw.js'), /badge: '\/craftly-badge\.png'/);
+  assert.equal(fs.readFileSync('public/craftly-badge.png')[25], 6);
   // Admin pushes go to every device of an admin account, whatever it subscribed for.
   const subs = read('supabase/functions/prompt-push/subscriptions.ts');
   const forUsers = subs.slice(subs.indexOf('export async function loadSubscriptionsForUsers'));

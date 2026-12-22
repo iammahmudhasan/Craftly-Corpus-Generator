@@ -82,3 +82,6 @@ account will get, and the test push no longer talks only about prompts.
 sends an id it keeps in the browser, and the server drops that browser's earlier registrations, and
 those from before the id for the same kind of browser. Phones registered on the old Vercel address
 rang twice; that address now redirects to `workspace.craftlyrobot.com`.
+
+The small notification icon is `public/craftly-badge.png`, a white C on a transparent background.
+Android colours only the opaque part of it, so the square logo appeared as a plain block.
