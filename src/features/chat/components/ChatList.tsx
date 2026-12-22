@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Check, SquarePen } from 'lucide-react';
+import { Check, LockKeyhole, SquarePen } from 'lucide-react';
 import { lastLine, listTime } from '../chat.model';
 import type { ChatEntry } from '../chat.types';
+import { ChatKeysNotice } from './ChatKeys';
 import { ChatAvatar, SearchField } from './chatUi';
 
 const FILTERS = ['All', 'Unread', 'Groups'] as const;
@@ -39,7 +40,8 @@ export const ChatList: React.FC<{
   note: string | null;
   onOpen: (key: string) => void;
   onNew: () => void;
-}> = ({ chats, openKey, userId, canStart, note, onOpen, onNew }) => {
+  onKeys: () => void;
+}> = ({ chats, openKey, userId, canStart, note, onOpen, onNew, onKeys }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
   const wanted = search.trim().toLowerCase();
@@ -51,12 +53,18 @@ export const ChatList: React.FC<{
       <header className="space-y-3 px-4 pb-2 lg:px-4 lg:pt-4">
         <div className="flex h-10 items-center justify-between gap-3">
           <h1 className="text-[24px] font-bold tracking-tight text-black">Chats</h1>
+          <div className="flex items-center gap-2">
+          <button type="button" onClick={onKeys} aria-label="Chat encryption" title="Chat encryption" className="grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-zinc-100 text-black hover:bg-zinc-200">
+            <LockKeyhole className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
           {canStart && (
             <button type="button" onClick={onNew} aria-label="New chat" title="New chat" className="grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-[#09090B] text-white hover:bg-zinc-800">
               <SquarePen className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           )}
+          </div>
         </div>
+        <ChatKeysNotice onOpen={onKeys} />
         <SearchField value={search} onChange={setSearch} label="Search chats" />
         <div role="group" aria-label="Show" className="flex gap-2">
           {FILTERS.map((f) => (

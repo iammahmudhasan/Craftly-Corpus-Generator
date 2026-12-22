@@ -1,7 +1,7 @@
 import React from 'react';
-import { Ban, Check, CheckCheck, ChevronDown, Clock3 } from 'lucide-react';
+import { Ban, Check, CheckCheck, ChevronDown, Clock3, LockKeyhole } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
-import { clock, nameColor, textParts } from '../chat.model';
+import { clock, closedText, nameColor, textParts } from '../chat.model';
 import type { OutgoingMessage } from '../chat.types';
 
 /** One tick: sent. Two: somebody saw it. Two blue ones: everybody did. */
@@ -34,7 +34,7 @@ interface MessageBubbleProps {
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, first, named, pending, seen, others, onMenu, onRetry, onDiscard, onQuote }) => {
   const deleted = Boolean(m.deleted_at);
-  const menu = !pending && !deleted;
+  const menu = !pending && !deleted && !m.state;
   return (
     <div id={`message-${m.id}`} className={`flex px-3 sm:px-[5%] ${first ? 'mt-2.5' : 'mt-0.5'} ${own ? 'justify-end' : 'justify-start'}`}>
       {named && !own && <span className="mr-2 w-8 shrink-0">{first && <UserAvatar name={m.sender_name} avatarUrl={m.sender_avatar_url} size="sm" />}</span>}
@@ -53,6 +53,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
           )}
           {deleted ? (
             <p className="flex items-center gap-1.5 pr-14 italic text-zinc-600"><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{own ? 'You deleted this message' : 'This message was deleted'}</p>
+          ) : m.state ? (
+            <p className="flex items-center gap-1.5 pr-14 italic text-zinc-600"><LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{closedText(m.state)}</p>
           ) : (
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {textParts(m.body).map((part, i) =>

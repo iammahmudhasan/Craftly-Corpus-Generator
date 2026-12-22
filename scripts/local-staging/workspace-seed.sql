@@ -32,3 +32,19 @@ SELECT p.id, 'work', 'Note ' || d, now() - d * interval '2 days' FROM public.pro
 INSERT INTO public.signup_requests (user_id, email, full_name, status) SELECT id, email, full_name, 'pending' FROM public.profiles WHERE email LIKE 'load%' ORDER BY id DESC LIMIT 1000;
 SET session_replication_role = DEFAULT;
 ANALYZE;
+
+-- Encrypted chat (docs/decisions/0036): keys for everyone, a year of weekly keys in one large room, one key in each group.
+INSERT INTO public.chat_identities (id, user_id, public_keys)
+SELECT gen_random_uuid(), p.id, repeat('A', 4268) FROM public.profiles p ON CONFLICT DO NOTHING;
+WITH units AS (
+  SELECT 'org:dept:marketing:male' AS unit_key, generate_series(1, 52) AS seq
+  UNION ALL SELECT 'chat:' || c.id, 1 FROM public.chats c
+), made AS (
+  INSERT INTO public.chat_epochs (id, unit_key, seq, made_by, proof, signature)
+  SELECT md5(u.unit_key || u.seq)::uuid, u.unit_key, u.seq, (SELECT i.id FROM public.chat_identities i ORDER BY i.id LIMIT 1), repeat('A', 44), repeat('A', 4500) FROM units u
+  RETURNING id, unit_key
+)
+INSERT INTO public.chat_epoch_keys (epoch_id, identity_id, sealed)
+SELECT m.id, i.id, repeat('A', 1576) FROM made m
+CROSS JOIN LATERAL private.chat_unit_people(m.unit_key) p JOIN public.chat_identities i ON i.user_id = p;
+ANALYZE public.chat_identities, public.chat_epochs, public.chat_epoch_keys;

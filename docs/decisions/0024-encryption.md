@@ -20,6 +20,8 @@ We do not encrypt archives in the browser: the server has to read them to check,
 
 Encryption does not help if the database hands messages to the wrong person. Until now any member could read every unit's chat except the chairmen's through the API, and send under any name. Now `private.can_use_chat_unit` admits only the unit's own people (until 0025 also admins), and the database writes the sender's name, title and time. CEO rights need the second sign-in step, like admin rights.
 
-## Not decided: end-to-end encrypted chat
+## End-to-end encrypted chat
+
+Decided on 23 December 2026: built, see [0036](0036-encrypted-chat.md). What was weighed before:
 
 With end-to-end encryption not even we could read messages. The price: no server-side search, no message text in phone notifications, no company access when someone leaves, and lost history when a member loses every device. A web app also has to trust the server that delivers its code. For a company workspace, encryption in transit and at rest plus strict access is the recommended start; direct messages may add end-to-end encryption later, with an audited library and a post-quantum hybrid (X25519 with ML-KEM), never our own cryptography.

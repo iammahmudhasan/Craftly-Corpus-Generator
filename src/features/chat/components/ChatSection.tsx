@@ -3,6 +3,7 @@ import { MessagesSquare } from 'lucide-react';
 import { openChat, useOpenChat } from '../chat.navigation';
 import { useChatList } from '../chatList.controller';
 import type { ChatSelf } from '../chatThread.controller';
+import { KeysDialog } from './KeysDialog';
 import { ChatInfo } from './ChatInfo';
 import { ChatList } from './ChatList';
 import { ChatThread } from './ChatThread';
@@ -33,7 +34,7 @@ function useVisibleArea(on: boolean): React.CSSProperties | undefined {
 export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
   const { openKey, close } = useOpenChat();
   const list = useChatList(self.id, openKey);
-  const [dialog, setDialog] = useState<'new' | 'info' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'info' | 'keys' | null>(null);
   const [, redraw] = useState(0);
   const drafts = useRef(new Map<string, string>());
   const chat = list.chats.find((c) => c.key === openKey);
@@ -63,7 +64,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
   return (
     <div className="-mx-4 -mt-2 lg:mx-0 lg:mt-0 lg:flex lg:h-[calc(100dvh-80px)] lg:min-h-[480px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-zinc-200">
       <section aria-label="Chats" className={`flex min-w-0 flex-col bg-white lg:w-[340px] lg:shrink-0 lg:border-r lg:border-zinc-200 xl:w-[380px] ${openKey ? 'max-lg:invisible' : ''}`}>
-        <ChatList chats={list.chats} openKey={openKey} userId={self.id} canStart={list.canStart} note={note} onOpen={go} onNew={() => setDialog('new')} />
+        <ChatList chats={list.chats} openKey={openKey} userId={self.id} canStart={list.canStart} note={note} onOpen={go} onNew={() => setDialog('new')} onKeys={() => setDialog('keys')} />
       </section>
       <section aria-label="Open chat" style={area} className={`min-w-0 flex-1 flex-col bg-white max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:flex ${openKey ? 'flex' : 'hidden'}`}>
         {chat ? (
@@ -88,6 +89,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
           </div>
         )}
       </section>
+      {dialog === 'keys' && <KeysDialog onClose={closeDialog} />}
       {dialog === 'new' && <NewChatDialog onClose={closeDialog} onOpened={go} />}
       {dialog === 'info' && chat && (
         <ChatInfo

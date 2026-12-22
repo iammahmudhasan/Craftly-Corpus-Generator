@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft } from 'lucide-react';
-import type { UnitChatMessage } from '../../../lib/workspaceChat';
+import { ArrowDown, ArrowLeft, Lock } from 'lucide-react';
 import { threadItems } from '../chat.model';
-import type { ChatEntry, OutgoingMessage } from '../chat.types';
+import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
+import { usePeopleKeys } from '../chatKeys.controller';
 import { useChatThread, type ChatSelf } from '../chatThread.controller';
+import { useKeyState } from '../crypto/session';
+import { KeysClosed } from './ChatKeys';
 import { ChatAvatar } from './chatUi';
 import { Composer } from './Composer';
 import { MessageBubble } from './MessageBubble';
@@ -28,8 +30,8 @@ const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
   const thread = useChatThread(chat.key, self, onChanged);
   const { messages, outbox } = thread;
-  const [replyTo, setReplyTo] = useState<UnitChatMessage | null>(null);
-  const [menu, setMenu] = useState<{ message: UnitChatMessage; at: DOMRect } | null>(null);
+  const [replyTo, setReplyTo] = useState<ShownMessage | null>(null);
+  const [menu, setMenu] = useState<{ message: ShownMessage; at: DOMRect } | null>(null);
   const [away, setAway] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -82,6 +84,10 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
     setReplyTo(null);
   };
   const named = chat.kind !== 'direct';
+  const { status } = useKeyState();
+  const keys = usePeopleKeys(chat.key, chat.people);
+  const nameOf = (id: string) => (id === chat.other_id ? chat.name : (chat.members.find((m) => m.id === id)?.name ?? messages.find((m) => m.sender_id === id)?.sender_name));
+  const changed = keys?.changed.filter((id) => id !== self.id).map(nameOf).filter(Boolean) ?? [];
 
   return (
     <>
@@ -101,10 +107,17 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
           {thread.earlier !== 'none' && (
             <button type="button" disabled={thread.earlier === 'loading'} onClick={showEarlier} className="mx-auto mt-2 block h-9 cursor-pointer rounded-full bg-white px-4 text-[13px] font-medium text-black shadow-sm hover:bg-zinc-50 disabled:opacity-60">{thread.earlier === 'loading' ? 'Loading…' : 'Earlier messages'}</button>
           )}
+          {thread.earlier === 'none' && !thread.loading && (
+            <p className="mx-auto mt-3 w-fit max-w-[88%] rounded-lg bg-[#FFF3C4] px-3 py-1.5 text-center text-[12.5px] leading-relaxed text-zinc-800 shadow-[0_1px_0.5px_rgba(0,0,0,0.1)]">
+              <Lock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />
+              {messages[0]?.before ? 'New messages are end-to-end encrypted.' : 'Messages are end-to-end encrypted.'} Only {named ? 'the people in this chat' : `you and ${chat.name}`} can read them.
+            </p>
+          )}
           {thread.loading && all.length === 0 && <Chip>Loading…</Chip>}
-          {!thread.loading && all.length === 0 && !thread.error && <Chip>{chat.kind === 'direct' ? `Only you and ${chat.name} can read this chat. Write the first message.` : 'No messages yet. Write the first one.'}</Chip>}
+          {!thread.loading && all.length === 0 && !thread.error && <Chip>No messages yet. Write the first one.</Chip>}
           {items.map((item) => {
             if (item.type === 'day') return <Chip key={item.id}>{item.label}</Chip>;
+            if (item.type === 'locked') return <Chip key={item.id}><Lock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />End-to-end encrypted from here on</Chip>;
             const m = item.message;
             const own = m.sender_id === self.id;
             if (item.type === 'event') return <Chip key={item.id}>{own ? 'You' : m.sender_name} {m.body}</Chip>;
@@ -125,6 +138,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
               />
             );
           })}
+          {changed.length > 0 && <Chip>{changed.join(', ')} got new chat keys, from a new device or a fresh start. If you did not expect this, ask them.</Chip>}
+          {!named && !chat.gone && keys && !keys.ready.includes(chat.other_id ?? '') && <Chip>{chat.name} has not opened the workspace since chats are encrypted. Your messages open for them after that.</Chip>}
         </div>
         {away && lastId && (
           <button type="button" onClick={toEnd} aria-label="To the newest message" className="absolute bottom-4 right-4 grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-white text-zinc-700 shadow-md hover:text-black"><ArrowDown className="h-5 w-5" aria-hidden="true" /></button>
@@ -134,6 +149,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
       {thread.error && <p role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-[13px] text-red-700">{thread.error}</p>}
       {chat.gone ? (
         <p className="shrink-0 bg-[#F0F2F5] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">{chat.name} is no longer in the company and gets no messages.</p>
+      ) : status !== 'ready' ? (
+        <KeysClosed />
       ) : (
         <Composer draft={draft} onDraft={onDraft} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} />
       )}

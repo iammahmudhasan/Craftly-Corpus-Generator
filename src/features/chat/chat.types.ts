@@ -16,7 +16,7 @@ export interface ChatListRow {
   admin: boolean;
   people: number | null;
   at: string | null;
-  last: { body: string; sender_id: string; sender_name: string; event: boolean; deleted: boolean } | null;
+  last: { id?: string; body: string; sender_id: string; sender_name: string; event: boolean; deleted: boolean } | null;
 }
 
 export interface ChatListAnswer {
@@ -42,7 +42,15 @@ export interface GroupPerson extends ChatPerson {
   admin: boolean;
 }
 
+/** A message as this device can show it. */
+export interface ShownMessage extends UnitChatMessage {
+  /** Without a state the text can be read. */
+  state?: 'opening' | 'waiting' | 'refused';
+  /** Was written before messages were locked. */
+  before?: boolean;
+}
+
 /** A message the server has not confirmed yet. */
-export interface OutgoingMessage extends UnitChatMessage {
+export interface OutgoingMessage extends ShownMessage {
   failed?: string;
 }

@@ -76,6 +76,7 @@ export function subscribeUnitChatRealtime(params: {
 /** Saves a message. Sent again with the same id after a lost answer, it is not written twice. */
 export async function insertUnitChatMessage(message: UnitChatMessage): Promise<UnitChatMessage> {
   if (!isSupabaseConfigured) return message;
+  // The text and what it answers travel locked in the body (crypto/keyring.ts).
   const { data, error } = await supabase
     .from('unit_chat_messages')
     .insert({
@@ -87,8 +88,6 @@ export async function insertUnitChatMessage(message: UnitChatMessage): Promise<U
       sender_avatar_url: message.sender_avatar_url,
       sender_role_title: message.sender_role_title,
       body: message.body,
-      reply_to_id: message.reply_to_id,
-      reply_preview: message.reply_preview,
     })
     .select(CHAT_SELECT_FIELDS)
     .single();
@@ -96,7 +95,7 @@ export async function insertUnitChatMessage(message: UnitChatMessage): Promise<U
     const { data: saved } = await supabase.from('unit_chat_messages').select(CHAT_SELECT_FIELDS).eq('id', message.id).single();
     if (saved) return saved as unknown as UnitChatMessage;
   }
-  if (error) throw new Error(error.message || 'The message was not sent.');
+  if (error) throw Object.assign(new Error(error.message || 'The message was not sent.'), { code: error.code });
   return data as unknown as UnitChatMessage;
 }
 

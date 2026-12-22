@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_CACHE_PREFIX, mapChatUnits, type ChatUnitRow } from '../../lib/workspaceChat';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchChatList, fetchMyChatUnits } from './chat.service';
+import { closedText } from './chat.model';
+import { useUnlocked } from './chatKeys.controller';
+import { peek } from './crypto/keyring';
 import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
 import { toChatEntries } from './chat.model';
 import type { ChatListAnswer } from './chat.types';
@@ -68,11 +71,22 @@ export function useChatList(userId: string, openKey: string | null) {
     };
   }, [reload]);
 
+  const lastRows = useMemo(
+    () => (data?.answer.chats ?? []).flatMap((c) => (c.last?.id && !c.last.event && !c.last.deleted ? [{ id: c.last.id, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.body }] : [])),
+    [data]
+  );
+  const unlocked = useUnlocked(lastRows);
   const chats = useMemo(() => {
     const entries = data ? toChatEntries(data.answer.chats, mapChatUnits(data.units, userId)) : [];
+    const lines = new Map(lastRows.map((row) => [row.unit_key, peek(row)]));
+    for (const c of entries) {
+      if (!c.last || !lines.has(c.key)) continue;
+      const reading = lines.get(c.key);
+      c.last = { ...c.last, body: reading?.state === 'open' ? reading.text.slice(0, 160) : closedText(reading?.state ?? 'opening') };
+    }
     // What is on the screen is read, also before the server has heard of it.
     return entries.map((c) => (c.key === openKey ? { ...c, unread: 0 } : c));
-  }, [data, userId, openKey]);
+  }, [data, userId, openKey, lastRows, unlocked]);
 
   return { chats, canStart: data?.answer.can_start ?? false, loading: !data && !failed, failed: !data && failed, reload };
 }

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyUnitChatRealtimeEvent, readUnitChatCache, writeUnitChatCache, type UnitChatMessage } from '../../lib/workspaceChat';
 import { startChangePoller } from '../../lib/changePoller';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { mergeLatest, seenByMessage } from './chat.model';
+import { mergeLatest, seenByMessage, toShown } from './chat.model';
+import { useUnlocked } from './chatKeys.controller';
+import { helpWaiting, lockText, peek } from './crypto/keyring';
 import { bumpUnitChatMessage, deleteChatMessage, fetchUnitChatMessages, fetchUnitChatState, insertUnitChatMessage, markUnitChatSeen, subscribeUnitChatRealtime } from './chat.service';
 import { onChatSignal } from './chatUnread.controller';
-import type { OutgoingMessage } from './chat.types';
+import type { OutgoingMessage, ShownMessage } from './chat.types';
 
 /** An open chat asks for changes this often: rarely with a live connection, quickly without one. */
 const POLL_LIVE_MS: [number, number] = [20_000, 30_000];
@@ -43,6 +45,8 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       }),
     [chatKey]
   );
+  const unlocked = useUnlocked(messages);
+  const shown = useMemo(() => toShown(messages, peek), [messages, unlocked]);
   const applyRow = useCallback((row: UnitChatMessage) => change((m) => applyUnitChatRealtimeEvent(m, { eventType: 'UPDATE', newRow: row }, chatKey)), [change, chatKey]);
 
   useEffect(() => {
@@ -95,6 +99,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       readMarker: async () => {
         const state = await fetchUnitChatState(chatKey);
         if (state && !cancelled) setSeenCounts(state.seen);
+        void helpWaiting().catch(() => undefined);
         return state?.marker ?? null;
       },
       onChange: () => void load(),
@@ -123,7 +128,16 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
   const deliver = async (message: OutgoingMessage) => {
     setOutbox((o) => [...o.filter((m) => m.id !== message.id), { ...message, failed: undefined }]);
     try {
-      const saved = await insertUnitChatMessage(message);
+      let saved: UnitChatMessage;
+      for (let turn = 0; ; turn++) {
+        try {
+          saved = await insertUnitChatMessage({ ...message, body: await lockText(chatKey, message.id, message.body, message.reply_to_id, turn > 0) });
+          break;
+        } catch (err) {
+          // Somebody changed the key in between: lock it again with the new one.
+          if ((err as { code?: string }).code !== 'CH001' || turn === 3) throw err;
+        }
+      }
       applyRow(saved);
       setOutbox((o) => o.filter((m) => m.id !== message.id));
       changedRef.current();
@@ -133,7 +147,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     }
   };
 
-  const send = (text: string, replyTo: UnitChatMessage | null) => {
+  const send = (text: string, replyTo: ShownMessage | null) => {
     const now = new Date().toISOString();
     void deliver({
       id: crypto.randomUUID(),
@@ -183,7 +197,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
   }, [waitingSince, chatKey]);
 
   return {
-    messages,
+    messages: shown,
     outbox: outbox.filter((o) => !messages.some((m) => m.id === o.id)),
     seen,
     loading,

@@ -8,7 +8,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
-import { ChatSection } from './features/chat';
+import { ChatSection, useChatKeys } from './features/chat';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
 import { FeedbackSection } from './features/feedback';
@@ -77,6 +77,8 @@ export const App: React.FC = () => {
 
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
+  // Only with the workspace open: signed in, second step done, conduct signed.
+  useChatKeys(user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null);
   const booting = loading || mfa.loading || conduct.loading;
   const bootPhase = useBootPhase(booting);
   if (booting || bootPhase === 'show') {

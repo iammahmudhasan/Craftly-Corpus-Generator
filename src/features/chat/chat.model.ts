@@ -1,5 +1,7 @@
 import type { ChatUnitDefinition, UnitChatMessage } from '../../lib/workspaceChat';
-import type { ChatEntry, ChatListRow } from './chat.types';
+import { isLocked } from './crypto/primitives';
+import type { Reading } from './crypto/keyring';
+import type { ChatEntry, ChatListRow, ShownMessage } from './chat.types';
 
 const HASH = '#chat/';
 
@@ -57,6 +59,27 @@ export function dayLabel(iso: string, now = new Date()): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+const CLOSED = { opening: 'Encrypted message', waiting: 'Waiting for this message', refused: 'This message could not be checked' } as const;
+export const closedText = (state: keyof typeof CLOSED) => CLOSED[state];
+
+/** The rows with their text, as far as this device has unlocked them. A quote is taken from the message it answers. */
+export function toShown(rows: ReadonlyArray<UnitChatMessage>, peek: (row: UnitChatMessage) => Reading | null): ShownMessage[] {
+  const shown = rows.map((row): ShownMessage => {
+    if (row.is_event || row.deleted_at) return row;
+    if (!isLocked(row.body)) return { ...row, before: true };
+    const reading = peek(row);
+    if (reading?.state !== 'open') return { ...row, body: '', state: reading?.state ?? 'opening', reply_preview: null };
+    return { ...row, body: reading.text, reply_to_id: reading.replyTo };
+  });
+  const byId = new Map(shown.map((m) => [m.id, m]));
+  return shown.map((m) => {
+    if (m.before || m.state || m.deleted_at || !m.reply_to_id) return m;
+    const answered = byId.get(m.reply_to_id);
+    const quote = answered?.deleted_at ? 'Deleted message' : answered && !answered.state ? answered.body.slice(0, 140) : (m.reply_preview ?? 'Earlier message');
+    return { ...m, reply_preview: quote };
+  });
+}
+
 export function lastLine(chat: Pick<ChatEntry, 'last' | 'kind'>, userId: string): string {
   const { last, kind } = chat;
   if (!last) return kind === 'direct' ? 'Write the first message' : 'No messages yet';
@@ -67,16 +90,19 @@ export function lastLine(chat: Pick<ChatEntry, 'last' | 'kind'>, userId: string)
   return kind === 'direct' ? text : `${last.sender_name.split(' ')[0]}: ${text}`;
 }
 
-export type ThreadItem<M extends UnitChatMessage = UnitChatMessage> =
+export type ThreadItem<M extends ShownMessage = ShownMessage> =
   | { type: 'day'; id: string; label: string }
   | { type: 'event'; id: string; message: M }
+  /** From here on messages are locked. */
+  | { type: 'locked'; id: string }
   /** `first`: begins a run of one person, so it shows who writes. */
   | { type: 'message'; id: string; message: M; first: boolean };
 
-export function threadItems<M extends UnitChatMessage>(messages: ReadonlyArray<M>, now = new Date()): ThreadItem<M>[] {
+export function threadItems<M extends ShownMessage>(messages: ReadonlyArray<M>, now = new Date()): ThreadItem<M>[] {
   const items: ThreadItem<M>[] = [];
   let day = '';
   let sender = '';
+  let before = false;
   for (const message of messages) {
     const label = dayLabel(message.created_at, now);
     if (label !== day) {
@@ -88,6 +114,11 @@ export function threadItems<M extends UnitChatMessage>(messages: ReadonlyArray<M
       items.push({ type: 'event', id: message.id, message });
       sender = '';
     } else {
+      if (before && !message.before && !message.deleted_at) {
+        items.push({ type: 'locked', id: `locked-${message.id}` });
+        sender = '';
+      }
+      if (!message.deleted_at) before = Boolean(message.before);
       items.push({ type: 'message', id: message.id, message, first: message.sender_id !== sender });
       sender = message.sender_id;
     }

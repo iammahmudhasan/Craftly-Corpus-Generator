@@ -5,6 +5,7 @@ import { UserAvatar } from '../../../components/UserAvatar';
 import { chatIdOf } from '../chat.model';
 import { addChatPeople, fetchChatMembers, removeChatPerson, renameChatGroup, setChatAdmin, startDirectChat } from '../chat.service';
 import type { ChatEntry, ChatPerson, GroupPerson } from '../chat.types';
+import { SecurityNumber } from './ChatKeys';
 import { ChatAvatar, ChatDialog } from './chatUi';
 import { toggled } from './NewChatDialog';
 import { PeoplePicker } from './PeoplePicker';
@@ -91,8 +92,8 @@ export const ChatInfo: React.FC<ChatInfoProps> = ({ chat, userId, canStart, onCl
             </form>
           )}
           <p className="text-[13px] leading-relaxed text-zinc-600">{group ? `Group, ${people?.length ?? chat.people} people` : chat.title}</p>
-          {chat.kind === 'direct' && <p className="mt-3 max-w-[300px] text-[13px] leading-relaxed text-zinc-600">Only the two of you can open this chat in the workspace. No CEO or admin sees it here.</p>}
         </div>
+        <SecurityNumber chat={chat} />
         {error && <p role="alert" className="mx-5 mb-3 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</p>}
 
         {chat.kind !== 'direct' && (

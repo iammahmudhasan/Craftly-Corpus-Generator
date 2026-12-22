@@ -29,6 +29,8 @@ SELECT CASE WHEN :n BETWEEN 2 AND 1500 THEN length(public.department_people('mar
 SELECT count(*) FROM (SELECT * FROM public.unit_chat_messages WHERE unit_key = 'org:dept:marketing:male' ORDER BY created_at DESC LIMIT 200) x;
 SELECT length(public.my_chat_list()::text);
 SELECT public.my_unread_chat_count();
+SELECT CASE WHEN :n BETWEEN 3 AND 1500 AND :n % 3 > 0 THEN length(public.chat_keyring('org:dept:marketing:male', ARRAY(SELECT md5('org:dept:marketing:male' || s)::uuid FROM generate_series(1, 51) s))::text) END;
+SELECT length(public.chat_keys_wanted()::text);
 SELECT count(*) FROM (SELECT * FROM public.unit_chat_messages WHERE unit_key = 'chat:00000000-0000-4000-9000-' || lpad((:n % 1000 + 1)::text, 12, '0') ORDER BY created_at DESC LIMIT 200) x;
 SELECT CASE WHEN :n <= 2 THEN length(public.chat_find_people('Member 12')::text) END;
 SELECT public.mark_unit_chat_seen('org:dept:marketing:male');
