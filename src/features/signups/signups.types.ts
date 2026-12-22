@@ -17,4 +17,6 @@ export interface SignupRequest {
   decided_at: string | null;
   /** The member typed a code sent to this address. Not needed for approval. */
   email_verified: boolean;
+  /** When an earlier account of the same mailbox was removed (docs/decisions/0033). */
+  removed_before?: string | null;
 }

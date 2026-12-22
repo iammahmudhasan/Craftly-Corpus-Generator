@@ -42,6 +42,17 @@ export async function runCompanyStructureChecks(tempRoot) {
   for (const step of [/banned_until = /, /DELETE FROM auth\.sessions/, /cli_api_keys SET is_active = false/, /is_ceo = false/]) assert.match(dismiss, step);
   assert.doesNotMatch(dismiss, /DELETE FROM public\./, 'a dismissal deletes no work');
 
+  // Two ways to remove; both keep the work, and the address is freed only for a removed account that may apply again.
+  const ways = read('supabase/migrations/20261223030000_remove_two_ways.sql');
+  assert.doesNotMatch(ways, /DELETE FROM (public\.(?!sessions)|auth\.(users|identities))/, 'removing a person deletes no work and no account');
+  const twoWays = fnBody(ways, 'public.dismiss_member');
+  for (const step of [/private\.org_begin_change\(p_user_id\)/, /banned_until = /, /DELETE FROM auth\.sessions/, /cli_api_keys SET is_active = false/, /is_ceo = false/, /private\.set_reapply/]) assert.match(twoWays, step);
+  assert.match(fnBody(ways, 'public.set_member_reapply'), /private\.org_begin_change\(p_user_id\)/);
+  assert.match(fnBody(ways, 'public.claim_signup_email'), /pg_advisory_xact_lock[\s\S]*email_blocked[\s\S]*RETURN 'used'[\s\S]*RETURN 'closed'[\s\S]*set_account_email/);
+  assert.match(ways, /GRANT EXECUTE ON FUNCTION public\.claim_signup_email\(TEXT\) TO service_role;/);
+  assert.match(fnBody(ways, 'public.hold_new_signup'), /private\.email_blocked\(NEW\.email\)[\s\S]*banned_until := /);
+  assert.match(read('src/features/people/components/MemberRemoval.tsx'), /again === null \|\| reason/, 'the way is always chosen, never assumed');
+
   // A title gives powers, so the API cannot write one, and no new position may carry a CEO title.
   assert.match(fnBody(org, 'private.guard_profile_structure'), /NEW\.position_title[\s\S]*IS DISTINCT FROM/);
   assert.match(org, /BEFORE INSERT OR UPDATE ON public\.profiles/);

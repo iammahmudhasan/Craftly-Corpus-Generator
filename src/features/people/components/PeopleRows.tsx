@@ -5,7 +5,7 @@ import type { usePeople } from '../people.controller';
 import type { MemberRow } from '../people.types';
 
 function rowNote(m: MemberRow): string {
-  if (m.status === 'dismissed') return 'Dismissed';
+  if (m.status === 'dismissed') return 'Removed';
   if (m.status === 'waiting') return 'No position yet';
   return m.branch ? `${m.title} · ${m.branch}` : m.title;
 }

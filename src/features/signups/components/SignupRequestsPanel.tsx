@@ -32,13 +32,14 @@ const Row: React.FC<{
     )}
     <div className="min-w-[12rem] flex-1">
       <p className="text-[13.5px] font-semibold text-black">{row.full_name || 'No name given'}</p>
-      <p className="text-[12px] text-zinc-500">
-        {row.email}
-        <span className={`ml-2 ${row.email_verified ? 'text-emerald-700' : 'text-zinc-400'}`}>
+      <p className="break-words text-[12px] text-zinc-500">
+        <span className="mr-2">{row.email}</span>{' '}
+        <span className={`${row.email_verified ? 'text-emerald-700' : 'text-zinc-400'}`}>
           {row.email_verified ? 'email verified' : 'email not verified'}
         </span>
       </p>
       <p className="text-[11.5px] text-zinc-400">Signed up {when(row.requested_at)}</p>
+      {row.removed_before && <p className="mt-1 text-[12.5px] font-medium text-amber-800">Was here before. Removed {new Date(row.removed_before).toLocaleDateString()}.</p>}
     </div>
     <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${STATUS_STYLE[row.status]}`}>
       {SIGNUP_STATUS_LABEL[row.status]}

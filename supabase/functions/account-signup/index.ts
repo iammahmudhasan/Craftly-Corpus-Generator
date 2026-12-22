@@ -20,7 +20,10 @@ const json = (body: unknown, status = 200) =>
 const MAX_PER_HOUR = 1000;
 
 /** Said only after the captcha, so addresses cannot be tested in bulk. */
-const ALREADY_USED = 'This email has already been used to apply. Each email can apply once. Wait for approval, then sign in with the password you chose the first time.';
+const REFUSED: Record<string, { code: string; error: string }> = {
+  used: { code: 'already_used', error: 'This email already has an account or a request that is waiting. Sign in with the password you chose. If you have just applied, wait for approval first.' },
+  closed: { code: 'closed', error: 'This email cannot be used to join Craftly. If you think this is a mistake, talk to the person who invited you.' },
+};
 
 /** Creating a user with the service role skips Supabase's captcha check, so it is done here. */
 async function captchaPassed(token: unknown): Promise<boolean> {
@@ -56,19 +59,22 @@ Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
     if (recent.error) throw new Error(recent.error.message);
     if ((recent.count ?? 0) >= MAX_PER_HOUR) return json({ code: 'busy', error: 'Too many sign-ups right now. Please try again in an hour.' }, 429);
 
-    const taken = async () => {
-      const { data, error } = await admin.rpc('signup_email_taken', { p_email: input.email });
+    /** Also frees the address of a removed member who may apply again (docs/decisions/0033). */
+    const refusal = async () => {
+      const { data, error } = await admin.rpc('claim_signup_email', { p_email: input.email });
       if (error) throw new Error(error.message);
-      return data === true;
+      return data === 'free' ? null : REFUSED[data === 'closed' ? 'closed' : 'used'];
     };
-    if (await taken()) return json({ code: 'already_used', error: ALREADY_USED }, 409);
+    const refused = await refusal();
+    if (refused) return json(refused, 409);
 
     const { error } = await admin.auth.admin.createUser({
       email: input.email, password: input.password, email_confirm: false, user_metadata: { full_name: input.fullName },
     });
     if (error) {
       // Two requests at the same moment: the database refused the second.
-      if (await taken()) return json({ code: 'already_used', error: ALREADY_USED }, 409);
+      const late = await refusal();
+      if (late) return json(late, 409);
       if (error.status && error.status < 500) return json({ code: error.code ?? 'refused', error: error.message }, 400);
       throw new Error(error.message);
     }

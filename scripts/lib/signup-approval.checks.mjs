@@ -83,7 +83,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   const once = read('supabase/migrations/20261222200000_one_signup_per_email.sql');
   assert.match(fnBody(once, 'public.hold_new_signup'), /pg_advisory_xact_lock[\s\S]*private\.email_key\(NEW\.email\)[\s\S]*banned_until := /);
   assert.match(once, /GRANT EXECUTE ON FUNCTION public\.signup_email_taken\(TEXT\) TO service_role;/);
-  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('signup_email_taken'"), 'nobody tests addresses without the captcha');
+  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('claim_signup_email'"), 'nobody tests addresses without the captcha');
   const bulk = fnBody(read('supabase/migrations/20261222100000_signup_without_email.sql'), 'public.decide_signup_requests');
   assert.match(bulk, /private\.is_current_user_admin\(\)/);
   assert.match(bulk, /r\.status = 'pending'/);

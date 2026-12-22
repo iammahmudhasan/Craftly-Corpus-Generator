@@ -51,6 +51,8 @@ export interface MemberRow {
   signed_version: number | null;
   signed_at: string | null;
   legal_name: string | null;
+  /** Only from org_person, for a dismissed member. */
+  may_reapply?: boolean;
 }
 
 export type SigningFilter = 'signed' | 'unsigned' | 'never';
@@ -86,7 +88,7 @@ export interface PeoplePage {
 
 export interface MemberEvent {
   id: number;
-  action: 'placed' | 'removed' | 'dismissed' | 'reinstated';
+  action: 'placed' | 'removed' | 'dismissed' | 'reinstated' | 'email_open' | 'email_blocked';
   detail: string;
   created_at: string;
   actor: string | null;

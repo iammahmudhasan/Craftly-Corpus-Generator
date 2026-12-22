@@ -12,7 +12,7 @@ export const PEOPLE_FILTERS: readonly { id: PeopleFilter; label: string }[] = [
   { id: 'waiting', label: 'No position yet' },
   { id: 'member', label: 'Members' },
   { id: 'placed', label: 'In a position' },
-  { id: 'dismissed', label: 'Dismissed' },
+  { id: 'dismissed', label: 'Removed' },
 ];
 
 export const SIGNING_FILTERS: readonly { id: SigningFilter; label: string }[] = [
@@ -29,6 +29,8 @@ export const BRANCHES: readonly { id: OrgBranch; label: string }[] = [
 export const EVENT_LABELS = {
   placed: 'Placed as',
   removed: 'Taken off the position',
-  dismissed: 'Dismissed',
+  dismissed: 'Removed',
   reinstated: 'Brought back',
+  email_open: 'May apply again with the same email',
+  email_blocked: 'Email blocked for good',
 } as const;

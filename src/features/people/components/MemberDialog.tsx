@@ -4,10 +4,11 @@ import { UserAvatar } from '../../../components/UserAvatar';
 import { EVENT_LABELS, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
 import { areaOf, choiceProblem } from '../people.model';
-import { dismissMember, fetchMemberHistory, reinstateMember, setMemberPosition } from '../people.service';
+import { fetchMemberHistory, setMemberPosition } from '../people.service';
 import type { MemberEvent, MemberRow, OrgChart, PositionArea, PositionChoice } from '../people.types';
 import { MemberSignaturePanel } from './MemberSignaturePanel';
 import { PositionPicker } from './PositionPicker';
+import { RemovedAccess, RemoveMember } from './MemberRemoval';
 
 interface MemberDialogProps {
   member: MemberRow;
@@ -30,7 +31,7 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
   </section>
 );
 
-/** One member: place, move, take off the position, dismiss, and the signed record. */
+/** One member: place, move, take off the position, remove, and the signed record. */
 export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, summary, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
   const own = current ? areaOf(current) : 'member';
@@ -41,8 +42,6 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
     branch: member.branch,
     interim: !moving && member.interim,
   });
-  const [dismissing, setDismissing] = useState(false);
-  const [reason, setReason] = useState('');
   const [history, setHistory] = useState<MemberEvent[]>([]);
   const action = useAction();
   const locked = isSelf || current?.level === 'chairman';
@@ -86,7 +85,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
             <h2 className="truncate text-[17px] font-bold text-black">{member.name}</h2>
             <p className="truncate text-[13px] text-zinc-600">{member.email}</p>
             <p className="text-[13px] text-zinc-600">
-              {member.status === 'waiting' ? 'No position yet' : member.status === 'dismissed' ? 'Dismissed' : member.title} · joined {new Date(member.joined_at).toLocaleDateString()}
+              {member.status === 'waiting' ? 'No position yet' : member.status === 'dismissed' ? 'Removed' : member.title} · joined {new Date(member.joined_at).toLocaleDateString()}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="cursor-pointer self-start rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 hover:text-black"><X className="h-5 w-5" /></button>
@@ -96,11 +95,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         {summary}
         {recordFirst && signedRecord}
         {member.status === 'dismissed' ? (
-          <Block title="Access">
-            <button type="button" disabled={action.busy} onClick={() => void apply(() => reinstateMember(member.id))} className="h-11 w-full cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">
-              Bring back without a position
-            </button>
-          </Block>
+          <Block title="Access"><RemovedAccess member={member} busy={action.busy} apply={(work) => void apply(work)} /></Block>
         ) : locked ? (
           <Block title="Position">
             <p className="text-[13px] text-zinc-700">{isSelf ? 'You cannot change your own position. Another CEO or the Chairman can.' : 'The Chairman’s position cannot be changed here.'}</p>
@@ -135,20 +130,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         )}
 
         {member.status !== 'dismissed' && !locked && (
-          <Block title="Dismiss from the company">
-            {dismissing ? (
-              <>
-                <p className="text-[13px] leading-relaxed text-zinc-700">{member.name} is signed out at once and cannot sign in. Their API keys stop. Their work stays.</p>
-                <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Reason" aria-label="Reason" className="mt-3 h-11 w-full rounded-xl border border-zinc-300 px-3.5 text-[14px] text-black placeholder:text-zinc-500 focus:border-black focus:outline-none" />
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setDismissing(false)} className="h-11 cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black">Cancel</button>
-                  <button type="button" disabled={action.busy || reason.trim().length < 3} onClick={() => void apply(() => dismissMember(member.id, reason))} className="h-11 cursor-pointer rounded-xl bg-red-600 text-[14px] font-semibold text-white hover:bg-red-700 disabled:cursor-default disabled:opacity-40">Dismiss</button>
-                </div>
-              </>
-            ) : (
-              <button type="button" onClick={() => setDismissing(true)} className="h-11 w-full cursor-pointer rounded-xl border border-red-200 text-[14px] font-medium text-red-700 hover:border-red-600">Dismiss…</button>
-            )}
-          </Block>
+          <Block title="Remove from the company"><RemoveMember member={member} busy={action.busy} apply={(work) => void apply(work)} /></Block>
         )}
       </div>
     </div>

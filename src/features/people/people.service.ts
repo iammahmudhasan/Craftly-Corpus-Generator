@@ -31,7 +31,11 @@ export const setMemberPosition = (userId: string, choice: PositionChoice) =>
     p_interim: choice.interim,
   });
 
-export const dismissMember = (userId: string, reason: string) => call<null>('dismiss_member', { p_user_id: userId, p_reason: reason });
+export const dismissMember = (userId: string, reason: string, mayReapply: boolean) =>
+  call<null>('dismiss_member', { p_user_id: userId, p_reason: reason, p_may_reapply: mayReapply });
+
+/** For somebody already removed: may the same email apply again. */
+export const setMemberReapply = (userId: string, allowed: boolean) => call<null>('set_member_reapply', { p_user_id: userId, p_allowed: allowed });
 
 export const reinstateMember = (userId: string) => call<null>('reinstate_member', { p_user_id: userId });
 
