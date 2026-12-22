@@ -122,7 +122,8 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
   if (outcome === 'rejected' || reason?.startsWith('not held')) {
     await captureServerUploadFailure(admin, { userId: row.uploaded_by, isAdmin: false }, {
       source: 'server',
-      stage: 'finalize',
+      // The hourly health check counts open 'finalize' entries as system errors.
+      stage: outcome === 'rejected' ? 'preflight' : 'finalize',
       errorCode: 'server_screen_rejected',
       fileName: row.original_filename,
       fileSizeBytes: row.file_size_bytes,
