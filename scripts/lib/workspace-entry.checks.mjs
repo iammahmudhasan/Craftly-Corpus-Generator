@@ -48,10 +48,14 @@ export function runWorkspaceEntryChecks() {
   assert.match(pushSrc, /p_device_id: deviceId\(\)/);
   assert.match(read('supabase/migrations/20261222220000_one_push_per_device.sql'), /DELETE FROM public\.push_subscriptions s\s+WHERE s\.user_id = v_uid AND s\.id <> v_id/);
   // The address from before our own domain only sends people on.
-  const [old] = JSON.parse(read('vercel.json')).redirects;
-  const hosts = new RegExp(`^${old.has[0].value}$`);
-  assert.ok(old.permanent && old.destination.startsWith('https://workspace.craftlyrobot.com/'));
-  assert.deepEqual(['craftly-corpus-generator.vercel.app', 'workspace.craftlyrobot.com'].map((h) => hosts.test(h)), [true, false]);
+  // Vercel's "/:path*" does not match the home page here, so "/" has a rule of its own.
+  const { redirects } = JSON.parse(read('vercel.json'));
+  assert.deepEqual(redirects.map((r) => r.source), ['/', '/:path*']);
+  for (const old of redirects) {
+    const hosts = new RegExp(`^${old.has[0].value}$`);
+    assert.ok(old.permanent && old.destination.startsWith('https://workspace.craftlyrobot.com/'));
+    assert.deepEqual(['craftly-corpus-generator.vercel.app', 'workspace.craftlyrobot.com'].map((h) => hosts.test(h)), [true, false]);
+  }
 
   // The opt-in is no longer buried in the collapsed release-notes panel.
   assert.doesNotMatch(read('src/features/workspace/components/PromptUpdateNotice.tsx'), /PromptNotifyToggle|NotificationsOptInCard/);
