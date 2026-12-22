@@ -1,0 +1,103 @@
+import React, { useCallback, useState } from 'react';
+import { MemberDialog, fetchOrgPerson, useOrgChart, type MemberRow, type PositionArea } from '../../people';
+import { Banner } from '../../../components/formControls';
+import { useDepartmentOverview } from '../departments.controller';
+import { firstView } from '../departments.model';
+import type { UnitKey, UnitMember } from '../departments.types';
+import { AddPeopleDialog } from './AddPeopleDialog';
+import { JoinDepartment } from './JoinDepartment';
+import { ActivitySummary, MemberSheet } from './MemberSheet';
+import { OverviewPane } from './OverviewPane';
+import { UnitPage } from './UnitPage';
+
+interface OpenRecord {
+  member: MemberRow;
+  startArea?: PositionArea;
+  shown?: UnitMember;
+}
+
+/** Department: all of them for the CEOs, the own one for a member, and the choice for somebody without one. */
+export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => void }> = ({ userId, onOpenPeople }) => {
+  const { data: overview, error, reload } = useDepartmentOverview();
+  const { chart, reload: reloadChart } = useOrgChart();
+  const [chosen, setChosen] = useState<'all' | 'join' | UnitKey | null>(null);
+  const [adding, setAdding] = useState<{ area?: PositionArea } | null>(null);
+  const [record, setRecord] = useState<OpenRecord | null>(null);
+  const [sheet, setSheet] = useState<UnitMember | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const closeRecord = useCallback(() => setRecord(null), []);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const closeAdding = useCallback(() => setAdding(null), []);
+
+  if (!overview) {
+    return <div className="mx-auto max-w-[1040px]">{error ? <Banner banner={{ kind: 'err', text: error }} /> : <p className="text-[13px] text-zinc-600">Loading…</p>}</div>;
+  }
+
+  const view = chosen ?? firstView(overview);
+  const unit = overview.units.find((u) => u.key === view);
+  const go = (next: typeof chosen) => {
+    setChosen(next);
+    setOpenError(null);
+    window.scrollTo(0, 0);
+  };
+  const openRecord = async (id: string, extra: Omit<OpenRecord, 'member'> = {}) => {
+    setOpenError(null);
+    try {
+      const member = await fetchOrgPerson(id);
+      if (member) setRecord({ member, ...extra });
+    } catch (err) {
+      setOpenError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  const refresh = async () => {
+    await Promise.all([reload(), reloadChart()]);
+    setVersion((v) => v + 1);
+  };
+
+  return (
+    <div className="mx-auto min-w-0 max-w-[1040px]">
+      {openError && <div className="mb-4"><Banner banner={{ kind: 'err', text: openError }} /></div>}
+      {unit ? (
+        <UnitPage
+          key={unit.key}
+          unit={unit}
+          overview={overview}
+          userId={userId}
+          version={version}
+          onBack={overview.can_manage ? () => go('all') : undefined}
+          onAdd={() => setAdding({ area: unit.key })}
+          onOpenMember={(m) => (overview.can_manage ? void openRecord(m.id, { shown: m }) : setSheet(m))}
+          onMove={() => go('join')}
+          onChanged={() => void reload()}
+        />
+      ) : view === 'all' ? (
+        <OverviewPane
+          overview={overview}
+          onOpen={go}
+          onPlace={(r) => void openRecord(r.requester_id, { startArea: r.to_department })}
+          onAdd={() => setAdding({})}
+          onOpenPeople={onOpenPeople}
+          onChanged={() => void reload()}
+        />
+      ) : (
+        <JoinDepartment overview={overview} onBack={overview.my_unit ? () => go(overview.my_unit) : undefined} onChanged={reload} />
+      )}
+
+      {adding && <AddPeopleDialog area={adding.area} onClose={record ? undefined : closeAdding} onPick={(m) => setRecord({ member: m, startArea: adding.area })} version={version} />}
+      {sheet && <MemberSheet member={sheet} onClose={closeSheet} />}
+      {record && chart && (
+        <MemberDialog
+          key={record.member.id}
+          member={record.member}
+          chart={chart}
+          isSelf={record.member.id === userId}
+          startArea={record.startArea}
+          summary={record.shown?.activity && <div className="px-5 pb-5 sm:px-6"><ActivitySummary activity={record.shown.activity} /></div>}
+          onClose={closeRecord}
+          onChanged={refresh}
+        />
+      )}
+    </div>
+  );
+};

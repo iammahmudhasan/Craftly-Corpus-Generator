@@ -4918,9 +4918,6 @@ async function runTests() {
     assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
     assert.equal(appUpdatedSrc.includes('TrainingSectionShell'), true);
     assert.equal(appUpdatedSrc.includes('min-w-0'), true);
-    assert.equal(sectionsSrc.includes('DEPARTMENTS'), true);
-    assert.equal(sectionsSrc.includes('DEPARTMENT RANK'), true);
-    assert.equal(sectionsSrc.includes('Accepted work'), true);
 
     // -------------------------------------------------------------------------
     // 29. Five Canonical Departments & CEO vs. Assigned-Department Access
@@ -4942,57 +4939,9 @@ async function runTests() {
     assert.equal(deptMod.normalizeDepartmentId('pr'), 'public_relations');
     assert.equal(deptMod.normalizeDepartmentId('HR'), 'human_resources');
 
-    // CEO sees and switches across all five departments
-    const ceoAccess = deptMod.resolveDepartmentAccess({
-      profile: {
-        id: 'ceo-1',
-        email: 'ceo@craftly.ai',
-        full_name: 'Craftly CEO',
-        role: 'admin',
-        department: 'operations',
-        position_title: 'Chief Executive Officer',
-        is_ceo: true,
-      },
-      isAdmin: true,
-      displayName: 'Craftly CEO',
-    });
-    assert.equal(ceoAccess.isCeo, true);
-    assert.equal(ceoAccess.canAccessAllDepartments, true);
-    assert.equal(ceoAccess.visibleDepartments.length, 5);
-    assert.equal(ceoAccess.canAccessDepartment('finance'), true);
-    assert.equal(ceoAccess.canAccessDepartment('public_relations'), true);
-    assert.equal(
-      ceoAccess.allowedResourceTabs.map((t) => t.id).includes('applicants'),
-      true
-    );
-
     assert.equal(deptMod.isCeoPosition('Interim CEO'), true);
-    const interimCeoAccess = deptMod.resolveDepartmentAccess({
-      profile: {
-        id: 'interim-ceo-1',
-        email: 'iammahmudhasanofficial@gmail.com',
-        full_name: 'Mahmud Hasan',
-        role: 'admin',
-        department: 'operations',
-        position_title: 'Interim CEO',
-        is_ceo: true,
-      },
-      isAdmin: true,
-      displayName: 'Mahmud Hasan',
-    });
-    assert.equal(interimCeoAccess.isCeo, true);
-    assert.equal(interimCeoAccess.positionTitle, 'Interim CEO');
-    assert.equal(interimCeoAccess.canAccessAllDepartments, true);
-    assert.equal(interimCeoAccess.canManageResources, true);
-    assert.equal(interimCeoAccess.visibleDepartments.length, 5);
-    const interimCeoRoster = deptMod.buildDepartmentMembersForView({
-      departmentId: 'operations',
-      access: interimCeoAccess,
-      currentUserId: 'interim-ceo-1',
-      currentUserName: 'Mahmud Hasan',
-      currentUserEmail: 'iammahmudhasanofficial@gmail.com',
-    });
-    assert.equal(interimCeoRoster[0].departmentLabel, 'Craftly');
+    const { runDepartmentChecks } = await import(pathToFileURL(path.resolve('scripts/lib/department.checks.mjs')).href);
+    await runDepartmentChecks(tempRoot, deptMod);
 
     const interimCeoMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209050000_interim_ceo_full_access.sql'),
@@ -5001,135 +4950,6 @@ async function runTests() {
     assert.equal(interimCeoMigrationSrc.includes("'interim ceo'"), true);
     assert.equal(interimCeoMigrationSrc.includes("position_title = 'Interim CEO'"), true);
     assert.equal(schemaLatestSrc.includes("'interim ceo'"), true);
-
-    // Non-CEO COO / Admin scoped strictly to their assigned department
-    const cooAccess = deptMod.resolveDepartmentAccess({
-      profile: {
-        id: 'coo-1',
-        email: 'mahmud@craftly.ai',
-        full_name: 'Mahmud Hasan',
-        role: 'admin',
-        department: 'operations',
-        position_title: 'Chief Operational Officer',
-        is_ceo: false,
-      },
-      isAdmin: true,
-      displayName: 'Mahmud Hasan',
-    });
-    assert.equal(cooAccess.isCeo, false);
-    assert.equal(cooAccess.canAccessAllDepartments, false);
-    assert.equal(cooAccess.assignedDepartment, 'operations');
-    assert.deepEqual(
-      cooAccess.visibleDepartments.map((d) => d.id),
-      ['operations']
-    );
-    assert.equal(cooAccess.canAccessDepartment('operations'), true);
-    assert.equal(cooAccess.canAccessDepartment('marketing'), false);
-    assert.equal(cooAccess.canViewAllDepartmentMembers, true);
-
-    // Non-CEO Contributor scoped strictly to assigned department & restricted from applicants/org roster
-    const contributorAccess = deptMod.resolveDepartmentAccess({
-      profile: {
-        id: 'contrib-1',
-        email: 'member@craftly.ai',
-        full_name: 'Marketing Member',
-        role: 'contributor',
-        department: 'marketing',
-        position_title: 'Contributor',
-        is_ceo: false,
-      },
-      isAdmin: false,
-      displayName: 'Marketing Member',
-    });
-    assert.equal(contributorAccess.isCeo, false);
-    assert.equal(contributorAccess.canAccessAllDepartments, false);
-    assert.deepEqual(
-      contributorAccess.visibleDepartments.map((d) => d.id),
-      ['marketing']
-    );
-    assert.equal(contributorAccess.canAccessDepartment('finance'), false);
-    assert.equal(contributorAccess.canViewAllDepartmentMembers, false);
-    assert.equal(
-      contributorAccess.allowedResourceTabs.map((t) => t.id).includes('applicants'),
-      false
-    );
-
-    const scopedContribRoster = deptMod.buildDepartmentMembersForView({
-      departmentId: 'marketing',
-      access: contributorAccess,
-      currentUserId: 'contrib-1',
-      currentUserName: 'Marketing Member',
-      currentUserEmail: 'member@craftly.ai',
-    });
-    assert.equal(scopedContribRoster.length, 1);
-    assert.equal(scopedContribRoster[0].departmentId, 'marketing');
-
-    assert.deepEqual(
-      deptMod.DEPARTMENT_RESOURCE_TABS.map((t) => t.label),
-      ['Analytics', 'Members', 'Projects', 'Applicants', 'Playbook', 'Blockers']
-    );
-    assert.equal(
-      contributorAccess.allowedResourceTabs.map((t) => t.label).includes('Analytics'),
-      true
-    );
-    assert.equal(
-      contributorAccess.allowedResourceTabs.map((t) => t.label).includes('Playbook'),
-      true
-    );
-
-    // Per-department Executive Handbook & generated valid %PDF-1.4 verification across all 5 departments
-    for (const dept of deptMod.CANONICAL_DEPARTMENTS) {
-      const pbView = deptMod.buildDepartmentPlaybookView({ departmentId: dept.id });
-      assert.equal(pbView.handbookTitle, `${dept.label} Executive Handbook`);
-      assert.equal(pbView.handbookSubtitle, `Workspace product manual for ${dept.label} executives.`);
-      assert.equal(pbView.filename, `${dept.label} Department - Executive.PDF`);
-      assert.equal(pbView.isCustomUploaded, false);
-
-      const pdfBytes = deptMod.buildDepartmentHandbookPdfBytes(dept.id);
-      const pdfText = Buffer.from(pdfBytes).toString('utf8');
-      assert.equal(pdfText.startsWith('%PDF-1.4\n'), true);
-      assert.equal(pdfText.includes(`${dept.label} Executive Handbook`), true);
-      assert.equal(pdfText.trimEnd().endsWith('%%EOF'), true);
-    }
-
-    const customOpsPlaybook = deptMod.buildDepartmentPlaybookView({
-      departmentId: 'operations',
-      livePlaybook: {
-        department_id: 'operations',
-        title: 'Operations Executive Handbook',
-        subtitle: 'Workspace product manual for Operations executives.',
-        filename: 'Operations Department - Executive.PDF',
-        storage_path: 'operations/Operations-Department-Executive.pdf',
-        file_size_bytes: 39014,
-      },
-    });
-    assert.equal(customOpsPlaybook.isCustomUploaded, true);
-    assert.equal(customOpsPlaybook.fileSizeLabel, '38.1 KB');
-    assert.equal(
-      deptMod.buildDepartmentPlaybookStoragePath('human_resources', 'HR Guide.pdf'),
-      'human_resources/HR-Guide.pdf'
-    );
-
-    const opsAnalytics = deptMod.buildDepartmentAnalytics({
-      departmentId: 'operations',
-      members: deptMod.buildDepartmentMembersForView({
-        departmentId: 'operations',
-        access: cooAccess,
-        currentUserId: 'coo-1',
-        currentUserName: 'Mahmud Hasan',
-      }),
-      resources: deptMod.buildDepartmentResourcesForView({
-        departmentId: 'operations',
-        access: cooAccess,
-      }),
-    });
-    assert.equal(opsAnalytics.memberCount >= 1, true);
-    assert.equal(opsAnalytics.activeProjectsCount >= 1, true);
-
-    const deptLibSrc = fs.readFileSync(path.resolve('src/lib/workspaceDepartments.ts'), 'utf8');
-    assert.equal(deptLibSrc.includes('Department operating guidance and field resources.'), true);
-    assert.equal(sectionsSrc.includes('playbookView.pageSubtitle'), true);
-    assert.equal(sectionsSrc.includes('Download PDF'), true);
 
     const latestSchemaWithDepts = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8');
     const deptMigrationSrc = fs.readFileSync(
@@ -5330,7 +5150,7 @@ async function runTests() {
       [
         'Legal Agreement Paper',
         'Invitation',
-        'Department Shift',
+        'Department',
       ]
     );
 

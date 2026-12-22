@@ -3,7 +3,7 @@ import type { DepartmentId } from '../types/database';
 export type SecurityCredentialActionId =
   | 'legal_agreement'
   | 'invitation'
-  | 'department_shift';
+  | 'department';
 
 export interface SecurityCredentialRowItem {
   id: SecurityCredentialActionId;
@@ -23,9 +23,9 @@ export const SECURITY_CREDENTIAL_ROWS: readonly SecurityCredentialRowItem[] = [
     subtitle: 'Share your personal link and follow verified recruitment activity.',
   },
   {
-    id: 'department_shift',
-    title: 'Department Shift',
-    subtitle: 'Request a department change and follow its approval status.',
+    id: 'department',
+    title: 'Department',
+    subtitle: 'Your department, and asking to join or move to another one.',
   },
 ] as const;
 
@@ -152,41 +152,6 @@ export function buildPersonalInvitationLink(origin: string, userId: string): str
   return `${cleanOrigin}/?invite=${shortCode}`;
 }
 
-export type DepartmentShiftStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
-
-export interface DepartmentShiftRequest {
-  id: string;
-  requester_id: string;
-  requester_name: string;
-  from_department: DepartmentId;
-  to_department: DepartmentId;
-  reason: string;
-  status: DepartmentShiftStatus;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
 export const KEY_META_STORAGE_KEY = 'craftly_active_private_key_meta_v1';
+/** Written by older versions; only removed now. */
 export const SHIFT_CACHE_KEY = 'craftly_department_shift_requests_v1';
-
-export function readDepartmentShiftCache(): DepartmentShiftRequest[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(SHIFT_CACHE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as DepartmentShiftRequest[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeDepartmentShiftCache(items: DepartmentShiftRequest[]): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(SHIFT_CACHE_KEY, JSON.stringify(items.slice(0, 100)));
-  } catch {
-    // Ignore localStorage limits
-  }
-}

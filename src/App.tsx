@@ -10,6 +10,7 @@ import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
+import { DepartmentSection } from './features/departments';
 import { PeopleSection, WaitingForPosition } from './features/people';
 import { WaitingSignupsNotice, useWaitingSignups } from './features/signups';
 import { UploadDiagnosticsCard } from './features/uploads';
@@ -22,7 +23,6 @@ import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
   ChatSection,
-  DepartmentSection,
   FeedbackSection,
   HomeSection,
   NotificationsSection,
@@ -137,7 +137,7 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition />}
+              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition onChoose={() => handleSelectSection('department')} />}
               {activeSection === 'home' && <WaitingSignupsNotice count={signups.count} onOpen={() => handleSelectSection('people')} />}
               {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
@@ -149,7 +149,7 @@ export const App: React.FC = () => {
 
               {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
 
-              {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
+              {activeSection === 'department' && <DepartmentSection userId={user.id} onOpenPeople={() => handleSelectSection('people')} />}
 
               {activeSection === 'people' && <PeopleSection userId={user.id} signups={signups} />}
 
@@ -231,7 +231,6 @@ export const App: React.FC = () => {
                   avatarUrl={displayAvatarUrl}
                   userId={user?.id ?? null}
                   userEmail={user?.email ?? null}
-                  isAdmin={isAdmin}
                   profile={profile}
                   metadataPhone={
                     typeof user?.user_metadata?.phone === 'string'
@@ -240,6 +239,7 @@ export const App: React.FC = () => {
                   }
                   onOpenProfileModal={() => setShowProfileModal(true)}
                   onSignOut={signOut}
+                  onOpenDepartment={() => handleSelectSection('department')}
                 />
               )}
               {activeSection === 'account' && <ConductCard />}

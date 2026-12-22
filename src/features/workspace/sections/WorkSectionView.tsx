@@ -1,5 +1,6 @@
 import React from 'react';
 import { CalendarCheck, CalendarOff, Files, ListChecks, Send, type LucideIcon } from 'lucide-react';
+import { SegmentTabs } from '../../../components/formControls';
 import { useWorkSectionController } from '../workSection.controller';
 import { formatDay } from '../workSection.model';
 import { WORK_TABS } from '../workspace.constants';
@@ -38,33 +39,13 @@ export const WorkSectionView: React.FC<WorkspaceSectionSharedProps> = (props) =>
         </aside>
 
         <div className="min-w-0">
-          <div role="tablist" aria-label="Work" className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-zinc-100 p-1">
-            {tabs.map(({ id, label }) => {
-              const on = ctrl.activeTab === id;
-              const Icon = ICONS[id];
-              const count = id === 'review' ? waiting : 0;
-              return (
-                <button
-                  key={id}
-                  id={`work-tab-${id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  aria-controls="work-panel"
-                  onClick={() => ctrl.setActiveTab(id)}
-                  className={`relative flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors sm:h-11 sm:flex-row sm:gap-2 sm:py-0 sm:text-[13px] ${on ? 'bg-[#09090B] text-white' : 'text-zinc-700 hover:text-black'}`}
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-                  {label}
-                  {count > 0 && (
-                    <span className="absolute right-1.5 top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-600 px-1 text-[11px] font-semibold tabular-nums text-white sm:static" aria-label={`${count} waiting`}>
-                      {count > 99 ? '99+' : count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentTabs
+            name="work"
+            label="Work"
+            tabs={tabs.map((t) => ({ ...t, icon: ICONS[t.id], count: t.id === 'review' ? waiting : 0 }))}
+            active={ctrl.activeTab}
+            onSelect={ctrl.setActiveTab}
+          />
 
           <div id="work-panel" role="tabpanel" aria-labelledby={`work-tab-${ctrl.activeTab}`} className="mt-5">
             {ctrl.activeTab === 'submit' && <WorkSubmitPane ctrl={ctrl} />}

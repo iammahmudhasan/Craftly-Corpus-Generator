@@ -1,50 +1,37 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   buildLegalAgreementPdfBytes,
   buildPersonalInvitationLink,
-  readDepartmentShiftCache,
   SECURITY_CREDENTIAL_ROWS,
-  writeDepartmentShiftCache,
-  type DepartmentShiftRequest,
   type SecurityCredentialActionId,
 } from '../../lib/accountProfile';
 import {
-  CANONICAL_DEPARTMENTS,
   getDepartmentDefinition,
   resolveDepartmentAccess,
 } from '../../lib/workspaceDepartments';
 import { resolveAuthRedirectOrigin } from '../../lib/authHelpers';
-import { isSupabaseConfigured } from '../../lib/supabase';
-import type { DepartmentId, UserProfile } from '../../types/database';
-import {
-  fetchDepartmentShiftRequests,
-  insertDepartmentShiftRequest,
-  updateDepartmentShiftStatus,
-} from './accountProfile.service';
-
+import type { UserProfile } from '../../types/database';
 interface UseAccountProfileControllerParams {
   displayName: string;
   roleTitle: string;
   userId?: string | null;
   userEmail?: string | null;
-  isAdmin: boolean;
   profile?: UserProfile | null;
   metadataPhone?: string | null;
 }
 
-/** Controller hook managing account credentials modals, agreement downloads, and department shifts. */
+/** Controller hook managing account credentials modals, and agreement downloads. */
 export function useAccountProfileController({
   displayName,
   roleTitle,
   userId,
   userEmail,
-  isAdmin,
   profile,
   metadataPhone,
 }: UseAccountProfileControllerParams) {
   const access = useMemo(
-    () => resolveDepartmentAccess({ profile, isAdmin, displayName }),
-    [profile, isAdmin, displayName]
+    () => resolveDepartmentAccess({ profile }),
+    [profile]
   );
 
   const deptDef = useMemo(
@@ -60,52 +47,6 @@ export function useAccountProfileController({
 
   const [activeModal, setActiveModal] = useState<SecurityCredentialActionId | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  const shiftTargets = useMemo(
-    () => CANONICAL_DEPARTMENTS.filter((d) => d.id !== access.assignedDepartment),
-    [access.assignedDepartment]
-  );
-  const [targetShiftDept, setTargetShiftDept] = useState<DepartmentId>(
-    shiftTargets[0]?.id ?? 'marketing'
-  );
-  const [shiftReason, setShiftReason] = useState('');
-  const [shiftRequests, setShiftRequests] = useState<DepartmentShiftRequest[]>(() =>
-    readDepartmentShiftCache()
-  );
-  const [shiftSubmitting, setShiftSubmitting] = useState(false);
-  const [shiftNote, setShiftNote] = useState<string | null>(null);
-  const [shiftTableMissing, setShiftTableMissing] = useState(false);
-
-  useEffect(() => {
-    setTargetShiftDept(shiftTargets[0]?.id ?? 'marketing');
-  }, [shiftTargets]);
-
-  useEffect(() => {
-    if (activeModal !== 'department_shift' || !isSupabaseConfigured || !userId) return;
-    let cancelled = false;
-
-    const load = async () => {
-      try {
-        const res = await fetchDepartmentShiftRequests();
-        if (cancelled) return;
-        if (res.tableMissing) {
-          setShiftTableMissing(true);
-          return;
-        }
-        if (res.rows) {
-          setShiftRequests(res.rows);
-          writeDepartmentShiftCache(res.rows);
-        }
-      } catch {
-        // Keep local cache on network interruption
-      }
-    };
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeModal, userId]);
 
   const copyText = async (value: string, key: string) => {
     try {
@@ -139,78 +80,6 @@ export function useAccountProfileController({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const handleSubmitShiftRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (shiftSubmitting) return;
-    setShiftSubmitting(true);
-    setShiftNote(null);
-
-    try {
-      const res = await insertDepartmentShiftRequest({
-        userId,
-        displayName,
-        fromDepartment: access.assignedDepartment,
-        toDepartment: targetShiftDept,
-        reason: shiftReason,
-        tableMissing: shiftTableMissing,
-      });
-      if (res.tableMissing) {
-        setShiftTableMissing(true);
-      }
-      const nextList = [res.row, ...shiftRequests];
-      setShiftRequests(nextList);
-      writeDepartmentShiftCache(nextList);
-      setShiftReason('');
-      setShiftNote('Department shift request submitted.');
-    } catch (err) {
-      setShiftNote(
-        err instanceof Error ? err.message : 'Unable to submit shift request.'
-      );
-    } finally {
-      setShiftSubmitting(false);
-    }
-  };
-
-  const handleReviewShiftRequest = async (
-    req: DepartmentShiftRequest,
-    nextStatus: 'approved' | 'declined' | 'cancelled'
-  ) => {
-    const canPerform =
-      nextStatus === 'cancelled'
-        ? req.requester_id === (userId || 'local-user') && req.status === 'pending'
-        : access.isCeo;
-    if (!canPerform) return;
-
-    const nowIso = new Date().toISOString();
-    try {
-      await updateDepartmentShiftStatus({
-        requestId: req.id,
-        userId,
-        nextStatus,
-        nowIso,
-        tableMissing: shiftTableMissing,
-      });
-
-      const nextList = shiftRequests.map((item) =>
-        item.id === req.id
-          ? {
-              ...item,
-              status: nextStatus,
-              reviewed_by: nextStatus === 'cancelled' ? null : userId || item.reviewed_by,
-              reviewed_at: nextStatus === 'cancelled' ? null : nowIso,
-              updated_at: nowIso,
-            }
-          : item
-      );
-      setShiftRequests(nextList);
-      writeDepartmentShiftCache(nextList);
-    } catch (err) {
-      setShiftNote(
-        err instanceof Error ? err.message : 'Unable to update shift request.'
-      );
-    }
-  };
-
   const inviteUrl = useMemo(() => {
     const origin =
       resolveAuthRedirectOrigin({
@@ -225,26 +94,14 @@ export function useAccountProfileController({
 
   return {
     access,
-    deptDef,
     scopeLabel,
     resolvedPhone,
     activeModal,
     setActiveModal,
     activeModalMeta,
     copiedId,
-    shiftTargets,
-    targetShiftDept,
-    setTargetShiftDept,
-    shiftReason,
-    setShiftReason,
-    shiftRequests,
-    shiftSubmitting,
-    shiftNote,
-    setShiftNote,
     inviteUrl,
     copyText,
     handleDownloadAgreement,
-    handleSubmitShiftRequest,
-    handleReviewShiftRequest,
   };
 }

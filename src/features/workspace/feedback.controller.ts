@@ -44,8 +44,8 @@ export function useFeedbackSectionController({
   realtimeEventType,
 }: UseFeedbackSectionControllerParams) {
   const access = useMemo(
-    () => resolveDepartmentAccess({ profile, isAdmin, displayName }),
-    [profile, isAdmin, displayName]
+    () => resolveDepartmentAccess({ profile }),
+    [profile]
   );
   const canTriage = isAdmin || access.isCeo;
 

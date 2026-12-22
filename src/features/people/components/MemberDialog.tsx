@@ -14,7 +14,11 @@ interface MemberDialogProps {
   chart: OrgChart;
   isSelf: boolean;
   /** Opened to check a signature: the signed record comes before the position. */
-  recordFirst: boolean;
+  recordFirst?: boolean;
+  /** The department to offer first, for somebody who is not in it yet. */
+  startArea?: PositionArea;
+  /** Shown under the name, before the position. */
+  summary?: React.ReactNode;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
 }
@@ -27,10 +31,16 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 );
 
 /** One member: place, move, take off the position, dismiss, and the signed record. */
-export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst, onClose, onChanged }) => {
+export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, summary, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
-  const [area, setArea] = useState<PositionArea>(current ? areaOf(current) : 'member');
-  const [choice, setChoice] = useState<PositionChoice>({ positionKey: member.position_key ?? PLAIN_MEMBER_KEY, branch: member.branch, interim: member.interim });
+  const own = current ? areaOf(current) : 'member';
+  const moving = startArea !== undefined && startArea !== own;
+  const [area, setArea] = useState<PositionArea>(startArea ?? own);
+  const [choice, setChoice] = useState<PositionChoice>({
+    positionKey: moving ? null : member.position_key ?? PLAIN_MEMBER_KEY,
+    branch: member.branch,
+    interim: !moving && member.interim,
+  });
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState('');
   const [history, setHistory] = useState<MemberEvent[]>([]);
@@ -83,6 +93,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         </header>
         {action.error && <p role="alert" className="mx-5 mb-4 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700 sm:mx-6">{action.error}</p>}
 
+        {summary}
         {recordFirst && signedRecord}
         {member.status === 'dismissed' ? (
           <Block title="Access">

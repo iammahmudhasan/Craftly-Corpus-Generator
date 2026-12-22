@@ -23,17 +23,17 @@ interface AccountProfileSectionProps {
   avatarUrl?: string | null;
   userId?: string | null;
   userEmail?: string | null;
-  isAdmin: boolean;
   profile?: UserProfile | null;
   metadataPhone?: string | null;
   onOpenProfileModal: () => void;
   onSignOut: () => void;
+  onOpenDepartment: () => void;
 }
 
 const ACTION_ICONS: Record<SecurityCredentialActionId, React.FC<{ className?: string }>> = {
   legal_agreement: FileText,
   invitation: UserPlus,
-  department_shift: ArrowLeftRight,
+  department: ArrowLeftRight,
 };
 
 export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
@@ -42,41 +42,28 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
   avatarUrl,
   userId,
   userEmail,
-  isAdmin,
   profile,
   metadataPhone,
   onOpenProfileModal,
   onSignOut,
+  onOpenDepartment,
 }) => {
   const {
     access,
-    deptDef,
     scopeLabel,
     resolvedPhone,
     activeModal,
     setActiveModal,
     activeModalMeta,
     copiedId,
-    shiftTargets,
-    targetShiftDept,
-    setTargetShiftDept,
-    shiftReason,
-    setShiftReason,
-    shiftRequests,
-    shiftSubmitting,
-    shiftNote,
-    setShiftNote,
     inviteUrl,
     copyText,
     handleDownloadAgreement,
-    handleSubmitShiftRequest,
-    handleReviewShiftRequest,
   } = useAccountProfileController({
     displayName,
     roleTitle,
     userId,
     userEmail,
-    isAdmin,
     profile,
     metadataPhone,
   });
@@ -163,8 +150,8 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    setShiftNote(null);
-                    setActiveModal(item.id);
+                    if (item.id === 'department') onOpenDepartment();
+                    else setActiveModal(item.id);
                   }}
                   className="w-full flex items-center justify-between gap-4 p-4 rounded-xl border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] transition-colors text-left cursor-pointer"
                 >
@@ -198,23 +185,11 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
           roleTitle={roleTitle}
           scopeLabel={scopeLabel}
           isCeo={access.isCeo}
-          deptLabel={deptDef.label}
-          userId={userId}
           inviteUrl={inviteUrl}
           copiedId={copiedId}
-          shiftTargets={shiftTargets}
-          targetShiftDept={targetShiftDept}
-          setTargetShiftDept={setTargetShiftDept}
-          shiftReason={shiftReason}
-          setShiftReason={setShiftReason}
-          shiftRequests={shiftRequests}
-          shiftSubmitting={shiftSubmitting}
-          shiftNote={shiftNote}
           onClose={() => setActiveModal(null)}
           onCopy={(value, key) => void copyText(value, key)}
           onDownloadAgreement={handleDownloadAgreement}
-          onSubmitShift={(e) => void handleSubmitShiftRequest(e)}
-          onReviewShift={(req, status) => void handleReviewShiftRequest(req, status)}
         />
       )}
     </div>

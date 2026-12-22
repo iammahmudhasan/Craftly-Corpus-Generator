@@ -10,8 +10,6 @@ import {
   type HomeSectionLabels,
 } from '../features/workspace/sections/HomeSectionView';
 import { WorkSectionView } from '../features/workspace/sections/WorkSectionView';
-import { DepartmentSectionView } from '../features/workspace/sections/DepartmentSectionView';
-import type { DepartmentSectionLabels } from '../features/workspace/departmentSection.types';
 import type { WorkspaceSection } from '../lib/workspaceNav';
 import type { WorkspaceSectionSharedProps } from '../features/workspace/workspaceFormats';
 export type { WorkspaceSectionSharedProps } from '../features/workspace/workspaceFormats';
@@ -66,35 +64,6 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
 );
 
 export const WorkSection: React.FC<WorkspaceSectionSharedProps> = (props) => <WorkSectionView {...props} />;
-
-const DEPARTMENT_SECTION_LABELS: DepartmentSectionLabels = {
-  departmentsHeading: 'DEPARTMENTS',
-  departmentRankLabel: 'DEPARTMENT RANK',
-  acceptedWorkLabel: 'Accepted work',
-  downloadPdfLabel: 'Download PDF',
-  getPlaybookPageSubtitle: (playbookView) => playbookView.pageSubtitle,
-};
-
-export const DepartmentSection: React.FC<WorkspaceSectionSharedProps> = ({
-  rows,
-  isAdmin,
-  displayName,
-  userId,
-  userEmail,
-  profile,
-  onNavigateSection,
-}) => (
-  <DepartmentSectionView
-    rows={rows}
-    isAdmin={isAdmin}
-    displayName={displayName}
-    userId={userId}
-    userEmail={userEmail}
-    profile={profile}
-    onNavigateSection={onNavigateSection}
-    labels={DEPARTMENT_SECTION_LABELS}
-  />
-);
 
 export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection) => void }> = ({
   onNavigateSection,

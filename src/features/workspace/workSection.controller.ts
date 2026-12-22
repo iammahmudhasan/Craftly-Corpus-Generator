@@ -38,7 +38,6 @@ import type { ListChange } from './workspaceFormats';
 
 export interface UseWorkSectionControllerParams {
   rows: WorkspaceUploadSummaryRow[];
-  isAdmin: boolean;
   displayName: string;
   userId?: string | null;
   profile?: UserProfile | null;
@@ -53,7 +52,6 @@ export interface UseWorkSectionControllerParams {
 
 export function useWorkSectionController({
   rows,
-  isAdmin,
   displayName,
   userId,
   profile,
@@ -66,13 +64,8 @@ export function useWorkSectionController({
   onWorkLeavesChange,
 }: UseWorkSectionControllerParams) {
   const access = useMemo(
-    () =>
-      resolveDepartmentAccess({
-        profile,
-        isAdmin,
-        displayName,
-      }),
-    [profile, isAdmin, displayName]
+    () => resolveDepartmentAccess({ profile }),
+    [profile]
   );
 
   const [activeTab, setActiveTab] = useState<WorkNavTabId>('submit');

@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { PEOPLE_PAGE_SIZE } from './people.constants';
-import type { MemberEvent, OrgChart, PeopleFilter, PeoplePage, PositionChoice, SignaturesPage, SigningFilter } from './people.types';
+import type { MemberEvent, MemberRow, OrgChart, PeopleFilter, PeoplePage, PositionChoice, SignaturesPage, SigningFilter } from './people.types';
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -14,6 +14,9 @@ export const fetchMyPosition = () => call<{ key: string; title: string } | null>
 
 export const fetchPeople = (search: string, filter: PeopleFilter, offset: number) =>
   call<PeoplePage>('org_people', { p_search: search, p_filter: filter, p_limit: PEOPLE_PAGE_SIZE, p_offset: offset });
+
+/** One row of the people database. */
+export const fetchOrgPerson = (userId: string) => call<MemberRow | null>('org_person', { p_user_id: userId });
 
 export const fetchSignatures = (search: string, filter: SigningFilter, offset: number) =>
   call<SignaturesPage>('conduct_people', { p_search: search, p_filter: filter, p_limit: PEOPLE_PAGE_SIZE, p_offset: offset });

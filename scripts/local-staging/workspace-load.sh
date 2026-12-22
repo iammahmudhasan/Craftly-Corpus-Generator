@@ -23,6 +23,8 @@ SELECT public.my_unread_notification_count();
 SELECT public.my_conduct();
 SELECT public.my_position();
 SELECT length(public.my_chat_units()::text);
+SELECT length(public.department_overview('Asia/Dhaka')::text);
+SELECT CASE WHEN :n BETWEEN 2 AND 1500 THEN length(public.department_people('marketing', '', 'Asia/Dhaka', 0)::text) END;
 SELECT count(*) FROM (SELECT * FROM public.unit_chat_messages WHERE unit_key = 'org:dept:marketing:male' ORDER BY created_at DESC LIMIT 200) x;
 SELECT public.mark_unit_chat_seen('org:dept:marketing:male');
 COMMIT;
