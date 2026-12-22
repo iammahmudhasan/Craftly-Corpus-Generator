@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { decideMfaGate, describeMfaError, isCompleteTotpCode, normalizeTotpCode } from './mfa.model';
 import { loadMfaStatus, startTotpEnrollment, verifyTotpCode } from './mfa.service';
 import type { MfaGate, MfaStatus, TotpEnrollment } from './mfa.types';
 
 /**
  * Decides whether the signed-in user must enter a code or set up an
- * authenticator before the workspace opens. Waits for the profile, because
- * only admins are required to set one up.
+ * authenticator before the workspace opens. If the state cannot be read, `failed`
+ * keeps the workspace closed and offers a retry.
  */
-export function useMfaGate(userId: string | null, isAdmin: boolean, profileReady: boolean) {
+export function useMfaGate(userId: string | null, isPasswordRecovery: boolean, profileReady: boolean) {
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,44 +31,53 @@ export function useMfaGate(userId: string | null, isAdmin: boolean, profileReady
   }, [refresh]);
 
   const loading = Boolean(userId) && (!profileReady || (status === null && error === null));
-  const gate: MfaGate = !userId || !status ? 'none' : decideMfaGate(status, isAdmin);
-  return { gate, loading, error, factorId: status?.factorId ?? null, refresh };
+  const gate: MfaGate = !userId || !status ? 'none' : decideMfaGate(status, isPasswordRecovery);
+  const failed = userId && !status ? error : null;
+  return { gate, loading, failed, factorId: status?.factorId ?? null, refresh };
 }
 
-function useCodeEntry(onVerified: () => void | Promise<void>) {
+/** The code field. The sixth digit sends the code at once, typed, pasted or filled in by the phone. */
+function useCodeEntry(factorId: string | null, onVerified: () => void | Promise<void>) {
   const [code, setCodeRaw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const setCode = (v: string) => setCodeRaw(normalizeTotpCode(v));
+  const inFlight = useRef(false);
 
-  const submit = async (factorId: string | null) => {
-    if (!factorId || !isCompleteTotpCode(code) || busy) return;
+  const send = async (value: string) => {
+    if (!factorId || !isCompleteTotpCode(value) || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      await verifyTotpCode(factorId, code);
+      await verifyTotpCode(factorId, value);
       await onVerified();
     } catch (err) {
       setError(describeMfaError(err));
       setCodeRaw('');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
-  return { code, setCode, busy, error, setError, submit, ready: isCompleteTotpCode(code) };
+  const setCode = (input: string) => {
+    if (inFlight.current) return;
+    const next = normalizeTotpCode(input);
+    setCodeRaw(next);
+    if (next !== code) void send(next);
+  };
+  return { code, setCode, busy, error, setError, submit: () => void send(code), ready: isCompleteTotpCode(code) };
 }
 
 /** Asks for the current code from the user's authenticator app. */
 export function useTotpChallenge(factorId: string | null, onVerified: () => void | Promise<void>) {
-  const entry = useCodeEntry(onVerified);
-  return { ...entry, submit: () => entry.submit(factorId) };
+  return useCodeEntry(factorId, onVerified);
 }
 
 /** Shows a QR code, then confirms the first code from the app. */
 export function useTotpSetup(onVerified: () => void | Promise<void>) {
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
-  const [starting, setStarting] = useState(false);
-  const entry = useCodeEntry(onVerified);
+  const [starting, setStarting] = useState(true);
+  const entry = useCodeEntry(enrollment?.factorId ?? null, onVerified);
   const { setError } = entry;
 
   const start = useCallback(async () => {
@@ -87,5 +96,5 @@ export function useTotpSetup(onVerified: () => void | Promise<void>) {
     void start();
   }, [start]);
 
-  return { ...entry, enrollment, starting, restart: start, submit: () => entry.submit(enrollment?.factorId ?? null) };
+  return { ...entry, enrollment, starting, restart: start };
 }

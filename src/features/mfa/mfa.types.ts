@@ -14,6 +14,8 @@ export interface TotpEnrollment {
   factorId: string;
   /** SVG QR code as a data URL, ready for an <img>. */
   qrCode: string;
+  /** otpauth:// link; on a phone it opens the authenticator app with everything filled in. */
+  uri: string;
   /** The same secret as text, for typing into an app by hand. */
   secret: string;
 }

@@ -13,16 +13,16 @@ interface MfaChallengeProps {
 export const MfaChallenge: React.FC<MfaChallengeProps> = ({ factorId, onVerified, onSignOut }) => {
   const c = useTotpChallenge(factorId, onVerified);
   return (
-    <MfaFrame title="Enter your code" intro="Open your authenticator app and enter the 6-digit code for Craftly." onSignOut={onSignOut}>
+    <MfaFrame title="Verify Your Identity" intro="Enter the 6-digit code for Craftly from your authenticator app. It changes every 30 seconds." onSignOut={onSignOut}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void c.submit();
+          c.submit();
         }}
       >
-        <MfaCodeInput value={c.code} onChange={c.setCode} disabled={c.busy} />
+        <MfaCodeInput value={c.code} onChange={c.setCode} busy={c.busy} />
         <MfaError message={c.error} />
-        <MfaSubmit disabled={!c.ready} busy={c.busy} label="Continue" />
+        <MfaSubmit disabled={!c.ready} busy={c.busy} label="Verify Code" />
       </form>
     </MfaFrame>
   );

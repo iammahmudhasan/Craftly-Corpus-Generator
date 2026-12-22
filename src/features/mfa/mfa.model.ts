@@ -3,13 +3,14 @@ import type { MfaGate, MfaStatus } from './mfa.types';
 export const TOTP_CODE_LENGTH = 6;
 
 /**
- * A user with an authenticator must enter a code on every new sign-in. An admin
- * without one must set it up first: the database grants admin powers only to
- * sessions verified with a second step (aal2).
+ * Every member needs an authenticator: without one they set it up first (once), and after that
+ * a new sign-in asks for a code. A verified session (aal2) is not asked again until sign-out.
+ * On the password-reset screen only the code is asked: Supabase refuses a new password
+ * without it, and someone without an authenticator sets one up after the reset.
  */
-export function decideMfaGate(status: MfaStatus, isAdmin: boolean): MfaGate {
+export function decideMfaGate(status: MfaStatus, isPasswordRecovery = false): MfaGate {
   if (status.nextLevel === 'aal2' && status.currentLevel !== 'aal2') return 'challenge';
-  if (isAdmin && !status.factorId) return 'setup';
+  if (!isPasswordRecovery && !status.factorId) return 'setup';
   return 'none';
 }
 
@@ -36,6 +37,7 @@ export function manualKey(secret: string): string {
 export function describeMfaError(err: unknown): string {
   const raw = err instanceof Error ? err.message : err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
   const lower = raw.toLowerCase();
+  if (lower.includes('failed to fetch') || lower.includes('load failed') || lower.includes('networkerror')) return 'No connection to the server.';
   if (lower.includes('invalid') || lower.includes('expired') || lower.includes('code')) {
     return 'That code did not work. Check the time on your phone and enter the newest code.';
   }

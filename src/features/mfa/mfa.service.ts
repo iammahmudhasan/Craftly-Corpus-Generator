@@ -35,10 +35,11 @@ export async function startTotpEnrollment(): Promise<TotpEnrollment> {
   }
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: 'totp',
+    issuer: 'Craftly',
     friendlyName: `${FRIENDLY_NAME} ${new Date().toISOString().slice(0, 10)}`,
   });
   if (error) throw error;
-  return { factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret };
+  return { factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret, uri: data.totp.uri };
 }
 
 /** Checks a code from the app; on success the session is upgraded to aal2. */

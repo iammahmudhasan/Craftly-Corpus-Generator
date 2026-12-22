@@ -83,17 +83,20 @@ export async function runSecurityChecks(tempRoot) {
   await esbuild({ entryPoints: [path.resolve('src/features/mfa/mfa.model.ts')], outfile: mfaOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
   const mfa = await import(pathToFileURL(mfaOut).href);
   const st = (currentLevel, nextLevel, factorId = null) => ({ currentLevel, nextLevel, factorId });
-  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f'), false), 'challenge', 'anyone with an authenticator enters a code');
-  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f'), true), 'challenge');
-  assert.equal(mfa.decideMfaGate(st('aal2', 'aal2', 'f'), true), 'none');
-  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), true), 'setup', 'an admin without an authenticator must set one up');
-  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), false), 'none', 'contributors are not forced');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f')), 'challenge', 'anyone with an authenticator enters a code');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal2', 'f'), true), 'challenge', 'a password reset needs the code too: Supabase refuses a new password without it');
+  assert.equal(mfa.decideMfaGate(st('aal2', 'aal2', 'f')), 'none', 'a verified session is not asked again');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1')), 'setup', 'every member without an authenticator sets one up');
+  assert.equal(mfa.decideMfaGate(st('aal1', 'aal1'), true), 'none', 'setup waits until the password reset is done');
   assert.equal(mfa.normalizeTotpCode(' 123 456 7'), '123456');
   assert.equal(mfa.groupSecret('JBSWY3DPEHPK3PXP'), 'JBSW Y3DP EHPK 3PXP');
   assert.equal(mfa.manualKey('zqph xkqd BH6O '), 'ZQPHXKQDBH6O', 'the copied key has no spaces');
+  assert.equal(mfa.describeMfaError(new TypeError('Failed to fetch')), 'No connection to the server.');
   assert.match(read('src/features/mfa/mfa.constants.ts'), /Time based/);
   const app = read('src/App.tsx');
-  assert.match(app, /useMfaGate\(user && !isPasswordRecovery \? user\.id : null, isAdmin, !isResolvingProfile\)/);
+  assert.match(app, /useMfaGate\(user\?\.id \?\? null, isPasswordRecovery, !isResolvingProfile\)/);
+  assert.match(app, /if \(mfa\.failed\) \{\s+return <MfaRetry/, 'an unread state keeps the workspace closed');
+  assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /if \(hasAuthenticator && sessionAssuranceLevel\(token\) !== 'aal2'\)/);
   assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);
 
   // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.

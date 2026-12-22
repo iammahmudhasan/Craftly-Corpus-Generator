@@ -79,6 +79,12 @@ export async function authenticateCaller(
     return jsonResponse({ error: 'Invalid or expired authentication session.' }, 401);
   }
 
+  // Whoever has an authenticator must have entered its code: a stolen password alone opens nothing here.
+  const hasAuthenticator = (authData.user.factors ?? []).some((f: { status?: string }) => f.status === 'verified');
+  if (hasAuthenticator && sessionAssuranceLevel(token) !== 'aal2') {
+    return jsonResponse({ code: 'mfa_required', error: 'Reload the page and enter the code from your authenticator app.' }, 403);
+  }
+
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select('role, is_ceo, position_title')
