@@ -5,7 +5,6 @@ import {
   ClipboardCheck,
   Headphones,
   KeyRound,
-  LogOut,
   Send,
   Settings,
   Users,
@@ -35,7 +34,6 @@ interface WorkspaceSidebarProps {
   isAdmin: boolean;
   /** Sign-ups waiting for approval (0 for those who cannot approve). */
   waitingSignups: number;
-  onSignOut: () => void;
 }
 
 type SidebarIcon = React.FC<{ className?: string; active: boolean }>;
@@ -88,7 +86,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   avatarUrl,
   isAdmin,
   waitingSignups,
-  onSignOut,
 }) => {
   // Points at the Notifications page until this device answers the notifications question.
   const askAlerts = usePromptNotifyPermission().permission === 'default';
@@ -149,7 +146,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           })}
         </nav>
 
-        {/* Bottom User Profile Card triggering Account Profile */}
+        {/* Opens Account Profile, where signing out is the last row */}
         <div className="mt-auto px-3 py-3">
           <div className="flex items-center gap-1.5 min-w-0">
             <button
@@ -184,16 +181,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   {roleTitle}
                 </p>
               </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={onSignOut}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="w-7 h-7 rounded-md text-zinc-400 hover:text-black hover:bg-zinc-200/70 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

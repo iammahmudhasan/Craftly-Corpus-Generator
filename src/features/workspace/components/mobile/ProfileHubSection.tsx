@@ -1,7 +1,8 @@
 import React from 'react';
-import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserRound, Users } from 'lucide-react';
+import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, MessageSquareWarning, Pencil, UserRound, Users } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { NotificationCountBadge } from '../NotificationCountBadge';
+import { SignOutCard } from '../../../../components/SignOutCard';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
 interface ProfileHubSectionProps {
@@ -107,13 +108,6 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
       </section>
     ))}
 
-    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-      <button type="button" onClick={onSignOut} className={`${rowClass} text-red-600`}>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50">
-          <LogOut className="h-[18px] w-[18px]" />
-        </span>
-        <span className="text-[14px] font-semibold">Sign out</span>
-      </button>
-    </div>
+    <SignOutCard onSignOut={onSignOut} />
   </div>
 );
