@@ -3,7 +3,6 @@ import { Loader2 } from 'lucide-react';
 import { useConductForm } from '../conduct.controller';
 import { SIGN_ID } from '../conduct.reading';
 import type { ConductStatus } from '../conduct.types';
-import { IdentityFields } from './IdentityFields';
 import { SignaturePad } from './SignaturePad';
 
 interface ConductSignFormProps {
@@ -35,11 +34,9 @@ export const ConductSignForm: React.FC<ConductSignFormProps> = ({ userId, status
         }}
       >
         <div>
-          <label htmlFor="conduct-name" className="mb-3 block text-[15px] font-semibold text-black">Full name, as on your document</label>
+          <label htmlFor="conduct-name" className="mb-3 block text-[15px] font-semibold text-black">Full name</label>
           <input id="conduct-name" value={form.legalName} onChange={(e) => form.setLegalName(e.target.value)} maxLength={120} autoComplete="name" className="h-14 w-full rounded-xl border border-zinc-300 bg-white px-4 text-[17px] text-black focus:border-black focus:outline-none" />
         </div>
-
-        {form.needsIdentity && <IdentityFields form={form} />}
 
         <div>
           <span className="mb-3 block text-[15px] font-semibold text-black">Signature</span>

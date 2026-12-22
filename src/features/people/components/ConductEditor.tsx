@@ -29,7 +29,7 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
           <p className="text-[14px] leading-relaxed text-black">
             {published
               ? 'Members who have already signed are not asked again. Everyone else reads and signs this text.'
-              : `All ${memberCount} members, you included, must read and sign this and give an identity document before they can use the workspace again.`}{' '}
+              : `All ${memberCount} members, you included, must read and sign this before they can use the workspace again.`}{' '}
             Published text cannot be edited, only replaced.
           </p>
           <div className="mt-4 grid grid-cols-2 gap-2">

@@ -8,7 +8,7 @@ interface ConductContentsProps {
   onPick: (id: string) => void;
 }
 
-/** The list of parts, on black: beside the text on a laptop, in a sheet on a phone. */
+/** The list of parts: beside the text on a laptop, in a sheet on a phone. */
 export const ConductContents: React.FC<ConductContentsProps> = ({ parts, active, onPick }) => {
   const list = useRef<HTMLOListElement | null>(null);
   // On a low screen the list scrolls by itself, so the current part stays in view.
@@ -26,7 +26,7 @@ export const ConductContents: React.FC<ConductContentsProps> = ({ parts, active,
                 type="button"
                 aria-current={here ? 'true' : undefined}
                 onClick={() => onPick(p.id)}
-                className={`flex min-h-11 w-full cursor-pointer items-center gap-4 rounded-lg px-3 text-left text-[14px] leading-snug transition-colors lg:min-h-9 ${here ? 'bg-white font-semibold text-black' : 'text-zinc-400 hover:text-white'}`}
+                className={`flex min-h-11 w-full cursor-pointer items-center gap-4 rounded-lg px-3 text-left text-[14px] leading-snug transition-colors lg:min-h-9 ${here ? 'bg-black font-semibold text-white' : 'text-zinc-700 hover:text-black'}`}
               >
                 <span className="w-5 shrink-0 text-right tabular-nums">{p.number}</span>
                 <span className="min-w-0 py-1.5">{p.title}</span>

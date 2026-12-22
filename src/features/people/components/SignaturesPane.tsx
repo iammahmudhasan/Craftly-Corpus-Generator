@@ -1,7 +1,6 @@
 import React from 'react';
 import { ChevronRight, Loader2, Search } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
-import { IDENTITY_KINDS } from '../../conduct';
 import { SIGNING_FILTERS } from '../people.constants';
 import { useSignatures } from '../people.controller';
 import type { MemberRow, SignatureRow } from '../people.types';
@@ -11,17 +10,10 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'nu
 const Note: React.FC<{ row: SignatureRow }> = ({ row }) => {
   if (row.signing === 'never') return <span className="text-zinc-600">Has not come in yet</span>;
   if (row.signing === 'unsigned') return <span className="text-zinc-600">{row.last_seen_at ? `Last seen ${when(row.last_seen_at)}` : 'Has signed in'}</span>;
-  return (
-    <>
-      <span className="block font-medium text-black">Signed {when(row.signed_at!)}</span>
-      <span className="block text-[12px] text-zinc-600">
-        {IDENTITY_KINDS.find((k) => k.id === row.id_kind)?.label} · {row.opened_at ? `opened ${when(row.opened_at)}` : 'not opened yet'}
-      </span>
-    </>
-  );
+  return <span className="font-medium text-black">Signed {when(row.signed_at!)}</span>;
 };
 
-/** Who has signed, who came in without signing, and who has not come in. Opening a person shows the signature and document. */
+/** Who has signed, who came in without signing, and who has not come in. Opening a person shows the signature. */
 export const SignaturesPane: React.FC<{ onOpen: (member: MemberRow) => void }> = ({ onOpen }) => {
   const list = useSignatures();
   const { page } = list;

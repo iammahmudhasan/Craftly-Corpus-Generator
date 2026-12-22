@@ -10,7 +10,7 @@ export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th
 - You join by your own choice, and you may leave at any time by telling your lead or the CEO in writing.
 - Membership is unpaid unless you and Craftly have signed a separate written agreement about pay. Nobody may promise you a salary, shares or a payment by message or by word.
 - A position is a responsibility, not a reward. Craftly may change it when the work requires.
-- You must be 18 or older to sign. If you are younger, do not sign: write to hello@craftlyrobot.com first, so that a parent or guardian can be involved.
+- You must be 16 or older to join. If you are younger, do not sign.
 - The information you give about yourself must be true. One person has one account.
 
 ## 2. Your work
@@ -82,7 +82,7 @@ export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th
 ## 13. What Craftly records about you
 - Craftly keeps your name, email, position, attendance, tasks, uploads, sign-ins and messages in the workspace, in order to run the organisation and keep it safe.
 - Workspace chat is for work. Messages are stored on Craftly's servers. Craftly may read them only to investigate a security problem, a serious report or a legal demand.
-- You give one identity document so Craftly knows who signed. Only the Chairman and the CEO can open it, each opening is recorded, and it is never shown to other members.
+- When you sign, Craftly keeps your full name, your drawn signature and the date. Only the Chairman and the CEOs can open your signature, each opening is recorded, and it is never shown to other members.
 - Craftly does not sell your personal data.
 - You may ask what Craftly holds about you, and ask for it to be corrected or deleted, at hello@craftlyrobot.com. Craftly may keep what the law or an open dispute requires, and will tell you so.
 

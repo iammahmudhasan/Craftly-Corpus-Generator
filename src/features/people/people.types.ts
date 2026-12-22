@@ -57,10 +57,7 @@ export type SigningFilter = 'signed' | 'unsigned' | 'never';
 
 /** A member in the list of signatures; it opens the same record as the people database. */
 export interface SignatureRow extends MemberRow {
-  id_kind: string | null;
   last_seen_at: string | null;
-  /** When a CEO last opened the document. */
-  opened_at: string | null;
   signing: SigningFilter;
 }
 

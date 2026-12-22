@@ -37,9 +37,11 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   The editor opens with a draft (`conduct.draft.ts`) that follows the public Terms and Privacy pages.
   "See it as members will" there opens the real signing page (`ConductPreview`) without sending anything.
 - **Signatures** (`conduct_people`, tab on the People page, Chairman and CEOs only): who has
-  signed, who came in without signing, who has not signed in, and whether a document was opened.
-- **Identity files** are redrawn in the browser (2,000 px, no location data), stored in a private
-  bucket and readable only by a CEO within five minutes of a logged opening.
+  signed, who came in without signing and who has not signed in.
+- **No identity document.** A name and a drawn signature are enough (22 December 2026). The document step was removed so that
+  no NID copies are held; one member had already given a document. The columns `id_kind` and
+  `id_paths` are no longer filled. Signatures sit in the private bucket `member-identity` (PNG only) and are
+  readable only by a CEO within five minutes of a logged opening.
 
 ## Not decided here
 

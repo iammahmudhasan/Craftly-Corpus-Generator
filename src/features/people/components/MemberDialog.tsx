@@ -6,7 +6,7 @@ import { useAction } from '../people.controller';
 import { areaOf, choiceProblem } from '../people.model';
 import { dismissMember, fetchMemberHistory, reinstateMember, setMemberPosition } from '../people.service';
 import type { MemberEvent, MemberRow, OrgChart, PositionArea, PositionChoice } from '../people.types';
-import { MemberIdentityPanel } from './MemberIdentityPanel';
+import { MemberSignaturePanel } from './MemberSignaturePanel';
 import { PositionPicker } from './PositionPicker';
 
 interface MemberDialogProps {
@@ -64,7 +64,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
   };
 
   const signedRecord = member.signed_version !== null && (
-    <Block title="Signed Code of Conduct"><MemberIdentityPanel userId={member.id} /></Block>
+    <Block title="Signed Code of Conduct"><MemberSignaturePanel userId={member.id} /></Block>
   );
 
   return (

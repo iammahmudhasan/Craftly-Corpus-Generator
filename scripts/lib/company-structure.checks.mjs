@@ -129,15 +129,19 @@ export async function runCompanyStructureChecks(tempRoot) {
   const once = read('supabase/migrations/20261222240000_sign_once.sql');
   assert.doesNotMatch(fnBody(once, 'private.conduct_signed'), /max\(/);
   assert.match(fnBody(once, 'public.my_conduct'), /v_required := v_mine\.id IS NULL;/);
-  // The list of signatures is the CEO's, and names documents without opening them.
+  // The list of signatures is the CEO's, and never carries the signature itself.
   const signers = fnBody(read('supabase/migrations/20261222240000_sign_once.sql'), 'public.conduct_people');
   assert.match(signers, /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/);
   assert.doesNotMatch(signers, /id_paths|signature_path/);
-  const form = { agreed: true, knowsConsequence: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
+  const form = { agreed: true, knowsConsequence: true, legalName: 'Some Name', hasSignature: true };
   assert.equal(model.missingForSignature(form), null);
-  for (const gap of [{ agreed: false }, { knowsConsequence: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
+  for (const gap of [{ agreed: false }, { knowsConsequence: false }, { legalName: ' a ' }, { hasSignature: false }]) {
     assert.ok(model.missingForSignature({ ...form, ...gap }), JSON.stringify(gap));
   }
-  assert.equal(model.missingForSignature({ ...form, needsIdentity: false, idKind: null, idFileCount: 0 }), null, 'no second document');
-  assert.ok(model.identityFileProblem({ type: 'text/html', size: 10 }));
+  // A name and a drawn signature, never a document: the server takes only the signature's PNG.
+  const nameOnly = read('supabase/migrations/20261222250000_name_and_signature.sql');
+  assert.match(nameOnly, /DROP FUNCTION IF EXISTS public\.sign_conduct\(INTEGER, TEXT, TEXT, TEXT, TEXT\[\]\)/);
+  assert.match(fnBody(nameOnly, 'private.may_add_identity_file'), /\\\.png\$/);
+  assert.match(fnBody(nameOnly, 'public.open_member_identity'), /is_current_user_ceo\(\)[\s\S]*INSERT INTO public\.identity_access_log/);
+  assert.match(CONDUCT_DRAFT, /16 or older/);
 }

@@ -1,5 +1,3 @@
-import { MAX_IDENTITY_FILE_BYTES } from './conduct.constants';
-
 export type ConductBlock = { kind: 'heading' | 'item' | 'text'; text: string };
 
 /** "## " starts a heading, "- " a point; every other line is a paragraph. */
@@ -15,26 +13,14 @@ export function parseConductText(body: string): ConductBlock[] {
     });
 }
 
-/** Why this file cannot be used as an identity document, or null. */
-export function identityFileProblem(file: { type: string; size: number }): string | null {
-  if (!/^(image\/|application\/pdf$)/.test(file.type)) return 'Use a photo or a PDF.';
-  if (file.type === 'application/pdf' && file.size > MAX_IDENTITY_FILE_BYTES) return 'The PDF is over 10 MB.';
-  return null;
-}
-
 /** The first thing still missing before the member can sign, or null. */
 export function missingForSignature(form: {
   agreed: boolean;
   knowsConsequence: boolean;
   legalName: string;
-  needsIdentity: boolean;
-  idKind: string | null;
-  idFileCount: number;
   hasSignature: boolean;
 }): string | null {
-  if (form.legalName.trim().length < 3) return 'Write your full name as it is on your document.';
-  if (form.needsIdentity && !form.idKind) return 'Choose which document you are giving.';
-  if (form.needsIdentity && form.idFileCount === 0) return 'Add a photo or PDF of the document.';
+  if (form.legalName.trim().length < 3) return 'Write your full name.';
   if (!form.hasSignature) return 'Draw your signature in the box.';
   if (!form.agreed) return 'Tick the first box to say you will follow all of this.';
   if (!form.knowsConsequence) return 'Tick the second box to say you know what breaking it can mean.';
