@@ -87,15 +87,15 @@ export const AUTH_EMAILS = {
     }),
   },
   magic_link: {
-    // Sent only for account recovery (docs/decisions/0021): a code to type, no link that signs in.
-    subject: 'Craftly রিকভারি কোড: {{ .Token }} · Recovery code',
+    // Sent to verify an address and for account recovery (docs/decisions/0021, 0022): a code, no link that signs in.
+    subject: 'Craftly কোড: {{ .Token }} · Your Craftly code',
     html: layout({
-      preheader: 'আপনার অ্যাকাউন্ট রিকভারি কোড · Your account recovery code',
-      bnTitle: 'অ্যাকাউন্ট রিকভারি কোড',
-      bn: ['আপনার অ্যাকাউন্টের সাইন-ইন যাচাই রিসেট করতে নিচের কোডটি Craftly-তে লিখুন।'],
+      preheader: 'আপনার Craftly কোড · Your Craftly code',
+      bnTitle: 'আপনার কোড',
+      bn: ['ইমেইল নিশ্চিত করতে বা অ্যাকাউন্ট রিকভারি করতে নিচের কোডটি Craftly-তে লিখুন।'],
       action: code('{{ .Token }}') + note(`কোডটি ${BN_MINS} মিনিট কাজ করবে। আপনি এটি না চেয়ে থাকলে কেউ আপনার পাসওয়ার্ড জানে: এখনই পাসওয়ার্ড বদলান।`),
-      enTitle: 'Your account recovery code',
-      en: ['Enter the code above in Craftly to reset the sign-in verification of your account.', `The code works for ${MINS} minutes. If you did not ask for it, someone knows your password: change it now.`],
+      enTitle: 'Your code',
+      en: ['Enter the code above in Craftly to verify your email or to recover your account.', `The code works for ${MINS} minutes. If you did not ask for it, someone knows your password: change it now.`],
     }),
   },
   recovery: {

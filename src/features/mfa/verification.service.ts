@@ -64,8 +64,8 @@ export async function createRecoveryCodes(): Promise<string[]> {
 }
 
 export async function loadVerificationMethods(): Promise<VerificationMethods> {
-  const out = await call<{ passkeys: MemberPasskey[]; codes_left: number }>('status');
-  return { passkeys: out.passkeys, codesLeft: out.codes_left };
+  const out = await call<{ passkeys: MemberPasskey[]; codes_left: number; email_verified: boolean }>('status');
+  return { passkeys: out.passkeys, codesLeft: out.codes_left, emailVerified: out.email_verified };
 }
 
 export const loadAccountRecovery = () => call<AccountRecovery>('account_recovery');
@@ -92,4 +92,12 @@ export async function hasWaitingRecovery(): Promise<boolean> {
     .gt('expires_at', new Date().toISOString())
     .limit(1);
   return !error && Boolean(data?.length);
+}
+
+export async function sendEmailCode(): Promise<void> {
+  await call('email_mail');
+}
+
+export async function verifyEmailCode(code: string): Promise<void> {
+  await call('email_verify', { code });
 }

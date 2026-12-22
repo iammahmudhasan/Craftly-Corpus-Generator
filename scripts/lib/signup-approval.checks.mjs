@@ -65,7 +65,21 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.equal(isPendingApprovalError({ message: 'User is banned' }), true);
   assert.equal(isPendingApprovalError({ message: 'Invalid login credentials' }), false);
   assert.match(read('src/components/AuthScreen.tsx'), /if \(isPendingApprovalError\(err\)\) return SIGNUP_PENDING_MESSAGE;/);
-  assert.match(read('src/features/auth/auth.controller.ts'), /: SIGNUP_CREATED_MESSAGE/);
+  assert.match(read('src/features/auth/auth.controller.ts'), /setSuccessMessage\(SIGNUP_CREATED_MESSAGE\)/);
+  // Sign-up without an email (docs/decisions/0022).
+  assert.doesNotMatch(read('src/context/AuthContext.tsx'), /auth\.signUp\(/, 'sign-up never waits for an email');
+  const signupFn = read('supabase/functions/account-signup/index.ts');
+  assert.match(signupFn, /email_confirm: false/, 'the account stays held');
+  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf('createUser('), 'captcha first');
+  const vOut = path.join(tempRoot, 'signup-validate.mjs');
+  await build({ entryPoints: [path.resolve('supabase/functions/account-signup/validate.ts')], outfile: vOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const { readSignup } = await import(pathToFileURL(vOut).href);
+  const good = { email: ' A@Example.com ', password: 'x'.repeat(12), full_name: ' Rahim  Uddin ' };
+  assert.deepEqual(readSignup(good), { email: 'a@example.com', password: 'x'.repeat(12), fullName: 'Rahim Uddin' });
+  for (const wrong of [{ email: 'a@b' }, { password: 'x'.repeat(11) }, { password: 'x'.repeat(73) }, { full_name: ' ' }]) assert.equal(typeof readSignup({ ...good, ...wrong }), 'string');
+  const bulk = fnBody(read('supabase/migrations/20261222100000_signup_without_email.sql'), 'public.decide_signup_requests');
+  assert.match(bulk, /private\.is_current_user_admin\(\)/);
+  assert.match(bulk, /r\.status = 'pending'/);
   // Its own admin-only page (like API & CLI), not a Case Review tab.
   assert.match(read('src/lib/workspaceNav.ts'), /\{ id: 'signups', label: 'Sign-ups', description: '[^']+', adminOnly: true \}/);
   assert.match(read('src/App.tsx'), /activeSection === 'signups' && <SignupsSection isAdmin=\{isAdmin\} \/>/);

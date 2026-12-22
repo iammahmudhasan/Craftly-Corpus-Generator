@@ -15,14 +15,28 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '')
 const Row: React.FC<{
   row: SignupRequest;
   busy: boolean;
+  selected: boolean;
+  onToggle: (userId: string) => void;
   onDecide: (userId: string, decision: SignupDecision) => void;
-}> = ({ row, busy, onDecide }) => (
+}> = ({ row, busy, selected, onToggle, onDecide }) => (
   <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+    {row.status === 'pending' && (
+      <input
+        type="checkbox"
+        checked={selected}
+        disabled={busy}
+        onChange={() => onToggle(row.user_id)}
+        aria-label={`Select ${row.full_name || row.email || 'sign-up'}`}
+        className="h-4 w-4 shrink-0 accent-black"
+      />
+    )}
     <div className="min-w-[12rem] flex-1">
       <p className="text-[13.5px] font-semibold text-black">{row.full_name || 'No name given'}</p>
       <p className="text-[12px] text-zinc-500">
         {row.email}
-        {!row.email_confirmed && <span className="ml-2 text-amber-700">email not confirmed yet</span>}
+        <span className={`ml-2 ${row.email_verified ? 'text-emerald-700' : 'text-zinc-400'}`}>
+          {row.email_verified ? 'email verified' : 'email not verified'}
+        </span>
       </p>
       <p className="text-[11.5px] text-zinc-400">Signed up {when(row.requested_at)}</p>
     </div>
@@ -58,7 +72,11 @@ const Row: React.FC<{
 
 /** Admin list of self-service sign-ups: a new account can sign in only after an admin approves it. */
 export const SignupRequestsPanel: React.FC<{ refreshKey: number }> = ({ refreshKey }) => {
-  const { rows, pending, loading, error, busyId, reload, decide } = useSignupRequests(refreshKey);
+  const { rows, pending, loading, error, busyId, reload, decide, waiting, chosen, toggle, toggleAll, decideChosen } = useSignupRequests(refreshKey);
+  const decideAll = (decision: SignupDecision) => {
+    const n = chosen.length;
+    if (window.confirm(`${decision === 'approve' ? 'Approve' : 'Reject'} ${n} ${n === 1 ? 'account' : 'accounts'}?`)) void decideChosen(decision);
+  };
   return (
     <section className="space-y-4">
       <div className="flex items-start justify-between gap-4">
@@ -77,7 +95,27 @@ export const SignupRequestsPanel: React.FC<{ refreshKey: number }> = ({ refreshK
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
-      <p className="text-[13px] font-semibold text-black">{pending === 1 ? '1 waiting' : `${pending} waiting`}</p>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+        <p className="font-semibold text-black">{pending === 1 ? '1 waiting' : `${pending} waiting`}</p>
+        {waiting.length > 1 && (
+          <label className="flex cursor-pointer items-center gap-2 text-zinc-700">
+            <input type="checkbox" checked={chosen.length === waiting.length} disabled={busyId !== null} onChange={toggleAll} className="h-4 w-4 accent-black" />
+            Select all
+          </label>
+        )}
+        {chosen.length > 0 && (
+          <span className="flex gap-2">
+            <button type="button" disabled={busyId !== null} onClick={() => decideAll('approve')} className="inline-flex items-center gap-1.5 rounded-lg bg-black px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">
+              {busyId === 'chosen' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+              Approve {chosen.length}
+            </button>
+            <button type="button" disabled={busyId !== null} onClick={() => decideAll('reject')} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-[12.5px] font-semibold text-zinc-700 disabled:opacity-50">
+              <X className="h-3.5 w-3.5" />
+              Reject {chosen.length}
+            </button>
+          </span>
+        )}
+      </div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{error}</p>}
       {loading && rows.length === 0 ? (
         <p className="flex items-center gap-2 text-[13px] text-zinc-500">
@@ -88,7 +126,7 @@ export const SignupRequestsPanel: React.FC<{ refreshKey: number }> = ({ refreshK
       ) : (
         <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200/90 bg-white">
           {rows.map((row) => (
-            <Row key={row.user_id} row={row} busy={busyId === row.user_id} onDecide={(id, d) => void decide(id, d)} />
+            <Row key={row.user_id} row={row} busy={busyId === row.user_id || busyId === 'chosen'} selected={chosen.includes(row.user_id)} onToggle={toggle} onDecide={(id, d) => void decide(id, d)} />
           ))}
         </ul>
       )}

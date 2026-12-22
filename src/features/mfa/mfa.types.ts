@@ -30,6 +30,7 @@ export interface MemberPasskey {
 export interface VerificationMethods {
   passkeys: MemberPasskey[];
   codesLeft: number;
+  emailVerified: boolean;
 }
 
 export interface AccountRecovery {

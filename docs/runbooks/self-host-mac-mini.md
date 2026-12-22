@@ -73,7 +73,7 @@ Mac mini #3: training-এর কাজ, বা দ্বিতীয় standby
   - `profile-avatars` (public)
   - `department-playbooks`
   - `work-attachments`
-- **Edge functions:** `corpus-upload`, `corpus-api`, `corpus-cli`, `prompt-push`, `account-verify`। পাঁচটাতেই `verify_jwt = false`।
+- **Edge functions:** `corpus-upload`, `corpus-api`, `corpus-cli`, `prompt-push`, `account-verify`, `account-signup`। ছয়টাতেই `verify_jwt = false`।
 - **Cron job:** `prompt-push-dispatch` (প্রতি ৫ মিনিটে)।
 
 ---
@@ -256,7 +256,7 @@ Self-hosted Supabase-এ function থাকে `volumes/functions/<নাম>/` 
 cd /opt/craftly
 git clone https://github.com/iammahmudhasan/Craftly-Corpus-Generator app-src
 
-for fn in _shared corpus-upload corpus-api corpus-cli prompt-push account-verify; do
+for fn in _shared corpus-upload corpus-api corpus-cli prompt-push account-verify account-signup; do
   rm -rf supabase/volumes/functions/$fn
   cp -R app-src/supabase/functions/$fn supabase/volumes/functions/$fn
 done

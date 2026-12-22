@@ -15,7 +15,7 @@ function formatAuthError(err: unknown, fallback: string): string {
   if (isPendingApprovalError(err)) return SIGNUP_PENDING_MESSAGE;
 
   if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || lower.includes('429')) {
-    return "Supabase email rate limit exceeded (built-in mailer allows ~2–4 emails/hr). Disable 'Confirm email' in Supabase Dashboard (Authentication → Providers → Email) or add the user in Authentication → Users.";
+    return 'The email could not be sent right now. Please try again in an hour.';
   }
 
   if (lower.includes('already registered') || lower.includes('user already exists')) {

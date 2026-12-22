@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VerificationMethods } from './mfa.types';
-import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey } from './verification.service';
+import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey, sendEmailCode, verifyEmailCode } from './verification.service';
 
 /** Runs one action at a time and keeps its error message. */
 export function useAction() {
@@ -28,6 +28,7 @@ export function useAction() {
 export function useVerificationMethods() {
   const [methods, setMethods] = useState<VerificationMethods | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
   const { busy, error, run } = useAction();
 
   const load = useCallback(() => run('load', async () => setMethods(await loadVerificationMethods())), [run]);
@@ -45,6 +46,18 @@ export function useVerificationMethods() {
     closeCodes: () => setCodes(null),
     addPasskey: () => run('passkey', async () => setPasskeys(await addPasskey())),
     removePasskey: (id: string) => run(id, async () => setPasskeys(await removePasskey(id))),
+    emailSent,
+    sendEmailCode: () =>
+      run('email', async () => {
+        await sendEmailCode();
+        setEmailSent(true);
+      }),
+    verifyEmailCode: (code: string) =>
+      run('email', async () => {
+        await verifyEmailCode(code);
+        setEmailSent(false);
+        setMethods((m) => (m ? { ...m, emailVerified: true } : m));
+      }),
     createCodes: () =>
       run('codes', async () => {
         const next = await createRecoveryCodes();

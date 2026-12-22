@@ -142,15 +142,11 @@ export function useAuthScreenController(
           setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
           return;
         }
-        const { error, user } = await signUp(email.trim(), password, fullName.trim(), captchaToken);
+        const { error } = await signUp(email.trim(), password, fullName.trim(), captchaToken);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Failed to create account.'));
         } else {
-          setSuccessMessage(
-            user?.confirmed_at
-              ? 'Account created successfully! You are now signed in.'
-              : SIGNUP_CREATED_MESSAGE
-          );
+          setSuccessMessage(SIGNUP_CREATED_MESSAGE);
           setRequestedMode('signin');
         }
       } else {

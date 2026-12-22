@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { KeyRound, Smartphone, UserRoundKey } from 'lucide-react';
+import { KeyRound, Mail, Smartphone, UserRoundKey } from 'lucide-react';
 import { useVerificationMethods } from '../verification.controller';
 import { MfaSetup } from './MfaSetup';
 import { RecoveryCodesList } from './RecoveryCodesList';
@@ -26,6 +26,7 @@ const Row: React.FC<{ icon: typeof KeyRound; title: string; text: string; action
 export const VerificationMethodsCard: React.FC<{ email: string | null }> = ({ email }) => {
   const v = useVerificationMethods();
   const [replacing, setReplacing] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
   const passkeys = v.methods?.passkeys ?? [];
   const locked = v.busy !== null || !v.methods;
   const left = v.methods?.codesLeft;
@@ -93,6 +94,39 @@ export const VerificationMethodsCard: React.FC<{ email: string | null }> = ({ em
           text="New phone? Set it up again; the old one stops working."
           action={<button type="button" className={BUTTON} disabled={v.busy !== null} onClick={() => setReplacing(true)}>Replace</button>}
         />
+        <Row
+          icon={Mail}
+          title="Email"
+          text={v.methods?.emailVerified ? 'Verified. Password resets and account recovery go here.' : 'Not verified. Password resets and account recovery go to this address, so make sure it is yours.'}
+          action={
+            v.methods && !v.methods.emailVerified ? (
+              <button type="button" className={BUTTON} disabled={locked} onClick={() => void v.sendEmailCode()}>
+                {v.busy === 'email' && !v.emailSent ? 'Sending…' : v.emailSent ? 'Send again' : 'Verify'}
+              </button>
+            ) : null
+          }
+        >
+          {v.emailSent && (
+            <form
+              className="mt-3 flex gap-2 pl-[30px]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (emailCode.length >= 6) void v.verifyEmailCode(emailCode);
+              }}
+            >
+              <input
+                value={emailCode}
+                onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-label="Code from your email"
+                placeholder="Code from your email"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 px-3 text-[13px] text-black outline-none focus:border-black"
+              />
+              <button type="submit" className={BUTTON} disabled={locked || emailCode.length < 6}>Confirm</button>
+            </form>
+          )}
+        </Row>
       </div>
       {v.error && (
         <p role="alert" className="mt-2 text-xs text-red-600">

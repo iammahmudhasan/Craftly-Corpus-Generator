@@ -1,8 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
-import { finishRecovery, recoveryState, sendRecoveryMail, startRecovery, stopRecovery } from './account_recovery.ts';
+import { finishRecovery, recoveryState, startRecovery, stopRecovery } from './account_recovery.ts';
 import { type Caller, must, VerifyError } from './context.ts';
+import { checkMailCode, emailVerified, sendMailCode } from './mail_code.ts';
 import { notify } from './notify.ts';
 import { listPasskeys, loginOptions, loginVerify, registerOptions, registerVerify, siteOf } from './passkeys.ts';
 import { hashRecoveryCode, newRecoveryCodes, normalizeRecoveryCode } from './recovery_codes.ts';
@@ -13,7 +14,7 @@ import { ensureServerFactor, verifySession } from './server_factor.ts';
  * Every call is a POST with the member's own session.
  *   After the password only:    ?action=passkey_login_options | passkey_login | recovery_login
  *                              | account_recovery | account_recovery_mail | account_recovery_start | account_recovery_finish | account_recovery_stop
- *   With a verified session:    ?action=status | passkey_add_options | passkey_add | passkey_remove | recovery_create
+ *   With a verified session:    ?action=status | passkey_add_options | passkey_add | passkey_remove | recovery_create | email_mail | email_verify
  */
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -82,7 +83,7 @@ async function handle(req: Request): Promise<Response> {
   if (action === 'recovery_login') return json(await recoveryLogin(c, body?.code));
   if (action === 'account_recovery') return json(await recoveryState(c));
   if (action === 'account_recovery_mail') {
-    await sendRecoveryMail(c);
+    await sendMailCode(c);
     return json({ ok: true });
   }
   if (action === 'account_recovery_start') return json(await startRecovery(c, body?.code));
@@ -91,7 +92,15 @@ async function handle(req: Request): Promise<Response> {
 
   // Otherwise a stolen password alone could add a passkey and pass the second step with it.
   if (!c.verified) throw new VerifyError(403, 'mfa_required', 'Enter the code from your authenticator app first.');
-  if (action === 'status') return json({ passkeys: await listPasskeys(c), codes_left: await codesLeft(c) });
+  if (action === 'status') return json({ passkeys: await listPasskeys(c), codes_left: await codesLeft(c), email_verified: await emailVerified(c) });
+  if (action === 'email_mail') {
+    await sendMailCode(c);
+    return json({ ok: true });
+  }
+  if (action === 'email_verify') {
+    await checkMailCode(c, body?.code);
+    return json({ email_verified: true });
+  }
   if (action === 'recovery_create') return json(await recoveryCreate(c));
   if (action === 'passkey_add_options') {
     const options = await registerOptions(c, site());

@@ -20,7 +20,6 @@ import {
   normalizeRole,
   persistProfileChanges,
   readCachedProfile,
-  upsertContributorProfileRow,
   withTimeout,
   type AuthContextType,
   type UpdateProfileParams,
@@ -244,26 +243,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isExplicitSignOutRef.current = false;
     try {
       const payload = buildContributorSignupPayload(email, fullName);
-      const emailRedirectTo = resolveAuthRedirectOrigin({
-        configuredSiteUrl: import.meta.env.VITE_PUBLIC_SITE_URL,
-        windowOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      const { error } = await supabase.functions.invoke('account-signup', {
+        body: { email: payload.email, password, full_name: payload.fullName, captcha_token: captchaToken },
       });
-      const { data, error } = await supabase.auth.signUp({
-        email: payload.email,
-        password,
-        options: { data: payload.metadata, ...(emailRedirectTo ? { emailRedirectTo } : {}), ...(captchaToken ? { captchaToken } : {}) },
-      });
-      if (error) return { error };
-      if (data.user && data.session) {
-        activeUserIdRef.current = data.user.id;
-        setUser(data.user);
-        setSession(data.session);
-        setIsProfileLoading(true);
-        updateProfileState(null);
-        await upsertContributorProfileRow(data.user.id, payload.fullName);
-        await fetchProfileSafely(data.user);
+      if (error) {
+        const context = (error as { context?: unknown }).context;
+        const detail = context instanceof Response ? await context.json().catch(() => null) : null;
+        return { error: new Error(typeof detail?.error === 'string' ? detail.error : 'No connection to the server. Please try again.') };
       }
-      return { error: null, user: data.user };
+      return { error: null };
     } catch (err) {
       return { error: err as Error };
     } finally {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { countPending } from './signups.model';
-import { decideSignupRequest, fetchSignupRequests } from './signups.service';
+import { countPending, pendingIds } from './signups.model';
+import { decideSignupRequest, decideSignupRequests, fetchSignupRequests } from './signups.service';
 import type { SignupDecision, SignupRequest } from './signups.types';
 
 /** Loads sign-up requests and records an admin's decision. */
@@ -42,6 +42,33 @@ export function useSignupRequests(refreshKey: number) {
     [reload]
   );
 
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const waiting = useMemo(() => pendingIds(rows), [rows]);
+  // A request decided meanwhile drops out of the selection.
+  const chosen = useMemo(() => waiting.filter((id) => selected.has(id)), [waiting, selected]);
+  const toggle = useCallback((id: string) => {
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+  const toggleAll = () => setSelected(chosen.length === waiting.length ? new Set() : new Set(waiting));
+
+  const decideChosen = async (decision: SignupDecision) => {
+    setBusyId('chosen');
+    setError(null);
+    try {
+      await decideSignupRequests(chosen, decision);
+      setSelected(new Set());
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const pending = useMemo(() => countPending(rows), [rows]);
-  return { rows, pending, loading, error, busyId, reload, decide };
+  return { rows, pending, loading, error, busyId, reload, decide, waiting, chosen, toggle, toggleAll, decideChosen };
 }

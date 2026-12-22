@@ -10,3 +10,7 @@ export function isPendingApprovalError(err: unknown): boolean {
 export function countPending(rows: readonly SignupRequest[]): number {
   return rows.filter((r) => r.status === 'pending').length;
 }
+
+export function pendingIds(rows: readonly SignupRequest[]): string[] {
+  return rows.filter((r) => r.status === 'pending').map((r) => r.user_id);
+}

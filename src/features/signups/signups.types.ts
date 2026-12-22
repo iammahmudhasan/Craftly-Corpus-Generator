@@ -9,5 +9,6 @@ export interface SignupRequest {
   requested_at: string;
   status: SignupStatus;
   decided_at: string | null;
-  email_confirmed: boolean;
+  /** The member typed a code sent to this address. Not needed for approval. */
+  email_verified: boolean;
 }

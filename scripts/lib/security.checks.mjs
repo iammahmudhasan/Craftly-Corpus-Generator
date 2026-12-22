@@ -137,7 +137,8 @@ export async function runSecurityChecks(tempRoot) {
     const body = recTs.slice(recTs.indexOf(`function ${fn}`));
     assert.ok(body.indexOf('await checkMailCode(c, code)') > 0 && body.indexOf('await checkMailCode(c, code)') < body.indexOf(rpc), `${fn} checks the emailed code first`);
   }
-  assert.ok(recTs.indexOf("'claim_recovery_try'") < recTs.indexOf("auth('/verify'"), 'a try is counted before the code is checked');
+  const mailTs = read('supabase/functions/account-verify/mail_code.ts');
+  assert.ok(mailTs.indexOf("'claim_recovery_try'") > 0 && mailTs.indexOf("'claim_recovery_try'") < mailTs.indexOf("auth('/verify'"), 'a try is counted before the code is checked');
 
   // The site's public name; "Corpus Generator" is only the tool inside Training.
   for (const f of ['index.html', 'public/manifest.webmanifest', 'public/prompt-sw.js', 'src/components/AuthScreen.tsx', 'scripts/lib/auth-email-templates.mjs']) {
@@ -147,7 +148,7 @@ export async function runSecurityChecks(tempRoot) {
   // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.
   const ctx = read('src/context/AuthContext.tsx');
   assert.match(ctx, /signInWithPassword\(\{ email, password, \.\.\.\(captchaToken \? \{ options: \{ captchaToken \} \} : \{\}\) \}\)/);
-  assert.match(ctx, /emailRedirectTo \} : \{\}\), \.\.\.\(captchaToken \? \{ captchaToken \} : \{\}\) \}/);
+  assert.match(ctx, /invoke\('account-signup', \{\s+body: \{[^}]+captcha_token: captchaToken/);
   assert.match(ctx, /resetPasswordForEmail\(email\.trim\(\), \{ redirectTo, \.\.\.\(captchaToken \? \{ captchaToken \} : \{\}\) \}\)/);
   const authCtl = read('src/features/auth/auth.controller.ts');
   assert.match(authCtl, /if \(!captchaToken\) \{\s+setErrorMessage\(CAPTCHA_REQUIRED_MESSAGE\);/);
