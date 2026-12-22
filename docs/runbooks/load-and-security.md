@@ -191,10 +191,16 @@ data: a migration that is slow or invalid only on real rows still needs a dry ru
 
 ### When the database stops answering
 
-Seen on 22 December from 01:36 UTC: every service `UNHEALTHY` in the project health check, cron jobs
+Seen on 22 December from 01:36 to 03:15 UTC: every service `UNHEALTHY` in the project health check, cron jobs
 with `job startup timeout`, uploads answered 503, the nightly backup failed. Load was light (about two
-requests a second) and nothing in the log points to one query, so the small shared machine had run
-out of disk I/O or memory. It did not recover by itself.
+requests a second) and nothing in the log points to one query. The machine has 426 MB of memory in
+all, 224 MB of it PostgreSQL's own buffer, and it was using swap minutes after the restart, so running
+out of memory is the likely cause (not proven: metrics could not be read while it was down). It did
+not recover by itself; the restart took about five minutes.
+
+The phone alerts come from inside the database and stay silent when it is down. The workflow
+**Uptime** checks the site and the database from GitHub every 15 minutes and GitHub emails the owner when
+one does not answer.
 
 1. Confirm: Supabase → project → Reports → Database shows the disk I/O budget, memory and swap.
 2. Restart: Settings → General → Restart project. Nothing stored is lost.

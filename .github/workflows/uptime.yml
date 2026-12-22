@@ -1,0 +1,22 @@
+name: Uptime
+
+# Every 15 minutes, from outside Supabase. GitHub emails the repository owner when it fails.
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/uptime-check.sh
