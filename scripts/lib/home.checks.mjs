@@ -21,6 +21,10 @@ export async function runHomeChecks(tempRoot) {
   assert.deepEqual(model.peopleDots(0, 0), { total: 0, filled: 0 });
   assert.deepEqual(model.lastDays('2027-01-01', 3), ['2026-12-30', '2026-12-31', '2027-01-01']);
 
+  const units = model.allUnits([{ key: 'operations', members: 12, present: 6 }, { key: 'marketing', members: 3, present: 2 }]);
+  assert.deepEqual(units.map((u) => u.key).sort(), ['finance', 'human_resources', 'marketing', 'operations', 'public_relations'], 'a department without people is listed too');
+  assert.equal(units[0].present, 6);
+
   const task = (id, status, created_at, notes = id) => ({ id, status, created_at, notes, attachments: [{ name: 'report.pdf' }] });
   const work = model.recentWork([task('a', 'accepted', '4'), task('b', 'needs_revision', '1'), task('c', 'submitted', '3', ' First line\nSecond'), task('d', 'accepted', '2'), task('e', 'in_review', '5', '')]);
   assert.deepEqual(work.map((t) => t.title), ['b', 'report.pdf', 'a'], 'what must be changed comes first');

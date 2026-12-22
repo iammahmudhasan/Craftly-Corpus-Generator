@@ -61,15 +61,15 @@ export const UnitsToday: React.FC<{ units: { key: string; members: number; prese
         <li key={u.key}>
           <div className="flex justify-between gap-3 text-[13px] font-medium text-black">
             <span>{unitLabel(u.key)}</span>
-            <span className="tabular-nums text-zinc-600">{u.present} of {u.members}</span>
+            <span className="tabular-nums text-zinc-600">{u.members === 0 ? 'Nobody yet' : `${u.present} of ${u.members}`}</span>
           </div>
           {/* One piece per person while they can be told apart, then a plain bar. */}
-          {u.members <= 24 ? (
+          {u.members > 0 && u.members <= 24 ? (
             <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
               {Array.from({ length: u.members }, (_, i) => <span key={i} className={`h-2 flex-1 rounded-[2px] ${i < u.present ? 'bg-[#09090B]' : 'bg-zinc-200'}`} />)}
             </div>
           ) : (
-            <div className="mt-1.5 h-2 overflow-hidden rounded-[2px] bg-zinc-200" aria-hidden="true"><div className="h-full bg-[#09090B]" style={{ width: `${(u.present / u.members) * 100}%` }} /></div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-[2px] bg-zinc-200" aria-hidden="true"><div className="h-full bg-[#09090B]" style={{ width: `${(u.present / Math.max(1, u.members)) * 100}%` }} /></div>
           )}
         </li>
       ))}

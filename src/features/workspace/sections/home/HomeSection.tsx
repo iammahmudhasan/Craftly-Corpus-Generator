@@ -1,7 +1,7 @@
 import React from 'react';
 import { Banner } from '../../../../components/formControls';
 import { getGreetingByHour, type WorkspaceSection } from '../../../../lib/workspaceNav';
-import { firstName, waitingItems } from '../../today.model';
+import { allUnits, firstName, waitingItems } from '../../today.model';
 import { useWorkspaceToday } from '../../today.controller';
 import { useWorkSectionController } from '../../workSection.controller';
 import { formatDay } from '../../workSection.model';
@@ -42,7 +42,7 @@ export const HomeSection: React.FC<HomeSectionProps> = (props) => {
           <div className="grid gap-9 lg:grid-cols-2 lg:gap-x-12">
             <div className="min-w-0 space-y-9">
               {today?.uploads && <UploadsChart days={today.uploads} />}
-              {today?.units && today.units.length > 0 && <UnitsToday units={today.units} />}
+              {today?.units && <UnitsToday units={allUnits(today.units)} />}
               {today?.scope === 'unit' && <LastDays ctrl={ctrl} />}
             </div>
             <div className="min-w-0 space-y-9">

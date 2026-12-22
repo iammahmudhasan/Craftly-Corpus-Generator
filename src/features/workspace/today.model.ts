@@ -1,4 +1,5 @@
 import type { WorkspaceSection } from '../../lib/workspaceNav';
+import { CANONICAL_DEPARTMENTS } from './departments.constants';
 import type { WorkNavTabId, WorkTaskRecord } from './workspace.types';
 
 /** From workspace_today: everybody for the CEO, the own people for a chief, null for a member. */
@@ -35,6 +36,14 @@ export function waitingItems(today: WorkspaceToday, signups: number, tasks: numb
     { id: 'feedback', title: feedback === 1 ? 'New feedback' : 'Bug reports and ideas', note: today.feedback_title ?? '', count: feedback, section: 'feedback' },
   ];
   return items.filter((i) => i.count > 0);
+}
+
+type UnitToday = NonNullable<WorkspaceToday['units']>[number];
+
+/** Every department, also one nobody works in yet; the server sends only units with people. */
+export function allUnits(units: UnitToday[]): UnitToday[] {
+  const empty = CANONICAL_DEPARTMENTS.filter((d) => !units.some((u) => u.key === d.id));
+  return [...units, ...empty.map((d) => ({ key: d.id, members: 0, present: 0 }))];
 }
 
 /** The name to greet with: the first one that is not a title or one of the very common first parts. */
