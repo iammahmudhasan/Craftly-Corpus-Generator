@@ -18,6 +18,7 @@ import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
  * prompt-push: Web Push for prompt updates.
  *   GET  ?action=config    public VAPID key for browsers
  *   POST ?action=test      signed-in user: test notification to their own devices
+ *   POST ?action=test_user  (x-dispatch-secret, {user_id, label}): the same test, sent from the server at a chosen time
  *   POST ?action=dispatch  pg_cron (x-dispatch-secret): announce a new live prompt once
  *   POST ?action=health    pg_cron (x-dispatch-secret): hourly ops watchdog, alerts admin devices
  *   POST ?action=review_report  pg_cron (x-dispatch-secret): weekly review progress to admin devices
@@ -126,12 +127,17 @@ async function sendTest(admin: Admin, vapid: VapidConfig, req: Request): Promise
   if (!token) return json({ error: 'Sign in required' }, 401);
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) return json({ error: 'Sign in required' }, 401);
-  const subs = await loadSubscriptions(admin, data.user.id);
+  return await sendTestTo(admin, vapid, data.user.id);
+}
+
+/** `label` (a time, a number) keeps scheduled tests apart on the phone; without it a new test replaces the last. */
+async function sendTestTo(admin: Admin, vapid: VapidConfig, userId: string, label = ''): Promise<Response> {
+  const subs = await loadSubscriptions(admin, userId);
   if (!subs.length) return json({ error: 'No notification-enabled device for this account' }, 404);
   const outcomes = await sendPushToAll(subs, {
-    title: 'Craftly test notification',
+    title: label ? `Craftly test ${label}` : 'Craftly test notification',
     body: 'Notifications are working on this device. Every Craftly alert meant for you will arrive like this.',
-    tag: 'craftly-test',
+    tag: label ? `craftly-test-${label}` : 'craftly-test',
     url: '/',
   }, vapid);
   return json({ devices: subs.length, ...(await applyOutcomes(admin, subs, outcomes)) });
@@ -152,11 +158,16 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
   });
 
   try {
-    if ((action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice') && req.method === 'POST') {
+    if ((action === 'test_user' || action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice') && req.method === 'POST') {
       const secret = req.headers.get('x-dispatch-secret') ?? '';
       const { data: valid } = await admin.rpc('verify_prompt_push_dispatch_secret', { p_secret: secret });
       if (valid !== true) return json({ error: 'Forbidden' }, 403);
       if (action === 'dispatch') return await dispatch(admin, vapid);
+      if (action === 'test_user') {
+        const body = await req.json().catch(() => ({}));
+        if (!/^[0-9a-f-]{36}$/.test(String(body?.user_id ?? ''))) return json({ error: 'user_id is required' }, 400);
+        return await sendTestTo(admin, vapid, body.user_id, String(body?.label ?? '').slice(0, 20));
+      }
       if (action === 'signup_notice') return json(await handleSignupNotice(admin, vapid));
       return json(action === 'health' ? await handleHealth(admin, vapid) : await handleReviewReport(admin, vapid));
     }
