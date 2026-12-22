@@ -3,7 +3,7 @@ import type { ChatUnitRow, UnitChatMessage } from '../../lib/workspaceChat';
 import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 const CHAT_SELECT_FIELDS =
-  'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, seen_by, bumped_at, created_at, updated_at';
+  'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, bumped_at, created_at, updated_at';
 
 /** The caller's units, top first, with their members. */
 export async function fetchMyChatUnits(): Promise<ChatUnitRow[]> {
@@ -12,7 +12,7 @@ export async function fetchMyChatUnits(): Promise<ChatUnitRow[]> {
   return Array.isArray(data) ? (data as ChatUnitRow[]) : [];
 }
 
-/** Load chronological messages for a hierarchical chat unit. */
+/** The latest 200 messages of a unit, oldest first. */
 export async function fetchUnitChatMessages(
   unitKey: string
 ): Promise<UnitChatMessage[] | null> {
@@ -20,16 +20,24 @@ export async function fetchUnitChatMessages(
     .from('unit_chat_messages')
     .select(CHAT_SELECT_FIELDS)
     .eq('unit_key', unitKey)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(200);
 
   if (error || !Array.isArray(data)) return null;
-  return data as UnitChatMessage[];
+  return (data as unknown as UnitChatMessage[]).reverse();
+}
+
+/** Whether a message changed, and how many people saw the caller's last ones. */
+export async function fetchUnitChatState(unitKey: string): Promise<{ marker: string; seen: Record<string, number> } | null> {
+  const { data, error } = await supabase.rpc('unit_chat_state', { p_unit_key: unitKey });
+  if (error || !data) return null;
+  return data as { marker: string; seen: Record<string, number> };
 }
 
 /** Mark incoming messages in a unit thread as seen by the current user. */
 export function markUnitChatSeen(unitKey: string, rpcName: string): void {
-  void supabase.rpc(rpcName, { target_unit_key: unitKey });
+  // A Supabase call is sent only when it is awaited or given a handler.
+  supabase.rpc(rpcName, { target_unit_key: unitKey }).then(undefined, () => undefined);
 }
 
 /** Subscribe to Supabase Realtime events scoped to one unit key. */
@@ -40,6 +48,8 @@ export function subscribeUnitChatRealtime(params: {
     newRow: UnitChatMessage | null,
     oldRow: { id?: string | null } | null
   ) => void;
+  /** False while the live connection is down or was refused. */
+  onLive: (live: boolean) => void;
 }): () => void {
   const channel = supabase
     .channel(uniqueRealtimeChannelName(`unit_chat_${params.unitKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`))
@@ -59,7 +69,7 @@ export function subscribeUnitChatRealtime(params: {
         );
       }
     )
-    .subscribe();
+    .subscribe((status) => params.onLive(status === 'SUBSCRIBED'));
 
   return () => {
     void supabase.removeChannel(channel);
@@ -85,7 +95,6 @@ export async function insertUnitChatMessage(params: {
       body: params.optimistic.body,
       reply_to_id: params.optimistic.reply_to_id,
       reply_preview: params.optimistic.reply_preview,
-      seen_by: [params.userId],
     })
     .select(CHAT_SELECT_FIELDS)
     .single();
@@ -93,7 +102,7 @@ export async function insertUnitChatMessage(params: {
   if (error) {
     throw new Error(error.message || 'Failed to send message.');
   }
-  return (data as UnitChatMessage) ?? params.optimistic;
+  return (data as unknown as UnitChatMessage) ?? params.optimistic;
 }
 
 /** Call bump RPC on Supabase when configured and online. */

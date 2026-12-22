@@ -20,11 +20,14 @@ export interface ChatUnitDefinition {
   subtitle: string;
   commanderName: string;
   members: ChatUnitMember[];
+  memberCount: number;
 }
 
 /** A unit as `my_chat_units` returns it: members in rank order, the lead first. */
 export interface ChatUnitRow {
   unit_key: string;
+  /** Everyone in the unit; `members` lists the first 100. */
+  count?: number;
   members: { id: string; name: string; title: string; avatar_url: string | null }[];
 }
 
@@ -41,7 +44,6 @@ export interface UnitChatMessage {
   reply_preview: string | null;
   bump_count: number;
   bumped_by: string[];
-  seen_by: string[];
   bumped_at: string | null;
   created_at: string;
   updated_at: string;
@@ -53,11 +55,12 @@ const LEAD_TITLES = /^(chairman|ceo|interim ceo|chief )/i;
 
 /** Names the units the database gave this member (docs/decisions/0025). */
 export function mapChatUnits(rows: ReadonlyArray<ChatUnitRow>, userId?: string | null): ChatUnitDefinition[] {
-  return rows.map(({ unit_key: unitKey, members }) => {
+  return rows.map(({ unit_key: unitKey, members, count }) => {
     const lead = members[0] && LEAD_TITLES.test(members[0].title) ? members[0].name : null;
     const [, kind, department] = unitKey.split(':');
     const base = {
       unitKey,
+      memberCount: count ?? members.length,
       members: members.map((m) => ({ id: m.id, name: m.name, roleLabel: m.title, avatar_url: m.avatar_url, isCurrentUser: m.id === userId })),
     };
     if (unitKey === BOARD_UNIT_KEY) {

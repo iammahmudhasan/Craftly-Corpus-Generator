@@ -333,9 +333,8 @@ export function useUploadsDataController(params: {
     return subscribeCorpusUploadsChanges({
       scope: canManageTraining ? 'all' : 'mine',
       onUploadsChanged: () => void fetchUploadsCore(true),
-      onProfilesChanged: () => void refreshContributorsDirectory(true),
     });
-  }, [canManageTraining, fetchUploadsCore, refreshContributorsDirectory, refreshTrigger]);
+  }, [canManageTraining, fetchUploadsCore, refreshTrigger]);
 
   useEffect(() => {
     if (!isAdmin && viewScope !== 'active') {

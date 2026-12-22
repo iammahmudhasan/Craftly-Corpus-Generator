@@ -28,6 +28,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     unitsState,
     selectUnit,
     messages,
+    seenCounts,
     loadingThread,
     draft,
     setDraft,
@@ -95,6 +96,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
           <ChatUnitMembers
             unitKey={activeUnit.unitKey}
             members={activeUnit.members}
+            count={activeUnit.memberCount}
             commanderName={activeUnit.commanderName}
           />
         </div>
@@ -118,7 +120,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
           messages.map((msg) => {
             const isOwn =
               Boolean(userId && msg.sender_id === userId) || msg.sender_name === displayName;
-            const seenOthersCount = (msg.seen_by ?? []).filter((id) => id !== msg.sender_id).length;
+            const seenOthersCount = seenCounts[msg.id] ?? 0;
             const timeLabel = formatChatTimestamp(msg.created_at);
 
             if (isOwn) {
@@ -152,9 +154,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                     >
                       Bump{msg.bump_count > 0 ? ` (${msg.bump_count})` : ''}
                     </button>
-                    <span className={seenOthersCount > 0 ? 'text-zinc-600 font-medium' : ''}>
-                      Seen{seenOthersCount > 0 ? ` (${seenOthersCount})` : ''}
-                    </span>
+                    {seenOthersCount > 0 && <span className="font-medium text-zinc-600">Seen ({seenOthersCount})</span>}
                   </div>
                 </div>
               );

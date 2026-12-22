@@ -30,6 +30,8 @@ export interface OrgChart {
   can_manage: boolean;
   positions: OrgPosition[];
   people: OrgPerson[];
+  /** How many hold a position and side beyond the 30 listed. */
+  more?: { position_key: string; branch: OrgBranch | null; count: number }[];
 }
 
 /** One row of the people database (Chairman and CEOs only). */

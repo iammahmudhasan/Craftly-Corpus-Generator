@@ -3,7 +3,7 @@ import { fetchInboxItems, fetchUnreadCount, markAllInboxRead, setAppIconBadge } 
 import type { InboxItem } from './notificationInbox.model';
 
 /** Fired when the count may have changed, so the phone bell and the sidebar bell agree. */
-const INBOX_EVENT = 'craftly:notification-inbox';
+export const INBOX_EVENT = 'craftly:notification-inbox';
 const POLL_MS = 60_000;
 
 let lastCount = 0;
@@ -38,7 +38,8 @@ export function useUnreadNotificationCount(enabled: boolean): number {
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     navigator.serviceWorker?.addEventListener('message', onWorker);
-    const timer = window.setInterval(onVisible, POLL_MS);
+    // Spread out, so pages opened together do not all ask in the same second.
+    const timer = window.setInterval(onVisible, POLL_MS + Math.round(Math.random() * 20_000));
     void refreshCount();
     return () => {
       window.removeEventListener(INBOX_EVENT, onEvent);

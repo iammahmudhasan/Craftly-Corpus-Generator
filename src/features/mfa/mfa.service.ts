@@ -52,9 +52,18 @@ export async function startTotpEnrollment(): Promise<TotpEnrollment> {
 export async function verifyTotpCode(factorId: string, code: string): Promise<void> {
   // Supabase wants the challenge and its answer from one IP address. A VPN or a phone switching
   // networks can change it in between, so that case starts over with a new challenge.
+  // Many members behind one address (an office, a mobile network) share a limit of tries a minute.
+  // Then the code waits its turn; it stays valid for about a minute.
+  let waits = 0;
   for (let attempt = 1; ; attempt++) {
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
     if (!error) return;
+    if (error.status === 429 && waits < 3) {
+      waits += 1;
+      attempt -= 1;
+      await new Promise((resolve) => setTimeout(resolve, 5_000 + Math.random() * 8_000));
+      continue;
+    }
     if (error.code !== 'mfa_ip_address_mismatch' || attempt >= 4) throw error;
   }
 }

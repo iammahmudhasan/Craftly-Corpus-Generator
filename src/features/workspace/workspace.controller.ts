@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { isCeoPosition } from '../../lib/workspaceDepartments';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   resolveWorkspaceRoleTitle,
   resolveWorkspaceSectionFromHash,
@@ -15,7 +15,11 @@ import type {
   WorkLeaveRequestRecord,
   WorkTaskRecord,
 } from './workspace.types';
-import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
+import { INBOX_EVENT } from './notificationInbox.controller';
+import { canReviewWork } from './workSection.model';
+
+/** Opening Work or coming back to the tab reloads the lists, but not more often than this. */
+const WORK_RELOAD_MIN_MS = 30_000;
 
 /** Coordinates workspace navigation, summary sync, work realtime subscriptions, and role resolution. */
 export function useWorkspaceAppController() {
@@ -25,6 +29,8 @@ export function useWorkspaceAppController() {
   const isAdmin =
     !isResolvingProfile &&
     (String(profile?.role || '').trim().toLowerCase() === 'admin' || isCeoProfile);
+
+  const reviewsUnit = canReviewWork({ isCeo: isCeoProfile, positionTitle: String(profile?.position_title ?? '') });
 
   const [adminViewMode, setAdminViewMode] = useState<'all' | 'mine'>('all');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -38,6 +44,8 @@ export function useWorkspaceAppController() {
   const [workTasks, setWorkTasks] = useState<WorkTaskRecord[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<WorkAttendanceRecord[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<WorkLeaveRequestRecord[]>([]);
+
+  const reloadWorkRef = useRef<() => void>(() => undefined);
 
   const handleSelectSection = useCallback((section: WorkspaceSection) => {
     setActiveSection(section);
@@ -115,14 +123,18 @@ export function useWorkspaceAppController() {
 
     if (!isSupabaseConfigured) return;
     let cancelled = false;
+    let loadedAt = 0;
+    let current = cached;
 
     const loadWork = async () => {
+      loadedAt = Date.now();
       try {
-        const next = await fetchWorkWorkspaceSnapshot(cached);
+        const next = await fetchWorkWorkspaceSnapshot({ userId: user.id, reviewsUnit, fallback: current });
         if (cancelled) return;
         setWorkTasks(next.tasks);
         setAttendanceRecords(next.attendance);
         setLeaveRequests(next.leaves);
+        current = next;
         writeWorkWorkspaceCache(user.id, next);
       } catch {
         // Keep L1 cached work records on transient errors
@@ -131,24 +143,33 @@ export function useWorkspaceAppController() {
 
     void loadWork();
 
-    const channel = supabase
-      .channel(uniqueRealtimeChannelName(`work_workspace_sync_${user.id}`))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_tasks' }, () => {
-        void loadWork();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_attendance' }, () => {
-        void loadWork();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'work_leave_requests' }, () => {
-        void loadWork();
-      })
-      .subscribe();
+    // A new request or a decision comes with a notification; that reloads the lists. A live
+    // connection per open page would stop at 200 people (docs/decisions/0026).
+    let unread: number | null = null;
+    const onInbox = (e: Event) => {
+      const count = Number((e as CustomEvent).detail) || 0;
+      if (unread !== null && count > unread) void loadWork();
+      unread = count;
+    };
+    const onReturn = () => {
+      const opened = document.visibilityState === 'visible' && Date.now() - loadedAt > WORK_RELOAD_MIN_MS;
+      if (opened) void loadWork();
+    };
+    reloadWorkRef.current = onReturn;
+    window.addEventListener(INBOX_EVENT, onInbox);
+    document.addEventListener('visibilitychange', onReturn);
 
     return () => {
       cancelled = true;
-      void supabase.removeChannel(channel);
+      reloadWorkRef.current = () => undefined;
+      window.removeEventListener(INBOX_EVENT, onInbox);
+      document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, isCeoProfile, refreshKey]);
+  }, [user, isPasswordRecovery, isResolvingProfile, reviewsUnit, refreshKey]);
+
+  useEffect(() => {
+    if (activeSection === 'work') reloadWorkRef.current();
+  }, [activeSection]);
 
   // Handlers can run from an older render (e.g. attendance auto-marked right after a task
   // submit), so the cache is always written from the latest lists, never from closures.

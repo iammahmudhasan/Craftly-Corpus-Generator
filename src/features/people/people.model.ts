@@ -37,6 +37,10 @@ export function topRows(chart: OrgChart): { key: string; title: string; people: 
   });
 }
 
+export function moreHolders(chart: OrgChart, positionKey: string, branch: OrgBranch | null): number {
+  return chart.more?.find((m) => m.position_key === positionKey && m.branch === branch)?.count ?? 0;
+}
+
 export function holdersOf(chart: OrgChart, positionKey: string, branch: OrgBranch | null): OrgPerson[] {
   return chart.people.filter((p) => p.position_key === positionKey && (branch === null || p.branch === branch));
 }

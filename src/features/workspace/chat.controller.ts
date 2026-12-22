@@ -7,12 +7,14 @@ import {
   type ChatUnitDefinition,
   type UnitChatMessage,
 } from '../../lib/workspaceChat';
+import { startChangePoller } from '../../lib/changePoller';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import type { UserProfile } from '../../types/database';
 import {
   bumpUnitChatMessageRpc,
   fetchMyChatUnits,
   fetchUnitChatMessages,
+  fetchUnitChatState,
   insertUnitChatMessage,
   markUnitChatSeen,
   subscribeUnitChatRealtime,
@@ -27,7 +29,13 @@ interface UseChatSectionControllerParams {
   bumpRpcName: string;
 }
 
-const NO_UNIT: ChatUnitDefinition = { unitKey: '', label: '', title: '', subtitle: '', commanderName: '', members: [] };
+const NO_UNIT: ChatUnitDefinition = { unitKey: '', label: '', title: '', subtitle: '', commanderName: '', members: [], memberCount: 0 };
+
+/** An open room asks for changes this often: rarely with a live connection, quickly without one. */
+const POLL_LIVE_MS: [number, number] = [20_000, 30_000];
+const POLL_ALONE_MS: [number, number] = [5_000, 8_000];
+/** "Seen" is reported at most this often, however fast messages arrive. */
+const SEEN_EVERY_MS = 10_000;
 
 /** Controller hook managing hierarchical unit resolution, live message thread, and composer state. */
 export function useChatSectionController({
@@ -42,6 +50,7 @@ export function useChatSectionController({
   const [unitsState, setUnitsState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<UnitChatMessage[]>([]);
+  const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const [loadingThread, setLoadingThread] = useState<boolean>(true);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -105,6 +114,7 @@ export function useChatSectionController({
     setMessages(cached);
     setReplyingTo(null);
     setErrorNote(null);
+    setSeenCounts({});
 
     if (!isSupabaseConfigured || !userId || !unitKey) {
       setLoadingThread(false);
@@ -113,6 +123,18 @@ export function useChatSectionController({
 
     let cancelled = false;
     setLoadingThread(cached.length === 0);
+    let live = false;
+    let seenTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastSeenAt = 0;
+    const reportSeen = () => {
+      if (cancelled || seenTimer) return;
+      seenTimer = setTimeout(() => {
+        seenTimer = null;
+        if (document.visibilityState !== 'visible') return;
+        lastSeenAt = Date.now();
+        markUnitChatSeen(unitKey, seenRpcName);
+      }, Math.max(0, lastSeenAt + SEEN_EVERY_MS - Date.now()));
+    };
 
     const loadMessages = async () => {
       try {
@@ -121,10 +143,7 @@ export function useChatSectionController({
         setMessages(rows);
         writeUnitChatCache(unitKey, rows);
 
-        const hasUnseenIncoming = rows.some(
-          (m) => m.sender_id !== userId && !(m.seen_by ?? []).includes(userId)
-        );
-        if (hasUnseenIncoming) markUnitChatSeen(unitKey, seenRpcName);
+        if (rows.some((m) => m.sender_id !== userId)) reportSeen();
       } catch {
         // Retain cached thread
       } finally {
@@ -147,13 +166,30 @@ export function useChatSectionController({
           return next;
         });
         if (eventType === 'INSERT' && incomingNew && incomingNew.sender_id !== userId) {
-          markUnitChatSeen(unitKey, seenRpcName);
+          reportSeen();
         }
       },
+      onLive: (next) => {
+        live = next;
+      },
+    });
+    // Messages sent while the phone slept, or while the live connection was down, arrive here.
+    const stopPoller = startChangePoller({
+      readMarker: async () => {
+        const state = await fetchUnitChatState(unitKey);
+        if (state && !cancelled) setSeenCounts(state.seen);
+        return state?.marker ?? null;
+      },
+      onChange: () => void loadMessages(),
+      minIntervalMs: POLL_LIVE_MS[0],
+      maxIntervalMs: POLL_LIVE_MS[1],
+      delayRange: () => (live ? POLL_LIVE_MS : POLL_ALONE_MS),
     });
 
     return () => {
       cancelled = true;
+      if (seenTimer) clearTimeout(seenTimer);
+      stopPoller();
       unsubscribe();
     };
   }, [activeUnit.unitKey, seenRpcName, userId]);
@@ -188,7 +224,6 @@ export function useChatSectionController({
       reply_preview: replyingTo ? replyingTo.body.slice(0, 140) : null,
       bump_count: 0,
       bumped_by: [],
-      seen_by: userId ? [userId] : [],
       bumped_at: null,
       created_at: nowIso,
       updated_at: nowIso,
@@ -244,6 +279,7 @@ export function useChatSectionController({
     activeUnit,
     selectUnit: setChosenKey,
     messages,
+    seenCounts,
     loadingThread,
     draft,
     setDraft,

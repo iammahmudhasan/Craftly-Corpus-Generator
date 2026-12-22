@@ -35,39 +35,57 @@ export async function fetchWorkspaceSummaryRows(params: {
   };
 }
 
-/** Fetches work tasks, daily attendance, and leave requests in parallel, falling back to cache on error. */
-export async function fetchWorkWorkspaceSnapshot(
-  fallback: CachedWorkWorkspaceState
-): Promise<CachedWorkWorkspaceState> {
-  const [tasksRes, attRes, leavesRes] = await Promise.all([
-    supabase
-      .from('work_tasks')
-      .select(
-        'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at'
-      )
-      .order('created_at', { ascending: false })
-      .limit(120),
-    supabase
-      .from('work_attendance')
-      .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
-      .order('attendance_date', { ascending: false })
-      .limit(120),
-    supabase
-      .from('work_leave_requests')
-      .select(
-        'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at'
-      )
-      .order('created_at', { ascending: false })
-      .limit(80),
-  ]);
+const TASK_FIELDS =
+  'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at';
+const LEAVE_FIELDS =
+  'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at';
 
+/** One list without repeats, newest first. */
+export function mergeById<T extends { id: string; created_at: string }>(...lists: T[][]): T[] {
+  const byId = new Map(lists.flat().map((row) => [row.id, row]));
+  return [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/** One failed read fails the list, so the cached one stays on the page. */
+async function readAll<T>(queries: PromiseLike<{ data: unknown; error: unknown }>[]): Promise<T[][] | null> {
+  const results = await Promise.all(queries);
+  return results.some((r) => r.error || !Array.isArray(r.data)) ? null : results.map((r) => r.data as T[]);
+}
+
+/**
+ * The member's own work, attendance and leave; for a reviewer also the unit's: everything that
+ * still waits, and the latest decided. Own rows are asked for by themselves: a busy unit would
+ * push them out of a shared list.
+ */
+export async function fetchWorkWorkspaceSnapshot(params: {
+  userId: string;
+  reviewsUnit: boolean;
+  fallback: CachedWorkWorkspaceState;
+}): Promise<CachedWorkWorkspaceState> {
+  const { userId, reviewsUnit, fallback } = params;
+  const tasks = () => supabase.from('work_tasks').select(TASK_FIELDS).order('created_at', { ascending: false });
+  const leaves = () => supabase.from('work_leave_requests').select(LEAVE_FIELDS).order('created_at', { ascending: false });
+  const [taskLists, attendance, leaveLists] = await Promise.all([
+    readAll<WorkTaskRecord>([
+      tasks().eq('submitted_by', userId).limit(120),
+      ...(reviewsUnit ? [tasks().in('status', ['submitted', 'in_review']).limit(200), tasks().limit(120)] : []),
+    ]),
+    readAll<WorkAttendanceRecord>([
+      supabase
+        .from('work_attendance')
+        .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
+        .eq('user_id', userId)
+        .order('attendance_date', { ascending: false })
+        .limit(120),
+    ]),
+    readAll<WorkLeaveRequestRecord>([
+      leaves().eq('requester_id', userId).limit(80),
+      ...(reviewsUnit ? [leaves().eq('status', 'pending').limit(200), leaves().limit(80)] : []),
+    ]),
+  ]);
   return {
-    tasks: !tasksRes.error && Array.isArray(tasksRes.data) ? (tasksRes.data as WorkTaskRecord[]) : fallback.tasks,
-    attendance:
-      !attRes.error && Array.isArray(attRes.data) ? (attRes.data as WorkAttendanceRecord[]) : fallback.attendance,
-    leaves:
-      !leavesRes.error && Array.isArray(leavesRes.data)
-        ? (leavesRes.data as WorkLeaveRequestRecord[])
-        : fallback.leaves,
+    tasks: taskLists ? mergeById(...taskLists) : fallback.tasks,
+    attendance: attendance ? attendance[0] : fallback.attendance,
+    leaves: leaveLists ? mergeById(...leaveLists) : fallback.leaves,
   };
 }

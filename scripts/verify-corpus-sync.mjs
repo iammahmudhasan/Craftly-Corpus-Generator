@@ -7961,6 +7961,8 @@ async function runTests() {
     await runSecurityAuditChecks(tempRoot);
     const { runCompanyStructureChecks } = await import(pathToFileURL(path.resolve('scripts/lib/company-structure.checks.mjs')).href);
     await runCompanyStructureChecks(tempRoot);
+    const { runManyMembersChecks } = await import(pathToFileURL(path.resolve('scripts/lib/many-members.checks.mjs')).href);
+    runManyMembersChecks();
     const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);
     await runSignupApprovalChecks(tempRoot);
     const { runR12ReplayChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-replay.checks.mjs')).href);

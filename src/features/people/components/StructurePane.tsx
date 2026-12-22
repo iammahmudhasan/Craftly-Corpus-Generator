@@ -4,11 +4,11 @@ import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
 import type { DepartmentId } from '../../../types/database';
 import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
-import { groupPositions, holdersOf, topRows } from '../people.model';
+import { groupPositions, holdersOf, moreHolders, topRows } from '../people.model';
 import { addOrgPosition } from '../people.service';
 import type { OrgBranch, OrgChart, OrgPerson } from '../people.types';
 
-const Holders: React.FC<{ people: OrgPerson[]; empty?: string }> = ({ people, empty = 'Open' }) =>
+const Holders: React.FC<{ people: OrgPerson[]; empty?: string; more?: number }> = ({ people, empty = 'Open', more = 0 }) =>
   people.length === 0 ? (
     <span className="text-[13px] text-zinc-500">{empty}</span>
   ) : (
@@ -19,13 +19,14 @@ const Holders: React.FC<{ people: OrgPerson[]; empty?: string }> = ({ people, em
           <span className="min-w-0 break-words text-[13px] font-medium text-black">{p.name}</span>
         </span>
       ))}
+      {more > 0 && <span className="text-[13px] text-zinc-600">and {more} more</span>}
     </span>
   );
 
-const Row: React.FC<{ title: string; people: OrgPerson[]; empty?: string }> = ({ title, people, empty }) => (
+const Row: React.FC<{ title: string; people: OrgPerson[]; empty?: string; more?: number }> = ({ title, people, empty, more }) => (
   <li className="grid grid-cols-2 items-start gap-4 px-4 py-2.5 sm:px-5">
     <span className="text-[13px] text-zinc-700">{title}</span>
-    <Holders people={people} empty={empty} />
+    <Holders people={people} empty={empty} more={more} />
   </li>
 );
 
@@ -81,7 +82,7 @@ export const StructurePane: React.FC<{ chart: OrgChart; onChanged: () => void }>
           {groupPositions(chart.positions, department).map((g) => (
             <div key={g.team ?? 'main'} className="border-t border-zinc-100 first:border-t-0">
               {g.team && <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-black sm:px-5">{g.team}</h3>}
-              <ul>{g.positions.map((p) => <Row key={p.key} title={p.title} people={holdersOf(chart, p.key, branch)} />)}</ul>
+              <ul>{g.positions.map((p) => <Row key={p.key} title={p.title} people={holdersOf(chart, p.key, branch)} more={moreHolders(chart, p.key, branch)} />)}</ul>
             </div>
           ))}
           {chart.can_manage && <AddPosition department={department} onAdded={onChanged} />}
@@ -91,7 +92,7 @@ export const StructurePane: React.FC<{ chart: OrgChart; onChanged: () => void }>
       <section aria-label="Members">
         <h2 className="mb-3 text-[15px] font-semibold text-black">Members, no department yet</h2>
         <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
-          {BRANCHES.map((b) => <Row key={b.id} title={b.label} people={holdersOf(chart, PLAIN_MEMBER_KEY, b.id)} empty="Nobody" />)}
+          {BRANCHES.map((b) => <Row key={b.id} title={b.label} people={holdersOf(chart, PLAIN_MEMBER_KEY, b.id)} more={moreHolders(chart, PLAIN_MEMBER_KEY, b.id)} empty="Nobody" />)}
         </ul>
       </section>
     </div>

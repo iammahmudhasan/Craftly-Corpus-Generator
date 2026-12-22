@@ -11,7 +11,6 @@ import { fetchWithNetworkRetry, runQueryWithRetry } from '../../lib/networkRetry
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { buildProfileMapFromContributors } from '../../lib/uploadsCache';
 import type { CorpusUpload, UserProfile } from '../../types/database';
-import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 import { startChangePoller } from '../../lib/changePoller';
 
 export async function fetchEdgeContributorsDirectory(
@@ -215,41 +214,20 @@ export async function fetchCorpusChangeMarker(scope: 'mine' | 'all'): Promise<st
 }
 
 /**
- * Watch for upload changes and profile changes.
+ * Watch for upload changes.
  * Uploads are no longer pushed over realtime (upload_load_safety migration): each tab polls
  * corpus_change_marker every 30-45 seconds while visible and reloads only when its own data
  * changed (managers watch the whole corpus, contributors their own rows), so the reload rate
- * no longer grows with the number of open tabs times the upload rate. Profiles change
- * rarely and stay on realtime.
+ * no longer grows with the number of open tabs times the upload rate. Names and pictures are
+ * read again with the list; they no longer hold a live connection (docs/decisions/0026).
  */
-export function subscribeCorpusUploadsChanges(params: {
-  scope: 'mine' | 'all';
-  onUploadsChanged: () => void;
-  onProfilesChanged: () => void;
-}): () => void {
-  let profileDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  const stopPoller = startChangePoller({
+export function subscribeCorpusUploadsChanges(params: { scope: 'mine' | 'all'; onUploadsChanged: () => void }): () => void {
+  return startChangePoller({
     readMarker: () => fetchCorpusChangeMarker(params.scope),
     onChange: params.onUploadsChanged,
     minIntervalMs: UPLOADS_POLL_MIN_MS,
     maxIntervalMs: UPLOADS_POLL_MAX_MS,
   });
-
-  const channel = supabase
-    .channel(uniqueRealtimeChannelName('corpus_profiles_realtime'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
-      if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
-      profileDebounceTimer = setTimeout(() => {
-        params.onProfilesChanged();
-      }, 400);
-    })
-    .subscribe();
-
-  return () => {
-    stopPoller();
-    if (profileDebounceTimer) clearTimeout(profileDebounceTimer);
-    supabase.removeChannel(channel);
-  };
 }
 
 /**

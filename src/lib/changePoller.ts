@@ -12,6 +12,8 @@ export interface ChangePollerOptions {
   onChange: () => void;
   minIntervalMs: number;
   maxIntervalMs: number;
+  /** A shorter or longer wait for the next read only, e.g. while a live connection is down. */
+  delayRange?: () => [number, number];
 }
 
 export function nextPollDelay(minMs: number, maxMs: number, random: () => number = Math.random): number {
@@ -30,7 +32,8 @@ export function startChangePoller(opts: ChangePollerOptions): () => void {
   const schedule = () => {
     if (stopped) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void poll(), nextPollDelay(opts.minIntervalMs, opts.maxIntervalMs));
+    const [min, max] = opts.delayRange?.() ?? [opts.minIntervalMs, opts.maxIntervalMs];
+    timer = setTimeout(() => void poll(), nextPollDelay(min, max));
   };
 
   const poll = async () => {

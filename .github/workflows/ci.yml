@@ -100,3 +100,4 @@ jobs:
       - run: scripts/local-staging/up.sh "$RUNNER_TEMP/staging"
       - run: psql -h "$RUNNER_TEMP/staging" -p 5499 -U postgres -q -v ON_ERROR_STOP=1 -f scripts/local-staging/case-shapes.sql
       - run: python scripts/local-staging/load-test.py --dir "$RUNNER_TEMP/staging" --users 50 --existing 500
+      - run: scripts/local-staging/workspace-load.sh "$RUNNER_TEMP/staging" 10
