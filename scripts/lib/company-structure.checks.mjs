@@ -93,6 +93,12 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.match(units, /'Security Team Member', 'staff', 'operations', 'Specialized Security Team', false, 67, 'security'/);
   assert.match(units, /'Intelligence Team Member', 'member', NULL, 'Specialized Intelligence Team', false, 48, 'intelligence'/);
   assert.match(units, /p\.level = 'member' AND p\.unit IS NULL\) THEN 'org:members:'/, 'Intelligence is not in the Members room');
+  const roles = read('supabase/migrations/20261222210000_security_team_positions.sql');
+  assert.match(roles, /'staff', 'operations', 'Specialized Security Team', false, v\.sort, 'security'/);
+  assert.equal((roles.match(/^  \('[a-z_]+', '[^']+', \d+\),?$/gm) ?? []).length, 12);
+  // A team stays together on the page, however far apart its positions sort.
+  const team = (key, name) => ({ ...pos(key, 'staff', false), team: name });
+  assert.deepEqual(people.groupPositions([team('a', 'S'), team('b', 'X'), team('c', 'S')], 'marketing').map((g) => g.positions.length), [2, 1]);
   const agent = { ...pos('intelligence_team_member', 'member', false), unit: 'intelligence' };
   assert.equal(people.areaOf(agent), 'intelligence');
   assert.equal(people.needsBranch(agent), true);

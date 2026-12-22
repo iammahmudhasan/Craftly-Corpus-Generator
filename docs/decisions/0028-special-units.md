@@ -2,7 +2,10 @@
 
 Date: 22 December 2026
 
-- **Specialized Security Team**, a unit of Operations: a lead and members. They are Operations staff,
+- **Specialized Security Team**, a unit of Operations: a lead, members and twelve working roles
+  (offence: offensive expert, penetration tester, AI red team; defence: defensive expert, operations
+  analyst, incident response, malware, threat intelligence; protection: AI models, applications,
+  cloud, privacy and compliance; `security_team_positions` migration). They are Operations staff,
   so the Chief Operating Officer of their side approves their work and leave. Besides the
   Operations room they have a room of their own with that chief.
 - **Specialized Intelligence Team**, outside every department, for a chosen few: a lead and members.

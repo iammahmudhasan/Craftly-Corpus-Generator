@@ -14,7 +14,7 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   side's CEO (room `org:members:<side>`). Each department also has a member position without a
   specific job (`marketing_member`), led by its chief. A new account is still in none of these until
   the CEO chooses.
-- **Positions are data.** `org_positions` holds 71 (board, CEO, and per department a chief, a head
+- **Positions are data.** `org_positions` holds 83 (board, CEO, and per department a chief, a head
   and the specific positions, no junior or senior). A CEO adds more on the People page.
 - **Two sides.** CEO, chiefs, heads and staff belong to the male or the female side. Seats for the
   Chairman, Vice Chairman, a CEO and an interim CEO per side, and a chief and head per department
