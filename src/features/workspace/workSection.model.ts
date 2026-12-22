@@ -103,6 +103,12 @@ export function canReviewWork(access: { isCeo: boolean; positionTitle: string })
   return access.isCeo || /^chief /i.test(access.positionTitle);
 }
 
+/** Both positions of somebody with an internship next to their own: "Accountant + Intern HR Generalist". */
+export function twoPositions(title: string): { own: string; intern: string } | null {
+  const at = title.indexOf(' + Intern ');
+  return at < 0 ? null : { own: title.slice(0, at), intern: title.slice(at + 3) };
+}
+
 /** Whole days from start to end, both included; 0 when the dates are not in order. */
 export function leaveDays(start: string, end: string): number {
   const days = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;

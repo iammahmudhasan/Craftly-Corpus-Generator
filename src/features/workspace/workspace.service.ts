@@ -37,7 +37,7 @@ export async function fetchWorkspaceSummaryRows(params: {
 }
 
 const TASK_FIELDS =
-  'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at';
+  'id, submitted_by, submitter_name, department_id, notes, as_intern, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at';
 const LEAVE_FIELDS =
   'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at';
 

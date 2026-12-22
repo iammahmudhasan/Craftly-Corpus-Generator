@@ -112,6 +112,7 @@ export async function persistWorkTaskRecord(params: {
   departmentId: DepartmentId;
   trimmedNotes: string;
   uploadedAttachments: WorkAttachmentMeta[];
+  asIntern: boolean;
 }): Promise<WorkTaskRecord> {
   const {
     localTask,
@@ -121,6 +122,7 @@ export async function persistWorkTaskRecord(params: {
     departmentId,
     trimmedNotes,
     uploadedAttachments,
+    asIntern,
   } = params;
 
   if (!isSupabaseConfigured || !userId) {
@@ -136,10 +138,11 @@ export async function persistWorkTaskRecord(params: {
       department_id: departmentId,
       notes: trimmedNotes,
       attachments: uploadedAttachments,
+      as_intern: asIntern,
       status: 'submitted',
     })
     .select(
-      'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at'
+      'id, submitted_by, submitter_name, department_id, notes, as_intern, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at'
     )
     .single();
 

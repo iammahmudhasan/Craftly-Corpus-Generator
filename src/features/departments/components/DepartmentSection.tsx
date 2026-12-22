@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { MemberDialog, fetchOrgPerson, useOrgChart, type MemberRow, type PositionArea } from '../../people';
 import { Banner } from '../../../components/formControls';
 import { useDepartmentOverview } from '../departments.controller';
-import { firstView } from '../departments.model';
+import { firstView, unitLabel } from '../departments.model';
 import type { UnitKey, UnitMember } from '../departments.types';
 import { AddPeopleDialog } from './AddPeopleDialog';
 import { JoinDepartment } from './JoinDepartment';
@@ -13,6 +13,7 @@ import { UnitPage } from './UnitPage';
 interface OpenRecord {
   member: MemberRow;
   startArea?: PositionArea;
+  startIntern?: boolean;
   shown?: UnitMember;
 }
 
@@ -20,7 +21,7 @@ interface OpenRecord {
 export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => void }> = ({ userId, onOpenPeople }) => {
   const { data: overview, error, reload } = useDepartmentOverview();
   const { chart, reload: reloadChart } = useOrgChart();
-  const [chosen, setChosen] = useState<'all' | 'join' | UnitKey | null>(null);
+  const [chosen, setChosen] = useState<'all' | 'join' | 'intern' | UnitKey | null>(null);
   const [adding, setAdding] = useState<{ area?: PositionArea } | null>(null);
   const [record, setRecord] = useState<OpenRecord | null>(null);
   const [sheet, setSheet] = useState<UnitMember | null>(null);
@@ -58,6 +59,15 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
   return (
     <div className="mx-auto min-w-0 max-w-[1040px]">
       {openError && <div className="mb-4"><Banner banner={{ kind: 'err', text: openError }} /></div>}
+      {unit && !overview.can_manage && overview.intern_unit && overview.intern_unit !== overview.my_unit && (
+        <div role="group" aria-label="Your departments" className="mb-6 flex flex-wrap gap-2">
+          {[overview.my_unit, overview.intern_unit].map((key) => key && (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => go(key)} className={`h-10 cursor-pointer rounded-full border px-4 text-[13px] font-medium ${view === key ? 'border-black bg-black text-white' : 'border-zinc-300 bg-white text-zinc-700 hover:border-black'}`}>
+              {unitLabel(key)}{key === overview.intern_unit && ', intern'}
+            </button>
+          ))}
+        </div>
+      )}
       {unit ? (
         <UnitPage
           key={unit.key}
@@ -69,19 +79,20 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
           onAdd={() => setAdding({ area: unit.key })}
           onOpenMember={(m) => (overview.can_manage ? void openRecord(m.id, { shown: m }) : setSheet(m))}
           onMove={() => go('join')}
+          onIntern={() => go('intern')}
           onChanged={() => void reload()}
         />
       ) : view === 'all' ? (
         <OverviewPane
           overview={overview}
           onOpen={go}
-          onPlace={(r) => void openRecord(r.requester_id, { startArea: r.to_department })}
+          onPlace={(r) => void openRecord(r.requester_id, { startArea: r.to_department, startIntern: r.as_intern })}
           onAdd={() => setAdding({})}
           onOpenPeople={onOpenPeople}
           onChanged={() => void reload()}
         />
       ) : (
-        <JoinDepartment overview={overview} onBack={overview.my_unit ? () => go(overview.my_unit) : undefined} onChanged={reload} />
+        <JoinDepartment overview={overview} asIntern={view === 'intern'} onBack={overview.my_unit ? () => go(overview.my_unit) : undefined} onChanged={reload} />
       )}
 
       {adding && <AddPeopleDialog area={adding.area} onClose={record ? undefined : closeAdding} onPick={(m) => setRecord({ member: m, startArea: adding.area })} version={version} />}
@@ -93,6 +104,7 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
           chart={chart}
           isSelf={record.member.id === userId}
           startArea={record.startArea}
+          startIntern={record.startIntern}
           summary={record.shown?.activity && <div className="px-5 pb-5 sm:px-6"><ActivitySummary activity={record.shown.activity} /></div>}
           onClose={closeRecord}
           onChanged={refresh}

@@ -2,7 +2,7 @@ import type { DepartmentId } from '../../types/database';
 
 export type OrgLevel = 'chairman' | 'vice_chairman' | 'director' | 'ceo' | 'chief' | 'head' | 'staff' | 'member';
 export type OrgBranch = 'male' | 'female';
-export type PeopleFilter = 'all' | 'waiting' | 'member' | 'placed' | 'dismissed';
+export type PeopleFilter = 'all' | 'waiting' | 'member' | 'placed' | 'intern' | 'dismissed';
 
 /** 'top' is the board and the CEOs, 'member' is no department, 'intelligence' is a unit outside every department. */
 export type PositionArea = DepartmentId | 'top' | 'member' | 'intelligence';
@@ -26,6 +26,7 @@ export interface OrgPerson {
   position_key: string;
   branch: OrgBranch | null;
   interim: boolean;
+  intern?: boolean;
 }
 
 export interface OrgChart {
@@ -47,7 +48,11 @@ export interface MemberRow {
   position_key: string | null;
   branch: OrgBranch | null;
   interim: boolean;
-  status: Exclude<PeopleFilter, 'all'>;
+  /** Holds the position as an intern (docs/decisions/0034). */
+  intern: boolean;
+  /** An internship next to a permanent position. */
+  side_position_key: string | null;
+  status: Exclude<PeopleFilter, 'all' | 'intern'>;
   signed_version: number | null;
   signed_at: string | null;
   legal_name: string | null;
@@ -88,7 +93,7 @@ export interface PeoplePage {
 
 export interface MemberEvent {
   id: number;
-  action: 'placed' | 'removed' | 'dismissed' | 'reinstated' | 'email_open' | 'email_blocked';
+  action: 'placed' | 'removed' | 'dismissed' | 'reinstated' | 'email_open' | 'email_blocked' | 'intern_started' | 'intern_ended';
   detail: string;
   created_at: string;
   actor: string | null;
@@ -98,4 +103,6 @@ export interface PositionChoice {
   positionKey: string | null;
   branch: OrgBranch | null;
   interim: boolean;
+  /** Null until somebody says it: a new person is never permanent by accident. */
+  intern: boolean | null;
 }

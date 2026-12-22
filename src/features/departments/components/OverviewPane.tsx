@@ -42,7 +42,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({ overview, onOpen, on
                   <UserAvatar name={r.name} avatarUrl={r.avatar_url} size="md" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-black">{r.name}</p>
-                    <p className="text-[13px] text-zinc-600">{r.from_department ? `${unitLabel(r.from_department)} to ` : ''}{unitLabel(r.to_department)}</p>
+                    <p className="text-[13px] text-zinc-600">{r.as_intern ? `Internship in ${unitLabel(r.to_department)}, next to the own position` : `${r.from_department ? `${unitLabel(r.from_department)} to ` : ''}${unitLabel(r.to_department)}`}</p>
                   </div>
                 </div>
                 {r.reason && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-black">{r.reason}</p>}

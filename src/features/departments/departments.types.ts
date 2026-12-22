@@ -28,13 +28,18 @@ export interface JoinRequest {
   reason: string;
   created_at: string;
   signed: boolean;
+  /** Wants an internship next to the own position, not to move. */
+  as_intern: boolean;
 }
 
 export interface DepartmentOverview {
   can_manage: boolean;
   my_unit: UnitKey | null;
+  /** The department of an internship next to the own position (docs/decisions/0034). */
+  intern_unit: UnitKey | null;
+  can_intern: boolean;
   led_unit: UnitKey | null;
-  my_request: Pick<JoinRequest, 'to_department' | 'reason' | 'created_at'> | null;
+  my_request: Pick<JoinRequest, 'to_department' | 'reason' | 'created_at' | 'as_intern'> | null;
   units: UnitOverview[];
   requests: JoinRequest[];
   /** Members without a position; null unless the caller manages people. */

@@ -25,7 +25,7 @@ const TaskCard: React.FC<{ task: WorkTaskRecord; ctrl: WorkSectionController; de
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-black">{task.submitter_name}</p>
-          <p className="mt-0.5 text-[13px] tabular-nums text-zinc-600">{sentAt(task.created_at)}</p>
+          <p className="mt-0.5 text-[13px] tabular-nums text-zinc-600">{sentAt(task.created_at)}{task.as_intern && ' · as an intern'}</p>
         </div>
         <StatusBadge status={task.status} label={formatWorkTaskStatusLabel(task.status)} />
       </div>

@@ -19,7 +19,7 @@ export const WorkMyWorkPane: React.FC<{ ctrl: WorkSectionController }> = ({ ctrl
         {ctrl.myTasks.map((task) => (
           <li key={task.id} className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[13px] tabular-nums text-zinc-600">{sentAt(task.created_at)}</span>
+              <span className="text-[13px] tabular-nums text-zinc-600">{sentAt(task.created_at)}{task.as_intern && ' · as an intern'}</span>
               <StatusBadge status={task.status} label={formatWorkTaskStatusLabel(task.status)} />
             </div>
             {task.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-black">{task.notes}</p>}

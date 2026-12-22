@@ -24,6 +24,7 @@ import {
   canReviewWork,
   generateWorkRecordId,
   reviewQueue,
+  twoPositions,
   upsertLocalAttendanceList,
 } from './workSection.model';
 import {
@@ -74,6 +75,8 @@ export function useWorkSectionController({
   const [activeTab, setActiveTab] = useState<WorkNavTabId>(firstTab);
 
   const [taskNotes, setTaskNotes] = useState('');
+  const positions = twoPositions(access.positionTitle);
+  const [asIntern, setAsIntern] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [submittingTask, setSubmittingTask] = useState(false);
   const [filesSent, setFilesSent] = useState(0);
@@ -236,6 +239,7 @@ export function useWorkSectionController({
         departmentId: deptId,
         trimmedNotes,
         uploadedAttachments,
+        asIntern: asIntern && positions !== null,
       });
 
       onWorkTasksChange?.((current) => [persisted, ...current]);
@@ -302,6 +306,9 @@ export function useWorkSectionController({
     activeTab,
     setActiveTab,
     todayKey,
+    positions,
+    asIntern,
+    setAsIntern,
     taskNotes,
     setTaskNotes: (next: string) => {
       setTaskNotes(next);

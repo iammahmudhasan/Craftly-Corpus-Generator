@@ -17,8 +17,8 @@ export const fetchOverview = () => call<DepartmentOverview>('department_overview
 export const fetchUnitPeople = (unit: UnitKey, search: string, offset: number) =>
   call<UnitPeoplePage>('department_people', { p_unit: unit, p_search: search, p_tz: timeZone(), p_offset: offset });
 
-export const requestDepartment = (department: DepartmentId, reason: string) =>
-  call<null>('request_department', { p_department: department, p_reason: reason });
+export const requestDepartment = (department: DepartmentId, reason: string, asIntern: boolean) =>
+  call<null>('request_department', { p_department: department, p_reason: reason, p_as_intern: asIntern });
 
 export const cancelRequest = () => call<null>('cancel_department_request');
 

@@ -29,7 +29,12 @@ export const setMemberPosition = (userId: string, choice: PositionChoice) =>
     p_position_key: choice.positionKey,
     p_branch: choice.branch,
     p_interim: choice.interim,
+    p_intern: choice.intern === true,
   });
+
+/** An internship next to a permanent position; null ends it. */
+export const setMemberInternship = (userId: string, positionKey: string | null) =>
+  call<null>('set_member_internship', { p_user_id: userId, p_position_key: positionKey });
 
 export const dismissMember = (userId: string, reason: string, mayReapply: boolean) =>
   call<null>('dismiss_member', { p_user_id: userId, p_reason: reason, p_may_reapply: mayReapply });

@@ -20,6 +20,18 @@ export const WorkSubmitPane: React.FC<{ ctrl: WorkSectionController }> = ({ ctrl
 
   return (
     <form onSubmit={(e) => void ctrl.handleSubmitTask(e)} className="space-y-4">
+      {ctrl.positions && (
+        <div>
+          <p id="work-for" className="text-sm font-semibold text-black">Which work is this?</p>
+          <div role="radiogroup" aria-labelledby="work-for" className="mt-2 grid gap-2 sm:grid-cols-2">
+            {[false, true].map((intern) => (
+              <button key={String(intern)} type="button" role="radio" aria-checked={ctrl.asIntern === intern} disabled={busy} onClick={() => ctrl.setAsIntern(intern)} className={`min-h-[46px] cursor-pointer rounded-xl border px-4 py-2.5 text-left text-sm font-medium ${ctrl.asIntern === intern ? 'border-black bg-black text-white' : 'border-zinc-300 bg-white text-black hover:border-black'}`}>
+                {intern ? ctrl.positions!.intern : ctrl.positions!.own}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div>
         <label htmlFor="work-task-notes" className="text-sm font-semibold text-black">What did you finish?</label>
         <textarea

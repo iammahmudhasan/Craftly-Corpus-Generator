@@ -3,9 +3,10 @@ import { X } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { EVENT_LABELS, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
-import { areaOf, choiceProblem } from '../people.model';
+import { areaOf, canIntern, choiceProblem, mayInternBeside } from '../people.model';
 import { fetchMemberHistory, setMemberPosition } from '../people.service';
 import type { MemberEvent, MemberRow, OrgChart, PositionArea, PositionChoice } from '../people.types';
+import { MemberInternship } from './MemberInternship';
 import { MemberSignaturePanel } from './MemberSignaturePanel';
 import { PositionPicker } from './PositionPicker';
 import { RemovedAccess, RemoveMember } from './MemberRemoval';
@@ -18,6 +19,8 @@ interface MemberDialogProps {
   recordFirst?: boolean;
   /** The department to offer first, for somebody who is not in it yet. */
   startArea?: PositionArea;
+  /** They asked for an internship next to their position, not to move. */
+  startIntern?: boolean;
   /** Shown under the name, before the position. */
   summary?: React.ReactNode;
   onClose: () => void;
@@ -32,20 +35,22 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 );
 
 /** One member: place, move, take off the position, remove, and the signed record. */
-export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, summary, onClose, onChanged }) => {
+export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, startIntern = false, summary, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
   const own = current ? areaOf(current) : 'member';
-  const moving = startArea !== undefined && startArea !== own;
-  const [area, setArea] = useState<PositionArea>(startArea ?? own);
+  const moving = startArea !== undefined && startArea !== own && !startIntern;
+  const [area, setArea] = useState<PositionArea>(moving ? startArea : own);
   const [choice, setChoice] = useState<PositionChoice>({
     positionKey: moving ? null : member.position_key ?? PLAIN_MEMBER_KEY,
     branch: member.branch,
     interim: !moving && member.interim,
+    intern: canIntern(current) ? member.intern : null,
   });
   const [history, setHistory] = useState<MemberEvent[]>([]);
   const action = useAction();
   const locked = isSelf || current?.level === 'chairman';
-  const unchanged = choice.positionKey === member.position_key && choice.branch === member.branch && choice.interim === member.interim;
+  const unchanged = choice.positionKey === member.position_key && choice.branch === member.branch && choice.interim === member.interim && (choice.intern === null || choice.intern === member.intern);
+  const promoting = member.intern && choice.intern === false && choice.positionKey === member.position_key;
 
   useEffect(() => {
     let live = true;
@@ -104,13 +109,19 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
           <Block title="Position">
             <PositionPicker chart={chart} area={area} onAreaChange={setArea} choice={choice} onChange={setChoice} />
             <button type="button" disabled={action.busy || unchanged || !choice.positionKey} onClick={save} className="mt-4 h-11 w-full cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:cursor-default disabled:bg-zinc-200 disabled:text-zinc-500">
-              {current ? 'Change position' : 'Give this position'}
+              {promoting ? 'Make permanent' : current ? 'Change position' : 'Give this position'}
             </button>
             {current && (
-              <button type="button" disabled={action.busy} onClick={() => void apply(() => setMemberPosition(member.id, { positionKey: null, branch: null, interim: false }))} className="mt-2 h-11 w-full cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black disabled:opacity-50">
+              <button type="button" disabled={action.busy} onClick={() => void apply(() => setMemberPosition(member.id, { positionKey: null, branch: null, interim: false, intern: null }))} className="mt-2 h-11 w-full cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black disabled:opacity-50">
                 Take off this position
               </button>
             )}
+          </Block>
+        )}
+
+        {!locked && current && member.status === 'placed' && mayInternBeside(member, current) && (
+          <Block title="Internship next to this position">
+            <MemberInternship member={member} chart={chart} own={current} startArea={startIntern ? startArea : undefined} busy={action.busy} apply={(work) => void apply(work)} />
           </Block>
         )}
 
@@ -121,7 +132,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
             <ul className="space-y-2 text-[13px] text-zinc-700">
               {history.map((h) => (
                 <li key={h.id}>
-                  <span className="text-black">{EVENT_LABELS[h.action]}{h.action === 'placed' ? ` ${h.detail}` : h.action === 'dismissed' ? `: ${h.detail}` : ''}</span>
+                  <span className="text-black">{EVENT_LABELS[h.action]}{['placed', 'intern_started', 'intern_ended'].includes(h.action) ? ` ${h.detail}` : h.action === 'dismissed' ? `: ${h.detail}` : ''}</span>
                   <span className="block text-[12px] text-zinc-600">{new Date(h.created_at).toLocaleString()}{h.actor ? `, by ${h.actor}` : ''}</span>
                 </li>
               ))}

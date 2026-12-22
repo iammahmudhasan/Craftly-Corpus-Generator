@@ -1,5 +1,5 @@
 import { BRANCHES } from './people.constants';
-import type { OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
+import type { MemberRow, OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
 
 export function areaOf(position: OrgPosition): PositionArea {
   if (position.unit === 'intelligence') return 'intelligence';
@@ -21,6 +21,21 @@ export function groupPositions(positions: readonly OrgPosition[], area: Position
 /** The board has no male and female sides; everyone below it does. */
 export function needsBranch(position: OrgPosition | null | undefined): boolean {
   return Boolean(position) && !['chairman', 'vice_chairman', 'director'].includes(position!.level);
+}
+
+/** Working positions of a department; nobody is an intern as chief, head or team lead. */
+export function canIntern(position: OrgPosition | null | undefined): boolean {
+  return position?.level === 'staff' && !position.single_seat;
+}
+
+/** Whether an internship can stand next to what this member holds. The server applies the same rule. */
+export function mayInternBeside(member: Pick<MemberRow, 'intern'>, position: OrgPosition | null | undefined): boolean {
+  return !member.intern && Boolean(position) && ['chief', 'head', 'staff'].includes(position!.level);
+}
+
+/** What somebody can be an intern in next to `own`; a chief not in the department they lead. */
+export function sidePositions(chart: OrgChart, own: OrgPosition): OrgPosition[] {
+  return chart.positions.filter((p) => canIntern(p) && p.key !== own.key && !(own.level === 'chief' && p.department === own.department));
 }
 
 /** The board and CEO rows of the structure page. The interim CEO has rows of their own; the female one shows once it is held. */
@@ -51,6 +66,7 @@ export function choiceProblem(chart: OrgChart, choice: PositionChoice, memberId:
   const position = chart.positions.find((p) => p.key === choice.positionKey);
   if (!position) return 'Choose a position.';
   if (needsBranch(position) && !choice.branch) return 'Choose male or female.';
+  if (canIntern(position) && choice.intern === null) return 'Choose intern or permanent.';
   if (position.single_seat) {
     const holder = chart.people.find(
       (p) => p.id !== memberId && p.position_key === position.key && p.branch === (needsBranch(position) ? choice.branch : null) && p.interim === choice.interim

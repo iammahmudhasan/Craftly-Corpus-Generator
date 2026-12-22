@@ -4974,7 +4974,9 @@ async function runTests() {
     const { runFeedbackChecks } = await import(pathToFileURL(path.resolve('scripts/lib/feedback.checks.mjs')).href);
     await runFeedbackChecks(tempRoot);
     const { runHomeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/home.checks.mjs')).href);
+    const { runInternChecks } = await import(pathToFileURL(path.resolve('scripts/lib/interns.checks.mjs')).href);
     await runHomeChecks(tempRoot);
+    await runInternChecks(tempRoot);
 
     const feedbackMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209030000_workspace_feedback_realtime.sql'),

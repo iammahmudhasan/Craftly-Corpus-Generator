@@ -16,7 +16,7 @@ const Holders: React.FC<{ people: OrgPerson[]; empty?: string; more?: number }> 
       {people.map((p) => (
         <span key={p.id} className="flex min-w-0 items-center gap-2">
           <UserAvatar name={p.name} avatarUrl={p.avatar_url} size="xs" />
-          <span className="min-w-0 break-words text-[13px] font-medium text-black">{p.name}</span>
+          <span className="min-w-0 break-words text-[13px] font-medium text-black">{p.name}{p.intern && <span className="font-normal text-zinc-600">, intern</span>}</span>
         </span>
       ))}
       {more > 0 && <span className="text-[13px] text-zinc-600">and {more} more</span>}

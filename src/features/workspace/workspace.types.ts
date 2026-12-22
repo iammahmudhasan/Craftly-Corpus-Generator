@@ -30,6 +30,8 @@ export interface WorkTaskRecord {
   submitter_name: string;
   department_id: DepartmentId;
   notes: string;
+  /** Done in the internship next to the own position (docs/decisions/0034). */
+  as_intern?: boolean;
   attachments: WorkAttachmentMeta[];
   status: WorkTaskStatus;
   reviewed_by: string | null;
