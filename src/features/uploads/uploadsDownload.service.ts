@@ -253,6 +253,14 @@ export async function updateSingleUploadTrainingStatus(params: {
     return;
   }
 
+  // Bring back a failed row first (also one the server's check held); the training status alone does not.
+  const { error: restoreError } = await supabase
+    .from('corpus_uploads')
+    .update({ status: 'queued' })
+    .eq('id', uploadId)
+    .eq('status', 'failed');
+  if (restoreError) throw restoreError;
+
   if (!supabaseUrl) {
     throw new Error('Supabase URL is not configured.');
   }

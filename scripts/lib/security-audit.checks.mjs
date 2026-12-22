@@ -94,7 +94,18 @@ export async function runSecurityAuditChecks(tempRoot) {
   assert.match(screen, /await screenR12Archive\(bytes, SCREEN_MAX_BYTES, /, 'the sweep runs the API upload screen (with the rules of the upload time)');
   assert.match(screen, /errorCode: 'server_screen_rejected'/);
   assert.match(screen, /diagnostics: \{ kind: 'system'/, 'a rejection stays open for admins (not auto-resolved)');
-  assert.doesNotMatch(screen, /from\('corpus_uploads'\)/, 'the sweep writes nothing to corpus_uploads');
+  assert.doesNotMatch(screen, /from\('corpus_uploads'\)/, 'the sweep changes corpus_uploads only through hold_rejected_upload');
+  // A refused archive is held, an unchecked one does not train (docs/decisions/0023).
+  assert.ok(screen.indexOf("rpc('hold_rejected_upload'") > 0 && screen.indexOf("rpc('hold_rejected_upload'") < screen.indexOf("from('corpus_upload_screens').upsert("), 'held before the result is recorded');
+  const holdSql = read('supabase/migrations/20261222110000_hold_rejected_uploads.sql');
+  assert.match(holdSql, /hold_rejected_upload\(UUID\) FROM PUBLIC, anon, authenticated;/);
+  assert.match(holdSql, /WHEN b\.unscreened THEN 'awaiting_server_check'/);
+  assert.doesNotMatch(holdSql, /DELETE FROM/i, 'holding deletes nothing');
+  // Chat units (docs/decisions/0024).
+  const chatSql = read('supabase/migrations/20261222120000_unit_chat_membership.sql');
+  assert.match(chatSql, /FOR SELECT TO authenticated\s+USING \(private\.can_use_chat_unit\(unit_key\)\);/);
+  assert.equal(chatSql.match(/IF NOT private\.can_use_chat_unit\(/g)?.length, 2, 'bump and seen check the unit');
+  assert.match(chatSql, /is_current_user_ceo\(\)[\s\S]{0,200}'aal1'\) = 'aal2'/, 'CEO rights need the second step');
   const router = read('supabase/functions/corpus-upload/index.ts');
   assert.match(router, /scheduledAction === 'screen_uploads'\) return jsonResponse\(await sweepUnscreenedUploads\(supabaseAdmin\), 200\);/);
   const gate = router.slice(router.indexOf("req.headers.get('x-recovery-secret')"), router.indexOf("scheduledAction === 'screen_uploads') return"));

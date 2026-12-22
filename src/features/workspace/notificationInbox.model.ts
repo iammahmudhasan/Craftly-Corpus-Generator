@@ -33,6 +33,8 @@ export function inboxKindLabel(kind: string): string {
       return 'Prompt update';
     case 'signup':
       return 'Sign-up';
+    case 'upload_held':
+      return 'Upload';
     case 'ops_health':
       return 'System health';
     case 'review_report':

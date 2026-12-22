@@ -23,6 +23,7 @@ export const FORMATS: readonly { id: ArchiveFormat; label: string; hint: string 
 
 export const REASON_LABELS: Record<string, string> = {
   format_excluded: 'Format not selected',
+  awaiting_server_check: 'Waiting for the server check',
   flagged_archive: 'Flagged by review',
   tier_excluded: 'Contributor tier not selected',
   rejected: 'Rejected',

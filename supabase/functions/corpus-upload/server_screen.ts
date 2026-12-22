@@ -2,11 +2,12 @@
 //
 // The browser screens r12.1-zip/1 archives before it commits them, but a
 // signed-in account can skip the browser. The pg_cron job `upload-server-screen`
-// calls action=screen_uploads every 5 minutes; each run downloads a few uploads
+// calls action=screen_uploads every minute; each run downloads a few uploads
 // the server has not screened, runs the same screenR12Archive the direct API
 // upload uses, checks the stored SHA-256, and records the result in
 // corpus_upload_screens. A rejection is reported to admins as a system
-// diagnostic (`server_screen_rejected`); it does not change the upload yet.
+// diagnostic (`server_screen_rejected`) and the upload leaves the corpus: its status
+// becomes 'failed' (hold_rejected_upload, docs/decisions/0023). Nothing is deleted.
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { screenR12Archive } from './r12_worker.ts';
 import { IntakeError, sha256Hex } from './static_worker.ts';
@@ -81,6 +82,17 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
     reason = clip(err instanceof Error ? err.message : String(err));
   }
 
+  // Hold first: if that fails, the result is 'error', so the upload stays out of training and is tried again.
+  let held = false;
+  if (outcome === 'rejected') {
+    const { data: hold, error: holdError } = await admin.rpc('hold_rejected_upload', { p_upload_id: row.id });
+    if (holdError || hold === 'paused') {
+      outcome = 'error';
+      reason = clip(`${holdError ? `not held (${holdError.message})` : 'not held (30 holds in 24 hours; check the upload rules)'}: ${reason}`);
+    }
+    held = hold === 'held';
+  }
+
   await admin.from('corpus_upload_screens').upsert(
     {
       upload_id: row.id,
@@ -94,7 +106,20 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
     { onConflict: 'upload_id' }
   );
 
-  if (outcome === 'rejected') {
+  if (held) {
+    const { error: noticeError } = await admin.rpc('record_user_notifications', {
+      p_user_ids: [row.uploaded_by],
+      p_kind: 'upload_held',
+      p_title: `Upload #${row.corpus_seq ?? ''} needs a fix`,
+      p_body: `The server's check refused ${row.original_filename ?? 'this archive'}, so it does not count for now. Fix it and upload it again. ${reason}`,
+      p_url: '/#corpus-generator',
+      p_tag: `upload-held-${row.id}`,
+      p_dedupe_hours: 0,
+    });
+    if (noticeError) console.error('[corpus-upload] held notice failed:', noticeError.message);
+  }
+
+  if (outcome === 'rejected' || reason?.startsWith('not held')) {
     await captureServerUploadFailure(admin, { userId: row.uploaded_by, isAdmin: false }, {
       source: 'server',
       stage: 'finalize',
