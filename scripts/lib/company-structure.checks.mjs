@@ -102,6 +102,8 @@ export async function runCompanyStructureChecks(tempRoot) {
   // Special units (docs/decisions/0028): Security is Operations staff, Intelligence belongs to no department.
   const units = read('supabase/migrations/20261222190000_special_units.sql');
   assert.match(units, /'Security Team Member', 'staff', 'operations', 'Specialized Security Team', false, 67, 'security'/);
+  const headOfSecurity = fs.readFileSync(path.resolve('supabase/migrations/20261223060000_head_of_security.sql'), 'utf8');
+  assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').trimEnd().includes(headOfSecurity.trim()), true, 'schema.sql must contain the new name of the security lead');
   assert.match(units, /'Intelligence Team Member', 'member', NULL, 'Specialized Intelligence Team', false, 48, 'intelligence'/);
   assert.match(units, /p\.level = 'member' AND p\.unit IS NULL\) THEN 'org:members:'/, 'Intelligence is not in the Members room');
   const roles = read('supabase/migrations/20261222210000_security_team_positions.sql');

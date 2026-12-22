@@ -55,7 +55,7 @@ export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th
 - Keep keys and passwords out of code, chat, screenshots and public downloads. If one leaks, revoke it and report it at once.
 - Report a lost device or a suspected break-in on the same day.
 - Do not try to see or change data you were not given access to.
-- Test security only on systems, and within limits, that the Security Team Lead or the CEO approved in writing. If you find a weakness, report it privately and do not use it.
+- Test security only on systems, and within limits, that the Head of Security Team or the CEO approved in writing. If you find a weakness, report it privately and do not use it.
 
 ## 9. Ownership
 - Work you make for Craftly in your position belongs to Craftly: code, data, designs, text, models, inventions and documents.
