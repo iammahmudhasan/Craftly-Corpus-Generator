@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import { List, PenLine, X } from 'lucide-react';
-import { conductParts, readingMinutes } from '../conduct.model';
+import { conductParts, lastChanged, readingMinutes } from '../conduct.model';
 import { SIGN_ID, useReading } from '../conduct.reading';
 import type { ConductStatus } from '../conduct.types';
 import { ConductContents } from './ConductContents';
@@ -32,7 +32,7 @@ export const ConductScreen: React.FC<ConductScreenProps> = ({ userId, status, on
   const sheet = useRef<HTMLDialogElement | null>(null);
   const leaveLabel = preview ? 'Close preview' : 'Sign out';
   const facts = [
-    status.published_at ? new Date(status.published_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null,
+    status.published_at ? lastChanged(status.published_at) : null,
     `${readingMinutes(body)} min read`,
   ].filter(Boolean).join(' · ');
   const task = status.signed_version ? 'The text has changed since you signed. Read it and sign again to go on.' : 'Read this, tell us who you are, and sign. The workspace opens right after.';
@@ -50,7 +50,7 @@ export const ConductScreen: React.FC<ConductScreenProps> = ({ userId, status, on
         <button type="button" onClick={onLeave} className="mt-4 h-11 cursor-pointer self-start px-3 text-[14px] text-zinc-400 hover:text-white">{leaveLabel}</button>
       </aside>
 
-      <div ref={scroller} className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scroller} className="max-lg:no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="sticky top-0 z-10 h-0"><span ref={bar} className="block h-[3px] origin-left scale-x-0 bg-black max-lg:bg-white max-lg:mix-blend-difference" aria-hidden="true" /></div>
         <header className="bg-black px-5 pb-10 pt-7 lg:bg-white lg:px-16 lg:pb-12 lg:pt-20 xl:px-24">
           <div className="mx-auto max-w-[720px]">

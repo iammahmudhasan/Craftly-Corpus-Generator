@@ -5,13 +5,15 @@ import { ConductEditor } from './ConductEditor';
 import { MemberDialog } from './MemberDialog';
 import { NewPeoplePane } from './NewPeoplePane';
 import { PeopleDirectory } from './PeopleDirectory';
+import { SignaturesPane } from './SignaturesPane';
 import { StructurePane } from './StructurePane';
 
-type Tab = 'new' | 'people' | 'structure' | 'conduct';
+type Tab = 'new' | 'people' | 'structure' | 'signatures' | 'conduct';
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'new', label: 'New' },
   { id: 'people', label: 'Everyone' },
   { id: 'structure', label: 'Structure' },
+  { id: 'signatures', label: 'Signatures' },
   { id: 'conduct', label: 'Code of Conduct' },
 ];
 
@@ -53,11 +55,12 @@ export const PeopleSection: React.FC<{ userId: string | null; signups: { count: 
         {chart && shown === 'new' && <NewPeoplePane signupsMarker={signups.marker} unplaced={unplaced} onOpen={setOpen} onDecided={onDecided} />}
         {chart && shown === 'people' && <PeopleDirectory people={people} onOpen={setOpen} />}
         {chart && shown === 'structure' && <StructurePane chart={chart} onChanged={() => void reload()} />}
+        {chart && shown === 'signatures' && <SignaturesPane onOpen={setOpen} />}
         {chart && shown === 'conduct' && people.page && (
           <ConductEditor key={people.page.conduct?.version ?? 0} published={people.page.conduct} memberCount={people.page.counts.all} onPublished={() => window.location.reload()} />
         )}
       </div>
-      {chart && open && <MemberDialog key={open.id} member={open} chart={chart} isSelf={open.id === userId} onClose={close} onChanged={refresh} />}
+      {chart && open && <MemberDialog key={open.id} member={open} chart={chart} isSelf={open.id === userId} recordFirst={shown === 'signatures'} onClose={close} onChanged={refresh} />}
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import type { OrgBranch, PeopleFilter } from './people.types';
+import type { OrgBranch, PeopleFilter, SigningFilter } from './people.types';
 
 export const PEOPLE_PAGE_SIZE = 50;
 
@@ -13,6 +13,12 @@ export const PEOPLE_FILTERS: readonly { id: PeopleFilter; label: string }[] = [
   { id: 'member', label: 'Members' },
   { id: 'placed', label: 'In a position' },
   { id: 'dismissed', label: 'Dismissed' },
+];
+
+export const SIGNING_FILTERS: readonly { id: SigningFilter; label: string }[] = [
+  { id: 'signed', label: 'Signed' },
+  { id: 'unsigned', label: 'Came in, not signed' },
+  { id: 'never', label: 'Never came in' },
 ];
 
 export const BRANCHES: readonly { id: OrgBranch; label: string }[] = [

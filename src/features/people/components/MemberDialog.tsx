@@ -13,6 +13,8 @@ interface MemberDialogProps {
   member: MemberRow;
   chart: OrgChart;
   isSelf: boolean;
+  /** Opened to check a signature: the signed record comes before the position. */
+  recordFirst: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
 }
@@ -25,7 +27,7 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 );
 
 /** One member: place, move, take off the position, dismiss, and the signed record. */
-export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, onClose, onChanged }) => {
+export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
   const [area, setArea] = useState<PositionArea>(current ? areaOf(current) : 'member');
   const [choice, setChoice] = useState<PositionChoice>({ positionKey: member.position_key ?? PLAIN_MEMBER_KEY, branch: member.branch, interim: member.interim });
@@ -61,6 +63,10 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
     else void apply(() => setMemberPosition(member.id, choice));
   };
 
+  const signedRecord = member.signed_version !== null && (
+    <Block title="Signed Code of Conduct"><MemberIdentityPanel userId={member.id} /></Block>
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={member.name} className="max-h-[92dvh] w-full max-w-[520px] overflow-y-auto overscroll-contain rounded-t-2xl bg-white sm:rounded-2xl">
@@ -77,6 +83,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         </header>
         {action.error && <p role="alert" className="mx-5 mb-4 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-700 sm:mx-6">{action.error}</p>}
 
+        {recordFirst && signedRecord}
         {member.status === 'dismissed' ? (
           <Block title="Access">
             <button type="button" disabled={action.busy} onClick={() => void apply(() => reinstateMember(member.id))} className="h-11 w-full cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">
@@ -101,9 +108,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
           </Block>
         )}
 
-        {member.signed_version !== null && (
-          <Block title="Signed Code of Conduct"><MemberIdentityPanel userId={member.id} /></Block>
-        )}
+        {!recordFirst && signedRecord}
 
         {history.length > 0 && (
           <Block title="History">

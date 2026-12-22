@@ -53,6 +53,25 @@ export interface MemberRow {
   legal_name: string | null;
 }
 
+export type SigningFilter = 'signed' | 'unsigned' | 'never';
+
+/** A member in the list of signatures; it opens the same record as the people database. */
+export interface SignatureRow extends MemberRow {
+  id_kind: string | null;
+  last_seen_at: string | null;
+  /** When a CEO last opened the document. */
+  opened_at: string | null;
+  signing: SigningFilter;
+}
+
+export interface SignaturesPage {
+  /** Null while nothing is published. */
+  version: number | null;
+  total: number;
+  counts: Record<SigningFilter, number>;
+  rows: SignatureRow[];
+}
+
 export interface PublishedConduct {
   version: number;
   title: string;

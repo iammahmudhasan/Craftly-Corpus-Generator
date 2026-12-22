@@ -63,6 +63,15 @@ export function conductParts(body: string): { intro: ConductBlock[]; parts: Cond
   return { intro, parts };
 }
 
+/** "Last changed December 22, 2026 (3 days ago)", counted in the reader's own calendar days. */
+export function lastChanged(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.max(0, Math.round((day(now) - day(at)) / 86_400_000));
+  const ago = days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  return `Last changed ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })} (${ago})`;
+}
+
 /** At 200 words a minute, the pace of someone reading a contract. */
 export function readingMinutes(body: string): number {
   return Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 200));

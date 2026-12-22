@@ -123,6 +123,12 @@ export async function runCompanyStructureChecks(tempRoot) {
   // The CEO sees the real signing page before publishing, and nothing can be sent from it.
   assert.match(read('src/features/people/components/ConductEditor.tsx'), /<ConductPreview /);
   assert.match(read('src/features/conduct/components/ConductSignForm.tsx'), /if \(!preview\) void form\.submit\(\)/);
+  const ago = (at, now) => model.lastChanged(new Date(2026, 11, ...at).toISOString(), new Date(2026, 11, ...now)).match(/\((.+)\)/)[1];
+  assert.deepEqual([ago([22, 1], [22, 23]), ago([22, 23], [23, 1]), ago([22, 12], [25, 9])], ['today', 'yesterday', '3 days ago']);
+  // The list of signatures is the CEO's, and names documents without opening them.
+  const signers = fnBody(read('supabase/migrations/20261222230000_conduct_signatures_list.sql'), 'public.conduct_people');
+  assert.match(signers, /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/);
+  assert.doesNotMatch(signers, /id_paths|signature_path/);
   const form = { agreed: true, knowsConsequence: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
   assert.equal(model.missingForSignature(form), null);
   for (const gap of [{ agreed: false }, { knowsConsequence: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {

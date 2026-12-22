@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchOrgChart, fetchPeople } from './people.service';
-import type { OrgChart, PeopleFilter, PeoplePage } from './people.types';
+import { fetchOrgChart, fetchPeople, fetchSignatures } from './people.service';
+import type { OrgChart, PeopleFilter, PeoplePage, SignaturesPage, SigningFilter } from './people.types';
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -21,11 +21,15 @@ export function useOrgChart() {
   return { chart, error, reload };
 }
 
-/** The people database: search, filter and "show more". */
-export function usePeople(enabled: boolean, only: PeopleFilter = 'all') {
+/** A list from the server with search, filter and "show more". `fetchPage` must keep its identity. */
+function usePagedList<P extends { rows: unknown[] }, F extends string>(
+  fetchPage: (search: string, filter: F, offset: number) => Promise<P>,
+  enabled: boolean,
+  first: F
+) {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<PeopleFilter>(only);
-  const [page, setPage] = useState<PeoplePage | null>(null);
+  const [filter, setFilter] = useState<F>(first);
+  const [page, setPage] = useState<P | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const turn = useRef(0);
@@ -35,7 +39,7 @@ export function usePeople(enabled: boolean, only: PeopleFilter = 'all') {
       const mine = ++turn.current;
       setLoading(true);
       try {
-        const next = await fetchPeople(search, filter, offset);
+        const next = await fetchPage(search, filter, offset);
         // A slower answer to an earlier search is dropped.
         if (mine !== turn.current) return;
         setPage((prev) => (offset > 0 && prev ? { ...next, rows: [...prev.rows, ...next.rows] } : next));
@@ -46,7 +50,7 @@ export function usePeople(enabled: boolean, only: PeopleFilter = 'all') {
         if (mine === turn.current) setLoading(false);
       }
     },
-    [search, filter]
+    [fetchPage, search, filter]
   );
 
   useEffect(() => {
@@ -67,6 +71,12 @@ export function usePeople(enabled: boolean, only: PeopleFilter = 'all') {
     showMore: () => load(page?.rows.length ?? 0),
   };
 }
+
+/** The people database. */
+export const usePeople = (enabled: boolean, only: PeopleFilter = 'all') => usePagedList<PeoplePage, PeopleFilter>(fetchPeople, enabled, only);
+
+/** Who has signed the Code of Conduct. */
+export const useSignatures = () => usePagedList<SignaturesPage, SigningFilter>(fetchSignatures, true, 'signed');
 
 /** Runs one change at a time and keeps its error for the screen. */
 export function useAction() {

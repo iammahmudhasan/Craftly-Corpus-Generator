@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ScrollText } from 'lucide-react';
+import { lastChanged } from '../conduct.model';
 import { fetchMyConduct } from '../conduct.service';
 import type { ConductStatus } from '../conduct.types';
 import { ConductText } from './ConductText';
@@ -25,6 +26,7 @@ export const ConductCard: React.FC = () => {
           <span className="mt-0.5 block text-xs text-zinc-600">
             {status.signed_at ? `Signed by ${status.legal_name} on ${new Date(status.signed_at).toLocaleDateString()}` : 'Not signed yet'}
           </span>
+          {status.published_at && <span className="mt-0.5 block text-xs text-zinc-600">{lastChanged(status.published_at)}</span>}
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
