@@ -129,7 +129,8 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
       fileSha256: serverSha,
       batchId: row.batch_id,
       errorMessage: `The server screen rejected an upload the website accepted: ${reason}`,
-      diagnostics: { kind: 'system', upload_id: row.id, corpus_seq: row.corpus_seq, via },
+      // Held: the contributor's to fix, and resolved when they upload again. Not held: ours.
+      diagnostics: { kind: outcome === 'rejected' ? 'content' : 'system', upload_id: row.id, corpus_seq: row.corpus_seq, via },
     });
   }
   return outcome;

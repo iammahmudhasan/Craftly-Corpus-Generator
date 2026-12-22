@@ -93,7 +93,7 @@ export async function runSecurityAuditChecks(tempRoot) {
   const screen = read('supabase/functions/corpus-upload/server_screen.ts');
   assert.match(screen, /await screenR12Archive\(bytes, SCREEN_MAX_BYTES, /, 'the sweep runs the API upload screen (with the rules of the upload time)');
   assert.match(screen, /errorCode: 'server_screen_rejected'/);
-  assert.match(screen, /diagnostics: \{ kind: 'system'/, 'a rejection stays open for admins (not auto-resolved)');
+  assert.match(screen, /kind: outcome === 'rejected' \? 'content' : 'system'/, 'a held archive is the contributor\'s to fix; one that could not be held stays open for admins');
   assert.doesNotMatch(screen, /from\('corpus_uploads'\)/, 'the sweep changes corpus_uploads only through hold_rejected_upload');
   // A refused archive is held, an unchecked one does not train (docs/decisions/0023).
   assert.ok(screen.indexOf("rpc('hold_rejected_upload'") > 0 && screen.indexOf("rpc('hold_rejected_upload'") < screen.indexOf("from('corpus_upload_screens').upsert("), 'held before the result is recorded');
