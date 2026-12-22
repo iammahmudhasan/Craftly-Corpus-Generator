@@ -63,6 +63,11 @@ export async function runUploadSizeChecks(tempRoot) {
   });
   assert.equal((await post(MIN - 1)).status, 422);
   assert.equal((await post(MAX + 1)).status, 413);
+  // Refused by Content-Length: the body is read first, or the gateway turns the 413 into a 503.
+  const declared = new Request('https://x.test/', { method: 'POST', headers: { 'Content-Type': 'application/zip', 'Content-Length': String(MAX + 1) }, body: new Uint8Array(MAX + 1) });
+  assert.equal(declared.headers.get('content-length'), String(MAX + 1));
+  assert.equal((await api.readApiZipBody({ req: declared })).status, 413);
+  assert.equal(declared.bodyUsed, true, 'the refused body was read');
   assert.equal((await post(MIN)).rawBytes.length, MIN);
   const form = new FormData();
   form.set('file', file(MAX + 1));

@@ -10,6 +10,27 @@ export interface ApiZipBody {
   modelVersion: string;
 }
 
+const DRAIN_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Reads and drops a body that is refused by its declared size. Answering before the body is
+ * read makes the gateway replace the 413 with a bare 503, which scripts take as "try again".
+ */
+async function drainBody(req: Request): Promise<void> {
+  const reader = req.body?.getReader();
+  if (!reader) return;
+  try {
+    for (let read = 0; read <= DRAIN_MAX_BYTES; ) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      read += value.byteLength;
+    }
+    await reader.cancel();
+  } catch {
+    // The sender went away; the refusal stands.
+  }
+}
+
 export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Response> {
   const { req } = ctx;
   const contentType = (req.headers.get('Content-Type') || '').toLowerCase();
@@ -43,7 +64,10 @@ export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Re
     const clHeader = Number(req.headers.get('Content-Length') || '0');
     // Refused early; the size of the bytes is checked again below.
     const tooLarge = clHeader > MAX_CORPUS_ZIP_BYTES ? corpusSizeError(clHeader) : null;
-    if (tooLarge) return jsonResponse(tooLarge.body, tooLarge.httpStatus);
+    if (tooLarge) {
+      await drainBody(req);
+      return jsonResponse(tooLarge.body, tooLarge.httpStatus);
+    }
     rawBytes = new Uint8Array(await req.arrayBuffer());
   } else {
     return jsonResponse(

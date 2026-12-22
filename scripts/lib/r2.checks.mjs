@@ -180,7 +180,10 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
     const scZip = `${owner}/.staged_commit_${owner}_abcd1234.zip`;
     const st = `${owner}/.staging_${owner}.zip`;
     const bucket3 = new Map([[sc, enc.encode('x')], [scZip, enc.encode('x')], [st, enc.encode('y')], [pC, enc.encode('archive C')]]);
-    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, scZip, st, pC] }), {}, true);
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, scZip, st, pC] }), {}, true, 7);
+    assert.equal(out.staged_orphans_removed, 0, 'an idle minute does not scan storage');
+    assert.equal(out.storage_sweep, null);
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket3, calls: [], orphans: [sc, scZip, st, pC] }), {}, true, 10);
     assert.equal(out.staged_orphans_removed, 2, JSON.stringify(out));
     assert.deepEqual([...bucket3.keys()].sort(), [st, pC].sort(), 'only .staged_commit_ orphans are pruned');
     out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: new Map([[sc, enc.encode('x')]]), calls: [], orphans: [sc] }), { dry_run: false }, false);

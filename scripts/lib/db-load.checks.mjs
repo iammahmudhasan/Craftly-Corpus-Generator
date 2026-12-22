@@ -41,6 +41,10 @@ export async function runDbLoadChecks(tempRoot) {
   assert.match(audit, /FROM private\.corpus_uploads_with_hashes f/, 'the audit reads the side table');
   assert.match(audit, /now\(\) - interval '2 minutes'/, 'a clean audit under two minutes old stands');
   assert.match(audit, /'audited_at', now\(\)/, 'the audit records when it ran');
+  const singleFlight = read('supabase/migrations/20261222070000_audit_single_flight.sql');
+  assert.ok(read('supabase/schema.sql').includes(singleFlight.trim()), 'schema.sql holds the audit_single_flight migration verbatim');
+  assert.match(singleFlight, /interval ''10 minutes''/, 'a clean audit stands for ten minutes');
+  assert.match(singleFlight, /pg_try_advisory_xact_lock/, 'one audit at a time');
   assert.match(sql, /c\.computed_at > now\(\) - interval '6 hours'/, 'the coverage snapshot is cached');
   for (const table of ['corpus_index_cases', 'corpus_index_batches', 'corpus_coverage_targets']) {
     assert.match(sql, new RegExp(`OR TRUNCATE ON public\\.${table}\\s+FOR EACH STATEMENT EXECUTE FUNCTION private\\.clear_corpus_coverage_snapshot_cache\\(\\)`), `${table} changes clear the cache`);

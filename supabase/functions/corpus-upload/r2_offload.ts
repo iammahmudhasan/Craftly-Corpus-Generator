@@ -54,6 +54,7 @@ async function removeRedundantCopies(supabaseAdmin: any, limit: number): Promise
 // Real names end in the part number (`.staged_commit_<uuid>_0`), not `.zip`.
 const STAGED_COMMIT_RE = /^[0-9a-f-]{36}\/\.staged_commit_[^/]+$/;
 const ORPHAN_MIN_AGE_MINUTES = 24 * 60;
+const HOUSEKEEPING_EVERY_MINUTES = 10;
 
 // deno-lint-ignore no-explicit-any
 async function pruneStagedCommitOrphans(supabaseAdmin: any): Promise<{ removed: number; error?: string }> {
@@ -81,7 +82,7 @@ async function pruneStagedCommitOrphans(supabaseAdmin: any): Promise<{ removed: 
  * Scheduled runs pass dry_run=false and move archives a minute old, 500 at a time.
  */
 // deno-lint-ignore no-explicit-any
-export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record<string, unknown>, scheduled: boolean) {
+export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record<string, unknown>, scheduled: boolean, minute = new Date().getUTCMinutes()) {
   const started = Date.now();
   if (!r2Configured()) return { ok: false, error: 'R2 is not configured' };
   const dryRun = scheduled ? false : body.dry_run !== false;
@@ -165,10 +166,12 @@ export async function handleOffloadArchivesToR2(supabaseAdmin: any, body: Record
     }
   }
 
+  // The listings below scan storage. An idle minute skips them; every tenth minute runs them all.
+  const housekeeping = !scheduled || minute % HOUSEKEEPING_EVERY_MINUTES === 0;
   // Supabase copies go only after their rows read from R2; the RPC lists exactly those.
-  const cleanup = dryRun ? { removed: 0 } : await removeRedundantCopies(supabaseAdmin, Math.max(200, switched.length));
-  const orphans = scheduled ? await pruneStagedCommitOrphans(supabaseAdmin) : { removed: 0 };
-  const sweep = scheduled ? await sweepSupabaseStorage(supabaseAdmin, started + budgetMs + 10_000) : null;
+  const cleanup = dryRun || (switched.length === 0 && !housekeeping) ? { removed: 0 } : await removeRedundantCopies(supabaseAdmin, Math.max(200, switched.length));
+  const orphans = scheduled && housekeeping ? await pruneStagedCommitOrphans(supabaseAdmin) : { removed: 0 };
+  const sweep = scheduled && housekeeping ? await sweepSupabaseStorage(supabaseAdmin, started + budgetMs + 10_000) : null;
   // Fresh storage reading for the upload capacity gate (upload_capacity).
   if (scheduled) await supabaseAdmin.rpc('refresh_upload_capacity').then(() => null, () => null);
 

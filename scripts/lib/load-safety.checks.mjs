@@ -111,6 +111,7 @@ export async function runLoadSafetyChecks(tempRoot) {
   assert.match(offload, /clampInt\(body\.min_age_minutes, 1, 10080, scheduled \? 1 : 30\)/);
   assert.match(offload, /SCHEDULED_BUDGET_MS = 40_000/, 'a scheduled run ends before the next minute');
   assert.match(offload, /sweepSupabaseStorage\(/);
+  assert.match(offload, /scheduled && housekeeping \? await sweepSupabaseStorage/, 'an idle minute does not scan storage');
   assert.match(offload, /rpc\('refresh_upload_capacity'\)/);
   const sweep = read('supabase/functions/corpus-upload/storage_sweep.ts');
   const putAt = sweep.indexOf('r2PutVerified(');

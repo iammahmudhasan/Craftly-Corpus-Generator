@@ -189,6 +189,23 @@ It does not cover Supabase Auth, Storage, PostgREST, the edge functions, R2, or 
 data: a migration that is slow or invalid only on real rows still needs a dry run
 (`BEGIN … ROLLBACK`) on production.
 
+### When the database stops answering
+
+Seen on 22 December from 01:36 UTC: every service `UNHEALTHY` in the project health check, cron jobs
+with `job startup timeout`, uploads answered 503, the nightly backup failed. Load was light (about two
+requests a second) and nothing in the log points to one query, so the small shared machine had run
+out of disk I/O or memory. It did not recover by itself.
+
+1. Confirm: Supabase → project → Reports → Database shows the disk I/O budget, memory and swap.
+2. Restart: Settings → General → Restart project. Nothing stored is lost.
+3. Then check: ops health is green, the offload has caught up, and **Actions → Nightly database
+   backup → Run workflow** if that night's backup failed.
+4. If it happens again, raise the compute size (section 6, item 2).
+
+What was made lighter afterwards: a clean storage and index audit stands for ten minutes and only
+one runs at a time (`audit_single_flight` migration), and the every-minute offload scans storage
+only every tenth minute.
+
 ## 9. The locked vault (`craftly-corpus-vault`)
 
 Every archive is copied from the main bucket to `archives/<owner>/corpus_N.<sha256>.zip`, and the
