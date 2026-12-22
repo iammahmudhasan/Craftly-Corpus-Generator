@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 const MIN_INK = 60;
 
 /** Draw with a finger, pen or mouse. Reports a PNG after each stroke, and null when cleared. */
-export const SignaturePad: React.FC<{ onChange: (png: Blob | null) => void }> = ({ onChange }) => {
+export const SignaturePad: React.FC<{ onChange: (png: Blob | null) => void; name: string }> = ({ onChange, name }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const last = useRef<{ x: number; y: number } | null>(null);
   const ink = useRef(0);
@@ -67,20 +67,24 @@ export const SignaturePad: React.FC<{ onChange: (png: Blob | null) => void }> = 
 
   return (
     <div>
-      <div className="relative rounded-xl border border-zinc-300 bg-white">
+      <div className="relative rounded-2xl bg-zinc-100">
         <canvas
           ref={canvasRef}
           aria-label="Signature box"
-          className="block h-44 w-full touch-none cursor-crosshair rounded-xl"
+          className="block h-52 w-full touch-none cursor-crosshair rounded-2xl lg:h-60"
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={up}
         />
-        <span className="pointer-events-none absolute inset-x-6 bottom-10 border-b border-zinc-200" aria-hidden="true" />
-        {empty && <span className="pointer-events-none absolute inset-x-0 bottom-3.5 text-center text-[12px] text-zinc-500">Sign here with your finger or mouse</span>}
+        <span className="pointer-events-none absolute inset-x-6 bottom-14 border-b border-black" aria-hidden="true" />
+        {empty && <span className="pointer-events-none absolute inset-x-6 bottom-[4.25rem] text-[15px] text-zinc-500">Sign here with your finger or mouse</span>}
+        <span className="pointer-events-none absolute inset-x-6 bottom-5 flex justify-between gap-4 text-[13px] text-zinc-700">
+          <span className="truncate">{name.trim()}</span>
+          <span className="shrink-0">{new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+        </span>
       </div>
-      <button type="button" onClick={clear} disabled={empty} className="mt-2 cursor-pointer text-[12px] font-medium text-zinc-600 underline underline-offset-4 hover:text-black disabled:cursor-default disabled:opacity-40">
+      <button type="button" onClick={clear} disabled={empty} className="mt-1 h-11 cursor-pointer text-[13px] font-medium text-zinc-600 underline underline-offset-4 hover:text-black disabled:cursor-default disabled:opacity-40">
         Clear and sign again
       </button>
     </div>

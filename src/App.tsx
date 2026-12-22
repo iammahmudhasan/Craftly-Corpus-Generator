@@ -82,7 +82,7 @@ export const App: React.FC = () => {
     return <MfaRetry message={conduct.failed} onRetry={() => void conduct.refresh()} onSignOut={signOut} />;
   }
   if (user && conduct.mustSign && conduct.status) {
-    return <ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onSignOut={signOut} />;
+    return <ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onLeave={signOut} />;
   }
 
   const isAuthView = !user || isPasswordRecovery;

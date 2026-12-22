@@ -38,3 +38,30 @@ export function missingForSignature(form: {
   if (!form.hasSignature) return 'Draw your signature in the box.';
   return null;
 }
+
+export interface ConductPart {
+  /** Used as the anchor of the part on the page. */
+  id: string;
+  /** "4" in "4. Confidentiality"; null when the heading has no number. */
+  number: string | null;
+  title: string;
+  blocks: ConductBlock[];
+}
+
+/** The text as the reading page shows it: what stands before the first heading, then one part per heading. */
+export function conductParts(body: string): { intro: ConductBlock[]; parts: ConductPart[] } {
+  const intro: ConductBlock[] = [];
+  const parts: ConductPart[] = [];
+  for (const block of parseConductText(body)) {
+    if (block.kind === 'heading') {
+      const m = /^(\d+)[.)]\s+(.+)$/.exec(block.text);
+      parts.push({ id: `conduct-part-${parts.length + 1}`, number: m?.[1] ?? null, title: m?.[2] ?? block.text, blocks: [] });
+    } else (parts[parts.length - 1]?.blocks ?? intro).push(block);
+  }
+  return { intro, parts };
+}
+
+/** At 200 words a minute, the pace of someone reading a contract. */
+export function readingMinutes(body: string): number {
+  return Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 200));
+}

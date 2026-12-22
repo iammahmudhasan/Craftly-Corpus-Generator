@@ -35,6 +35,7 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
 - **Code of Conduct** is versioned; a published version is never edited. Publishing asks everyone to
   sign again, without a second identity document. Until the first version is published nobody is asked.
   The editor opens with a draft (`conduct.draft.ts`) that follows the public Terms and Privacy pages.
+  "See it as members will" there opens the real signing page (`ConductPreview`) without sending anything.
 - **Identity files** are redrawn in the browser (2,000 px, no location data), stored in a private
   bucket and readable only by a CEO within five minutes of a logged opening.
 

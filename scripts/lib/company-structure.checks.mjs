@@ -118,6 +118,11 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.ok(CONDUCT_DRAFT.length > 100 && CONDUCT_DRAFT.length < 60000);
   const sections = model.parseConductText(CONDUCT_DRAFT).filter((b) => b.kind === 'heading');
   assert.deepEqual(sections.map((b) => parseInt(b.text, 10)), sections.map((_, i) => i + 1));
+  const doc = model.conductParts('Hello\n## 4. Data\n- a\n- b\n## Last');
+  assert.deepEqual([doc.intro.length, ...doc.parts.map((p) => [p.number, p.title, p.blocks.length])], [1, ['4', 'Data', 2], [null, 'Last', 0]]);
+  // The CEO sees the real signing page before publishing, and nothing can be sent from it.
+  assert.match(read('src/features/people/components/ConductEditor.tsx'), /<ConductPreview /);
+  assert.match(read('src/features/conduct/components/ConductSignForm.tsx'), /if \(!preview\) void form\.submit\(\)/);
   const form = { agreed: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
   assert.equal(model.missingForSignature(form), null);
   for (const gap of [{ agreed: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
