@@ -52,6 +52,8 @@ import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } f
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
 import { UPLOAD_ONLY_FORBIDDEN, isUploadOnlyAction } from './upload_scope.ts';
 import { handleCaseHashes } from './case_hashes_route.ts';
+import { FEEDBACK_ACTIONS, handleFeedback } from './feedback_routes.ts';
+import { emptyFeedbackTrash } from './feedback_store.ts';
 import { handleIntakeHashes, sweepIntakeHashes } from './intake_hashes_route.ts';
 import { recordRejectedUploadKey, recordUnreportedUploadFailure, type UploadFailureCaller } from './upload_failure_net.ts';
 
@@ -115,6 +117,7 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
       if (valid !== true) return jsonResponse({ error: 'Forbidden' }, 403);
       if (scheduledAction === 'screen_uploads') return jsonResponse(await sweepUnscreenedUploads(supabaseAdmin), 200);
       if (scheduledAction === 'intake_hash_sweep') return jsonResponse(await sweepIntakeHashes(supabaseAdmin), 200);
+      if (scheduledAction === 'vault_sync') await emptyFeedbackTrash(supabaseAdmin);
       if (scheduledAction === 'vault_sync') return jsonResponse(await handleVaultSync(supabaseAdmin), 200);
       if (scheduledAction === 'offload_archives_to_r2') {
         return jsonResponse(await handleOffloadArchivesToR2(supabaseAdmin, {}, true), 200);
@@ -198,6 +201,7 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
     }
 
     if (req.method === 'POST' && action === 'cli_bug_reports_mine') return await handleMyCliBugReports(ctx);
+    if (req.method === 'POST' && FEEDBACK_ACTIONS.includes(action)) return await handleFeedback(ctx);
     if (req.method === 'POST' && action === 'case_hashes') return await handleCaseHashes(ctx);
     if (req.method === 'POST' && action === 'intake_hashes') return await handleIntakeHashes(ctx);
 

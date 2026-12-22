@@ -4,7 +4,6 @@ import { PromptDownloadButton, usePromptUpdateStatus } from '../features/workspa
 export { TrainingSectionShell } from '../features/workspace/sections/TrainingSectionShell';
 export { NotificationsSection } from '../features/workspace/sections/NotificationsSection';
 import { ChatSection as ChatSectionView } from '../features/workspace/sections/ChatSection';
-import { FeedbackSection as FeedbackSectionView } from '../features/workspace/sections/FeedbackSection';
 import {
   HomeSectionView,
   type HomeSectionLabels,
@@ -20,16 +19,6 @@ export const ChatSection: React.FC<WorkspaceSectionSharedProps> = (props) => (
     placeholder="Write a message"
     bumpRpcName="bump_unit_chat_message"
     seenRpcName="mark_unit_chat_seen"
-  />
-);
-
-export const FeedbackSection: React.FC<WorkspaceSectionSharedProps> = (props) => (
-  <FeedbackSectionView
-    {...props}
-    sidebarHeading="FEEDBACK"
-    subtitle="Bug reports and feature requests."
-    realtimeChannel="workspace_feedback_realtime"
-    realtimeEventType="postgres_changes"
   />
 );
 

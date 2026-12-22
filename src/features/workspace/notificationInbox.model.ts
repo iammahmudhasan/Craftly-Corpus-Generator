@@ -35,6 +35,8 @@ export function inboxKindLabel(kind: string): string {
       return 'Work';
     case 'position':
       return 'Position';
+    case 'feedback':
+      return 'Feedback';
     case 'signup':
       return 'Sign-up';
     case 'upload_held':

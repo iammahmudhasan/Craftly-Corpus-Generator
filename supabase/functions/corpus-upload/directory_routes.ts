@@ -37,7 +37,8 @@ export async function handleLeaderboard(ctx: RouteContext): Promise<Response> {
 }
 
 export async function handleCliBugReportsList(ctx: RouteContext): Promise<Response> {
-  const { url, supabaseAdmin } = ctx;
+  const { url, caller, supabaseAdmin } = ctx;
+  if (!caller.isAdmin) return jsonResponse({ error: 'Forbidden: only admins read all bug reports.' }, 403);
   const status = url.searchParams.get('status');
   const limit = Number(url.searchParams.get('limit') || '25');
   const includeAll = url.searchParams.get('all') === '1' || url.searchParams.get('all') === 'true';

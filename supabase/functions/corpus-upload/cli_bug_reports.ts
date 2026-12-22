@@ -1,3 +1,5 @@
+import { emptyFeedbackTrash, readReport, reportText, saveReport } from './feedback_store.ts';
+
 const VALID_DEPARTMENTS = new Set([
   'operations',
   'marketing',
@@ -165,30 +167,25 @@ export async function submitCliBugReport(
         ? 'Admin'
         : 'Contributor';
 
-  const { data: inserted, error } = await supabaseAdmin
-    .from('workspace_feedback')
-    .insert({
+  const saved = await saveReport(
+    supabaseAdmin,
+    {
       kind: 'bug_report',
       title,
-      description,
       priority,
-      status: 'open',
       department_id: normalizeDepartment(profile?.department),
       submitted_by: caller.userId,
       submitter_name: submitterName,
       submitter_role_title: submitterRoleTitle,
-    })
-    .select(
-      'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, created_at, updated_at'
-    )
-    .single();
-
-  if (error || !inserted) {
-    return {
-      httpStatus: 500,
-      body: { error: error?.message || 'Failed to save CLI bug report.' },
-    };
-  }
+    },
+    { sections: [{ label: 'Details', text: description }], context: [] },
+    [],
+    'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, created_at, updated_at',
+    description
+  );
+  if ('error' in saved) return { httpStatus: saved.status, body: { error: saved.error } };
+  const inserted = saved.row;
+  await supabaseAdmin.rpc?.('announce_feedback', { p_id: inserted.id });
 
   return {
     httpStatus: 201,
@@ -230,7 +227,7 @@ export async function listCliBugReports(
   let query = supabaseAdmin
     .from('workspace_feedback')
     .select(
-      'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_at, created_at, updated_at'
+      'id, kind, title, description, priority, status, admin_note, department_id, submitted_by, submitter_name, submitter_role_title, reviewed_at, created_at, updated_at, in_r2, shots'
     )
     .eq('kind', 'bug_report')
     .order('created_at', { ascending: false })
@@ -253,14 +250,12 @@ export async function listCliBugReports(
     };
   }
 
-  return {
-    httpStatus: 200,
-    body: {
-      ok: true,
-      count: (data ?? []).length,
-      bug_reports: data ?? [],
-    },
-  };
+  // deno-lint-ignore no-explicit-any
+  const reports = await Promise.all((data ?? []).map(async ({ in_r2, ...row }: any) => {
+    const report = in_r2 ? await readReport({ ...row, in_r2 }).catch(() => null) : null;
+    return report ? { ...row, description: reportText(report) } : row;
+  }));
+  return { httpStatus: 200, body: { ok: true, count: reports.length, bug_reports: reports } };
 }
 
 /** Admin/CEO update of a CLI bug report's status and resolution note. */
@@ -328,6 +323,7 @@ export async function updateCliBugReportStatus(
     };
   }
 
+  if (nextStatus === 'resolved') await emptyFeedbackTrash(supabaseAdmin);
   return {
     httpStatus: 200,
     body: {

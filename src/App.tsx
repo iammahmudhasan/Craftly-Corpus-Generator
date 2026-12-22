@@ -10,6 +10,7 @@ import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
+import { FeedbackSection } from './features/feedback';
 import { DepartmentSection } from './features/departments';
 import { PeopleSection, WaitingForPosition } from './features/people';
 import { WaitingSignupsNotice, useWaitingSignups } from './features/signups';
@@ -23,7 +24,6 @@ import { AccountProfileSection } from './components/AccountProfileSection';
 import {
   AgentSection,
   ChatSection,
-  FeedbackSection,
   HomeSection,
   NotificationsSection,
   SupportSection,
@@ -222,7 +222,7 @@ export const App: React.FC = () => {
                 </CliAccessSection>
               )}
 
-              {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}
+              {activeSection === 'feedback' && <FeedbackSection userId={user.id} canDecide={isAdmin} />}
 
               {activeSection === 'account' && (
                 <AccountProfileSection
