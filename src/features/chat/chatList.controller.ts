@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_CACHE_PREFIX, mapChatUnits, type ChatUnitRow } from '../../lib/workspaceChat';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchChatList, fetchMyChatUnits } from './chat.service';
-import { closedText } from './chat.model';
 import { useUnlocked } from './chatKeys.controller';
 import { peek } from './crypto/keyring';
 import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
-import { toChatEntries } from './chat.model';
+import { closedText, inShort, toChatEntries } from './chat.model';
 import type { ChatListAnswer } from './chat.types';
 
 const POLL_MS = 9_000;
@@ -82,7 +81,7 @@ export function useChatList(userId: string, openKey: string | null) {
     for (const c of entries) {
       if (!c.last || !lines.has(c.key)) continue;
       const reading = lines.get(c.key);
-      c.last = { ...c.last, body: reading?.state === 'open' ? reading.text.slice(0, 160) : closedText(reading?.state ?? 'opening') };
+      c.last = { ...c.last, body: reading?.state === 'open' ? inShort(reading.text, reading.files).slice(0, 160) : closedText(reading?.state ?? 'opening') };
     }
     // What is on the screen is read, also before the server has heard of it.
     return entries.map((c) => (c.key === openKey ? { ...c, unread: 0 } : c));

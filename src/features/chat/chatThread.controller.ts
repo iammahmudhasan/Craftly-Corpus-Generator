@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyUnitChatRealtimeEvent, readUnitChatCache, writeUnitChatCache, type UnitChatMessage } from '../../lib/workspaceChat';
 import { startChangePoller } from '../../lib/changePoller';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { mergeLatest, seenByMessage, toShown } from './chat.model';
+import { inShort, mergeLatest, seenByMessage, toShown } from './chat.model';
 import { useUnlocked } from './chatKeys.controller';
 import { helpWaiting, lockText, peek } from './crypto/keyring';
+import { sendFiles, type ReadyFile } from './files/prepare';
 import { bumpUnitChatMessage, deleteChatMessage, fetchUnitChatMessages, fetchUnitChatState, insertUnitChatMessage, markUnitChatSeen, subscribeUnitChatRealtime } from './chat.service';
 import { onChatSignal } from './chatUnread.controller';
+import type { FileNote } from './crypto/files';
 import type { OutgoingMessage, ShownMessage } from './chat.types';
 
 /** An open chat asks for changes this often: rarely with a live connection, quickly without one. */
@@ -28,6 +30,8 @@ export interface ChatSelf {
 export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => void) {
   const [messages, setMessages] = useState<UnitChatMessage[]>(() => readUnitChatCache(chatKey));
   const [outbox, setOutbox] = useState<OutgoingMessage[]>([]);
+  /** Files of messages that are still leaving; a second try does not send them again. */
+  const leaving = useRef(new Map<string, { files: ReadyFile[]; stop: AbortController; sent?: FileNote[] }>());
   const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(messages.length === 0);
   const [earlier, setEarlier] = useState<'none' | 'more' | 'loading'>('none');
@@ -127,11 +131,17 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
 
   const deliver = async (message: OutgoingMessage) => {
     setOutbox((o) => [...o.filter((m) => m.id !== message.id), { ...message, failed: undefined }]);
+    const load = leaving.current.get(message.id);
     try {
+      if (load && !load.sent) {
+        if (load.stop.signal.aborted) load.stop = new AbortController();
+        load.sent = await sendFiles(chatKey, load.files, (progress) => setOutbox((o) => o.map((m) => (m.id === message.id ? { ...m, progress } : m))), load.stop.signal);
+      }
+      const notes = load?.sent ?? [];
       let saved: UnitChatMessage;
       for (let turn = 0; ; turn++) {
         try {
-          saved = await insertUnitChatMessage({ ...message, body: await lockText(chatKey, message.id, message.body, message.reply_to_id, turn > 0) });
+          saved = await insertUnitChatMessage({ ...message, body: await lockText(chatKey, message.id, message.body, message.reply_to_id, notes, turn > 0) }, notes.map((n) => n.id));
           break;
         } catch (err) {
           // Somebody changed the key in between: lock it again with the new one.
@@ -139,18 +149,24 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
         }
       }
       applyRow(saved);
+      leaving.current.delete(message.id);
       setOutbox((o) => o.filter((m) => m.id !== message.id));
       changedRef.current();
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (load && (err as { code?: string }).code === 'CH002') load.sent = undefined;
       const failed = err instanceof Error ? err.message : 'Not sent';
       setOutbox((o) => o.map((m) => (m.id === message.id ? { ...m, failed } : m)));
     }
   };
 
-  const send = (text: string, replyTo: ShownMessage | null) => {
+  const send = (text: string, replyTo: ShownMessage | null, files: ReadyFile[] = []) => {
     const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    if (files.length) leaving.current.set(id, { files, stop: new AbortController() });
     void deliver({
-      id: crypto.randomUUID(),
+      id,
+      files: files.map((f) => f.note),
       unit_key: chatKey,
       unit_title: '',
       sender_id: userId,
@@ -159,7 +175,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       sender_role_title: self.title,
       body: text,
       reply_to_id: replyTo?.id ?? null,
-      reply_preview: replyTo ? replyTo.body.slice(0, 140) : null,
+      reply_preview: replyTo ? inShort(replyTo.body, replyTo.files).slice(0, 140) : null,
       bump_count: 0,
       bumped_by: [],
       bumped_at: null,
@@ -206,7 +222,11 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     loadEarlier,
     send,
     retry: (message: OutgoingMessage) => void deliver(message),
-    discard: (id: string) => setOutbox((o) => o.filter((m) => m.id !== id)),
+    discard: (id: string) => {
+      leaving.current.get(id)?.stop.abort();
+      leaving.current.delete(id);
+      setOutbox((o) => o.filter((m) => m.id !== id));
+    },
     bump: (id: string) => act(bumpUnitChatMessage(id)),
     remove: (id: string) => act(deleteChatMessage(id)),
   };

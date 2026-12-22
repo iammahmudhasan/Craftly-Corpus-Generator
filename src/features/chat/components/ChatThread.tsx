@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, Lock } from 'lucide-react';
 import { threadItems } from '../chat.model';
+import { useStagedFiles } from '../files/staged.controller';
 import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
 import { usePeopleKeys } from '../chatKeys.controller';
 import { useChatThread, type ChatSelf } from '../chatThread.controller';
@@ -8,6 +9,7 @@ import { useKeyState } from '../crypto/session';
 import { KeysClosed } from './ChatKeys';
 import { ChatAvatar } from './chatUi';
 import { Composer } from './Composer';
+import { MediaViewer } from './MediaViewer';
 import { MessageBubble } from './MessageBubble';
 import { MessageMenu } from './MessageMenu';
 
@@ -32,6 +34,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
   const { messages, outbox } = thread;
   const [replyTo, setReplyTo] = useState<ShownMessage | null>(null);
   const [menu, setMenu] = useState<{ message: ShownMessage; at: DOMRect } | null>(null);
+  const [media, setMedia] = useState<string | null>(null);
+  const staged = useStagedFiles();
   const [away, setAway] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -77,14 +81,17 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
     if (el && all[0]) topBefore.current = { id: all[0].id, fromEnd: el.scrollHeight - el.scrollTop };
     void thread.loadEarlier();
   };
-  const send = (text: string) => {
+  const keysReady = useKeyState().status === 'ready';
+  const send = (text: string, files = staged.files) => {
     atEnd.current = true;
-    thread.send(text, replyTo);
-    onDraft('');
+    thread.send(text, replyTo, files);
+    staged.clear();
+    if (text) onDraft('');
     setReplyTo(null);
   };
+  const gallery = useMemo(() => messages.flatMap((m) => (m.files ?? []).filter((f) => f.kind === 'image' || f.kind === 'video').map((note) => ({ note, by: m.sender_name, at: m.created_at }))), [messages]);
+  const canWrite = !chat.gone && keysReady;
   const named = chat.kind !== 'direct';
-  const { status } = useKeyState();
   const keys = usePeopleKeys(chat.key, chat.people);
   const nameOf = (id: string) => (id === chat.other_id ? chat.name : (chat.members.find((m) => m.id === id)?.name ?? messages.find((m) => m.sender_id === id)?.sender_name));
   const changed = keys?.changed.filter((id) => id !== self.id).map(nameOf).filter(Boolean) ?? [];
@@ -102,7 +109,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
         </button>
       </header>
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
+        {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-green-700 bg-white/90 text-[15px] font-semibold text-green-900">Drop the files here</p>}
         <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#EFEAE2] pb-3 pt-1">
           {thread.earlier !== 'none' && (
             <button type="button" disabled={thread.earlier === 'loading'} onClick={showEarlier} className="mx-auto mt-2 block h-9 cursor-pointer rounded-full bg-white px-4 text-[13px] font-medium text-black shadow-sm hover:bg-zinc-50 disabled:opacity-60">{thread.earlier === 'loading' ? 'Loading…' : 'Earlier messages'}</button>
@@ -134,6 +142,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
                 onMenu={(at) => setMenu({ message: m, at })}
                 onRetry={() => thread.retry(m)}
                 onDiscard={() => thread.discard(m.id)}
+                onOpenMedia={setMedia}
                 onQuote={() => m.reply_to_id && document.getElementById(`message-${m.reply_to_id}`)?.scrollIntoView({ block: 'center' })}
               />
             );
@@ -149,18 +158,19 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
       {thread.error && <p role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-[13px] text-red-700">{thread.error}</p>}
       {chat.gone ? (
         <p className="shrink-0 bg-[#F0F2F5] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">{chat.name} is no longer in the company and gets no messages.</p>
-      ) : status !== 'ready' ? (
+      ) : !keysReady ? (
         <KeysClosed />
       ) : (
-        <Composer draft={draft} onDraft={onDraft} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} />
+        <Composer draft={draft} onDraft={onDraft} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} staged={staged} onSend={send} />
       )}
 
+      {media && <MediaViewer items={gallery} openId={media} onClose={() => setMedia(null)} />}
       {menu && (
         <MessageMenu
           at={menu.at}
           onClose={closeMenu}
           onReply={chat.gone ? undefined : () => setReplyTo(menu.message)}
-          onCopy={() => void navigator.clipboard?.writeText(menu.message.body).catch(() => undefined)}
+          onCopy={!menu.message.body ? undefined : () => void navigator.clipboard?.writeText(menu.message.body).catch(() => undefined)}
           onBump={chat.kind === 'room' ? () => void thread.bump(menu.message.id) : undefined}
           onDelete={menu.message.sender_id === self.id ? () => void thread.remove(menu.message.id) : undefined}
         />

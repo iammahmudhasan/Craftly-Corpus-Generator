@@ -119,12 +119,13 @@ export async function signHeaders(params: {
   return out;
 }
 
-/** Build a presigned URL (query-string auth, host header only, unsigned payload). */
+/** Build a presigned URL (query-string auth, unsigned payload). `headers` are signed too: the request must send them exactly so. */
 export async function presignUrl(params: {
   creds: SigV4Credentials;
   method: string;
   url: URL;
   expiresSeconds: number;
+  headers?: Record<string, string>;
   now?: Date;
 }): Promise<string> {
   const { creds, method } = params;
@@ -136,13 +137,16 @@ export async function presignUrl(params: {
   url.searchParams.set('X-Amz-Credential', `${creds.accessKeyId}/${day}/${creds.region}/${service}/aws4_request`);
   url.searchParams.set('X-Amz-Date', amzDate);
   url.searchParams.set('X-Amz-Expires', String(expires));
-  url.searchParams.set('X-Amz-SignedHeaders', 'host');
+  const headers: Record<string, string> = { host: url.host };
+  for (const [k, v] of Object.entries(params.headers ?? {})) headers[k.toLowerCase()] = v;
+  const names = Object.keys(headers).sort();
+  url.searchParams.set('X-Amz-SignedHeaders', names.join(';'));
   const canonicalRequest = [
     method.toUpperCase(),
     canonicalPath(url),
     canonicalQuery([...url.searchParams.entries()]),
-    `host:${url.host}\n`,
-    'host',
+    names.map((n) => `${n}:${headers[n]}\n`).join(''),
+    names.join(';'),
     UNSIGNED_PAYLOAD,
   ].join('\n');
   const sig = await signature(creds, day, amzDate, canonicalRequest);

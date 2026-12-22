@@ -1,3 +1,4 @@
+import type { FileNote } from './crypto/files';
 import type { ChatUnitMember, UnitChatMessage } from '../../lib/workspaceChat';
 
 export type ChatKind = 'room' | 'direct' | 'group';
@@ -46,6 +47,7 @@ export interface GroupPerson extends ChatPerson {
 export interface ShownMessage extends UnitChatMessage {
   /** Without a state the text can be read. */
   state?: 'opening' | 'waiting' | 'refused';
+  files?: FileNote[];
   /** Was written before messages were locked. */
   before?: boolean;
 }
@@ -53,4 +55,6 @@ export interface ShownMessage extends UnitChatMessage {
 /** A message the server has not confirmed yet. */
 export interface OutgoingMessage extends ShownMessage {
   failed?: string;
+  /** How much of its files has left, from 0 to 1. */
+  progress?: number;
 }

@@ -183,6 +183,12 @@ export async function r2SignedUrl(key: string, expiresSeconds: number, downloadN
   return presignUrl({ creds: cfg.creds, method: 'GET', url, expiresSeconds });
 }
 
+/** Time-limited link that stores one object of exactly this size. */
+export async function r2SignedPut(key: string, size: number, expiresSeconds: number): Promise<string> {
+  const cfg = requireConfig();
+  return presignUrl({ creds: cfg.creds, method: 'PUT', url: objectUrl(cfg, key), expiresSeconds, headers: { 'content-length': String(size) } });
+}
+
 /**
  * Copy verified bytes into R2 and confirm by HEAD that size and SHA-256 match.
  * Returns ok only when R2 holds exactly these bytes under key.

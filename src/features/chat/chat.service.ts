@@ -74,7 +74,7 @@ export function subscribeUnitChatRealtime(params: {
 }
 
 /** Saves a message. Sent again with the same id after a lost answer, it is not written twice. */
-export async function insertUnitChatMessage(message: UnitChatMessage): Promise<UnitChatMessage> {
+export async function insertUnitChatMessage(message: UnitChatMessage, files: string[] = []): Promise<UnitChatMessage> {
   if (!isSupabaseConfigured) return message;
   // The text and what it answers travel locked in the body (crypto/keyring.ts).
   const { data, error } = await supabase
@@ -88,6 +88,7 @@ export async function insertUnitChatMessage(message: UnitChatMessage): Promise<U
       sender_avatar_url: message.sender_avatar_url,
       sender_role_title: message.sender_role_title,
       body: message.body,
+      ...(files.length ? { files } : {}),
     })
     .select(CHAT_SELECT_FIELDS)
     .single();

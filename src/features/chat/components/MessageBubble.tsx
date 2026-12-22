@@ -3,6 +3,7 @@ import { Ban, Check, CheckCheck, ChevronDown, Clock3, LockKeyhole } from 'lucide
 import { UserAvatar } from '../../../components/UserAvatar';
 import { clock, closedText, nameColor, textParts } from '../chat.model';
 import type { OutgoingMessage } from '../chat.types';
+import { Attachments } from './Attachments';
 
 /** One tick: sent. Two: somebody saw it. Two blue ones: everybody did. */
 const Ticks: React.FC<{ seen: number; others: number }> = ({ seen, others }) => {
@@ -30,10 +31,12 @@ interface MessageBubbleProps {
   onRetry?: () => void;
   onDiscard?: () => void;
   onQuote?: () => void;
+  onOpenMedia: (id: string) => void;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, first, named, pending, seen, others, onMenu, onRetry, onDiscard, onQuote }) => {
+export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, first, named, pending, seen, others, onMenu, onRetry, onDiscard, onQuote, onOpenMedia }) => {
   const deleted = Boolean(m.deleted_at);
+  const files = !deleted && !m.state ? (m.files ?? []) : [];
   const menu = !pending && !deleted && !m.state;
   return (
     <div id={`message-${m.id}`} className={`flex px-3 sm:px-[5%] ${first ? 'mt-2.5' : 'mt-0.5'} ${own ? 'justify-end' : 'justify-start'}`}>
@@ -51,11 +54,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
               <span className="line-clamp-2 break-words">{m.reply_preview}</span>
             </button>
           )}
+          {files.length > 0 && <Attachments files={files} own={own} progress={pending && !m.failed ? (m.progress ?? 0) : null} caption={Boolean(m.body)} onStop={onDiscard} onOpenMedia={onOpenMedia} />}
           {deleted ? (
             <p className="flex items-center gap-1.5 pr-14 italic text-zinc-600"><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{own ? 'You deleted this message' : 'This message was deleted'}</p>
           ) : m.state ? (
             <p className="flex items-center gap-1.5 pr-14 italic text-zinc-600"><LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{closedText(m.state)}</p>
-          ) : (
+          ) : files.length > 0 && !m.body ? null : (
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {textParts(m.body).map((part, i) =>
                 part.href ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline underline-offset-2">{part.text}</a> : part.text

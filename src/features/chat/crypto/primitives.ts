@@ -1,6 +1,7 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js';
+import { readNotes, type FileNote } from './files';
 
 /**
  * The cryptography of the chat, from standard parts (docs/decisions/0036). Nothing here talks to the server.
@@ -142,6 +143,8 @@ export interface MessagePlace {
 export interface MessageContent {
   text: string;
   replyTo: string | null;
+  /** What comes with it, with the key of each file. */
+  files?: FileNote[];
   /** The keys of the writer it was signed with. */
   identity: string;
 }
@@ -152,7 +155,7 @@ const place = (p: MessagePlace) => label('message', p.unitKey, p.epochId, p.mess
 export const messageKey = async (epochKey: Uint8Array) => aesKey(await derive(epochKey, label('messages')));
 
 export async function sealMessage(key: CryptoKey, me: SecretKeys, at: MessagePlace, content: MessageContent): Promise<string> {
-  const body = JSON.stringify([content.identity, content.replyTo, content.text]);
+  const body = JSON.stringify([content.identity, content.replyTo, content.text, ...(content.files?.length ? [content.files] : [])]);
   const signature = toBase64(ed25519.sign(join(place(at), utf8.encode(body)), me.ed));
   const plain = utf8.encode(JSON.stringify([signature, body]));
   // Spaces after the JSON hide the exact length.
@@ -170,10 +173,11 @@ export async function openMessage(key: CryptoKey, body: string, at: MessagePlace
   const sealed = LOCKED.exec(body)?.[2];
   if (!sealed) throw new Error('Not a locked message');
   const [signature, signed] = JSON.parse(new TextDecoder().decode(await unlock(key, fromBase64(sealed), place(at)))) as [string, string];
-  const [identity, replyTo, text] = JSON.parse(signed) as [string, string | null, string];
+  const [identity, replyTo, text, files] = JSON.parse(signed) as [string, string | null, string, unknown];
   const writer = await keysOf(identity);
   if (writer?.userId !== at.senderId || !ed25519.verify(fromBase64(signature), join(place(at), utf8.encode(signed)), writer.keys.ed, { zip215: false })) throw new Error('Not from this person');
-  return { text, replyTo, identity };
+  const notes = readNotes(files);
+  return { text, replyTo, identity, ...(notes.length ? { files: notes } : {}) };
 }
 
 // The recovery code -------------------------------------------------------------------------------

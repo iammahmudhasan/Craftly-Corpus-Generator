@@ -15,3 +15,6 @@ verify_jwt = false
 
 [functions.account-signup]
 verify_jwt = false
+
+[functions.chat-files]
+verify_jwt = false

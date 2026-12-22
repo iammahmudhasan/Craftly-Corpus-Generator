@@ -11,6 +11,8 @@ const FEEDBACK_CACHE_KEY = 'craftly_workspace_feedback_cache_v1';
  */
 export function clearUserScopedLocalCaches(): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
+  // The locked files of chats kept on this device.
+  if (typeof caches !== 'undefined') void caches.delete('craftly-chat-files').catch(() => false);
   try {
     const storage = window.localStorage;
     for (const key of [FEEDBACK_CACHE_KEY, SHIFT_CACHE_KEY, KEY_META_STORAGE_KEY]) {

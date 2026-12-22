@@ -5,7 +5,7 @@ const WIDTH = 208;
 const HEIGHT = 200;
 
 /** Reply, copy, bump and delete, next to the message and always inside the screen. */
-export const MessageMenu: React.FC<{ at: DOMRect; onClose: () => void; onReply?: () => void; onCopy: () => void; onBump?: () => void; onDelete?: () => void }> = ({ at, onClose, onReply, onCopy, onBump, onDelete }) => {
+export const MessageMenu: React.FC<{ at: DOMRect; onClose: () => void; onReply?: () => void; onCopy?: () => void; onBump?: () => void; onDelete?: () => void }> = ({ at, onClose, onReply, onCopy, onBump, onDelete }) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector('button')?.focus();
