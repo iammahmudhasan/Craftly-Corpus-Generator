@@ -176,6 +176,7 @@ export const WorkSectionView: React.FC<WorkSectionViewProps> = ({
               attendanceNote={ctrl.attendanceNote}
               markingAttendance={ctrl.markingAttendance}
               attendanceBanner={ctrl.attendanceBanner}
+              userId={userId}
               canReviewTeamWork={ctrl.canReviewTeamWork}
               taskScopeFilter={ctrl.taskScopeFilter}
               visibleTasks={ctrl.visibleTasks}

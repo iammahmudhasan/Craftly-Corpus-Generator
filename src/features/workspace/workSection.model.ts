@@ -97,6 +97,11 @@ export function generateWorkRecordId(prefix: string): string {
   return `${prefix}-${Date.now()}`;
 }
 
+/** The CEO reviews everyone; a chief reviews their own unit. The database decides which rows (docs/decisions/0025). */
+export function canReviewWork(access: { isCeo: boolean; positionTitle: string }): boolean {
+  return access.isCeo || /^chief /i.test(access.positionTitle);
+}
+
 export function filterVisibleWorkTasks(
   workTasks: WorkTaskRecord[],
   canReviewTeamWork: boolean,

@@ -53,6 +53,14 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.match(fnBody(conduct, 'private.may_read_identity_file'), /is_current_user_ceo\(\)[\s\S]*identity_access_log/);
   assert.match(conduct, /REVOKE ALL ON public\.conduct_versions, public\.conduct_signatures, public\.identity_access_log FROM PUBLIC, anon, authenticated;/);
 
+  // A chief decides only for the head and staff of the same department and side; a review changes the status only.
+  const approvals = read('supabase/migrations/20261222150000_chief_approvals.sql');
+  assert.match(fnBody(approvals, 'private.leads_member'), /'aal2'[\s\S]*m\.branch = c\.branch[\s\S]*mp\.department = cp\.department AND mp\.level IN \('head', 'staff'\)/);
+  assert.match(fnBody(approvals, 'private.stamp_work_request'), /NEW := OLD;\s+NEW\.status := v_status;/);
+  const work = await load(tempRoot, 'src/features/workspace/workSection.model.ts', 'workModel');
+  const reviews = (positionTitle, isCeo = false) => work.canReviewWork({ isCeo, positionTitle });
+  assert.deepEqual([reviews('Interim CEO', true), reviews('Chief Marketing Officer'), reviews('Head of Marketing'), reviews('Member')], [true, true, false, false]);
+
   const app = read('src/App.tsx');
   assert.ok(app.indexOf('<MfaGateScreen') < app.indexOf('<ConductScreen'), 'the code comes before the signature');
   assert.match(app, /conduct\.failed/, 'an unreadable state keeps the workspace closed');

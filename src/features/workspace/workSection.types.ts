@@ -90,6 +90,7 @@ export interface WorkHistoryPaneProps {
   markingAttendance: boolean;
   attendanceBanner: WorkSectionBanner | null;
   canReviewTeamWork: boolean;
+  userId?: string | null;
   taskScopeFilter: 'mine' | 'all';
   visibleTasks: WorkTaskRecord[];
   updatingTaskId: string | null;

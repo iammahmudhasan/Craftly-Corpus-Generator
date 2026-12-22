@@ -15,11 +15,12 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
 - **Two sides.** CEO, chiefs, heads and staff belong to the male or the female side. Seats for the
   Chairman, Vice Chairman, a CEO and an interim CEO per side, and a chief and head per department
   and side are single; a unique index enforces it.
-- **Who acts.** The Chairman and the CEOs (interim included), with the second sign-in step. Nobody
+- **Who acts on positions.** The Chairman and the CEOs (interim included), with the second sign-in step. Nobody
   changes their own position, so one of them always remains. The Chairman's seat is not changed
   from the website.
 - **Powers follow the seat.** Chairman and CEO get `role = 'admin'` and `is_ceo`; losing the seat
-  ends both. Other positions give no extra powers yet. `role` stays an internal word and is not shown.
+  ends both. A chief approves the work and leave of their own unit (same department and side); a
+  chief's own requests go to the CEO. Other positions give no extra powers. `role` stays an internal word and is not shown.
 - **Chat units:** `org:board` (Chairman, Vice Chairman, directors, CEOs), `org:ceo:<side>` (CEOs and
   chiefs), `org:dept:<department>:<side>` (chief, head, staff). Only members read a unit; a CEO does
   not read departments' rooms. Members from before this change share the old room until placed.
@@ -32,5 +33,6 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
 
 ## Not decided here
 
-Sign-ups are still approved by hand before the first sign-in (decision 0022). What chiefs and heads
-may approve in their own unit is open.
+What a head may do in the chief's absence. The CEO approves then.
+
+Sign-ups stay approved by hand before the first sign-in (decision 0022); confirmed on 22 December 2026.

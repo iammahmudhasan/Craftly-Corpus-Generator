@@ -31,6 +31,8 @@ export function inboxKindLabel(kind: string): string {
   switch (kind) {
     case 'prompt_update':
       return 'Prompt update';
+    case 'work':
+      return 'Work';
     case 'position':
       return 'Position';
     case 'signup':

@@ -208,8 +208,9 @@ export async function persistWorkLeaveStatusUpdate(params: {
     nextStatus === 'cancelled'
       ? { status: 'cancelled' }
       : { status: nextStatus, reviewed_by: userId, reviewed_at: nowIso };
-  const { error } = await supabase.from('work_leave_requests').update(payload).eq('id', leaveId);
+  const { data, error } = await supabase.from('work_leave_requests').update(payload).eq('id', leaveId).select('id');
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('This request was already decided, or it is not yours to decide.');
 }
 
 export async function persistWorkTaskStatusUpdate(params: {
@@ -221,11 +222,13 @@ export async function persistWorkTaskStatusUpdate(params: {
   const { taskId, nextStatus, userId, nowIso } = params;
   if (!isSupabaseConfigured || !userId) return;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('work_tasks')
     .update({ status: nextStatus, reviewed_by: userId, reviewed_at: nowIso })
-    .eq('id', taskId);
+    .eq('id', taskId)
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('This work is not yours to review.');
 }
 
 export async function createWorkAttachmentSignedUrl(storagePath: string): Promise<string | null> {

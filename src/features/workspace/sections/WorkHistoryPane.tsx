@@ -20,6 +20,7 @@ export const WorkHistoryPane: React.FC<WorkHistoryPaneProps> = ({
   markingAttendance,
   attendanceBanner,
   canReviewTeamWork,
+  userId,
   taskScopeFilter,
   visibleTasks,
   updatingTaskId,
@@ -184,7 +185,7 @@ export const WorkHistoryPane: React.FC<WorkHistoryPaneProps> = ({
                     </div>
                   )}
 
-                  {canReviewTeamWork && (
+                  {canReviewTeamWork && task.submitted_by !== userId && (
                     <div className="pt-1 flex flex-wrap items-center gap-1.5">
                       {WORK_TASK_STATUS_OPTIONS.map((opt) => (
                         <button

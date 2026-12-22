@@ -141,7 +141,7 @@ export const WorkLeavePane: React.FC<WorkLeavePaneProps> = ({
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {req.status === 'pending' && canReviewTeamWork && (
+                  {req.status === 'pending' && canReviewTeamWork && !isOwn && (
                     <>
                       <button
                         type="button"

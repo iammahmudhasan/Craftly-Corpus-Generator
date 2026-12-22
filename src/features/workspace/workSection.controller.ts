@@ -19,6 +19,7 @@ import {
   applyTaskStatusUpdate,
   buildLocalAttendanceRecord,
   buildLocalWorkTaskRecord,
+  canReviewWork,
   filterVisibleWorkTasks,
   generateWorkRecordId,
   upsertLocalAttendanceList,
@@ -115,7 +116,7 @@ export function useWorkSectionController({
   );
 
   const isMarkedToday = Boolean(myTodayAttendance);
-  const canReviewTeamWork = access.isCeo || isAdmin;
+  const canReviewTeamWork = canReviewWork(access);
 
   const visibleTasks = useMemo(
     () => filterVisibleWorkTasks(workTasks, canReviewTeamWork, taskScopeFilter, userId),
