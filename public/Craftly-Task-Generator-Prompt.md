@@ -96,7 +96,7 @@ Test files are copied onto the repo root when they run: `tests/visible/test_pars
    feature). Fill in `fail_to_pass` with every test that now fails and `pass_to_pass` with the
    rest. Do not put test files in `repo/`.
 4. Write the patch and check everything in one command, with the Craftly CLI (download it once
-   from the website's **API & CLI** page: `curl -fsSLO https://craftly-corpus-generator.vercel.app/craftly.mjs`):
+   from the website's **API & CLI** page: `curl -fsSLO https://workspace.craftlyrobot.com/craftly.mjs`):
 
    ```bash
    node craftly.mjs --task-check ./ct-AUTHOR-NUMBER --make-patch ./fixed-repo

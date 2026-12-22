@@ -33,9 +33,9 @@ until custom SMTP is on. Until then, run `--apply --settings-only`: the settings
 above are live this way since 2026-12-18. After SMTP is set up, run `--apply` to
 send the templates.
 
-Redirects: the Site URL is `https://craftly-corpus-generator.vercel.app`, and
-`https://craftly-corpus-generator.vercel.app/**` is in the redirect allow-list
-(both set 2026-12-18). Before that, links fell back to the team-only Vercel
+Redirects: the Site URL is `https://workspace.craftlyrobot.com`. It, the old address and
+`https://craftly-corpus-generator.vercel.app/**` are in the redirect allow-list
+(set 2026-12-18 and 2026-12-22). Before that, links fell back to the team-only Vercel
 address.
 
 Left off on purpose:

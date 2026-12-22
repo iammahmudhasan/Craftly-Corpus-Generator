@@ -14,7 +14,7 @@ export async function handleR2Health(ctx: RouteContext): Promise<Response> {
   if (!caller.isAdmin) {
     return jsonResponse({ error: 'Forbidden: R2 health check requires admin role.' }, 403);
   }
-  return jsonResponse(await r2HealthCheck('https://craftly-corpus-generator.vercel.app'), 200);
+  return jsonResponse(await r2HealthCheck('https://workspace.craftlyrobot.com'), 200);
 }
 
 export async function handleOffloadArchives(ctx: RouteContext): Promise<Response> {

@@ -49,7 +49,7 @@ export function useCliAccessController({
 
   const trainingSnippets = buildTrainingGuideSnippets({ apiBaseUrl });
   // The website serves the single-file CLI (scripts/build-cli.mjs) at /craftly.mjs.
-  const cliUrl = `${typeof window === 'undefined' ? 'https://craftly-corpus-generator.vercel.app' : window.location.origin}/craftly.mjs`;
+  const cliUrl = `${typeof window === 'undefined' ? 'https://workspace.craftlyrobot.com' : window.location.origin}/craftly.mjs`;
   const guideTabs = isAdmin
     ? buildAdminTabs({
         apiBaseUrl,

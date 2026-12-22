@@ -5,7 +5,7 @@
 # 401 "Unauthorized or revoked" means the database answered; no secret is needed.
 set -uo pipefail
 API="${UPTIME_API_URL:-https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/corpus-upload}"
-SITE="${UPTIME_SITE_URL:-https://craftly-corpus-generator.vercel.app/}"
+SITE="${UPTIME_SITE_URL:-https://workspace.craftlyrobot.com/}"
 TRIES="${UPTIME_TRIES:-4}"
 WAIT="${UPTIME_WAIT_SECONDS:-30}"
 

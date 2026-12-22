@@ -17,7 +17,7 @@ import { AUTH_EMAILS, AUTH_EMAIL_SETTINGS, authConfigPatch } from './lib/auth-em
 
 const DEFAULT_PROJECT = 'vtvxsofkpbtreuzprfxg';
 const SAMPLE = {
-  ConfirmationURL: 'https://craftly-corpus-generator.vercel.app/#access_token=sample',
+  ConfirmationURL: 'https://workspace.craftlyrobot.com/#access_token=sample',
   Token: '48213907',
   Email: 'contributor@example.com',
   NewEmail: 'new-address@example.com',
