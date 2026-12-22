@@ -24,6 +24,8 @@ const fallbackUrl = isSupabaseConfigured ? envUrl : 'https://placeholder.supabas
 const fallbackKey = isSupabaseConfigured ? envAnonKey : 'placeholder-key';
 
 export const supabaseUrl = envUrl || '';
+/** Public by design: row rules decide what it may read. */
+export const supabaseAnonKey = envAnonKey || '';
 
 const browserStorage =
   typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'

@@ -8,7 +8,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
-import { ChatSection, useChatKeys } from './features/chat';
+import { CallCenter, ChatSection, useChatKeys } from './features/chat';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
 import { FeedbackSection } from './features/feedback';
@@ -257,6 +257,7 @@ export const App: React.FC = () => {
               {activeSection === 'account' && <ConductCard />}
             </div>
           </main>
+          <CallCenter userId={user.id} />
           <MobileTabBar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

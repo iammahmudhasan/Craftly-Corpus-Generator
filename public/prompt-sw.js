@@ -19,7 +19,9 @@ self.addEventListener('push', (event) => {
     tag: typeof data.tag === 'string' && data.tag ? data.tag : 'craftly-prompt',
     // Same tag as an older alert: show and sound again instead of replacing it silently.
     renotify: true,
-    vibrate: [200, 100, 200],
+    vibrate: data.ring ? [600, 300, 600, 300, 600, 300, 600] : [200, 100, 200],
+    // A call stays on the screen until it is answered or over.
+    requireInteraction: data.ring === true,
     timestamp: Date.now(),
     icon: '/craftly-logo.png',
     // Android draws only the shape of this picture: it needs a transparent background, or it shows as a square.
@@ -30,7 +32,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       clients.forEach((client) => client.postMessage({ type: 'craftly-push' }));
-      // A chat message needs no alert while its reader has the workspace in front of them: the chat shows it.
+      // A chat message or a call needs no alert while its reader has the workspace in front of them: the chat shows it.
       if (options.data.url.startsWith('/#chat/') && clients.some((client) => client.focused)) return undefined;
       return self.registration.showNotification(title, options);
     })

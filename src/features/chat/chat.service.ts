@@ -122,3 +122,20 @@ export const addChatPeople = (chatId: string, userIds: string[]) => call<number>
 export const removeChatPerson = (chatId: string, userId: string) => call<null>('remove_chat_person', { p_chat_id: chatId, p_user_id: userId });
 export const setChatAdmin = (chatId: string, userId: string, admin: boolean) => call<null>('set_chat_admin', { p_chat_id: chatId, p_user_id: userId, p_admin: admin });
 export const renameChatGroup = (chatId: string, name: string) => call<null>('rename_chat_group', { p_chat_id: chatId, p_name: name });
+
+let callsLeaving: Promise<unknown> = Promise.resolve();
+
+/** The person's own private topic (policy "Listen to own calls"). A message on it only says: look again. */
+export function subscribeCalls(userId: string, onNudge: (payload: Record<string, unknown>) => void): () => void {
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  let stopped = false;
+  // The same topic cannot be joined while the page is still leaving it.
+  void callsLeaving.then(() => {
+    if (stopped) return;
+    channel = supabase.channel(`calls:${userId}`, { config: { private: true } }).on('broadcast', { event: 'call' }, (message) => onNudge((message.payload ?? {}) as Record<string, unknown>)).subscribe();
+  });
+  return () => {
+    stopped = true;
+    if (channel) callsLeaving = supabase.removeChannel(channel).catch(() => undefined);
+  };
+}

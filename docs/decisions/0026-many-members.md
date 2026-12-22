@@ -23,7 +23,7 @@ the 60 requests a second the test machine's own network allows, so it says nothi
 
 - **Row rules look things up once per query.** `private.led_member_ids()` and
   `private.my_chat_unit_keys()` inside `(SELECT ...)`. A function that takes a column of the row runs for every stored row.
-- **Live connections only on Chat, Feedback and the diagnostics card.** The plan allows 200 at once and
+- **Live connections only on Chat, Feedback and the diagnostics card.** (Since [0038](0038-chat-calls.md) every open page holds one, to ring.) The plan allows 200 at once and
   every open page held one. Work and leave reload when a notification arrives, when Work is opened
   and when the tab comes back.
 - **Chat does not depend on the live connection.** An open room asks `unit_chat_state` every 20–30 s,

@@ -1,0 +1,76 @@
+export interface CallPerson {
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  state: 'ringing' | 'in' | 'left' | 'declined';
+  device: string | null;
+  joined_at: string | null;
+}
+
+export interface CallView {
+  id: string;
+  unit_key: string;
+  kind: 'direct' | 'group';
+  group_name: string | null;
+  video: boolean;
+  started_by: string;
+  answered: boolean;
+  ended: boolean;
+  /** Still within the time it rings. */
+  rings: boolean;
+  people: CallPerson[];
+}
+
+export interface CallNote {
+  id: number;
+  note_id: string;
+  from_user: string;
+  from_device: string;
+  body: string;
+}
+
+/** What arrives on the live topic: look again, or a note right away. */
+export interface Nudge {
+  call?: string;
+  to?: string;
+  note?: CallNote;
+}
+
+export interface CallState extends CallView {
+  /** False when this person joined on another device, or was taken out. */
+  here: boolean;
+  notes: CallNote[];
+}
+
+/** What two pages tell each other, always locked. */
+export type Signal =
+  | { t: 'offer' | 'answer'; sdp: string; key: string; mic: boolean; cam: boolean }
+  | { t: 'ice'; list: RTCIceCandidateInit[] }
+  /** Please offer again: the connection was lost. */
+  | { t: 'again' }
+  | { t: 'state'; mic: boolean; cam: boolean };
+
+export interface Remote {
+  device: string;
+  userId: string;
+  stream: MediaStream;
+  link: 'connecting' | 'open' | 'lost';
+  mic: boolean;
+  cam: boolean;
+}
+
+export interface CallNow {
+  view: CallView | null;
+  unitKey: string;
+  video: boolean;
+  stage: 'starting' | 'waiting' | 'connected' | 'ended';
+  /** When the first other person was heard. */
+  since: number | null;
+  mic: boolean;
+  cam: boolean;
+  /** The phone's back camera is on. */
+  back: boolean;
+  local: MediaStream;
+  remotes: Remote[];
+  notice: string | null;
+}

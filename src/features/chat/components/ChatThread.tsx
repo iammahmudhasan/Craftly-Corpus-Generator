@@ -7,6 +7,7 @@ import { usePeopleKeys } from '../chatKeys.controller';
 import { useChatThread, type ChatSelf } from '../chatThread.controller';
 import { useKeyState } from '../crypto/session';
 import { KeysClosed } from './ChatKeys';
+import { CallButtons, JoinCallBar } from '../calls/components/CallButtons';
 import { ChatAvatar } from './chatUi';
 import { Composer } from './Composer';
 import { MediaViewer } from './MediaViewer';
@@ -107,7 +108,9 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
             <span className="block truncate text-[13px] text-zinc-600">{named ? `${chat.people} people` : chat.gone ? 'No longer in the company' : chat.title}</span>
           </span>
         </button>
+        {chat.kind !== 'room' && canWrite && <CallButtons unitKey={chat.key} name={chat.name} ready={named || !keys || keys.ready.includes(chat.other_id ?? '')} />}
       </header>
+      <JoinCallBar unitKey={chat.key} />
 
       <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
         {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-green-700 bg-white/90 text-[15px] font-semibold text-green-900">Drop the files here</p>}

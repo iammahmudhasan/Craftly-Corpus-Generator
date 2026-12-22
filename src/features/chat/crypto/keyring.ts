@@ -9,6 +9,8 @@ import { announceKeys, currentMe, onSessionReset, restartKeys, type Me } from '.
 const EPOCH_MS = 7 * 86_400_000;
 const LARGE = 300;
 const RING_FRESH_MS = 8_000;
+/** Notes of a call follow each other within seconds and are for one person who is in it now. */
+const NOTE_FRESH_MS = 120_000;
 
 interface Ring {
   keys: Map<string, Bytes>;
@@ -92,10 +94,10 @@ export function keyStillGood(answer: Pick<Keyring, 'last' | 'people' | 'holders'
 }
 
 /** The key for a new message: the current one, or a new one after somebody left or a week passed. */
-async function sendingKey(unitKey: string, fresh: boolean): Promise<{ epochId: string; key: Bytes }> {
+async function sendingKey(unitKey: string, fresh: boolean, maxAge = RING_FRESH_MS): Promise<{ epochId: string; key: Bytes }> {
   const me = self();
   for (let turn = 0; turn < 4; turn++) {
-    const ring = await loadRing(unitKey, fresh || turn ? 0 : RING_FRESH_MS);
+    const ring = await loadRing(unitKey, fresh || turn ? 0 : maxAge);
     const { last, people, holders } = ring.answer;
     if (last && keyStillGood(ring.answer, (id) => ring.keys.has(id))) {
       const key = ring.keys.get(last.id) as Bytes;
@@ -189,6 +191,20 @@ export async function lockText(unitKey: string, messageId: string, text: string,
   const body = await sealMessage(await keyOf(epochId, key), me.keys, at, { text, replyTo, files, identity: me.identity });
   readings.set(messageId, { body, reading: { state: 'open', text, replyTo, files } });
   return body;
+}
+
+/** A short note from one page to another, such as in a call: locked and signed like a message, but not kept. */
+export async function lockNote(unitKey: string, noteId: string, text: string): Promise<string> {
+  const me = self();
+  const { epochId, key } = await sendingKey(unitKey, false, NOTE_FRESH_MS);
+  return sealMessage(await keyOf(epochId, key), me.keys, { unitKey, epochId, messageId: noteId, senderId: me.userId }, { text, replyTo: null, identity: me.identity });
+}
+export async function openNote(row: LockedRow): Promise<string> {
+  const epochId = epochOf(row.body);
+  if (!epochId) throw new Error('Not a locked note');
+  const raw = (await loadRing(row.unit_key, rings.get(row.unit_key)?.keys.has(epochId) ? Infinity : 0)).keys.get(epochId);
+  if (!raw) throw new Error('No key for this note');
+  return (await openMessage(await keyOf(epochId, raw), row.body, { unitKey: row.unit_key, epochId, messageId: row.id, senderId: row.sender_id }, identityOf)).text;
 }
 
 // Handing keys on ---------------------------------------------------------------------------------

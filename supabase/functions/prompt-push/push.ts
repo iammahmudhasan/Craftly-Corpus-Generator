@@ -26,7 +26,7 @@ export interface PushOutcome {
 const PUSH_TIMEOUT_MS = 10_000;
 
 /** Encrypts the payload (RFC 8291, aes128gcm), signs VAPID, and posts it to the push service. */
-export async function sendPush(sub: StoredSubscription, payload: unknown, vapid: VapidConfig): Promise<PushOutcome> {
+export async function sendPush(sub: StoredSubscription, payload: unknown, vapid: VapidConfig, ttl = 3 * 24 * 60 * 60): Promise<PushOutcome> {
   let details: { endpoint: string; method: string; headers: Record<string, string | number>; body: Uint8Array };
   try {
     details = webpush.generateRequestDetails(
@@ -34,7 +34,7 @@ export async function sendPush(sub: StoredSubscription, payload: unknown, vapid:
       JSON.stringify(payload),
       // 'high' reaches a sleeping Android phone at once; with 'normal' FCM holds the message
       // until the phone wakes or Chrome is opened. Kept three days for a phone that is off.
-      { vapidDetails: vapid, TTL: 3 * 24 * 60 * 60, urgency: 'high', contentEncoding: 'aes128gcm' }
+      { vapidDetails: vapid, TTL: ttl, urgency: 'high', contentEncoding: 'aes128gcm' }
     );
   } catch (err) {
     // Malformed keys can never succeed: treat as gone so the row is cleaned up.
@@ -66,14 +66,15 @@ export async function sendPushToAll(
   subs: StoredSubscription[],
   payload: unknown,
   vapid: VapidConfig,
-  concurrency = 10
+  concurrency = 10,
+  ttl?: number
 ): Promise<PushOutcome[]> {
   const out: PushOutcome[] = [];
   let next = 0;
   const worker = async () => {
     while (next < subs.length) {
       const sub = subs[next++];
-      out.push(await sendPush(sub, payload, vapid));
+      out.push(await sendPush(sub, payload, vapid, ttl));
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, subs.length) }, worker));
