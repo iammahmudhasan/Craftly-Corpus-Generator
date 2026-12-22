@@ -40,4 +40,11 @@ export async function runInternChecks(tempRoot) {
   assert.match(body('private.led_intern_ids'), /'aal2'/);
   assert.match(sql, /NOT as_intern AND submitted_by = ANY \(\(SELECT private\.led_member_ids\(\)\)/, 'the own chief does not review internship work');
   assert.match(sql, /REVOKE ALL ON private\.org_seats FROM PUBLIC, anon, authenticated;/);
+
+  const rooms = fs.readFileSync(path.resolve('supabase/migrations/20261223050000_intern_rooms.sql'), 'utf8');
+  assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(rooms.trim()), true, 'schema.sql must contain the intern rooms verbatim');
+  assert.match(rooms, /p\.level IN \('chief', 'head', 'staff'\) AND NOT m\.intern THEN 'org:dept:'/, 'an intern does not read the room of the department');
+  assert.match(rooms, /p\.unit = 'security' AND NOT m\.intern/, 'nor the Security room');
+  const chat = await load('src/lib/workspaceChat.ts', 'internChat');
+  assert.equal(chat.mapChatUnits([{ unit_key: 'org:interns:finance:male', members: [] }])[0].label, 'Finance interns');
 }

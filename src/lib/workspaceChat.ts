@@ -73,6 +73,10 @@ export function mapChatUnits(rows: ReadonlyArray<ChatUnitRow>, userId?: string |
       const name = getDepartmentDefinition(normalizeDepartmentId(department)).label;
       return { ...base, label: name, title: lead ? `${lead}'s Unit` : name, subtitle: `${name}: the chief, the head and everyone who reports to them.`, commanderName: lead ?? `the ${name} chief` };
     }
+    if (kind === 'interns') {
+      const name = getDepartmentDefinition(normalizeDepartmentId(department)).label;
+      return { ...base, label: `${name} interns`, title: `${name} interns`, subtitle: `The interns of ${name} and the people who guide them.`, commanderName: lead ?? `the ${name} chief` };
+    }
     if (kind === 'unit') {
       const intelligence = department === 'intelligence';
       const name = intelligence ? 'Specialized Intelligence Team' : 'Specialized Security Team';
