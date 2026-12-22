@@ -174,6 +174,20 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
     assert.equal(out.moved, 0);
     assert.equal(bucket2.has(pC), true, 'a failed switch never deletes the Supabase copy');
 
+    // An API upload stores its own R2 copy: no download from Supabase, and a failure changes nothing.
+    const { copyUploadToR2, afterResponse } = await bundle(tempRoot, 'supabase/functions/corpus-upload/direct_r2_copy.ts', 'directR2.mjs');
+    const pE = `${owner}/corpus_000005.zip`;
+    const regE = new Map(); const callsE = []; const bucketE = new Map([[pE, enc.encode('archive E')]]);
+    assert.equal(await copyUploadToR2(fakeAdmin({ registry: regE, bucket: bucketE, calls: callsE }), 'e', pE, enc.encode('archive E')), true);
+    assert.equal(new TextDecoder().decode(fake.objects.get(pE)), 'archive E');
+    assert.equal(regE.has(pE), true);
+    assert.equal(bucketE.has(pE), true, 'the Supabase copy is left to the offload job');
+    assert.equal(await copyUploadToR2(fakeAdmin({ registry: new Map(), bucket: bucketE, calls: [], markFails: true }), 'e', pE, enc.encode('archive E')), false, 'a failed switch is not an upload failure');
+    fake.objects.delete(pE);
+    let ran = false;
+    await afterResponse(Promise.resolve().then(() => { ran = true; }));
+    assert.equal(ran, true, 'without waitUntil the work is awaited');
+
     // Scheduled run: day-old .staged_commit_ orphans go; browser .staging_ copies and canonical archives stay.
     // Real staged names end in the part number (production had 69 like this), older ones in .zip.
     const sc = `${owner}/.staged_commit_${owner}_7`;

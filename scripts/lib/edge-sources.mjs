@@ -28,6 +28,7 @@ export const CORPUS_UPLOAD_SPLIT_MODULES = [
   'upload_size.ts',
   'api_zip_screen.ts',
   'api_zip_publish.ts',
+  'direct_r2_copy.ts',
   'directory_routes.ts',
   'storage_ops_routes.ts',
 ];

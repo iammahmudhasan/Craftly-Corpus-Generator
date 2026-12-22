@@ -1,6 +1,7 @@
 import { type ApiZipBody } from './api_zip_body.ts';
 import { type ApiZipScreened } from './api_zip_screen.ts';
 import { publicSummary } from './case_shapes.ts';
+import { afterResponse, copyUploadToR2 } from './direct_r2_copy.ts';
 import { R12_FORMAT_VERSION } from './r12_worker.ts';
 import { type RouteContext } from './route_context.ts';
 import { buildCanonicalSerialStoragePath } from './serial_storage.ts';
@@ -234,6 +235,10 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       },
       503
     );
+  }
+
+  if (rpcResult.upload_id) {
+    await afterResponse(copyUploadToR2(supabaseAdmin, rpcResult.upload_id, targetPublishPath, screened.repaired_bytes));
   }
 
   const { coverage } = await loadCoverageContext(supabaseAdmin);

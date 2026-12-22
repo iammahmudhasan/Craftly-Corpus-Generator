@@ -88,6 +88,12 @@ published GET, PUT (encoded key) and presigned-URL examples in `scripts/lib/r2.c
   runs also empty `corpus-staging` into R2 (`staging-archive/`), so Supabase Storage stays small.
 - The one-time move of the existing 886 MB downloads it once from Supabase Storage. That counts
   toward Supabase egress (5 GB a month on the free plan). Reads from R2 have no egress fees.
+- Measured on 2026-12-22, when the month's egress passed the quota (about 6.5 GB): the two one-time
+  moves were 1.47 GB (929 MB of archives on 17 December, 536 MB of `corpus-staging` on 21 December).
+  Before the one-minute offload, most new archives were also downloaded twice or three times (screen,
+  then offload). An API upload now writes its own R2 copy (`direct_r2_copy.ts`), so it is not
+  downloaded at all; the offload job moves website uploads and anything that failed. The nightly
+  `pg_dump` also counts, uncompressed.
 - R2 keys are Edge Function secrets. A bucket-scoped "Object Read & Write" token is enough.
   Rotating the token means updating `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 - To stop the job: `SELECT cron.unschedule('r2-archive-offload');`. Archives already in R2 stay
