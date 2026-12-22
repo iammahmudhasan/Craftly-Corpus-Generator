@@ -23,7 +23,7 @@ const Brand: React.FC = () => (
   </p>
 );
 
-/** Stands before the workspace until the member has read and signed the current Code of Conduct. */
+/** Stands before the workspace until the member has read and signed the Code of Conduct, once. */
 export const ConductScreen: React.FC<ConductScreenProps> = ({ userId, status, onSigned, onLeave, preview = false }) => {
   const body = status.body ?? '';
   const { intro, parts } = useMemo(() => conductParts(body), [body]);
@@ -35,7 +35,7 @@ export const ConductScreen: React.FC<ConductScreenProps> = ({ userId, status, on
     status.published_at ? lastChanged(status.published_at) : null,
     `${readingMinutes(body)} min read`,
   ].filter(Boolean).join(' · ');
-  const task = status.signed_version ? 'The text has changed since you signed. Read it and sign again to go on.' : 'Read this, tell us who you are, and sign. The workspace opens right after.';
+  const task = 'Read this, tell us who you are, and sign. The workspace opens right after.';
   const current = active === SIGN_ID ? 'Your signature' : parts.find((p) => p.id === active)?.title ?? 'Contents';
 
   return (

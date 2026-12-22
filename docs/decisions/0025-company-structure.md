@@ -32,12 +32,12 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   not read departments' rooms. Members from before this change share the old room until placed.
 - **Dismissal** ends sessions, bans sign-in and stops API keys. Work, history and signatures stay.
   An access token already issued can still read the member's own rows until it expires (an hour at most).
-- **Code of Conduct** is versioned; a published version is never edited. Publishing asks everyone to
-  sign again, without a second identity document. Until the first version is published nobody is asked.
+- **Code of Conduct** is versioned; a published version is never edited. A member signs
+  once: a later version is not signed again, and the record keeps the version they signed. Until the first version is published nobody is asked.
   The editor opens with a draft (`conduct.draft.ts`) that follows the public Terms and Privacy pages.
   "See it as members will" there opens the real signing page (`ConductPreview`) without sending anything.
-- **Signatures** (`conduct_people`, tab on the People page, Chairman and CEOs only): who signed the
-  current version, who came in without signing, who has not signed in, and whether a document was opened.
+- **Signatures** (`conduct_people`, tab on the People page, Chairman and CEOs only): who has
+  signed, who came in without signing, who has not signed in, and whether a document was opened.
 - **Identity files** are redrawn in the browser (2,000 px, no location data), stored in a private
   bucket and readable only by a CEO within five minutes of a logged opening.
 

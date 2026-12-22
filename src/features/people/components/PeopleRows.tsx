@@ -30,7 +30,7 @@ export const PeopleRows: React.FC<{ people: ReturnType<typeof usePeople>; onOpen
               <span className="hidden min-w-0 max-w-[45%] text-right sm:block">
                 <span className={`block truncate text-[13px] ${m.status === 'placed' || m.status === 'member' ? 'font-medium text-black' : 'text-zinc-600'}`}>{rowNote(m)}</span>
                 {version !== null && m.status !== 'dismissed' && (
-                  <span className="block text-[12px] text-zinc-600">{m.signed_version === version ? 'Signed' : 'Not signed yet'}</span>
+                  <span className="block text-[12px] text-zinc-600">{m.signed_version !== null ? 'Signed' : 'Not signed yet'}</span>
                 )}
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />

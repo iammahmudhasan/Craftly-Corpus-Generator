@@ -3,7 +3,7 @@ import { CONDUCT_DRAFT, CONDUCT_TITLE, ConductPreview, publishConduct } from '..
 import { useAction } from '../people.controller';
 import type { PublishedConduct } from '../people.types';
 
-/** The CEO writes and publishes the Code of Conduct. Each publication asks everyone to sign again. */
+/** The CEO writes and publishes the Code of Conduct. Whoever signed an earlier version is not asked again. */
 export const ConductEditor: React.FC<{ published: PublishedConduct | null; memberCount: number; onPublished: () => void }> = ({ published, memberCount, onPublished }) => {
   const [title, setTitle] = useState(published?.title ?? CONDUCT_TITLE);
   const [body, setBody] = useState(published?.body ?? CONDUCT_DRAFT);
@@ -27,7 +27,10 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
       {confirming ? (
         <div className="mt-4 rounded-2xl border border-black px-5 py-4">
           <p className="text-[14px] leading-relaxed text-black">
-            All {memberCount} members, you included, must read and sign this before they can use the workspace again.{published ? '' : ' They also give an identity document.'} Published text cannot be edited, only replaced.
+            {published
+              ? 'Members who have already signed are not asked again. Everyone else reads and signs this text.'
+              : `All ${memberCount} members, you included, must read and sign this and give an identity document before they can use the workspace again.`}{' '}
+            Published text cannot be edited, only replaced.
           </p>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setConfirming(false)} className="h-11 cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black">Not yet</button>

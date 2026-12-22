@@ -102,7 +102,7 @@ export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th
 - You are free to work anywhere after leaving, as long as you do not use or reveal Craftly's confidential information.
 
 ## 17. About this agreement
-- Craftly may change this text. A new version applies to you once you have read and signed it. You cannot use the workspace until then.
+- Craftly may change this text. You sign once. The current text and the date it last changed are always on your account page, and by using the workspace after a change you accept the new text.
 - If one point turns out not to be valid in law, the others stay in force.
 - The laws of Bangladesh apply. We first try to settle a disagreement by talking to each other in good faith.
 - Your drawn signature in the workspace, together with your full name and the date, is your agreement to this text.
