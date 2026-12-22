@@ -66,6 +66,40 @@ export function lastDays(todayKey: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => new Date(end - (count - 1 - i) * 86_400_000).toISOString().slice(0, 10));
 }
 
+export interface Presence {
+  /** Every day marked so far. */
+  total: number;
+  /** Share of the last seven days, and the same for each of the last 14 days, oldest first. */
+  percent: number;
+  days: { day: string; percent: number }[];
+}
+
+/**
+ * How regularly somebody came. Each point is the share of the seven days up to it, counted from their
+ * first marked day. Today counts once it is marked, so nobody drops in the morning.
+ */
+export function presence(markedDays: string[], todayKey: string): Presence {
+  const marked = new Set(markedDays.map((d) => d.slice(0, 10)));
+  const first = [...marked].sort()[0];
+  const end = marked.has(todayKey) ? todayKey : lastDays(todayKey, 2)[0];
+  const days = lastDays(end, 14).map((day) => {
+    const week = lastDays(day, 7).filter((d) => first !== undefined && d >= first);
+    return { day, percent: week.length ? Math.round((week.filter((d) => marked.has(d)).length / week.length) * 100) : 0 };
+  });
+  return { total: marked.size, percent: days[days.length - 1].percent, days };
+}
+
+/** A smooth line through percentages (0 to 100) in a box; it never leaves the box. */
+export function smoothLine(values: number[], width: number, height: number): string {
+  const at = values.map((v, i) => [(i / Math.max(1, values.length - 1)) * width, height - (v / 100) * height]);
+  const y = (n: number) => Math.max(0, Math.min(height, n)).toFixed(1);
+  return at.reduce((line, p, i) => {
+    if (i === 0) return `M${p[0].toFixed(1)} ${y(p[1])}`;
+    const [a, b, d] = [at[Math.max(0, i - 2)], at[i - 1], at[Math.min(at.length - 1, i + 1)]];
+    return `${line}C${(b[0] + (p[0] - a[0]) / 6).toFixed(1)} ${y(b[1] + (p[1] - a[1]) / 6)} ${(p[0] - (d[0] - b[0]) / 6).toFixed(1)} ${y(p[1] - (d[1] - b[1]) / 6)} ${p[0].toFixed(1)} ${y(p[1])}`;
+  }, '');
+}
+
 const TASK_NOTES: Record<WorkTaskRecord['status'], string> = {
   submitted: 'Waiting for review',
   in_review: 'Being reviewed',

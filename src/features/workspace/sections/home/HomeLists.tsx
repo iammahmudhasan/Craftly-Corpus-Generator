@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUp, Building2, CalendarDays, CalendarOff, Check, ChevronRight, Clock3, ListChecks, MessageSquareText, Pencil, UserPlus, Users, type LucideIcon } from 'lucide-react';
+import { ArrowUp, Building2, CalendarOff, Check, ChevronRight, Clock3, ListChecks, MessageSquareText, Pencil, UserPlus, Users, type LucideIcon } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { lastDays, recentWork, type WaitingItem } from '../../today.model';
 import type { WorkSectionController } from '../../workSection.controller';
@@ -49,15 +49,6 @@ export const YourWork: React.FC<{ tasks: WorkTaskRecord[]; onOpen: (tab: WorkNav
       )}
     </ul>
   </section>
-);
-
-const ACTION = 'flex min-h-[92px] cursor-pointer flex-col items-start justify-between rounded-2xl p-3.5 text-left text-sm font-semibold transition-colors';
-
-export const QuickActions: React.FC<{ onOpen: (tab: WorkNavTabId) => void }> = ({ onOpen }) => (
-  <div className="grid grid-cols-2 gap-2">
-    <button type="button" onClick={() => onOpen('submit')} className={`${ACTION} bg-[#09090B] text-white hover:bg-zinc-800`}><ArrowUp className="h-5 w-5" aria-hidden="true" />Submit work</button>
-    <button type="button" onClick={() => onOpen('leave')} className={`${ACTION} bg-zinc-100 text-black hover:bg-zinc-200`}><CalendarDays className="h-5 w-5" aria-hidden="true" />Ask for leave</button>
-  </div>
 );
 
 /** Two weeks at a glance. A day counts when it was marked or something was uploaded or submitted. */

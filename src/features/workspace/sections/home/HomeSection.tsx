@@ -9,15 +9,16 @@ import type { WorkNavTabId } from '../../workspace.types';
 import type { WorkspaceSectionSharedProps } from '../../workspaceFormats';
 import { WorkTodayCard } from '../WorkTodayCard';
 import { AttendanceButton } from './AttendanceButton';
-import { LastDays, QuickActions, WaitingForYou, YourWork } from './HomeLists';
+import { LastDays, WaitingForYou, YourWork } from './HomeLists';
 import { TodayNumbers, UnitsToday, UploadsChart } from './HomeNumbers';
+import { MyPresence } from './MyPresence';
 
 export interface HomeSectionProps extends WorkspaceSectionSharedProps {
   waitingSignups: number;
   onOpen: (section: WorkspaceSection, tab?: WorkNavTabId) => void;
 }
 
-/** The first page. People who run something see the company and what waits for them; a member sees their own day. */
+/** The first page. People who run something see the company and what waits for them; a member sees their own attendance. */
 export const HomeSection: React.FC<HomeSectionProps> = (props) => {
   const ctrl = useWorkSectionController({ ...props, workTasks: props.workTasks ?? [], attendanceRecords: props.attendanceRecords ?? [], leaveRequests: props.leaveRequests ?? [] });
   const { today, error } = useWorkspaceToday(props.userId, ctrl.isMarkedToday);
@@ -52,15 +53,9 @@ export const HomeSection: React.FC<HomeSectionProps> = (props) => {
           </div>
         </div>
       ) : (
-        <div className="mt-6 grid gap-7 lg:grid-cols-2 lg:gap-x-12">
-          <div className="min-w-0 space-y-7">
-            <div className="space-y-3">
-              <WorkTodayCard ctrl={ctrl} />
-              <QuickActions onOpen={openWork} />
-            </div>
-            <YourWork tasks={ctrl.myTasks} onOpen={openWork} />
-          </div>
-          <LastDays ctrl={ctrl} />
+        <div className="mt-6 space-y-3">
+          {!ctrl.isMarkedToday && <WorkTodayCard ctrl={ctrl} />}
+          <MyPresence markedDays={(props.attendanceRecords ?? []).filter((a) => a.user_id === props.userId).map((a) => a.attendance_date)} todayKey={ctrl.todayKey} />
         </div>
       )}
     </div>

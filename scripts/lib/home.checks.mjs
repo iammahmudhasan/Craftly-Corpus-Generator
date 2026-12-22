@@ -21,6 +21,15 @@ export async function runHomeChecks(tempRoot) {
   assert.deepEqual(model.peopleDots(0, 0), { total: 0, filled: 0 });
   assert.deepEqual(model.lastDays('2027-01-01', 3), ['2026-12-30', '2026-12-31', '2027-01-01']);
 
+  // A member's own attendance: the share of the seven days up to each point, from their first marked day.
+  const own = model.presence(['2026-12-20', '2026-12-18', '2026-12-18'], '2026-12-21');
+  assert.deepEqual([own.total, own.percent, own.days.length], [2, 67, 14], 'today does not count against them before it is marked');
+  assert.equal(own.days[13].day, '2026-12-20');
+  assert.equal(model.presence(['2026-12-21'], '2026-12-21').percent, 100);
+  assert.equal(model.presence(['2026-12-01'], '2026-12-21').percent, 0);
+  assert.deepEqual([model.presence([], '2026-12-21').total, model.presence([], '2026-12-21').percent], [0, 0]);
+  assert.ok(model.smoothLine([0, 100, 100, 0], 60, 100).match(/ -?[\d.]+/g).every((n) => Number(n) >= 0 && Number(n) <= 100), 'the line stays in its box');
+
   const units = model.allUnits([{ key: 'operations', members: 12, present: 6 }, { key: 'marketing', members: 3, present: 2 }]);
   assert.deepEqual(units.map((u) => u.key).sort(), ['finance', 'human_resources', 'marketing', 'operations', 'public_relations'], 'a department without people is listed too');
   assert.equal(units[0].present, 6);
