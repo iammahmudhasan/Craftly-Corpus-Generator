@@ -11,7 +11,7 @@ import { CliAccessCard } from './components/CliAccessCard';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
 import { PeopleSection, WaitingForPosition } from './features/people';
-import { SignupsSection } from './features/signups';
+import { WaitingSignupsNotice, useWaitingSignups } from './features/signups';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { MyCodingTasksCard } from './features/tasks';
 import { ProfileModal } from './components/ProfileModal';
@@ -62,6 +62,7 @@ export const App: React.FC = () => {
     roleTitle,
     sharedSectionProps,
   } = useWorkspaceAppController();
+  const signups = useWaitingSignups(isAdmin);
 
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
@@ -115,6 +116,7 @@ export const App: React.FC = () => {
             roleTitle={roleTitle}
             avatarUrl={displayAvatarUrl}
             isAdmin={isAdmin}
+            waitingSignups={signups.count}
             onSignOut={signOut}
           />
           <MobileTopBar activeSection={activeSection} onSelectSection={handleSelectSection} />
@@ -129,6 +131,7 @@ export const App: React.FC = () => {
                   email={user?.email ?? null}
                   avatarUrl={displayAvatarUrl}
                   isAdmin={isAdmin}
+                  waitingSignups={signups.count}
                   onSelectSection={handleSelectSection}
                   onEditProfile={() => setShowProfileModal(true)}
                   onSignOut={signOut}
@@ -136,6 +139,7 @@ export const App: React.FC = () => {
               )}
 
               {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition />}
+              {activeSection === 'home' && <WaitingSignupsNotice count={signups.count} onOpen={() => handleSelectSection('people')} />}
               {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
               {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
@@ -148,7 +152,7 @@ export const App: React.FC = () => {
 
               {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
 
-              {activeSection === 'people' && <PeopleSection userId={user.id} />}
+              {activeSection === 'people' && <PeopleSection userId={user.id} signups={signups} />}
 
               {activeSection === 'support' && (
                 <SupportSection onNavigateSection={handleSelectSection} />
@@ -218,8 +222,6 @@ export const App: React.FC = () => {
                   <CliAccessCard />
                 </CliAccessSection>
               )}
-
-              {activeSection === 'signups' && <SignupsSection isAdmin={isAdmin} />}
 
               {activeSection === 'feedback' && <FeedbackSection {...sharedSectionProps} />}
 

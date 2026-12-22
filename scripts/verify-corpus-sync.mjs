@@ -4807,7 +4807,7 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Sign-ups', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Feedback']
     );
     // Review is admin-only: contributors never see it in the navigation.
     assert.deepEqual(
@@ -4815,9 +4815,8 @@ async function runTests() {
       ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
     );
     assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'review'), true);
-    // Sign-ups is admin-only too.
-    assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'signups'), true);
-    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#signups'), 'signups');
+    // Sign-ups are on People; the old address still leads there.
+    assert.equal(workspaceNavMod.resolveWorkspaceSectionFromHash('#signups'), 'people');
     assert.deepEqual(
       workspaceNavMod.TRAINING_SUB_OPTIONS.map((o) => o.label),
       ['Corpus Generator']

@@ -21,7 +21,7 @@ export function runManyMembersChecks() {
   // Only a page that shows live data may hold a live connection: the plan allows 200 at once.
   const files = fs.readdirSync(path.resolve('src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
   const live = files.filter((f) => /\.channel\(/.test(read(path.join('src', f)))).map((f) => f.split(path.sep).join('/')).sort();
-  assert.deepEqual(live, ['features/uploads/uploadDiagnostics.service.ts', 'features/workspace/chat.service.ts', 'features/workspace/feedback.service.ts']);
+  assert.deepEqual(live, ['features/signups/signups.live.ts', 'features/uploads/uploadDiagnostics.service.ts', 'features/workspace/chat.service.ts', 'features/workspace/feedback.service.ts']);
   // "void supabase.rpc(...)" builds a request and never sends it.
   for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /void supabase\s*\.(rpc|from)\(/, f);
 

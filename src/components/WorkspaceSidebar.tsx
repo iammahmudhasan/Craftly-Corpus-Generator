@@ -8,7 +8,6 @@ import {
   LogOut,
   Send,
   Settings,
-  UserPlus,
   Users,
 } from 'lucide-react';
 import {
@@ -34,6 +33,8 @@ interface WorkspaceSidebarProps {
   roleTitle: string;
   avatarUrl?: string | null;
   isAdmin: boolean;
+  /** Sign-ups waiting for approval (0 for those who cannot approve). */
+  waitingSignups: number;
   onSignOut: () => void;
 }
 
@@ -56,7 +57,6 @@ const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
   review: lucide(ClipboardCheck),
   agent: lucide(Bot),
   developer: lucide(KeyRound),
-  signups: lucide(UserPlus),
   feedback: lucide(Send),
 };
 
@@ -87,6 +87,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   roleTitle,
   avatarUrl,
   isAdmin,
+  waitingSignups,
   onSignOut,
 }) => {
   // Points at the Notifications page until this device answers the notifications question.
@@ -116,6 +117,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             const Icon = SECTION_ICONS[item.id];
             const isActive = activeSection === item.id;
             const showCount = item.id === 'notifications' && unread > 0 && !isActive;
+            const waiting = item.id === 'people' && !isActive ? waitingSignups : 0;
             const showDot = item.id === 'notifications' && askAlerts && !isActive && !showCount;
             return (
               <button
@@ -138,6 +140,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 />
                 <span className="truncate">{item.label}</span>
                 {showCount && <NotificationCountBadge count={unread} placement="inline" />}
+                {waiting > 0 && <NotificationCountBadge count={waiting} placement="inline" what="sign-up" />}
                 {showDot && (
                   <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-red-500" aria-label="Notifications are off on this device" />
                 )}

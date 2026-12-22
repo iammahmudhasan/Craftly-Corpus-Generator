@@ -22,9 +22,9 @@ export function useOrgChart() {
 }
 
 /** The people database: search, filter and "show more". */
-export function usePeople(enabled: boolean) {
+export function usePeople(enabled: boolean, only: PeopleFilter = 'all') {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<PeopleFilter>('all');
+  const [filter, setFilter] = useState<PeopleFilter>(only);
   const [page, setPage] = useState<PeoplePage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

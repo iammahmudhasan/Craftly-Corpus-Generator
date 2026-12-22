@@ -10,7 +10,6 @@ export type WorkspacePrimaryNavSection =
   | 'review'
   | 'agent'
   | 'developer'
-  | 'signups'
   | 'feedback';
 
 /** 'menu' is the Profile tab on phones: a hub linking to the sections not in the tab bar. */
@@ -44,7 +43,6 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
   { id: 'review', label: 'Review', description: 'Case review and member quality', adminOnly: true },
   { id: 'agent', label: 'Agent', description: 'Automated maintenance and CLI orchestration' },
   { id: 'developer', label: 'API & CLI', description: 'API keys and command-line upload access' },
-  { id: 'signups', label: 'Sign-ups', description: 'Approve or reject new accounts', adminOnly: true },
   { id: 'feedback', label: 'Feedback', description: 'Submit workspace notes and improvements' },
 ] as const;
 
@@ -77,6 +75,9 @@ export function resolveWorkspaceSectionFromHash(hash: string | null | undefined)
   }
   if (normalized === 'api' || normalized === 'cli' || normalized === 'api-keys') {
     return 'developer';
+  }
+  if (normalized === 'signups') {
+    return 'people';
   }
   if (normalized === 'menu') {
     return 'menu';

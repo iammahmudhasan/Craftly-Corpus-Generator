@@ -1,4 +1,10 @@
 export type SignupStatus = 'pending' | 'approved' | 'rejected';
+/** How many wait; the marker changes with every request and decision. */
+export interface SignupWaiting {
+  count: number;
+  marker: string;
+}
+
 export type SignupDecision = 'approve' | 'reject';
 
 /** One self-service sign-up, as list_signup_requests returns it (admins only). */

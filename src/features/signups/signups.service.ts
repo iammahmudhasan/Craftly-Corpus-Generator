@@ -1,11 +1,16 @@
 import { supabase } from '../../lib/supabase';
-import type { SignupDecision, SignupRequest } from './signups.types';
+import type { SignupDecision, SignupRequest, SignupWaiting } from './signups.types';
 
 /** Pending sign-ups first, then the last 30 days of decisions (admins only). */
 export async function fetchSignupRequests(): Promise<SignupRequest[]> {
   const { data, error } = await supabase.rpc('list_signup_requests');
   if (error) throw new Error(error.message);
   return Array.isArray(data) ? (data as SignupRequest[]) : [];
+}
+
+export async function fetchSignupWaiting(): Promise<SignupWaiting | null> {
+  const { data, error } = await supabase.rpc('signup_waiting');
+  return error || !data ? null : (data as SignupWaiting);
 }
 
 /** Approve (lifts the hold, creates the profile) or reject (keeps the hold). */

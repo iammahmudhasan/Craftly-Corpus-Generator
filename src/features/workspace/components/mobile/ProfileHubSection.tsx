@@ -1,6 +1,7 @@
 import React from 'react';
-import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserPlus, UserRound, Users } from 'lucide-react';
+import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserRound, Users } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
+import { NotificationCountBadge } from '../NotificationCountBadge';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
 interface ProfileHubSectionProps {
@@ -9,6 +10,7 @@ interface ProfileHubSectionProps {
   email?: string | null;
   avatarUrl?: string | null;
   isAdmin: boolean;
+  waitingSignups: number;
   onSelectSection: (section: WorkspaceSection) => void;
   onEditProfile: () => void;
   onSignOut: () => void;
@@ -29,7 +31,6 @@ const GROUPS: readonly { title: string; items: readonly HubItem[] }[] = [
       { section: 'people', label: 'People', detail: 'Company structure and positions', icon: Users },
       { section: 'training', label: 'Training', detail: 'Corpus Generator, uploads and prompt', icon: Database },
       { section: 'review', label: 'Case review', detail: 'Score cases and track member quality', icon: ClipboardCheck, adminOnly: true },
-      { section: 'signups', label: 'Sign-ups', detail: 'Approve or reject new accounts', icon: UserPlus, adminOnly: true },
       { section: 'notifications', label: 'Notifications', detail: 'Workspace and pipeline updates', icon: Bell },
       { section: 'agent', label: 'Agent', detail: 'Automation and CLI tools', icon: Bot },
     ],
@@ -60,6 +61,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
   email,
   avatarUrl,
   isAdmin,
+  waitingSignups,
   onSelectSection,
   onEditProfile,
   onSignOut,
@@ -96,6 +98,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
                   <span className="block truncate text-[14px] font-semibold text-black">{label}</span>
                   <span className="block truncate text-[12px] text-zinc-500">{detail}</span>
                 </span>
+                {section === 'people' && <NotificationCountBadge count={waitingSignups} placement="inline" what="sign-up" />}
                 <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
               </button>
             </li>

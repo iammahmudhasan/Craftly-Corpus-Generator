@@ -3,7 +3,7 @@
  * the auth level (banned_until far in the future, so no session at all) and gets
  * no profile until an admin approves it; only admins list and decide requests;
  * admin devices get a push without names; the sign-in screen explains a held
- * account; admins decide on their own Sign-ups page. Run from verify-corpus-sync.
+ * account; the Chairman and the CEOs decide on the People page. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -49,7 +49,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.doesNotMatch(sql, /claim_signup_notices\(\) TO authenticated/);
   assert.doesNotMatch(sql, /\bDELETE FROM [\w.]+\s*;/, 'safeupdate: every DELETE has a WHERE');
 
-  // Push to admin devices every 5 minutes, behind the dispatch secret, without names.
+  // Push to admin devices, behind the dispatch secret, without names.
   assert.match(sql, /'signup-approval-notice',\s+'2-59\/5 \* \* \* \*'/);
   const push = read('supabase/functions/prompt-push/index.ts');
   assert.match(push, /action === 'review_report' \|\| action === 'signup_notice'\) && req\.method === 'POST'\) \{\s+const secret = req\.headers\.get\('x-dispatch-secret'\)/);
@@ -80,11 +80,17 @@ export async function runSignupApprovalChecks(tempRoot) {
   const bulk = fnBody(read('supabase/migrations/20261222100000_signup_without_email.sql'), 'public.decide_signup_requests');
   assert.match(bulk, /private\.is_current_user_admin\(\)/);
   assert.match(bulk, /r\.status = 'pending'/);
-  // Its own admin-only page (like API & CLI), not a Case Review tab.
-  assert.match(read('src/lib/workspaceNav.ts'), /\{ id: 'signups', label: 'Sign-ups', description: '[^']+', adminOnly: true \}/);
-  assert.match(read('src/App.tsx'), /activeSection === 'signups' && <SignupsSection isAdmin=\{isAdmin\} \/>/);
-  assert.match(read('src/components/WorkspaceSidebar.tsx'), /signups: lucide\(UserPlus\)/);
-  assert.match(read('src/features/workspace/components/mobile/ProfileHubSection.tsx'), /section: 'signups'[^}]+adminOnly: true/);
+  // New people are on People, reached from Home and from the notice; current within moments (docs/decisions/0027).
+  const now = read('supabase/migrations/20261222180000_new_people.sql');
+  assert.match(now, /GRANT SELECT \(user_id, status, requested_at\) ON public\.signup_requests TO authenticated;/, 'no names or emails over the live connection');
+  assert.match(now, /FOR SELECT TO authenticated USING \(\(SELECT private\.is_current_user_admin\(\)\)\)/);
+  assert.match(now, /AFTER INSERT ON public\.signup_requests/);
+  assert.match(now, /'signup-approval-notice',\s+'\* \* \* \* \*'/);
+  assert.match(fnBody(now, 'public.signup_waiting'), /private\.is_current_user_admin\(\)/);
+  assert.match(notice, /url: '\/#people'/, 'the notice opens the requests');
+  assert.match(read('src/App.tsx'), /useWaitingSignups\(isAdmin\)/);
+  assert.match(read('src/features/people/components/NewPeoplePane.tsx'), /<SignupRequestsPanel/);
+  assert.match(read('src/features/people/components/PeopleSection.tsx'), /usePeople\(canManage, 'waiting'\)/, 'earlier contributors without a position are listed too');
   assert.doesNotMatch(read('src/features/review/components/ReviewSection.tsx'), /signups|SignupRequestsPanel/i);
   assert.match(read('supabase/schema.sql'), /CREATE TRIGGER on_auth_user_hold_signup/, 'schema.sql records the hold');
 }

@@ -4,7 +4,7 @@ import { decideSignupRequest, decideSignupRequests, fetchSignupRequests } from '
 import type { SignupDecision, SignupRequest } from './signups.types';
 
 /** Loads sign-up requests and records an admin's decision. */
-export function useSignupRequests(refreshKey: number) {
+export function useSignupRequests(marker: string, onDecided: () => void) {
   const [rows, setRows] = useState<SignupRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export function useSignupRequests(refreshKey: number) {
 
   useEffect(() => {
     void reload();
-  }, [reload, refreshKey]);
+  }, [reload, marker]);
 
   const decide = useCallback(
     async (userId: string, decision: SignupDecision) => {
@@ -33,13 +33,14 @@ export function useSignupRequests(refreshKey: number) {
       try {
         await decideSignupRequest(userId, decision);
         await reload();
+        onDecided();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         setBusyId(null);
       }
     },
-    [reload]
+    [reload, onDecided]
   );
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -62,6 +63,7 @@ export function useSignupRequests(refreshKey: number) {
       await decideSignupRequests(chosen, decision);
       setSelected(new Set());
       await reload();
+      onDecided();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -70,5 +72,7 @@ export function useSignupRequests(refreshKey: number) {
   };
 
   const pending = useMemo(() => countPending(rows), [rows]);
-  return { rows, pending, loading, error, busyId, reload, decide, waiting, chosen, toggle, toggleAll, decideChosen };
+  const pendingRows = useMemo(() => rows.filter((r) => r.status === 'pending'), [rows]);
+  const rejectedRows = useMemo(() => rows.filter((r) => r.status === 'rejected'), [rows]);
+  return { pendingRows, rejectedRows, pending, loading, error, busyId, reload, decide, waiting, chosen, toggle, toggleAll, decideChosen };
 }
