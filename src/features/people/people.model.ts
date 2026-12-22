@@ -1,3 +1,4 @@
+import { BRANCHES } from './people.constants';
 import type { OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
 
 export function areaOf(position: OrgPosition): PositionArea {
@@ -19,6 +20,21 @@ export function groupPositions(positions: readonly OrgPosition[], area: Position
 /** The board has no male and female sides; everyone below it does. */
 export function needsBranch(position: OrgPosition | null | undefined): boolean {
   return Boolean(position) && !['chairman', 'vice_chairman', 'director'].includes(position!.level);
+}
+
+/** The board and CEO rows of the structure page. The interim CEO has rows of their own; the female one shows once it is held. */
+export function topRows(chart: OrgChart): { key: string; title: string; people: OrgPerson[] }[] {
+  return groupPositions(chart.positions, 'top').flatMap((g) => g.positions).flatMap((p) => {
+    if (p.level !== 'ceo') return [{ key: p.key, title: p.title, people: holdersOf(chart, p.key, null) }];
+    const seats = [false, true].flatMap((interim) =>
+      BRANCHES.map((b) => ({
+        key: `${p.key}-${interim ? 'interim-' : ''}${b.id}`,
+        title: `${interim ? 'Interim CEO' : p.title}, ${b.label.toLowerCase()}`,
+        people: holdersOf(chart, p.key, b.id).filter((h) => h.interim === interim),
+      }))
+    );
+    return seats.filter((s) => !s.key.endsWith('interim-female') || s.people.length > 0);
+  });
 }
 
 export function holdersOf(chart: OrgChart, positionKey: string, branch: OrgBranch | null): OrgPerson[] {

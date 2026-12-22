@@ -72,6 +72,12 @@ export async function runCompanyStructureChecks(tempRoot) {
     positions: [pos('chairman', 'chairman', true), pos('ceo', 'ceo', true), pos('cmo', 'chief', true), pos('writer', 'staff', false)],
     people: [{ id: 'a', name: 'Karim', avatar_url: null, position_key: 'cmo', branch: 'male', interim: false }],
   };
+  // The interim CEO has a row of their own, and the CEO's seat stays open beside it.
+  const interim = { id: 'm', name: 'Mahmud', avatar_url: null, position_key: 'ceo', branch: 'male', interim: true };
+  const rows = (extra) => people.topRows({ ...chart, people: [interim, ...extra] }).map((r) => `${r.title}:${r.people.length}`);
+  assert.deepEqual(rows([]), ['chairman:0', 'ceo, male:0', 'ceo, female:0', 'Interim CEO, male:1']);
+  assert.equal(rows([{ ...interim, id: 'f', branch: 'female' }]).at(-1), 'Interim CEO, female:1');
+
   // A plain Member is no board seat: it has a side, and the picker keeps it apart.
   const plain = pos('member', 'member', false);
   assert.equal(people.areaOf(plain), 'member');

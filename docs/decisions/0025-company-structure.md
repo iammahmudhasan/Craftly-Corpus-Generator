@@ -19,6 +19,8 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
 - **Two sides.** CEO, chiefs, heads and staff belong to the male or the female side. Seats for the
   Chairman, Vice Chairman, a CEO and an interim CEO per side, and a chief and head per department
   and side are single; a unique index enforces it.
+- **Interim CEO** is a seat of its own beside the CEO's, per side, so both can be held at once. The
+  structure page and the position list show it separately; the female row appears once it is held.
 - **Who acts on positions.** The Chairman and the CEOs (interim included), with the second sign-in step. Nobody
   changes their own position, so one of them always remains. The Chairman's seat is not changed
   from the website.

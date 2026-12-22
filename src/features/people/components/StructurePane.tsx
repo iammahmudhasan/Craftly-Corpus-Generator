@@ -4,7 +4,7 @@ import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
 import type { DepartmentId } from '../../../types/database';
 import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
-import { groupPositions, holdersOf } from '../people.model';
+import { groupPositions, holdersOf, topRows } from '../people.model';
 import { addOrgPosition } from '../people.service';
 import type { OrgBranch, OrgChart, OrgPerson } from '../people.types';
 
@@ -16,7 +16,7 @@ const Holders: React.FC<{ people: OrgPerson[]; empty?: string }> = ({ people, em
       {people.map((p) => (
         <span key={p.id} className="flex min-w-0 items-center gap-2">
           <UserAvatar name={p.name} avatarUrl={p.avatar_url} size="xs" />
-          <span className="min-w-0 truncate text-[13px] font-medium text-black">{p.name}{p.interim ? ' (interim)' : ''}</span>
+          <span className="min-w-0 break-words text-[13px] font-medium text-black">{p.name}</span>
         </span>
       ))}
     </span>
@@ -61,22 +61,18 @@ export const StructurePane: React.FC<{ chart: OrgChart; onChanged: () => void }>
       <section aria-label="Board and CEO">
         <h2 className="mb-3 text-[15px] font-semibold text-black">Board and CEO</h2>
         <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
-          {groupPositions(chart.positions, 'top').flatMap((g) => g.positions).map((p) =>
-            p.level === 'ceo'
-              ? BRANCHES.map((b) => <Row key={b.id} title={`CEO, ${b.label.toLowerCase()}`} people={holdersOf(chart, p.key, b.id)} />)
-              : <Row key={p.key} title={p.title} people={holdersOf(chart, p.key, null)} />
-          )}
+          {topRows(chart).map((r) => <Row key={r.key} title={r.title} people={r.people} />)}
         </ul>
       </section>
 
       <section aria-label="Departments">
         <h2 className="mb-3 text-[15px] font-semibold text-black">Departments</h2>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        <div className="flex flex-wrap gap-2">
           {CANONICAL_DEPARTMENTS.map((d) => (
             <button key={d.id} type="button" aria-pressed={department === d.id} onClick={() => setDepartment(d.id)} className={pill(department === d.id)}>{d.label}</button>
           ))}
         </div>
-        <div className="mt-2 flex gap-2">
+        <div className="mt-4 flex gap-2">
           {BRANCHES.map((b) => (
             <button key={b.id} type="button" aria-pressed={branch === b.id} onClick={() => setBranch(b.id)} className={pill(branch === b.id)}>{b.label}</button>
           ))}

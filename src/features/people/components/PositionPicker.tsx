@@ -6,6 +6,9 @@ import type { OrgChart, PositionArea, PositionChoice } from '../people.types';
 
 const selectClass = 'h-11 w-full rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-black focus:border-black focus:outline-none';
 
+/** Interim CEO is a seat of the CEO position, offered as a choice of its own. */
+const INTERIM = ':interim';
+
 interface PositionPickerProps {
   chart: OrgChart;
   area: PositionArea;
@@ -14,12 +17,14 @@ interface PositionPickerProps {
   onChange: (choice: PositionChoice) => void;
 }
 
-/** Department (or plain member), then position, then side; a CEO can also be interim. */
+/** Department (or plain member), then position, then side. */
 export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onAreaChange, choice, onChange }) => {
   const position = chart.positions.find((p) => p.key === choice.positionKey) ?? null;
-  const pick = (key: string) => {
+  const pick = (value: string) => {
+    const interim = value.endsWith(INTERIM);
+    const key = interim ? value.slice(0, -INTERIM.length) : value;
     const next = chart.positions.find((p) => p.key === key) ?? null;
-    onChange({ positionKey: next?.key ?? null, branch: needsBranch(next) ? choice.branch : null, interim: next?.level === 'ceo' && choice.interim });
+    onChange({ positionKey: next?.key ?? null, branch: needsBranch(next) ? choice.branch : null, interim });
   };
   return (
     <div className="space-y-3">
@@ -37,7 +42,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
         <option value="top">Board and CEO</option>
         {CANONICAL_DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
       </select>
-      {area !== 'member' && <select aria-label="Position" value={choice.positionKey ?? ''} onChange={(e) => pick(e.target.value)} className={selectClass}>
+      {area !== 'member' && <select aria-label="Position" value={`${choice.positionKey ?? ''}${choice.interim ? INTERIM : ''}`} onChange={(e) => pick(e.target.value)} className={selectClass}>
         <option value="">Choose a position</option>
         {groupPositions(chart.positions, area).map((g) =>
           g.team ? (
@@ -45,7 +50,12 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
               {g.positions.map((p) => <option key={p.key} value={p.key}>{p.title}</option>)}
             </optgroup>
           ) : (
-            g.positions.map((p) => <option key={p.key} value={p.key}>{p.title}</option>)
+            g.positions.map((p) => (
+              <React.Fragment key={p.key}>
+                <option value={p.key}>{p.title}</option>
+                {p.level === 'ceo' && <option value={p.key + INTERIM}>Interim CEO</option>}
+              </React.Fragment>
+            ))
           )
         )}
       </select>}
@@ -64,12 +74,6 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
             </button>
           ))}
         </div>
-      )}
-      {position?.level === 'ceo' && (
-        <label className="flex cursor-pointer items-center gap-2.5 text-[14px] text-black">
-          <input type="checkbox" checked={choice.interim} onChange={(e) => onChange({ ...choice, interim: e.target.checked })} className="h-4 w-4 accent-black" />
-          Interim CEO
-        </label>
       )}
     </div>
   );
