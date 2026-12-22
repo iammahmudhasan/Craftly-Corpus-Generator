@@ -7,6 +7,7 @@ import {
 import { formatWorkDateKey, getTodayDateKey } from './workspace.model';
 import type {
   UnifiedHomeWorkMetrics,
+  UploadDay,
   WorkAttendanceRecord,
   WorkAttendanceStatus,
   WorkTaskRecord,
@@ -18,6 +19,11 @@ export function mergeWorkIntoHomeMetrics(options: {
   workTasks: WorkTaskRecord[];
   attendanceRecords: WorkAttendanceRecord[];
   currentUserId?: string | null;
+  /**
+   * The member's own upload days. With them, days and streaks are counted from these and not from
+   * uploadRows: those are the newest 150 only, and everybody's for a CEO.
+   */
+  uploadDays?: UploadDay[];
   nowMs?: number;
 }): UnifiedHomeWorkMetrics {
   const nowMs = options.nowMs ?? Date.now();
@@ -49,15 +55,21 @@ export function mergeWorkIntoHomeMetrics(options: {
     return fresh;
   };
 
-  for (const row of options.uploadRows) {
+  const ownDays = options.uploadDays;
+  const taskDaysSet = new Set<string>();
+  for (const d of ownDays ?? []) {
+    ensureDay(d.day).uploadCount += d.uploads;
+    if (d.finished > 0) taskDaysSet.add(d.day);
+  }
+
+  for (const row of ownDays ? [] : options.uploadRows) {
     if (row.is_trashed || row.status === 'failed') continue;
     const dk = formatWorkDateKey(row.created_at);
     if (!dk) continue;
     ensureDay(dk).uploadCount += 1;
   }
 
-  const taskDaysSet = new Set<string>();
-  for (const row of options.uploadRows) {
+  for (const row of ownDays ? [] : options.uploadRows) {
     if (row.is_trashed || row.status === 'failed') continue;
     const ts = String(row.training_status || '').toLowerCase();
     const qs = String(row.quality_status || '').toLowerCase();
@@ -129,7 +141,7 @@ export function mergeWorkIntoHomeMetrics(options: {
   });
 
   let currentStreakDays = 0;
-  for (let i = 0; i < 30; i += 1) {
+  for (let i = 0; i < 400; i += 1) {
     const dk = getTodayDateKey(nowMs - i * msPerDay);
     if (attendanceDayMap.has(dk)) {
       currentStreakDays += 1;
@@ -138,7 +150,7 @@ export function mergeWorkIntoHomeMetrics(options: {
     }
   }
 
-  const activeDayRatio = Math.min(1, Math.max(active14Days, baseAttendance14.activeDaysCount) / 14);
+  const activeDayRatio = Math.min(1, (ownDays ? active14Days : Math.max(active14Days, baseAttendance14.activeDaysCount)) / 14);
   const completedCombined = baseMetrics.completedCount + scopedTasks.length;
   const totalTasksAndUploads = baseMetrics.totalActive + scopedTasks.length;
   const taskRatio =
@@ -155,7 +167,7 @@ export function mergeWorkIntoHomeMetrics(options: {
 
   const attendanceHistoryEntries = Array.from(attendanceDayMap.entries())
     .sort((a, b) => b[0].localeCompare(a[0]))
-    .slice(0, 45)
+    .slice(0, ownDays ? 800 : 45)
     .map(([dateKey, info]) => {
       const hasActivity = info.uploadCount + info.taskCount > 0;
       const source: 'Check-In + Work' | 'Check-In' | 'Corpus / Task' =
@@ -168,7 +180,7 @@ export function mergeWorkIntoHomeMetrics(options: {
         ? info.checkInStatus === 'remote'
           ? 'Remote'
           : info.checkInStatus === 'half_day'
-            ? 'Half Day'
+            ? 'Half day'
             : 'Present'
         : 'Active';
       const parts: string[] = [];
@@ -190,20 +202,20 @@ export function mergeWorkIntoHomeMetrics(options: {
     });
 
   return {
-    totalAttendanceDays: Math.max(attendanceDayMap.size, baseMetrics.distinctActiveDays),
-    totalTaskDays: Math.max(taskDaysSet.size, baseMetrics.distinctTaskDays),
+    totalAttendanceDays: ownDays ? attendanceDayMap.size : Math.max(attendanceDayMap.size, baseMetrics.distinctActiveDays),
+    totalTaskDays: ownDays ? taskDaysSet.size : Math.max(taskDaysSet.size, baseMetrics.distinctTaskDays),
     performanceSignalPct:
       scopedTasks.length === 0 && scopedAttendance.length === 0
         ? baseMetrics.performanceSignalPct
         : performanceSignalPct,
-    activeDays30Count: Math.max(activeDays30Count, baseAttendance30.activeDaysCount),
-    currentStreakDays: Math.max(currentStreakDays, baseAttendance30.currentStreakDays),
+    activeDays30Count: ownDays ? activeDays30Count : Math.max(activeDays30Count, baseAttendance30.activeDaysCount),
+    currentStreakDays: ownDays ? currentStreakDays : Math.max(currentStreakDays, baseAttendance30.currentStreakDays),
     completionRatePct: baseMetrics.completionRatePct,
     totalActiveUploads: baseMetrics.totalActive,
     totalSubmittedTasks: scopedTasks.length,
     acceptedTasksCount,
     series:
-      scopedTasks.length === 0 && scopedAttendance.length === 0 ? baseMetrics.series : series,
+      !ownDays && scopedTasks.length === 0 && scopedAttendance.length === 0 ? baseMetrics.series : series,
     attendanceHistoryEntries,
   };
 }

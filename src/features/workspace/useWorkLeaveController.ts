@@ -12,6 +12,7 @@ import {
 } from './workSection.model';
 import { persistWorkLeaveRequest, persistWorkLeaveStatusUpdate } from './workSection.service';
 import type { WorkSectionBanner } from './workSection.types';
+import type { ListChange } from './workspaceFormats';
 
 export interface UseWorkLeaveControllerParams {
   todayKey: string;
@@ -19,7 +20,7 @@ export interface UseWorkLeaveControllerParams {
   displayName: string;
   departmentId: DepartmentId;
   leaveRequests: WorkLeaveRequestRecord[];
-  onWorkLeavesChange?: (next: WorkLeaveRequestRecord[]) => void;
+  onWorkLeavesChange?: ListChange<WorkLeaveRequestRecord>;
 }
 
 export function useWorkLeaveController({
@@ -47,6 +48,7 @@ export function useWorkLeaveController({
       startDate: leaveStartDate,
       endDate: leaveEndDate,
       reason: leaveReason,
+      existing: leaveRequests.filter((r) => r.requester_id === userId),
     });
     if (validationError) {
       setLeaveBanner({ kind: 'err', text: validationError });
@@ -81,9 +83,9 @@ export function useWorkLeaveController({
         trimmedReason,
       });
 
-      onWorkLeavesChange?.([persisted, ...leaveRequests]);
+      onWorkLeavesChange?.((current) => [persisted, ...current]);
       setLeaveReason('');
-      setLeaveBanner({ kind: 'ok', text: 'Leave request submitted.' });
+      setLeaveBanner({ kind: 'ok', text: 'Sent. You get a notification when it is decided.' });
     } catch (err) {
       setLeaveBanner({
         kind: 'err',
@@ -99,12 +101,11 @@ export function useWorkLeaveController({
     nextStatus: 'approved' | 'declined' | 'cancelled'
   ) => {
     setUpdatingLeaveId(leaveId);
+    setLeaveBanner(null);
     const nowIso = new Date().toISOString();
     try {
       await persistWorkLeaveStatusUpdate({ leaveId, nextStatus, userId, nowIso });
-      onWorkLeavesChange?.(
-        applyLeaveStatusUpdate(leaveRequests, leaveId, nextStatus, userId, nowIso)
-      );
+      onWorkLeavesChange?.((current) => applyLeaveStatusUpdate(current, leaveId, nextStatus, userId, nowIso));
     } catch (err) {
       setLeaveBanner({
         kind: 'err',
@@ -119,9 +120,17 @@ export function useWorkLeaveController({
     leaveType,
     setLeaveType,
     leaveStartDate,
-    setLeaveStartDate,
+    /** The end follows the start, so the range is never upside down. */
+    setLeaveStartDate: (next: string) => {
+      setLeaveStartDate(next);
+      if (leaveEndDate < next) setLeaveEndDate(next);
+      setLeaveBanner(null);
+    },
     leaveEndDate,
-    setLeaveEndDate,
+    setLeaveEndDate: (next: string) => {
+      setLeaveEndDate(next);
+      setLeaveBanner(null);
+    },
     leaveReason,
     setLeaveReason: (next: string) => {
       setLeaveReason(next);

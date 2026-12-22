@@ -2,11 +2,11 @@ import type { DepartmentId } from '../../types/database';
 import type { PerformanceGraphPoint } from '../../lib/workspaceNav';
 
 export type WorkNavTabId =
-  | 'submit-task'
-  | 'request-leave'
-  | 'attendance-marked'
-  | 'task-history'
-  | 'attendance-history';
+  | 'submit'
+  | 'my-work'
+  | 'attendance'
+  | 'leave'
+  | 'review';
 
 export interface WorkNavItem {
   id: WorkNavTabId;
@@ -35,8 +35,17 @@ export interface WorkTaskRecord {
   status: WorkTaskStatus;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  /** What the reviewer wants changed. Missing in lists cached before it existed. */
+  review_note?: string;
   created_at: string;
   updated_at: string;
+}
+
+/** One day of the member's own uploads, from my_upload_days. */
+export interface UploadDay {
+  day: string;
+  uploads: number;
+  finished: number;
 }
 
 export interface WorkAttendanceRecord {
@@ -70,6 +79,7 @@ export interface CachedWorkWorkspaceState {
   tasks: WorkTaskRecord[];
   attendance: WorkAttendanceRecord[];
   leaves: WorkLeaveRequestRecord[];
+  uploadDays?: UploadDay[];
 }
 
 export interface UnifiedHomeWorkMetrics {

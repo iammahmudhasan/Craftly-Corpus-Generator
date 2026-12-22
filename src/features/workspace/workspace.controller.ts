@@ -11,6 +11,7 @@ import {
 import { readWorkWorkspaceCache, writeWorkWorkspaceCache } from './workspace.model';
 import { fetchWorkWorkspaceSnapshot, fetchWorkspaceSummaryRows } from './workspace.service';
 import type {
+  UploadDay,
   WorkAttendanceRecord,
   WorkLeaveRequestRecord,
   WorkTaskRecord,
@@ -44,6 +45,7 @@ export function useWorkspaceAppController() {
   const [workTasks, setWorkTasks] = useState<WorkTaskRecord[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<WorkAttendanceRecord[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<WorkLeaveRequestRecord[]>([]);
+  const [uploadDays, setUploadDays] = useState<UploadDay[]>();
 
   const reloadWorkRef = useRef<() => void>(() => undefined);
 
@@ -113,6 +115,7 @@ export function useWorkspaceAppController() {
       setWorkTasks([]);
       setAttendanceRecords([]);
       setLeaveRequests([]);
+      setUploadDays(undefined);
       return;
     }
 
@@ -120,6 +123,7 @@ export function useWorkspaceAppController() {
     setWorkTasks(cached.tasks);
     setAttendanceRecords(cached.attendance);
     setLeaveRequests(cached.leaves);
+    setUploadDays(cached.uploadDays);
 
     if (!isSupabaseConfigured) return;
     let cancelled = false;
@@ -134,6 +138,7 @@ export function useWorkspaceAppController() {
         setWorkTasks(next.tasks);
         setAttendanceRecords(next.attendance);
         setLeaveRequests(next.leaves);
+        setUploadDays(next.uploadDays);
         current = next;
         writeWorkWorkspaceCache(user.id, next);
       } catch {
@@ -177,8 +182,9 @@ export function useWorkspaceAppController() {
     tasks: workTasks,
     attendance: attendanceRecords,
     leaves: leaveRequests,
+    uploadDays,
   });
-  latestWorkStateRef.current = { tasks: workTasks, attendance: attendanceRecords, leaves: leaveRequests };
+  latestWorkStateRef.current = { tasks: workTasks, attendance: attendanceRecords, leaves: leaveRequests, uploadDays };
 
   const persistWorkState = useCallback(
     (patch: Partial<{ tasks: WorkTaskRecord[]; attendance: WorkAttendanceRecord[]; leaves: WorkLeaveRequestRecord[] }>) => {
@@ -189,7 +195,8 @@ export function useWorkspaceAppController() {
   );
 
   const handleWorkTasksChange = useCallback(
-    (next: WorkTaskRecord[]) => {
+    (update: (current: WorkTaskRecord[]) => WorkTaskRecord[]) => {
+      const next = update(latestWorkStateRef.current.tasks);
       setWorkTasks(next);
       persistWorkState({ tasks: next });
     },
@@ -197,7 +204,8 @@ export function useWorkspaceAppController() {
   );
 
   const handleWorkAttendanceChange = useCallback(
-    (next: WorkAttendanceRecord[]) => {
+    (update: (current: WorkAttendanceRecord[]) => WorkAttendanceRecord[]) => {
+      const next = update(latestWorkStateRef.current.attendance);
       setAttendanceRecords(next);
       persistWorkState({ attendance: next });
     },
@@ -205,7 +213,8 @@ export function useWorkspaceAppController() {
   );
 
   const handleWorkLeavesChange = useCallback(
-    (next: WorkLeaveRequestRecord[]) => {
+    (update: (current: WorkLeaveRequestRecord[]) => WorkLeaveRequestRecord[]) => {
+      const next = update(latestWorkStateRef.current.leaves);
       setLeaveRequests(next);
       persistWorkState({ leaves: next });
     },
@@ -251,6 +260,7 @@ export function useWorkspaceAppController() {
     workTasks,
     attendanceRecords,
     leaveRequests,
+    uploadDays,
     onWorkTasksChange: handleWorkTasksChange,
     onWorkAttendanceChange: handleWorkAttendanceChange,
     onWorkLeavesChange: handleWorkLeavesChange,

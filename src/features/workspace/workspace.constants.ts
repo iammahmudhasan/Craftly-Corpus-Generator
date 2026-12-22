@@ -5,35 +5,33 @@ import type {
   WorkTaskStatus,
 } from './workspace.types';
 
-export const WORK_ACTIONS_NAV: readonly WorkNavItem[] = [
-  { id: 'submit-task', label: 'Submit Task' },
-  { id: 'request-leave', label: 'Request Leave' },
-] as const;
-
-export const WORK_RECORDS_NAV: readonly WorkNavItem[] = [
-  { id: 'attendance-marked', label: 'Attendance Marked' },
-  { id: 'task-history', label: 'Task History' },
-  { id: 'attendance-history', label: 'Attendance History' },
+/** The tabs of Work, in order. Review is only there for people who decide for others. */
+export const WORK_TABS: readonly WorkNavItem[] = [
+  { id: 'submit', label: 'Submit' },
+  { id: 'my-work', label: 'My work' },
+  { id: 'attendance', label: 'Attendance' },
+  { id: 'leave', label: 'Leave' },
+  { id: 'review', label: 'Review' },
 ] as const;
 
 export const WORK_LEAVE_TYPE_OPTIONS: readonly { id: WorkLeaveType; label: string }[] = [
-  { id: 'casual', label: 'Casual Leave' },
-  { id: 'sick', label: 'Sick Leave' },
-  { id: 'annual', label: 'Annual Leave' },
-  { id: 'unpaid', label: 'Unpaid Leave' },
+  { id: 'casual', label: 'Casual' },
+  { id: 'sick', label: 'Sick' },
+  { id: 'annual', label: 'Annual' },
+  { id: 'unpaid', label: 'Unpaid' },
 ] as const;
 
 export const WORK_ATTENDANCE_STATUS_OPTIONS: readonly { id: WorkAttendanceStatus; label: string }[] = [
   { id: 'present', label: 'Present' },
   { id: 'remote', label: 'Remote' },
-  { id: 'half_day', label: 'Half Day' },
+  { id: 'half_day', label: 'Half day' },
 ] as const;
 
 export const WORK_TASK_STATUS_OPTIONS: readonly { id: WorkTaskStatus; label: string }[] = [
   { id: 'submitted', label: 'Submitted' },
-  { id: 'in_review', label: 'In Review' },
+  { id: 'in_review', label: 'In review' },
   { id: 'accepted', label: 'Accepted' },
-  { id: 'needs_revision', label: 'Needs Revision' },
+  { id: 'needs_revision', label: 'Needs changes' },
 ] as const;
 
 export const MAX_WORK_ATTACHMENT_BYTES = 15 * 1024 * 1024;

@@ -2,6 +2,7 @@ import { supabase } from '../../lib/supabase';
 import type { WorkspaceUploadSummaryRow } from '../../lib/workspaceNav';
 import type {
   CachedWorkWorkspaceState,
+  UploadDay,
   WorkAttendanceRecord,
   WorkLeaveRequestRecord,
   WorkTaskRecord,
@@ -36,7 +37,7 @@ export async function fetchWorkspaceSummaryRows(params: {
 }
 
 const TASK_FIELDS =
-  'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at';
+  'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at';
 const LEAVE_FIELDS =
   'id, requester_id, requester_name, department_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at, created_at, updated_at';
 
@@ -65,7 +66,7 @@ export async function fetchWorkWorkspaceSnapshot(params: {
   const { userId, reviewsUnit, fallback } = params;
   const tasks = () => supabase.from('work_tasks').select(TASK_FIELDS).order('created_at', { ascending: false });
   const leaves = () => supabase.from('work_leave_requests').select(LEAVE_FIELDS).order('created_at', { ascending: false });
-  const [taskLists, attendance, leaveLists] = await Promise.all([
+  const [taskLists, attendance, leaveLists, uploadDays] = await Promise.all([
     readAll<WorkTaskRecord>([
       tasks().eq('submitted_by', userId).limit(120),
       ...(reviewsUnit ? [tasks().in('status', ['submitted', 'in_review']).limit(200), tasks().limit(120)] : []),
@@ -76,16 +77,20 @@ export async function fetchWorkWorkspaceSnapshot(params: {
         .select('id, user_id, user_name, department_id, attendance_date, status, note, marked_at')
         .eq('user_id', userId)
         .order('attendance_date', { ascending: false })
-        .limit(120),
+        .limit(400),
     ]),
     readAll<WorkLeaveRequestRecord>([
       leaves().eq('requester_id', userId).limit(80),
       ...(reviewsUnit ? [leaves().eq('status', 'pending').limit(200), leaves().limit(80)] : []),
+    ]),
+    readAll<UploadDay>([
+      supabase.rpc('my_upload_days', { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }),
     ]),
   ]);
   return {
     tasks: taskLists ? mergeById(...taskLists) : fallback.tasks,
     attendance: attendance ? attendance[0] : fallback.attendance,
     leaves: leaveLists ? mergeById(...leaveLists) : fallback.leaves,
+    uploadDays: uploadDays ? uploadDays[0] : fallback.uploadDays,
   };
 }

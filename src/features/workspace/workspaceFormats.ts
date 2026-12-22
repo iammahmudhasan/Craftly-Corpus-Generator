@@ -1,10 +1,14 @@
 import type { WorkspaceSection, WorkspaceUploadSummaryRow } from '../../lib/workspaceNav';
 import type {
+  UploadDay,
   WorkAttendanceRecord,
   WorkLeaveRequestRecord,
   WorkTaskRecord,
 } from '../../lib/workspaceWork';
 import type { UserProfile } from '../../types/database';
+
+/** Changes the newest list: two answers can come back in any order, and a reload can come between. */
+export type ListChange<T> = (update: (current: T[]) => T[]) => void;
 
 export interface WorkspaceSectionSharedProps {
   rows: WorkspaceUploadSummaryRow[];
@@ -21,9 +25,10 @@ export interface WorkspaceSectionSharedProps {
   workTasks?: WorkTaskRecord[];
   attendanceRecords?: WorkAttendanceRecord[];
   leaveRequests?: WorkLeaveRequestRecord[];
-  onWorkTasksChange?: (next: WorkTaskRecord[]) => void;
-  onWorkAttendanceChange?: (next: WorkAttendanceRecord[]) => void;
-  onWorkLeavesChange?: (next: WorkLeaveRequestRecord[]) => void;
+  uploadDays?: UploadDay[];
+  onWorkTasksChange?: ListChange<WorkTaskRecord>;
+  onWorkAttendanceChange?: ListChange<WorkAttendanceRecord>;
+  onWorkLeavesChange?: ListChange<WorkLeaveRequestRecord>;
   onNavigateSection: (section: WorkspaceSection) => void;
 }
 

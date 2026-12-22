@@ -5415,7 +5415,7 @@ async function runTests() {
     assert.equal(latestUploadZoneSrc.includes('const CONCURRENCY_LIMIT = 1;'), true);
 
     // -------------------------------------------------------------------------
-    // 36. Work View (ACTIONS & MY RECORDS, Submit Task, Attendance, Leave & Home Consistency)
+    // 36. Work View (submit, my work, attendance, leave, review & Home consistency)
     // -------------------------------------------------------------------------
     const workBundle = path.join(tempRoot, 'workspaceWork.mjs');
     await esbuild({
@@ -5426,15 +5426,6 @@ async function runTests() {
       outfile: workBundle,
     });
     const workMod = await import(pathToFileURL(workBundle).href);
-
-    assert.deepEqual(
-      workMod.WORK_ACTIONS_NAV.map((i) => i.label),
-      ['Submit Task', 'Request Leave']
-    );
-    assert.deepEqual(
-      workMod.WORK_RECORDS_NAV.map((i) => i.label),
-      ['Attendance Marked', 'Task History', 'Attendance History']
-    );
 
     assert.equal(
       typeof workMod.validateWorkTaskSubmission({ notes: '   ', files: [] }),
@@ -5512,15 +5503,8 @@ async function runTests() {
       path.resolve('src/components/WorkspaceSections.tsx'),
       'utf8'
     );
-    assert.equal(latestWorkSectionsSrc.includes('ACTIONS'), true);
-    assert.equal(latestWorkSectionsSrc.includes('MY RECORDS'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Submit Task'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Request Leave'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Attendance Marked'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Task History'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Attendance History'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Upload files'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Presence, task submissions, attendance, leave, and personal records.'), true);
+    const { runWorkSectionChecks } = await import(pathToFileURL(path.resolve('scripts/lib/work-section.checks.mjs')).href);
+    await runWorkSectionChecks(tempRoot);
 
     const workMigrationSrc = fs.readFileSync(
       path.resolve('supabase/migrations/20261209060000_work_tasks_attendance_leaves.sql'),

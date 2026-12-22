@@ -5,6 +5,8 @@ import {
   getTodayDateKey,
   mergeWorkIntoHomeMetrics,
   validateWorkTaskSubmission,
+  MAX_WORK_ATTACHMENT_COUNT,
+  type UploadDay,
   type WorkAttachmentMeta,
   type WorkAttendanceRecord,
   type WorkAttendanceStatus,
@@ -20,8 +22,8 @@ import {
   buildLocalAttendanceRecord,
   buildLocalWorkTaskRecord,
   canReviewWork,
-  filterVisibleWorkTasks,
   generateWorkRecordId,
+  reviewQueue,
   upsertLocalAttendanceList,
 } from './workSection.model';
 import {
@@ -32,6 +34,7 @@ import {
   uploadWorkTaskAttachments,
 } from './workSection.service';
 import type { WorkSectionBanner } from './workSection.types';
+import type { ListChange } from './workspaceFormats';
 
 export interface UseWorkSectionControllerParams {
   rows: WorkspaceUploadSummaryRow[];
@@ -42,9 +45,10 @@ export interface UseWorkSectionControllerParams {
   workTasks: WorkTaskRecord[];
   attendanceRecords: WorkAttendanceRecord[];
   leaveRequests: WorkLeaveRequestRecord[];
-  onWorkTasksChange?: (next: WorkTaskRecord[]) => void;
-  onWorkAttendanceChange?: (next: WorkAttendanceRecord[]) => void;
-  onWorkLeavesChange?: (next: WorkLeaveRequestRecord[]) => void;
+  uploadDays?: UploadDay[];
+  onWorkTasksChange?: ListChange<WorkTaskRecord>;
+  onWorkAttendanceChange?: ListChange<WorkAttendanceRecord>;
+  onWorkLeavesChange?: ListChange<WorkLeaveRequestRecord>;
 }
 
 export function useWorkSectionController({
@@ -56,6 +60,7 @@ export function useWorkSectionController({
   workTasks,
   attendanceRecords,
   leaveRequests,
+  uploadDays,
   onWorkTasksChange,
   onWorkAttendanceChange,
   onWorkLeavesChange,
@@ -70,11 +75,12 @@ export function useWorkSectionController({
     [profile, isAdmin, displayName]
   );
 
-  const [activeTab, setActiveTab] = useState<WorkNavTabId>('submit-task');
+  const [activeTab, setActiveTab] = useState<WorkNavTabId>('submit');
 
   const [taskNotes, setTaskNotes] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [submittingTask, setSubmittingTask] = useState(false);
+  const [filesSent, setFilesSent] = useState(0);
   const [taskBanner, setTaskBanner] = useState<WorkSectionBanner | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -88,12 +94,11 @@ export function useWorkSectionController({
     onWorkLeavesChange,
   });
 
-  const [attendanceStatus, setAttendanceStatus] = useState<WorkAttendanceStatus>('present');
-  const [attendanceNote, setAttendanceNote] = useState('');
   const [markingAttendance, setMarkingAttendance] = useState(false);
   const [attendanceBanner, setAttendanceBanner] = useState<WorkSectionBanner | null>(null);
 
-  const [taskScopeFilter, setTaskScopeFilter] = useState<'mine' | 'all'>('mine');
+  const [reviewBanner, setReviewBanner] = useState<WorkSectionBanner | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
 
   const unified = useMemo(
@@ -103,8 +108,9 @@ export function useWorkSectionController({
         workTasks,
         attendanceRecords,
         currentUserId: userId,
+        uploadDays,
       }),
-    [rows, workTasks, attendanceRecords, userId]
+    [rows, workTasks, attendanceRecords, userId, uploadDays]
   );
 
   const myTodayAttendance = useMemo(
@@ -118,9 +124,11 @@ export function useWorkSectionController({
   const isMarkedToday = Boolean(myTodayAttendance);
   const canReviewTeamWork = canReviewWork(access);
 
-  const visibleTasks = useMemo(
-    () => filterVisibleWorkTasks(workTasks, canReviewTeamWork, taskScopeFilter, userId),
-    [workTasks, canReviewTeamWork, taskScopeFilter, userId]
+  const myTasks = useMemo(() => workTasks.filter((t) => t.submitted_by === userId), [workTasks, userId]);
+  const myLeaves = useMemo(() => leaveRequests.filter((l) => l.requester_id === userId), [leaveRequests, userId]);
+  const queue = useMemo(
+    () => (canReviewTeamWork ? reviewQueue(workTasks, leaveRequests, userId) : null),
+    [canReviewTeamWork, workTasks, leaveRequests, userId]
   );
 
   const markAttendanceRecord = async (
@@ -154,10 +162,7 @@ export function useWorkSectionController({
         nowIso,
       });
 
-      onWorkAttendanceChange?.(upsertLocalAttendanceList(attendanceRecords, persisted));
-      if (!silent) {
-        setAttendanceBanner({ kind: 'ok', text: `Attendance marked for ${todayKey}.` });
-      }
+      onWorkAttendanceChange?.((current) => upsertLocalAttendanceList(current, persisted));
       return true;
     } catch (err) {
       if (!silent) {
@@ -170,11 +175,21 @@ export function useWorkSectionController({
     }
   };
 
+  const addFiles = (incoming: File[]) => {
+    const all = [...selectedFiles, ...incoming];
+    const dropped = all.length - MAX_WORK_ATTACHMENT_COUNT;
+    setSelectedFiles(all.slice(0, MAX_WORK_ATTACHMENT_COUNT));
+    setTaskBanner(
+      dropped > 0
+        ? { kind: 'err', text: `Only ${MAX_WORK_ATTACHMENT_COUNT} files fit in one submission, so ${dropped} ${dropped === 1 ? 'was' : 'were'} left out.` }
+        : null
+    );
+  };
+
   const handleTaskFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const incoming = Array.from(e.target.files ?? []);
     if (incoming.length === 0) return;
-    setTaskBanner(null);
-    setSelectedFiles((prev) => [...prev, ...incoming].slice(0, 5));
+    addFiles(incoming);
     e.target.value = '';
   };
 
@@ -193,6 +208,7 @@ export function useWorkSectionController({
     }
 
     setSubmittingTask(true);
+    setFilesSent(0);
     const taskId = generateWorkRecordId('task');
     const nowIso = new Date().toISOString();
     const deptId = access.assignedDepartment;
@@ -203,6 +219,7 @@ export function useWorkSectionController({
         userId,
         taskId,
         files: selectedFiles,
+        onProgress: setFilesSent,
       });
 
       const localTask = buildLocalWorkTaskRecord({
@@ -225,7 +242,7 @@ export function useWorkSectionController({
         uploadedAttachments,
       });
 
-      onWorkTasksChange?.([persisted, ...workTasks]);
+      onWorkTasksChange?.((current) => [persisted, ...current]);
       if (!isMarkedToday) {
         await markAttendanceRecord('present', 'Marked automatically via task submission', true);
       }
@@ -233,7 +250,7 @@ export function useWorkSectionController({
       setSelectedFiles([]);
       setTaskBanner({
         kind: 'ok',
-        text: 'Task submitted and synced with your Home & Work records.',
+        text: isMarkedToday ? 'Submitted. You get a notification when it is reviewed.' : 'Submitted, and you are marked present for today.',
       });
     } catch (err) {
       setTaskBanner({
@@ -245,31 +262,44 @@ export function useWorkSectionController({
     }
   };
 
-  const handleUpdateTaskStatus = async (taskId: string, nextStatus: WorkTaskStatus) => {
+  const handleUpdateTaskStatus = async (taskId: string, nextStatus: WorkTaskStatus, reviewNote = ''): Promise<boolean> => {
     setUpdatingTaskId(taskId);
+    setReviewBanner(null);
     const nowIso = new Date().toISOString();
     try {
-      await persistWorkTaskStatusUpdate({ taskId, nextStatus, userId, nowIso });
-      onWorkTasksChange?.(applyTaskStatusUpdate(workTasks, taskId, nextStatus, userId, nowIso));
-    } catch {
-      // Ignore transient UI error
+      await persistWorkTaskStatusUpdate({ taskId, nextStatus, reviewNote, userId, nowIso });
+      onWorkTasksChange?.((current) => applyTaskStatusUpdate(current, taskId, nextStatus, reviewNote, userId, nowIso));
+      return true;
+    } catch (err) {
+      setReviewBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to save the review.' });
+      return false;
     } finally {
       setUpdatingTaskId(null);
     }
   };
 
   const handleDownloadWorkAttachment = async (attachment: WorkAttachmentMeta) => {
-    if (!attachment.storage_path) return;
-    const signedUrl = await createWorkAttachmentSignedUrl(attachment.storage_path);
-    if (signedUrl && typeof window !== 'undefined') {
-      window.open(signedUrl, '_blank', 'noopener,noreferrer');
+    setDownloadError(null);
+    const url = attachment.storage_path
+      ? await createWorkAttachmentSignedUrl(attachment.storage_path, attachment.name).catch(() => null)
+      : null;
+    if (!url) {
+      setDownloadError(`"${attachment.name}" could not be opened. Try again in a moment.`);
+      return;
     }
+    // Not window.open: phones block a window that opens after waiting for the link.
+    const link = document.createElement('a');
+    link.href = url;
+    link.rel = 'noopener';
+    link.click();
   };
 
-  const handleMarkAttendanceClick = async () => {
+  const markAttendance = async (status: WorkAttendanceStatus, note: string): Promise<boolean> => {
     setMarkingAttendance(true);
-    await markAttendanceRecord(attendanceStatus, attendanceNote);
+    setAttendanceBanner(null);
+    const saved = await markAttendanceRecord(status, note);
     setMarkingAttendance(false);
+    return saved;
   };
 
   return {
@@ -282,7 +312,9 @@ export function useWorkSectionController({
       if (taskBanner) setTaskBanner(null);
     },
     selectedFiles,
+    addFiles,
     submittingTask,
+    filesSent,
     taskBanner,
     dismissTaskBanner: () => setTaskBanner(null),
     fileInputRef,
@@ -291,15 +323,11 @@ export function useWorkSectionController({
       setSelectedFiles((prev) => prev.filter((_, i) => i !== index)),
     handleSubmitTask,
     ...leaveCtrl,
-    attendanceStatus,
-    setAttendanceStatus,
-    attendanceNote,
-    setAttendanceNote,
     markingAttendance,
     attendanceBanner,
-    handleMarkAttendanceClick,
-    taskScopeFilter,
-    setTaskScopeFilter,
+    markAttendance,
+    reviewBanner,
+    downloadError,
     updatingTaskId,
     handleUpdateTaskStatus,
     handleDownloadWorkAttachment,
@@ -307,6 +335,10 @@ export function useWorkSectionController({
     myTodayAttendance,
     isMarkedToday,
     canReviewTeamWork,
-    visibleTasks,
+    myTasks,
+    myLeaves,
+    queue,
   };
 }
+
+export type WorkSectionController = ReturnType<typeof useWorkSectionController>;

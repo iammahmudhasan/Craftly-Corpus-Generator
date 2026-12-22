@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { getGreetingByHour, type WorkspaceUploadSummaryRow } from '../../../lib/workspaceNav';
 import {
   mergeWorkIntoHomeMetrics,
+  type UploadDay,
   type WorkAttendanceRecord,
   type WorkTaskRecord,
 } from '../../../lib/workspaceWork';
@@ -22,6 +23,7 @@ export interface HomeSectionViewProps {
   userId?: string | null;
   workTasks?: WorkTaskRecord[];
   attendanceRecords?: WorkAttendanceRecord[];
+  uploadDays?: UploadDay[];
   labels: HomeSectionLabels;
 }
 
@@ -33,6 +35,7 @@ export const HomeSectionView: React.FC<HomeSectionViewProps> = ({
   userId,
   workTasks = [],
   attendanceRecords = [],
+  uploadDays,
   labels,
 }) => {
   const greeting = getGreetingByHour();
@@ -43,8 +46,9 @@ export const HomeSectionView: React.FC<HomeSectionViewProps> = ({
         workTasks,
         attendanceRecords,
         currentUserId: userId,
+        uploadDays,
       }),
-    [rows, workTasks, attendanceRecords, userId]
+    [rows, workTasks, attendanceRecords, userId, uploadDays]
   );
 
   const seriesValues = useMemo(

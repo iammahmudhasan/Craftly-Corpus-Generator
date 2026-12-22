@@ -10,7 +10,6 @@ import {
   type HomeSectionLabels,
 } from '../features/workspace/sections/HomeSectionView';
 import { WorkSectionView } from '../features/workspace/sections/WorkSectionView';
-import type { WorkSectionLabels } from '../features/workspace/workSection.types';
 import { DepartmentSectionView } from '../features/workspace/sections/DepartmentSectionView';
 import type { DepartmentSectionLabels } from '../features/workspace/departmentSection.types';
 import type { WorkspaceSection } from '../lib/workspaceNav';
@@ -51,6 +50,7 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
   userId,
   workTasks = [],
   attendanceRecords = [],
+  uploadDays,
 }) => (
   <HomeSectionView
     rows={rows}
@@ -60,50 +60,12 @@ export const HomeSection: React.FC<WorkspaceSectionSharedProps> = ({
     userId={userId}
     workTasks={workTasks}
     attendanceRecords={attendanceRecords}
+    uploadDays={uploadDays}
     labels={HOME_SECTION_LABELS}
   />
 );
 
-const WORK_SECTION_LABELS: WorkSectionLabels = {
-  subtitle: 'Presence, task submissions, attendance, leave, and personal records.',
-  actionsHeading: 'ACTIONS',
-  myRecordsHeading: 'MY RECORDS',
-  submitTaskHeading: 'Submit Task',
-  requestLeaveHeading: 'Request Leave',
-  attendanceMarkedHeading: 'Attendance Marked',
-  taskHistoryHeading: 'Task History',
-  attendanceHistoryHeading: 'Attendance History',
-  uploadFilesLabel: 'Upload files',
-};
-
-export const WorkSection: React.FC<WorkspaceSectionSharedProps> = ({
-  rows,
-  isAdmin,
-  displayName,
-  userId,
-  profile,
-  workTasks = [],
-  attendanceRecords = [],
-  leaveRequests = [],
-  onWorkTasksChange,
-  onWorkAttendanceChange,
-  onWorkLeavesChange,
-}) => (
-  <WorkSectionView
-    rows={rows}
-    isAdmin={isAdmin}
-    displayName={displayName}
-    userId={userId}
-    profile={profile}
-    workTasks={workTasks}
-    attendanceRecords={attendanceRecords}
-    leaveRequests={leaveRequests}
-    onWorkTasksChange={onWorkTasksChange}
-    onWorkAttendanceChange={onWorkAttendanceChange}
-    onWorkLeavesChange={onWorkLeavesChange}
-    labels={WORK_SECTION_LABELS}
-  />
-);
+export const WorkSection: React.FC<WorkspaceSectionSharedProps> = (props) => <WorkSectionView {...props} />;
 
 const DEPARTMENT_SECTION_LABELS: DepartmentSectionLabels = {
   departmentsHeading: 'DEPARTMENTS',

@@ -2,11 +2,10 @@
 export {
   MAX_WORK_ATTACHMENT_BYTES,
   MAX_WORK_ATTACHMENT_COUNT,
-  WORK_ACTIONS_NAV,
   WORK_ATTACHMENTS_BUCKET,
   WORK_ATTENDANCE_STATUS_OPTIONS,
   WORK_LEAVE_TYPE_OPTIONS,
-  WORK_RECORDS_NAV,
+  WORK_TABS,
   WORK_TASK_STATUS_OPTIONS,
 } from '../features/workspace/workspace.constants';
 export {
@@ -26,6 +25,7 @@ export { mergeWorkIntoHomeMetrics } from '../features/workspace/workspaceMetrics
 export type {
   CachedWorkWorkspaceState,
   UnifiedHomeWorkMetrics,
+  UploadDay,
   WorkAttachmentMeta,
   WorkAttendanceRecord,
   WorkAttendanceStatus,

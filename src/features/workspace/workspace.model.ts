@@ -7,6 +7,7 @@ import {
 } from './workspace.constants';
 import type {
   CachedWorkWorkspaceState,
+  WorkLeaveRequestRecord,
   WorkLeaveStatus,
   WorkLeaveType,
   WorkTaskStatus,
@@ -80,6 +81,8 @@ export function validateLeaveRequest(options: {
   startDate: string;
   endDate: string;
   reason: string;
+  /** The member's own requests: two for the same days would both have to be decided. */
+  existing?: ReadonlyArray<Pick<WorkLeaveRequestRecord, 'start_date' | 'end_date' | 'status'>>;
 }): string | null {
   const start = String(options.startDate || '').trim();
   const end = String(options.endDate || '').trim();
@@ -95,6 +98,12 @@ export function validateLeaveRequest(options: {
   }
   if (reason.length > 2000) {
     return 'Leave reason cannot exceed 2,000 characters.';
+  }
+  const clash = options.existing?.find(
+    (r) => (r.status === 'pending' || r.status === 'approved') && r.start_date <= end && r.end_date >= start
+  );
+  if (clash) {
+    return `You already have ${clash.status === 'approved' ? 'approved' : 'waiting'} leave on some of these days.`;
   }
   return null;
 }
@@ -138,6 +147,7 @@ export function readWorkWorkspaceCache(userId: string | null | undefined): Cache
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
+      uploadDays: Array.isArray(parsed.uploadDays) ? parsed.uploadDays : undefined,
     };
   } catch {
     return { tasks: [], attendance: [], leaves: [] };
@@ -155,8 +165,9 @@ export function writeWorkWorkspaceCache(
       `${WORK_CACHE_PREFIX}${userId}`,
       JSON.stringify({
         tasks: state.tasks.slice(0, 120),
-        attendance: state.attendance.slice(0, 120),
+        attendance: state.attendance.slice(0, 400),
         leaves: state.leaves.slice(0, 60),
+        uploadDays: state.uploadDays,
       })
     );
   } catch {

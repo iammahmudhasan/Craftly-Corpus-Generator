@@ -64,8 +64,9 @@ export async function uploadWorkTaskAttachments(params: {
   userId?: string | null;
   taskId: string;
   files: File[];
+  onProgress?: (done: number) => void;
 }): Promise<WorkAttachmentMeta[]> {
-  const { userId, taskId, files } = params;
+  const { userId, taskId, files, onProgress } = params;
   const uploadedAttachments: WorkAttachmentMeta[] = [];
   // Two files can sanitize to the same name; give later ones a numeric prefix so an
   // upsert never overwrites an attachment uploaded earlier in this task.
@@ -97,6 +98,7 @@ export async function uploadWorkTaskAttachments(params: {
       mime_type: file.type || 'application/octet-stream',
       storage_path: storagePath,
     });
+    onProgress?.(uploadedAttachments.length);
   }
 
   return uploadedAttachments;
@@ -137,7 +139,7 @@ export async function persistWorkTaskRecord(params: {
       status: 'submitted',
     })
     .select(
-      'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, created_at, updated_at'
+      'id, submitted_by, submitter_name, department_id, notes, attachments, status, reviewed_by, reviewed_at, review_note, created_at, updated_at'
     )
     .single();
 
@@ -216,26 +218,28 @@ export async function persistWorkLeaveStatusUpdate(params: {
 export async function persistWorkTaskStatusUpdate(params: {
   taskId: string;
   nextStatus: WorkTaskStatus;
+  reviewNote: string;
   userId?: string | null;
   nowIso: string;
 }): Promise<void> {
-  const { taskId, nextStatus, userId, nowIso } = params;
+  const { taskId, nextStatus, reviewNote, userId, nowIso } = params;
   if (!isSupabaseConfigured || !userId) return;
 
   const { data, error } = await supabase
     .from('work_tasks')
-    .update({ status: nextStatus, reviewed_by: userId, reviewed_at: nowIso })
+    .update({ status: nextStatus, review_note: reviewNote, reviewed_by: userId, reviewed_at: nowIso })
     .eq('id', taskId)
     .select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error('This work is not yours to review.');
 }
 
-export async function createWorkAttachmentSignedUrl(storagePath: string): Promise<string | null> {
+/** A link that downloads under the file's own name, so the page stays where it is. */
+export async function createWorkAttachmentSignedUrl(storagePath: string, name: string): Promise<string | null> {
   if (!storagePath || !isSupabaseConfigured) return null;
   const { data, error } = await supabase.storage
     .from(WORK_ATTACHMENTS_BUCKET)
-    .createSignedUrl(storagePath, 120);
+    .createSignedUrl(storagePath, 120, { download: name });
   if (error || !data?.signedUrl) return null;
   return data.signedUrl;
 }

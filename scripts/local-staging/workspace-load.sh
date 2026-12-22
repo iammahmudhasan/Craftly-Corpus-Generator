@@ -18,6 +18,7 @@ SET LOCAL ROLE authenticated;
 SELECT count(*) FROM (SELECT * FROM public.work_tasks WHERE submitted_by = current_setting('app.me')::uuid ORDER BY created_at DESC LIMIT 120) x;
 SELECT count(*) FROM (SELECT * FROM public.work_attendance WHERE user_id = current_setting('app.me')::uuid ORDER BY attendance_date DESC LIMIT 120) x;
 SELECT count(*) FROM (SELECT * FROM public.work_leave_requests ORDER BY created_at DESC LIMIT 80) x;
+SELECT count(*) FROM public.my_upload_days('Asia/Dhaka');
 SELECT public.my_unread_notification_count();
 SELECT public.my_conduct();
 SELECT public.my_position();
