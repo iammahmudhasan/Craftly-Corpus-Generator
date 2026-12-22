@@ -42,7 +42,7 @@ export function layout({ preheader, bnTitle, bn, enTitle, en, action = '' }) {
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 12px"><tr><td align="center">`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${LINE};border-radius:12px">`
     + `<tr><td style="padding:22px 32px;border-bottom:1px solid ${LINE}"><span style="font:800 20px ${FONT};letter-spacing:-0.4px;color:${INK}">Craftly</span>`
-    + `<span style="font:13px ${FONT};color:${MUTED}">&nbsp;&nbsp;Corpus Workspace</span></td></tr>`
+    + `<span style="font:13px ${FONT};color:${MUTED}">&nbsp;&nbsp;Workspace</span></td></tr>`
     + `<tr><td style="padding:28px 32px 8px" lang="bn"><h1 style="margin:0 0 14px;font:700 21px/1.35 ${FONT};color:${INK}">${bnTitle}</h1>${bn.map(para).join('')}${action}</td></tr>`
     + `<tr><td style="padding:20px 32px 28px" lang="en"><div style="border-top:1px solid ${LINE};padding-top:20px">`
     + `<h2 style="margin:0 0 12px;font:700 17px/1.35 ${FONT};color:${INK}">${enTitle}</h2>${en.map(para).join('')}</div></td></tr>`
@@ -78,12 +78,12 @@ export const AUTH_EMAILS = {
   invite: {
     subject: 'Craftly-তে আপনাকে আমন্ত্রণ · You are invited to Craftly',
     html: layout({
-      preheader: 'Craftly Corpus Workspace-এ যোগ দিন · Join the Craftly Corpus Workspace',
+      preheader: 'Craftly Workspace-এ যোগ দিন · Join the Craftly Workspace',
       bnTitle: 'Craftly-তে যোগ দেওয়ার আমন্ত্রণ',
-      bn: ['আপনাকে Craftly Corpus Workspace-এ আমন্ত্রণ জানানো হয়েছে। অ্যাকাউন্ট খুলতে নিচের বোতামে চাপুন, তারপর একটি পাসওয়ার্ড (অন্তত ১২ অক্ষর) বেছে নিন।', `লিংকটি ${BN_MINS} মিনিট কাজ করবে। আমন্ত্রণটি অপ্রত্যাশিত হলে উপেক্ষা করুন।`],
+      bn: ['আপনাকে Craftly Workspace-এ আমন্ত্রণ জানানো হয়েছে। অ্যাকাউন্ট খুলতে নিচের বোতামে চাপুন, তারপর একটি পাসওয়ার্ড (অন্তত ১২ অক্ষর) বেছে নিন।', `লিংকটি ${BN_MINS} মিনিট কাজ করবে। আমন্ত্রণটি অপ্রত্যাশিত হলে উপেক্ষা করুন।`],
       action: button('{{ .ConfirmationURL }}', 'আমন্ত্রণ গ্রহণ করুন · Accept invite'),
       enTitle: 'You are invited to Craftly',
-      en: ['You have been invited to the Craftly Corpus Workspace. Use the button above to create your account, then choose a password of at least 12 characters.', `The link works for ${MINS} minutes. If you did not expect this invite, ignore it.`],
+      en: ['You have been invited to the Craftly Workspace. Use the button above to create your account, then choose a password of at least 12 characters.', `The link works for ${MINS} minutes. If you did not expect this invite, ignore it.`],
     }),
   },
   magic_link: {

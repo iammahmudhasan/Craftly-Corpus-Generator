@@ -86,7 +86,7 @@ export function buildPromptPayload(hash: string, entry: ChangelogEntry | null): 
     title: entry?.title || 'New prompt available',
     body: first
       ? `${first.slice(0, 160)} Download the new prompt before your next batch.`
-      : 'A new Corpus Generator prompt is available. Download it before your next batch.',
+      : 'A new training prompt is available. Download it before your next batch.',
     tag: `${PROMPT_TAG_PREFIX}${hash}`,
     url: '/',
     hash,

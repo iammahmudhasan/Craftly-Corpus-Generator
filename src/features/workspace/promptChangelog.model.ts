@@ -52,7 +52,7 @@ export function findReleaseNote(notes: readonly PromptReleaseNote[], hash: strin
 /** One-line notification text for a prompt version, with or without notes. */
 export function releaseNotificationText(note: PromptReleaseNote | null): { title: string; body: string } {
   if (!note) {
-    return { title: 'New prompt available', body: 'A new Corpus Generator prompt is available. Download it before your next batch.' };
+    return { title: 'New prompt available', body: 'A new training prompt is available. Download it before your next batch.' };
   }
   return { title: note.title, body: `${note.changes[0]} Download the new prompt before your next batch.` };
 }

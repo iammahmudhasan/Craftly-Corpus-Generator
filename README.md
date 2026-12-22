@@ -1,4 +1,4 @@
-# Craftly Corpus Generator ⚡
+# Craftly Workspace ⚡
 
 A high-performance, dark-mode, high-contrast web application designed for frictionless dataset archive ingestion and administrative oversight, built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, and **Supabase** (`@supabase/supabase-js`).
 
@@ -275,7 +275,7 @@ instead of Supabase Cloud, follow the self-hosting runbook:
 
 ```
                       +-----------------------------+
-                      |   Craftly Corpus Generator  |
+                      |      Craftly Workspace      |
                       |   (React / TypeScript)      |
                       +--------------+--------------+
                                      |

@@ -136,8 +136,8 @@ export const AuthScreen: React.FC = () => {
                 : isForgotPassword
                 ? "Enter your email address and we'll send you a password reset link."
                 : isSignUp
-                ? 'Register your account to begin uploading corpus archives.'
-                : 'Enter your credentials to access the corpus upload pipeline.'}
+                ? 'Create your account to join the workspace.'
+                : 'Enter your email and password to continue.'}
             </p>
           </div>
 

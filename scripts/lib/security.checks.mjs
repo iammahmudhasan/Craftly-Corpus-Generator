@@ -139,6 +139,11 @@ export async function runSecurityChecks(tempRoot) {
   }
   assert.ok(recTs.indexOf("'claim_recovery_try'") < recTs.indexOf("auth('/verify'"), 'a try is counted before the code is checked');
 
+  // The site's public name; "Corpus Generator" is only the tool inside Training.
+  for (const f of ['index.html', 'public/manifest.webmanifest', 'public/prompt-sw.js', 'src/components/AuthScreen.tsx', 'scripts/lib/auth-email-templates.mjs']) {
+    assert.doesNotMatch(read(f), /corpus (generator|workspace)/i, `${f} says Craftly Workspace`);
+  }
+
   // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.
   const ctx = read('src/context/AuthContext.tsx');
   assert.match(ctx, /signInWithPassword\(\{ email, password, \.\.\.\(captchaToken \? \{ options: \{ captchaToken \} \} : \{\}\) \}\)/);
