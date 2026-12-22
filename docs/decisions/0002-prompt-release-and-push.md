@@ -77,3 +77,8 @@ the server already picks the audience: prompt releases go to every subscribed de
 admin pushes (sign-ups, ops health, the weekly review report) go to every device of an admin
 account (`list_ops_alert_user_ids` → `loadSubscriptionsForUsers`). The card lists what this
 account will get, and the test push no longer talks only about prompts.
+
+**Update (22 Dec 2026).** One registration per browser (`one_push_per_device` migration). The page
+sends an id it keeps in the browser, and the server drops that browser's earlier registrations, and
+those from before the id for the same kind of browser. Phones registered on the old Vercel address
+rang twice; that address now redirects to `workspace.craftlyrobot.com`.

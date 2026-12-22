@@ -33,9 +33,8 @@ until custom SMTP is on. Until then, run `--apply --settings-only`: the settings
 above are live this way since 2026-12-18. After SMTP is set up, run `--apply` to
 send the templates.
 
-Redirects: the Site URL is `https://workspace.craftlyrobot.com`. It, the old address and
-`https://craftly-corpus-generator.vercel.app/**` are in the redirect allow-list
-(set 2026-12-18 and 2026-12-22). Before that, links fell back to the team-only Vercel
+Redirects: the Site URL is `https://workspace.craftlyrobot.com`. Only it and
+`https://workspace.craftlyrobot.com/**` are in the redirect allow-list (2026-12-22). Before that, links fell back to the team-only Vercel
 address.
 
 Left off on purpose:
@@ -90,9 +89,9 @@ In this order:
 5. **Supabase**: Site URL `https://workspace.craftlyrobot.com`; the function secret
    `PROMPT_SITE_URL` to the same. **Vercel**: `VITE_PUBLIC_SITE_URL`, if set, then redeploy.
 6. **Repository**: replace the old address (`git grep craftly-corpus-generator.vercel.app`).
-7. Tell the members, then set the old Vercel address to redirect (308) to the new one. Do not
-   delete it: downloaded CLI scripts and old links still use it.
+7. The old Vercel address redirects (308) to the new one since 2026-12-22, in `vercel.json`. Do not
+   delete it in Vercel: downloaded CLI scripts and old links still use it.
 
 Bound to the address, so each member does it once more: signing in, passkeys, allowing
 notifications, installing the app. Uploads still waiting in a browser stay on the old address:
-finish them before step 7.
+pick those files again on the new one.

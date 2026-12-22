@@ -81,12 +81,28 @@ export async function getBrowserSubscription(): Promise<PushSubscription | null>
   }
 }
 
+const DEVICE_KEY = 'craftly.push.device';
+
+/** Names this browser, so the server replaces its earlier registration instead of ringing twice. */
+function deviceId(): string | null {
+  try {
+    const known = window.localStorage.getItem(DEVICE_KEY);
+    if (known) return known;
+    const id = crypto.randomUUID();
+    window.localStorage.setItem(DEVICE_KEY, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 async function saveSubscription(sub: PushSubscription): Promise<void> {
   const { error } = await supabase.rpc('upsert_push_subscription', {
     p_endpoint: sub.endpoint,
     p_p256dh: bytesToBase64Url(sub.getKey('p256dh')),
     p_auth: bytesToBase64Url(sub.getKey('auth')),
     p_user_agent: navigator.userAgent.slice(0, 300),
+    p_device_id: deviceId(),
   });
   if (error) throw new Error(error.message);
 }
@@ -117,8 +133,20 @@ async function subscribeWithRetry(reg: ServiceWorkerRegistration, key: Uint8Arra
   }
 }
 
-/** Subscribes this device (or refreshes the existing subscription) and stores it for the signed-in user. */
-export async function subscribeToPromptPush(): Promise<boolean> {
+let subscribing: Promise<boolean> | null = null;
+
+/**
+ * Subscribes this device (or refreshes the existing subscription) and stores it for the signed-in user.
+ * The switch and the watcher may ask at the same moment; two subscriptions would ring twice.
+ */
+export function subscribeToPromptPush(): Promise<boolean> {
+  subscribing ??= subscribeOnce().finally(() => {
+    subscribing = null;
+  });
+  return subscribing;
+}
+
+async function subscribeOnce(): Promise<boolean> {
   if (!isPushSupported() || Notification.permission !== 'granted') return false;
   const cfg = await fetchPushConfig();
   if (!cfg.enabled || !cfg.vapidPublicKey) return false;

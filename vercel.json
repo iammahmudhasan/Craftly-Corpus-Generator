@@ -1,5 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "craftly-corpus-generator(-mah5472651-2509s-projects|-git-main-mah5472651-2509s-projects)?\\.vercel\\.app" }],
+      "destination": "https://workspace.craftlyrobot.com/:path*",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

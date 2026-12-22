@@ -42,6 +42,17 @@ export function runWorkspaceEntryChecks() {
   assert.match(cardSrc, /setAsk\(permission === 'default' \? 'closed' : 'idle'\)/);
   assert.match(read('src/features/workspace/promptNotify.controller.ts'), /permissions\?\.query\(\{ name: 'notifications' \}\)/);
 
+  // One registration per browser: asked once at a time, and the server drops the browser's earlier ones.
+  const pushSrc = read('src/features/workspace/promptPush.service.ts');
+  assert.match(pushSrc, /subscribing \?\?= subscribeOnce\(\)/);
+  assert.match(pushSrc, /p_device_id: deviceId\(\)/);
+  assert.match(read('supabase/migrations/20261222220000_one_push_per_device.sql'), /DELETE FROM public\.push_subscriptions s\s+WHERE s\.user_id = v_uid AND s\.id <> v_id/);
+  // The address from before our own domain only sends people on.
+  const [old] = JSON.parse(read('vercel.json')).redirects;
+  const hosts = new RegExp(`^${old.has[0].value}$`);
+  assert.ok(old.permanent && old.destination.startsWith('https://workspace.craftlyrobot.com/'));
+  assert.deepEqual(['craftly-corpus-generator.vercel.app', 'workspace.craftlyrobot.com'].map((h) => hosts.test(h)), [true, false]);
+
   // The opt-in is no longer buried in the collapsed release-notes panel.
   assert.doesNotMatch(read('src/features/workspace/components/PromptUpdateNotice.tsx'), /PromptNotifyToggle|NotificationsOptInCard/);
 

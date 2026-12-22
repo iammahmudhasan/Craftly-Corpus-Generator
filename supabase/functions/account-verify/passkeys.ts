@@ -8,11 +8,7 @@ import { type Caller, must, VerifyError } from './context.ts';
 
 const CHALLENGE_MS = 5 * 60_000;
 const MAX_PASSKEYS = 10;
-const SITE_ORIGINS = [
-  'https://workspace.craftlyrobot.com',
-  'https://craftly-corpus-generator.vercel.app',
-  'https://craftly-corpus-generator-mah5472651-2509s-projects.vercel.app',
-];
+const SITE_ORIGINS = ['https://workspace.craftlyrobot.com'];
 
 export interface Site { origin: string; rpId: string }
 
