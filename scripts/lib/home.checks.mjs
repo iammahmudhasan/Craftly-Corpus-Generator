@@ -27,8 +27,19 @@ export async function runHomeChecks(tempRoot) {
   assert.equal(own.days[13].day, '2026-12-20');
   assert.equal(model.presence(['2026-12-21'], '2026-12-21').percent, 100);
   assert.equal(model.presence(['2026-12-01'], '2026-12-21').percent, 0);
+  const week = ['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'];
+  assert.equal(model.presence(['2026-12-01', ...week], '2026-12-26').percent, 100, 'a Friday off costs nothing');
+  assert.equal(model.presence(['2026-12-01', ...week.slice(1)], '2026-12-25').percent, 83, 'five of six working days');
+  assert.equal(model.presence(['2026-12-25'], '2026-12-25').percent, 100, 'who came on a Friday is not at zero');
   assert.deepEqual([model.presence([], '2026-12-21').total, model.presence([], '2026-12-21').percent], [0, 0]);
   assert.ok(model.smoothLine([0, 100, 100, 0], 60, 100).match(/ -?[\d.]+/g).every((n) => Number(n) >= 0 && Number(n) <= 100), 'the line stays in its box');
+
+  const metricsFile = path.join(tempRoot, 'homeMetrics.mjs');
+  await build({ entryPoints: [path.resolve('src/features/workspace/workspaceMetrics.model.ts')], bundle: true, platform: 'node', format: 'esm', outfile: metricsFile });
+  const { mergeWorkIntoHomeMetrics } = await import(pathToFileURL(metricsFile).href);
+  const streak = (days) => mergeWorkIntoHomeMetrics({ uploadRows: [], workTasks: [], attendanceRecords: days.map((d) => ({ user_id: 'u', attendance_date: d, status: 'present', note: '' })), currentUserId: 'u', uploadDays: [], nowMs: Date.parse('2026-12-27T12:00:00Z') }).currentStreakDays;
+  assert.equal(streak(['2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27']), 4, 'a Friday off does not end the streak');
+  assert.equal(streak(['2026-12-23', '2026-12-26', '2026-12-27']), 2, 'a missed Thursday does');
 
   const units = model.allUnits([{ key: 'operations', members: 12, present: 6 }, { key: 'marketing', members: 3, present: 2 }]);
   assert.deepEqual(units.map((u) => u.key).sort(), ['finance', 'human_resources', 'marketing', 'operations', 'public_relations'], 'a department without people is listed too');

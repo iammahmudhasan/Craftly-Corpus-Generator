@@ -3,7 +3,7 @@ import {
   buildPerformanceMetrics,
   type WorkspaceUploadSummaryRow,
 } from '../../lib/workspaceNav';
-import { formatWorkDateKey, getTodayDateKey } from './workspace.model';
+import { formatWorkDateKey, getTodayDateKey, isDayOff } from './workspace.model';
 import type {
   UnifiedHomeWorkMetrics,
   UploadDay,
@@ -113,7 +113,7 @@ export function mergeWorkIntoHomeMetrics(options: {
     const dk = getTodayDateKey(nowMs - i * msPerDay);
     if (attendanceDayMap.has(dk)) {
       currentStreakDays += 1;
-    } else if (i > 0) {
+    } else if (i > 0 && !isDayOff(dk)) {
       break;
     }
   }

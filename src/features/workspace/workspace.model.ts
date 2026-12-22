@@ -174,3 +174,8 @@ export function writeWorkWorkspaceCache(
     // Ignore quota errors
   }
 }
+
+/** Friday, the weekly day off of the company. Takes a day as YYYY-MM-DD. */
+export function isDayOff(day: string): boolean {
+  return new Date(`${day}T00:00:00Z`).getUTCDay() === 5;
+}

@@ -23,7 +23,7 @@ export const MyPresence: React.FC<{ markedDays: string[]; todayKey: string }> = 
       <div className="mt-3 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
         <p className="flex items-baseline gap-2">
           <span className="text-[40px] font-bold leading-none tracking-tight tabular-nums text-black">{percent}%</span>
-          <span className="text-[13px] text-zinc-600">of the last 7 days</span>
+          <span className="text-[13px] text-zinc-600">of the last 7 days, without Friday</span>
         </p>
         <div className="mt-5 grid grid-cols-[1fr_auto] gap-x-3">
           <div className="relative h-36 sm:h-56 lg:h-80">

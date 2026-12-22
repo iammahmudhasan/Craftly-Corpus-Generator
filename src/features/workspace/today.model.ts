@@ -1,5 +1,6 @@
 import type { WorkspaceSection } from '../../lib/workspaceNav';
 import { CANONICAL_DEPARTMENTS } from './departments.constants';
+import { isDayOff } from './workspace.model';
 import type { WorkNavTabId, WorkTaskRecord } from './workspace.types';
 
 /** From workspace_today: everybody for the CEO, the own people for a chief, null for a member. */
@@ -76,14 +77,15 @@ export interface Presence {
 
 /**
  * How regularly somebody came. Each point is the share of the seven days up to it, counted from their
- * first marked day. Today counts once it is marked, so nobody drops in the morning.
+ * first marked day. Friday is the day off: it counts only for somebody who came. Today counts once it is
+ * marked, so nobody drops in the morning.
  */
 export function presence(markedDays: string[], todayKey: string): Presence {
   const marked = new Set(markedDays.map((d) => d.slice(0, 10)));
   const first = [...marked].sort()[0];
   const end = marked.has(todayKey) ? todayKey : lastDays(todayKey, 2)[0];
   const days = lastDays(end, 14).map((day) => {
-    const week = lastDays(day, 7).filter((d) => first !== undefined && d >= first);
+    const week = lastDays(day, 7).filter((d) => first !== undefined && d >= first && (!isDayOff(d) || marked.has(d)));
     return { day, percent: week.length ? Math.round((week.filter((d) => marked.has(d)).length / week.length) * 100) : 0 };
   });
   return { total: marked.size, percent: days[days.length - 1].percent, days };
