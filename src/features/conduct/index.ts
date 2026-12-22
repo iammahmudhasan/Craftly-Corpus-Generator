@@ -3,4 +3,5 @@ export { ConductScreen } from './components/ConductScreen';
 export { ConductCard } from './components/ConductCard';
 export { ConductText } from './components/ConductText';
 export { openMemberIdentity, publishConduct } from './conduct.service';
-export { CONDUCT_DRAFT, CONDUCT_TITLE, IDENTITY_KINDS } from './conduct.constants';
+export { CONDUCT_TITLE, IDENTITY_KINDS } from './conduct.constants';
+export { CONDUCT_DRAFT } from './conduct.draft';

@@ -113,6 +113,11 @@ export async function runCompanyStructureChecks(tempRoot) {
 
   const model = await load(tempRoot, 'src/features/conduct/conduct.model.ts', 'conductModel');
   assert.deepEqual(model.parseConductText('## A\n\n- one\ntext').map((b) => b.kind), ['heading', 'item', 'text']);
+  // The draft fits what publish_conduct accepts, and its sections are numbered without a gap.
+  const { CONDUCT_DRAFT } = await load(tempRoot, 'src/features/conduct/conduct.draft.ts', 'conductDraft');
+  assert.ok(CONDUCT_DRAFT.length > 100 && CONDUCT_DRAFT.length < 60000);
+  const sections = model.parseConductText(CONDUCT_DRAFT).filter((b) => b.kind === 'heading');
+  assert.deepEqual(sections.map((b) => parseInt(b.text, 10)), sections.map((_, i) => i + 1));
   const form = { agreed: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
   assert.equal(model.missingForSignature(form), null);
   for (const gap of [{ agreed: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
