@@ -25,8 +25,9 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   changes their own position, so one of them always remains. The Chairman's seat is not changed
   from the website.
 - **Powers follow the seat.** Chairman and CEO get `role = 'admin'` and `is_ceo`; losing the seat
-  ends both. A chief approves the work and leave of their own unit (same department and side); a
-  chief's own requests, and a plain Member's, go to the CEO. Other positions give no extra powers. `role` stays an internal word and is not shown.
+  ends both. The chief and the head of a department lead it together (`heads_lead`,
+  23 December 2026): both see its numbers and either approves the work and leave of the staff (same
+  department and side). A head's own requests go to the chief; a chief's own, and a plain Member's, go to the CEO. Other positions give no extra powers. `role` stays an internal word and is not shown.
 - **Chat units:** `org:board` (Chairman, Vice Chairman, directors, CEOs), `org:ceo:<side>` (CEOs and
   chiefs), `org:dept:<department>:<side>` (chief, head, staff). Only members read a unit; a CEO does
   not read departments' rooms. Members from before this change share the old room until placed.
@@ -44,7 +45,5 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   readable only by a CEO within five minutes of a logged opening.
 
 ## Not decided here
-
-What a head may do in the chief's absence. The CEO approves then.
 
 Sign-ups stay approved by hand before the first sign-in (decision 0022); confirmed on 22 December 2026.

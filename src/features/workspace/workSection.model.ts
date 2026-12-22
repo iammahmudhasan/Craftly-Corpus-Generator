@@ -98,9 +98,11 @@ export function generateWorkRecordId(prefix: string): string {
   return `${prefix}-${Date.now()}`;
 }
 
-/** The CEO reviews everyone; a chief reviews their own unit. The database decides which rows (docs/decisions/0025). */
+const LEADS = /^(chief |head of (operations|marketing|human resources|finance|public relations)( \+|$))/i;
+
+/** The CEO reviews everyone; a chief and a head of department review their own unit. The database decides which rows (docs/decisions/0025). */
 export function canReviewWork(access: { isCeo: boolean; positionTitle: string }): boolean {
-  return access.isCeo || /^chief /i.test(access.positionTitle);
+  return access.isCeo || LEADS.test(access.positionTitle);
 }
 
 /** Both positions of somebody with an internship next to their own: "Accountant + Intern HR Generalist". */

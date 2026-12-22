@@ -70,7 +70,11 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.match(fnBody(approvals, 'private.stamp_work_request'), /NEW := OLD;\s+NEW\.status := v_status;/);
   const work = await load(tempRoot, 'src/features/workspace/workSection.model.ts', 'workModel');
   const reviews = (positionTitle, isCeo = false) => work.canReviewWork({ isCeo, positionTitle });
-  assert.deepEqual([reviews('Interim CEO', true), reviews('Chief Marketing Officer'), reviews('Head of Marketing'), reviews('Member')], [true, true, false, false]);
+  assert.deepEqual([reviews('Interim CEO', true), reviews('Chief Marketing Officer'), reviews('Head of Marketing'), reviews('Head of Security Team'), reviews('Member')], [true, true, true, false, false]);
+
+  const heads = read('supabase/migrations/20261223070000_heads_lead.sql');
+  assert.equal(read('supabase/schema.sql').includes(heads.trim()), true, 'schema.sql must contain heads_lead verbatim');
+  assert.match(fnBody(heads, 'private.led_member_ids'), /m\.user_id <> c\.user_id[\s\S]*mp\.level = 'staff' OR \(mp\.level = 'head' AND cp\.level = 'chief'\)[\s\S]*'aal2'/, 'a head leads the staff, never the chief or themself');
 
   const app = read('src/App.tsx');
   assert.ok(app.indexOf('<MfaGateScreen') < app.indexOf('<ConductScreen'), 'the code comes before the signature');
