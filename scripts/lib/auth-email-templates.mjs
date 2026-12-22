@@ -87,14 +87,15 @@ export const AUTH_EMAILS = {
     }),
   },
   magic_link: {
-    subject: 'Craftly-তে সাইন-ইন লিংক · Your sign-in link',
+    // Sent only for account recovery (docs/decisions/0021): a code to type, no link that signs in.
+    subject: 'Craftly রিকভারি কোড: {{ .Token }} · Recovery code',
     html: layout({
-      preheader: 'এক ক্লিকে Craftly-তে সাইন ইন করুন · Sign in to Craftly in one click',
-      bnTitle: 'সাইন-ইন লিংক',
-      bn: ['Craftly-তে সাইন ইন করতে নিচের বোতামে চাপুন। লিংকটি একবারই ব্যবহার করা যাবে।', `লিংকটি ${BN_MINS} মিনিট কাজ করবে। ${IGNORE_BN}`],
-      action: button('{{ .ConfirmationURL }}', 'সাইন ইন করুন · Sign in'),
-      enTitle: 'Your sign-in link',
-      en: ['Use the button above to sign in to Craftly. The link can be used once.', `It works for ${MINS} minutes. ${IGNORE_EN}`],
+      preheader: 'আপনার অ্যাকাউন্ট রিকভারি কোড · Your account recovery code',
+      bnTitle: 'অ্যাকাউন্ট রিকভারি কোড',
+      bn: ['আপনার অ্যাকাউন্টের সাইন-ইন যাচাই রিসেট করতে নিচের কোডটি Craftly-তে লিখুন।'],
+      action: code('{{ .Token }}') + note(`কোডটি ${BN_MINS} মিনিট কাজ করবে। আপনি এটি না চেয়ে থাকলে কেউ আপনার পাসওয়ার্ড জানে: এখনই পাসওয়ার্ড বদলান।`),
+      enTitle: 'Your account recovery code',
+      en: ['Enter the code above in Craftly to reset the sign-in verification of your account.', `The code works for ${MINS} minutes. If you did not ask for it, someone knows your password: change it now.`],
     }),
   },
   recovery: {

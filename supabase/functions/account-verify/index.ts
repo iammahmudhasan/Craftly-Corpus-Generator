@@ -1,7 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
+import { finishRecovery, recoveryState, sendRecoveryMail, startRecovery, stopRecovery } from './account_recovery.ts';
 import { type Caller, must, VerifyError } from './context.ts';
+import { notify } from './notify.ts';
 import { listPasskeys, loginOptions, loginVerify, registerOptions, registerVerify, siteOf } from './passkeys.ts';
 import { hashRecoveryCode, newRecoveryCodes, normalizeRecoveryCode } from './recovery_codes.ts';
 import { ensureServerFactor, verifySession } from './server_factor.ts';
@@ -10,6 +12,7 @@ import { ensureServerFactor, verifySession } from './server_factor.ts';
  * account-verify: passkeys and recovery codes as a second sign-in step (docs/decisions/0020).
  * Every call is a POST with the member's own session.
  *   After the password only:    ?action=passkey_login_options | passkey_login | recovery_login
+ *                              | account_recovery | account_recovery_mail | account_recovery_start | account_recovery_finish | account_recovery_stop
  *   With a verified session:    ?action=status | passkey_add_options | passkey_add | passkey_remove | recovery_create
  */
 const corsHeaders = {
@@ -31,13 +34,7 @@ async function resolveCaller(req: Request): Promise<Caller> {
   return { admin, user: data.user, token, verified: sessionAssuranceLevel(token) === 'aal2' };
 }
 
-/** A copy in the member's inbox, so a sign-in or change they did not make is noticed. */
-async function tell(c: Caller, title: string, body: string): Promise<void> {
-  const { error } = await c.admin.rpc('record_user_notifications', {
-    p_user_ids: [c.user.id], p_kind: 'security', p_title: title, p_body: body, p_url: '/', p_tag: null, p_dedupe_hours: 0,
-  });
-  if (error) console.error('[account-verify] inbox:', error.message);
-}
+const tell = (c: Caller, title: string, body: string) => notify(c.admin, [c.user.id], title, body);
 
 const codesLeft = async (c: Caller) => (must(await c.admin.from('member_recovery_codes').select('code_hash').eq('user_id', c.user.id).is('used_at', null)) ?? []).length;
 
@@ -83,6 +80,14 @@ async function handle(req: Request): Promise<Response> {
     return json({ session: await verifySession(c) });
   }
   if (action === 'recovery_login') return json(await recoveryLogin(c, body?.code));
+  if (action === 'account_recovery') return json(await recoveryState(c));
+  if (action === 'account_recovery_mail') {
+    await sendRecoveryMail(c);
+    return json({ ok: true });
+  }
+  if (action === 'account_recovery_start') return json(await startRecovery(c, body?.code));
+  if (action === 'account_recovery_finish') return json(await finishRecovery(c, body?.code));
+  if (action === 'account_recovery_stop') return json(await stopRecovery(c));
 
   // Otherwise a stolen password alone could add a passkey and pass the second step with it.
   if (!c.verified) throw new VerifyError(403, 'mfa_required', 'Enter the code from your authenticator app first.');

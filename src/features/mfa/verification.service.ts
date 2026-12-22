@@ -1,7 +1,7 @@
 import { startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { supabase } from '../../lib/supabase';
 import { deviceName } from './mfa.model';
-import type { MemberPasskey, VerificationMethods } from './mfa.types';
+import type { AccountRecovery, MemberPasskey, VerificationMethods } from './mfa.types';
 
 interface SessionTokens { access_token: string; refresh_token: string }
 
@@ -66,4 +66,30 @@ export async function createRecoveryCodes(): Promise<string[]> {
 export async function loadVerificationMethods(): Promise<VerificationMethods> {
   const out = await call<{ passkeys: MemberPasskey[]; codes_left: number }>('status');
   return { passkeys: out.passkeys, codesLeft: out.codes_left };
+}
+
+export const loadAccountRecovery = () => call<AccountRecovery>('account_recovery');
+export const stopAccountRecovery = () => call<AccountRecovery>('account_recovery_stop');
+export const startAccountRecovery = (code: string) => call<AccountRecovery>('account_recovery_start', { code });
+
+export async function sendRecoveryMail(): Promise<void> {
+  await call('account_recovery_mail');
+}
+
+/** Every second step is gone afterwards; the refreshed session leads to the setup screen. */
+export async function finishAccountRecovery(code: string): Promise<void> {
+  await call('account_recovery_finish', { code });
+  const { error } = await supabase.auth.refreshSession();
+  if (error) throw error;
+}
+
+/** For the warning inside the workspace: is a recovery of my account under way? */
+export async function hasWaitingRecovery(): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('member_account_recoveries')
+    .select('id')
+    .eq('status', 'waiting')
+    .gt('expires_at', new Date().toISOString())
+    .limit(1);
+  return !error && Boolean(data?.length);
 }

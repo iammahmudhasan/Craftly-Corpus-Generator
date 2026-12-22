@@ -15,7 +15,7 @@ const KEYS = [
   'mfa_factor_enrolled_notification', 'mfa_factor_unenrolled_notification',
   'identity_linked_notification', 'identity_unlinked_notification',
 ];
-const LINK_KEYS = ['confirmation', 'invite', 'magic_link', 'recovery', 'email_change'];
+const LINK_KEYS = ['confirmation', 'invite', 'recovery', 'email_change'];
 
 export async function runAuthEmailChecks() {
   const mod = await import(pathToFileURL(path.resolve('scripts/lib/auth-email-templates.mjs')).href);
@@ -30,6 +30,8 @@ export async function runAuthEmailChecks() {
     if (LINK_KEYS.includes(key)) assert.equal(html.split('{{ .ConfirmationURL }}').length - 1, 3, `${key}: button, fallback text and href`);
   }
   assert.match(AUTH_EMAILS.reauthentication.html, /\{\{ \.Token \}\}/);
+  assert.match(AUTH_EMAILS.magic_link.html, /\{\{ \.Token \}\}/);
+  assert.doesNotMatch(AUTH_EMAILS.magic_link.html, /ConfirmationURL/, 'the recovery mail has no link that signs in');
   assert.match(AUTH_EMAILS.email_change.html, /\{\{ \.NewEmail \}\}/);
   assert.match(AUTH_EMAILS.email_changed_notification.html, /\{\{ \.OldEmail \}\}/);
   assert.equal(AUTH_EMAIL_SETTINGS.mailer_otp_exp, LINK_VALID_MINUTES * 60);

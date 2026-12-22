@@ -31,3 +31,9 @@ export interface VerificationMethods {
   passkeys: MemberPasskey[];
   codesLeft: number;
 }
+
+export interface AccountRecovery {
+  recovery: { ready_at: string; expires_at: string; ready: boolean } | null;
+  /** Masked address the codes go to. */
+  email: string;
+}

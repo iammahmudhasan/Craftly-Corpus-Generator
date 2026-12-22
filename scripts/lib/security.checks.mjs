@@ -121,11 +121,23 @@ export async function runSecurityChecks(tempRoot) {
   const guard = verifyFn.indexOf('if (!c.verified) throw');
   assert.ok(guard > 0);
   const open = [...verifyFn.matchAll(/if \(action === '(\w+)'\)/g)].filter((m) => m.index < guard).map((m) => m[1]);
-  assert.deepEqual(open, ['passkey_login_options', 'passkey_login', 'recovery_login'], 'a password alone reaches only the sign-in actions');
+  assert.deepEqual(open, ['passkey_login_options', 'passkey_login', 'recovery_login', 'account_recovery', 'account_recovery_mail', 'account_recovery_start', 'account_recovery_finish', 'account_recovery_stop'], 'a password alone reaches only the sign-in actions');
   assert.equal((read('supabase/functions/account-verify/passkeys.ts').match(/requireUserVerification: true/g) || []).length, 2);
   const serverName = /SERVER_FACTOR_NAME = '([^']+)'/;
   assert.equal(read('supabase/functions/account-verify/server_factor.ts').match(serverName)[1], read('src/features/mfa/mfa.constants.ts').match(serverName)[1]);
   assert.match(migration('20261222080000_member_verification.sql'), /REVOKE ALL ON TABLE public\.%I FROM PUBLIC, anon, authenticated/);
+
+  // Account recovery (docs/decisions/0021): mail code, wait, mail code.
+  const recSql = migration('20261222090000_account_recovery.sql');
+  assert.match(recSql, /IF v_row\.ready_at > now\(\) THEN RETURN 'not_ready'/);
+  assert.match(recSql, /interval '24 hours'[\s\S]+interval '72 hours'/);
+  assert.match(recSql, /REVOKE ALL ON FUNCTION public\.' \|\| f \|\| ' FROM PUBLIC, anon, authenticated'/);
+  const recTs = read('supabase/functions/account-verify/account_recovery.ts');
+  for (const [fn, rpc] of [['startRecovery', 'start_account_recovery'], ['finishRecovery', 'finish_account_recovery']]) {
+    const body = recTs.slice(recTs.indexOf(`function ${fn}`));
+    assert.ok(body.indexOf('await checkMailCode(c, code)') > 0 && body.indexOf('await checkMailCode(c, code)') < body.indexOf(rpc), `${fn} checks the emailed code first`);
+  }
+  assert.ok(recTs.indexOf("'claim_recovery_try'") < recTs.indexOf("auth('/verify'"), 'a try is counted before the code is checked');
 
   // Captcha (Cloudflare Turnstile): every sign-in, sign-up and reset request carries a token.
   const ctx = read('src/context/AuthContext.tsx');

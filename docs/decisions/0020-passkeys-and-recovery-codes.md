@@ -20,7 +20,7 @@ Members verify with an authenticator app. Someone whose phone is lost or not at 
 - Whoever can read `member_server_factors` with the service role can pass the second step for a member whose password they also know. The service role can already read and change everything, so this adds no new reach.
 - Supabase emails "two-step method added" for the server's authenticator too, so a member can get two such mails during setup.
 - A passkey belongs to the site address it was made on. After a move to a company domain, members add a new one; app codes and recovery codes keep working. New addresses go into `SITE_ORIGINS` in `passkeys.ts`.
-- A member who has lost everything is reset by the project owner: `SELECT private.reset_member_verification('<user id>');`. Make sure who is asking first. It signs them out everywhere and they set everything up again.
+- A member who has lost everything uses account recovery ([0021](0021-account-recovery.md)). The project owner can also reset someone by hand: `SELECT private.reset_member_verification('<user id>');`. Make sure who is asking first. It signs them out everywhere and they set everything up again.
 
 ## Tested
 

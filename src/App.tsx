@@ -2,7 +2,7 @@ import React from 'react';
 import { BootScreen, useBootPhase } from './components/BootScreen';
 import { Navbar } from './components/Navbar';
 import { AuthScreen } from './components/AuthScreen';
-import { MfaGateScreen, MfaRetry, useMfaGate } from './features/mfa';
+import { AccountRecoveryNotice, MfaGateScreen, MfaRetry, useMfaGate } from './features/mfa';
 import { UploadZone } from './components/UploadZone';
 import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
@@ -109,6 +109,7 @@ export const App: React.FC = () => {
 
           <main className="flex-1 min-w-0 bg-white">
             <div className="w-full max-w-[1260px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:pt-8 lg:py-10 min-w-0 animate-in fade-in duration-200">
+              <AccountRecoveryNotice />
               {activeSection === 'menu' && (
                 <ProfileHubSection
                   displayName={displayName}

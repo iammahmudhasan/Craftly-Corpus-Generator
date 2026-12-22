@@ -4,6 +4,7 @@ import { useTotpChallenge } from '../mfa.controller';
 import { useAction } from '../verification.controller';
 import { signInWithPasskey } from '../verification.service';
 import { MfaCodeInput } from './MfaCodeInput';
+import { MfaAccountRecovery } from './MfaAccountRecovery';
 import { MfaButton, MfaError, MfaFrame, MfaOr, MfaSubmit } from './MfaFrame';
 import { MfaRecoveryLogin } from './MfaRecoveryLogin';
 
@@ -15,7 +16,7 @@ interface MfaChallengeProps {
 
 /** Second sign-in step: the authenticator code, a passkey or a recovery code. */
 export const MfaChallenge: React.FC<MfaChallengeProps> = ({ factorId, onVerified, onSignOut }) => {
-  const [screen, setScreen] = useState<'code' | 'methods' | 'recovery'>('code');
+  const [screen, setScreen] = useState<'code' | 'methods' | 'recovery' | 'account'>('code');
   const c = useTotpChallenge(factorId, onVerified);
   const passkey = useAction();
   const go = (next: typeof screen) => {
@@ -34,6 +35,8 @@ export const MfaChallenge: React.FC<MfaChallengeProps> = ({ factorId, onVerified
 
   if (screen === 'recovery') return <MfaRecoveryLogin onVerified={onVerified} onOther={() => go('methods')} onSignOut={onSignOut} />;
 
+  if (screen === 'account') return <MfaAccountRecovery onReset={onVerified} onOther={() => go('methods')} onSignOut={onSignOut} />;
+
   if (screen === 'methods') {
     return (
       <MfaFrame title="Verify Your Identity" intro="Choose another verification method." icon={Shield} onSignOut={onSignOut}>
@@ -43,7 +46,12 @@ export const MfaChallenge: React.FC<MfaChallengeProps> = ({ factorId, onVerified
           <MfaButton label="Back to Verification" disabled={passkeyBusy} onClick={() => go('code')} />
         </div>
         <MfaError message={passkey.error} />
-        <p className="mt-7 text-center text-[13px] text-zinc-500">Can&rsquo;t use any of these methods? Ask an admin to reset your verification.</p>
+        <p className="mt-7 text-center text-[13px] text-zinc-500">
+          Can&rsquo;t use any of these methods?{' '}
+          <button type="button" disabled={passkeyBusy} onClick={() => go('account')} className="cursor-pointer font-medium text-white underline underline-offset-4">
+            Start account recovery
+          </button>
+        </p>
       </MfaFrame>
     );
   }

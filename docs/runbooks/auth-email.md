@@ -48,6 +48,10 @@ Left off on purpose:
 
 ## Custom SMTP (required for real use)
 
+Password resets and account recovery (`docs/decisions/0021`) reach members only with it.
+After it is on, run `--apply`: the recovery email needs its template, because Supabase's
+default one carries a link and no code.
+
 Without custom SMTP, Supabase sends through its test mailer. That mailer is
 limited to a few emails an hour, may only deliver to project team members, and
 arrives from a generic sender. To send as `Craftly <no-reply@craftlyrobot.com>`:
