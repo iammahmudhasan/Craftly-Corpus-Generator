@@ -113,7 +113,7 @@ export function useUploadsDownloadController({
     if (filteredTotal === 0 || downloadAllProgress) return;
     if (filteredTotal > MAX_DOWNLOAD_ALL_ARCHIVES) {
       onError(
-        `Download All is capped at ${MAX_DOWNLOAD_ALL_ARCHIVES.toLocaleString()} archives in the browser. Filter by contributor, dataset, or use the CLI to pull large datasets.`
+        `Download All is capped at ${MAX_DOWNLOAD_ALL_ARCHIVES.toLocaleString()} archives in the browser. Filter by member, dataset, or use the CLI to pull large datasets.`
       );
       return;
     }

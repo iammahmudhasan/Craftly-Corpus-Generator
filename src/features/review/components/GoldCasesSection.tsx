@@ -10,7 +10,7 @@ export const GoldCasesSection: React.FC<{ refreshKey: number }> = ({ refreshKey 
     <section className="overflow-hidden rounded-2xl border border-zinc-200/90 bg-white">
       <header className="border-b border-zinc-100 px-4 py-3.5">
         <h3 className="text-[14px] font-semibold text-black">Gold cases</h3>
-        <p className="text-[12px] text-zinc-500">Make one from a review in the Contributors tab. Reviewers never know which tasks are gold.</p>
+        <p className="text-[12px] text-zinc-500">Make one from a review in the Members tab. Reviewers never know which tasks are gold.</p>
       </header>
       {error && <p className="px-4 py-3 text-[13px] text-rose-700">{error}</p>}
       {gold.length === 0 ? (

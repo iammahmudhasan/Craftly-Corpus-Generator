@@ -49,7 +49,7 @@ export const FILE_SECTIONS: readonly { id: TaskFileSection; label: string }[] = 
 ];
 
 export const REVIEW_ERRORS: Record<string, string> = {
-  note_required: 'Write a note of at least 10 characters for Needs fix or Reject; the contributor sees it.',
+  note_required: 'Write a note of at least 10 characters for Needs fix or Reject; the member sees it.',
   own_task: 'You cannot review your own task.',
   not_validated: 'Only tasks that passed the automatic checks can be reviewed.',
   not_found: 'This task no longer exists.',

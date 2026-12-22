@@ -55,7 +55,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
       <section className="overflow-hidden rounded-2xl border border-zinc-200/90 bg-white">
         <header className="flex items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3.5">
           <div>
-            <h3 className="text-[14px] font-semibold text-black">Contributor quality</h3>
+            <h3 className="text-[14px] font-semibold text-black">Member quality</h3>
             <p className="text-[12px] text-zinc-500">Lowest scores first. Low scores are sampled more often.</p>
           </div>
           <button
@@ -68,7 +68,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
           </button>
         </header>
         <div className="hidden grid-cols-[minmax(0,1.6fr)_90px_90px_150px_110px] gap-x-3 border-b border-zinc-100 bg-[#FAFAFA] px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 md:grid">
-          <span>Contributor</span>
+          <span>Member</span>
           <span>Avg score</span>
           <span>Reviewed</span>
           <span>Approve / Fix / Reject</span>
@@ -81,7 +81,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
           ))}
         </ul>
         {!loading && stats.length === 0 && !error && (
-          <p className="px-4 py-8 text-center text-[13px] text-zinc-500">No contributors yet.</p>
+          <p className="px-4 py-8 text-center text-[13px] text-zinc-500">No members yet.</p>
         )}
       </section>
 
@@ -102,7 +102,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
                   </span>
                 </div>
                 <p className="truncate text-[12px] text-zinc-500">
-                  {names.get(r.author_id) ?? 'Contributor'} · {r.task ?? '—'} ·{' '}
+                  {names.get(r.author_id) ?? 'Member'} · {r.task ?? '—'} ·{' '}
                   {new Date(r.created_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </p>
                 {r.error_tags.length > 0 && (

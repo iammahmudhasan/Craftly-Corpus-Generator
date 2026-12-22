@@ -104,8 +104,8 @@ export function computeMatchingContributorIds(
 export function buildContributorRoleSections(effectiveContributors: ContributorSummary[]) {
   const { regularContributors, adminContributors } = groupContributorsByRole(effectiveContributors);
   return [
-    { key: 'contributors', label: 'Contributors', items: regularContributors, isAdminSection: false },
-    { key: 'admins', label: 'Admins', items: adminContributors, isAdminSection: true },
+    { key: 'contributors', label: 'Members', items: regularContributors, isAdminSection: false },
+    { key: 'admins', label: 'Leads', items: adminContributors, isAdminSection: true },
   ].filter((sec) => sec.items.length > 0);
 }
 

@@ -48,10 +48,10 @@ export function normalizeLeaderboardRows(rows: ReadonlyArray<Partial<CorpusLeade
     .map((row) => ({
       user_id: row.user_id,
       display_name:
-        (typeof row.display_name === 'string' && row.display_name.trim()) || 'Contributor',
+        (typeof row.display_name === 'string' && row.display_name.trim()) || 'Member',
       avatar_url: row.avatar_url ?? null,
       position_title:
-        (typeof row.position_title === 'string' && row.position_title.trim()) || 'Contributor',
+        (typeof row.position_title === 'string' && row.position_title.trim()) || 'Member',
       role: typeof row.role === 'string' && row.role.trim() ? row.role.trim().toLowerCase() : null,
       active_count: Math.max(0, Number(row.active_count || 0)),
       training_count: Math.max(0, Number(row.training_count || 0)),
@@ -150,9 +150,9 @@ export function mapContributorsToLeaderboardRows(
           (typeof c.role === 'string' && c.role.trim().toLowerCase() === 'admin');
         return {
           user_id: c.id,
-          display_name: c.full_name?.trim() || 'Contributor',
+          display_name: c.full_name?.trim() || 'Member',
           avatar_url: c.avatar_url ?? null,
-          position_title: isAdmin ? 'Admin' : 'Contributor',
+          position_title: isAdmin ? 'Admin' : 'Member',
           role: isAdmin ? 'admin' : 'contributor',
           active_count: Number(c.upload_count || 0),
           training_count: 0,

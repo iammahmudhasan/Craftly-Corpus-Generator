@@ -21,8 +21,6 @@ export const ChatSection: React.FC<WorkspaceSectionSharedProps> = (props) => (
   <ChatSectionView
     {...props}
     placeholder="Write a message"
-    switchUpLabel="Switch up to superior unit"
-    switchDownLabel="Switch down to your own unit"
     bumpRpcName="bump_unit_chat_message"
     seenRpcName="mark_unit_chat_seen"
   />
@@ -147,7 +145,7 @@ export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection)
         'Upload valid .zip archives via Training → Corpus Generator. Multiple ZIPs can be selected at once without filename restrictions.',
     },
     {
-      title: 'Canonical Disk Serial (1..N) & Contributor Index (1..K)',
+      title: 'Canonical Disk Serial (1..N) & Member Index (1..K)',
       detail:
         'Uploads normalize automatically onto canonical disk serial names. A serial number is permanent: trash, restore or delete never renumbers other archives.',
     },
@@ -231,7 +229,7 @@ export const AgentSection: React.FC<{
     },
     {
       title: 'CLI API Key Provisioning',
-      status: isAdmin ? 'Admin Ready' : 'Upload only',
+      status: isAdmin ? 'Full access' : 'Upload only',
       detail: isAdmin
         ? 'Scoped SHA-256 CLI tokens for automated training downloaders live under API & CLI.'
         : 'Create a personal upload-only key under API & CLI.',

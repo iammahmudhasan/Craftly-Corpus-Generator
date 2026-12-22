@@ -9,6 +9,8 @@ import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
 import { CliAccessSection } from './features/cli';
+import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
+import { PeopleSection, WaitingForPosition } from './features/people';
 import { SignupsSection } from './features/signups';
 import { UploadDiagnosticsCard } from './features/uploads';
 import { MyCodingTasksCard } from './features/tasks';
@@ -28,6 +30,7 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
+import { hasNoPosition } from './lib/workspaceNav';
 import {
   MobileTabBar,
   MobileTopBar,
@@ -61,8 +64,10 @@ export const App: React.FC = () => {
   } = useWorkspaceAppController();
 
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
-  const bootPhase = useBootPhase(loading || mfa.loading);
-  if (loading || mfa.loading || bootPhase === 'show') {
+  const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
+  const booting = loading || mfa.loading || conduct.loading;
+  const bootPhase = useBootPhase(booting);
+  if (booting || bootPhase === 'show') {
     return <BootScreen />;
   }
   if (mfa.failed) {
@@ -70,6 +75,13 @@ export const App: React.FC = () => {
   }
   if (mfa.gate !== 'none') {
     return <MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} email={user?.email ?? null} onDone={mfa.refresh} onSignOut={signOut} />;
+  }
+
+  if (conduct.failed) {
+    return <MfaRetry message={conduct.failed} onRetry={() => void conduct.refresh()} onSignOut={signOut} />;
+  }
+  if (user && conduct.mustSign && conduct.status) {
+    return <ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onSignOut={signOut} />;
   }
 
   const isAuthView = !user || isPasswordRecovery;
@@ -123,6 +135,7 @@ export const App: React.FC = () => {
                 />
               )}
 
+              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition />}
               {activeSection === 'home' && <HomeSection {...sharedSectionProps} />}
 
               {activeSection === 'work' && <WorkSection {...sharedSectionProps} />}
@@ -134,6 +147,8 @@ export const App: React.FC = () => {
               {activeSection === 'chat' && <ChatSection {...sharedSectionProps} />}
 
               {activeSection === 'department' && <DepartmentSection {...sharedSectionProps} />}
+
+              {activeSection === 'people' && <PeopleSection userId={user.id} />}
 
               {activeSection === 'support' && (
                 <SupportSection onNavigateSection={handleSelectSection} />
@@ -225,6 +240,7 @@ export const App: React.FC = () => {
                   onOpenProfileModal={() => setShowProfileModal(true)}
                 />
               )}
+              {activeSection === 'account' && <ConductCard />}
             </div>
           </main>
           <MobileTabBar

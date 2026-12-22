@@ -19,7 +19,7 @@ export function readCachedProfile(u: User): UserProfile | null {
         parsed.full_name ||
         u.user_metadata?.full_name ||
         u.email?.split('@')[0] ||
-        'Contributor',
+        'Member',
       avatar_url:
         parsed.avatar_url ??
         (typeof u.user_metadata?.avatar_url === 'string'

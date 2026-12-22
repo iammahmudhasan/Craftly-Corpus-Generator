@@ -44,11 +44,11 @@ export function createFallbackProfile(u: User): UserProfile {
   return {
     id: u.id,
     email: u.email || null,
-    full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Contributor',
+    full_name: u.user_metadata?.full_name || u.email?.split('@')[0] || 'Member',
     avatar_url: extractMetaAvatarUrl(u),
     role: 'contributor',
     department: 'operations',
-    position_title: 'Contributor',
+    position_title: 'Member',
     is_ceo: false,
     reports_to: null,
     created_at: u.created_at,
@@ -89,7 +89,7 @@ export function mapProfileRowToUserProfile(
     row.full_name ||
     currentUser.user_metadata?.full_name ||
     currentUser.email?.split('@')[0] ||
-    'Contributor';
+    'Member';
   const dbAvatarUrl =
     typeof row.avatar_url === 'string' && row.avatar_url.trim()
       ? row.avatar_url.trim()

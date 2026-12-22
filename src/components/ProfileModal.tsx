@@ -12,9 +12,7 @@ import {
   CheckCircle2,
   Crop,
   Loader2,
-  Shield,
   Trash2,
-  User,
   X,
 } from 'lucide-react';
 
@@ -47,7 +45,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setErrorMessage,
     successMessage,
     setSuccessMessage,
-    isAdmin,
     displayedAvatarUrl,
     hasExistingOrStagedAvatar,
     normalizedInput,
@@ -79,18 +76,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <h2 id="profile-settings-title" className="text-base font-bold text-black">
               {isEditingPhoto ? 'Edit Profile Picture' : 'Profile Settings'}
             </h2>
-            {!isEditingPhoto &&
-              (isAdmin ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white">
-                  <Shield className="w-2.5 h-2.5" />
-                  <span>Admin</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-white text-zinc-900 border border-zinc-300">
-                  <User className="w-2.5 h-2.5 text-zinc-600" />
-                  <span>Contributor</span>
-                </span>
-              ))}
+            {!isEditingPhoto && (
+              <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded bg-white text-zinc-900 border border-zinc-300">
+                {profile?.position_title || 'Member'}
+              </span>
+            )}
           </div>
           <button
             type="button"

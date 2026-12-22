@@ -1891,8 +1891,8 @@ async function runTests() {
     // ------------------------------------------------------------------
     assert.equal(uiTableSrc.includes('groupContributorsByRole'), true);
     assert.equal(uiTableSrc.includes('contributorSections'), true);
-    assert.equal(uiTableSrc.includes("label: 'Contributors'"), true);
-    assert.equal(uiTableSrc.includes("label: 'Admins'"), true);
+    assert.equal(uiTableSrc.includes("label: 'Members'"), true);
+    assert.equal(uiTableSrc.includes("label: 'Leads'"), true);
 
     const mixedContributors = [
       { id: 'c1', email: 'c1@example.com', full_name: 'Mushfiqur', role: 'contributor', upload_count: 634, total_size_bytes: 1000 },
@@ -4807,12 +4807,12 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Sign-ups', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Sign-ups', 'Feedback']
     );
     // Review is admin-only: contributors never see it in the navigation.
     assert.deepEqual(
       workspaceNavMod.visibleNavItems(false).map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
     );
     assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'review'), true);
     // Sign-ups is admin-only too.
@@ -4832,31 +4832,12 @@ async function runTests() {
     assert.equal(workspaceNavMod.getGreetingByHour(9), 'Good Morning');
     assert.equal(workspaceNavMod.getGreetingByHour(14), 'Good Afternoon');
     assert.equal(workspaceNavMod.getGreetingByHour(20), 'Good Evening');
-    assert.equal(
-      workspaceNavMod.resolveWorkspaceRoleTitle({
-        isAdmin: true,
-        isResolvingProfile: false,
-        displayName: 'Mahmud Hasan',
-      }),
-      'Interim CEO'
-    );
-    assert.equal(
-      workspaceNavMod.resolveWorkspaceRoleTitle({
-        isAdmin: false,
-        isResolvingProfile: false,
-        displayName: 'Alex Contributor',
-      }),
-      'Contributor'
-    );
-    assert.equal(
-      workspaceNavMod.resolveWorkspaceRoleTitle({
-        isAdmin: true,
-        isResolvingProfile: false,
-        metadataTitle: 'Operations Lead',
-        displayName: 'Alex Admin',
-      }),
-      'Operations Lead'
-    );
+    // A title comes only from the recorded position, never from a name, a role or the member's own metadata.
+    const roleTitle = (o) => workspaceNavMod.resolveWorkspaceRoleTitle({ isResolvingProfile: false, ...o });
+    assert.equal(roleTitle({ profilePositionTitle: 'Interim CEO', isCeo: true }), 'Interim CEO');
+    assert.equal(roleTitle({ profilePositionTitle: 'Content Writer & Copywriter' }), 'Content Writer & Copywriter');
+    assert.equal(roleTitle({ profilePositionTitle: 'Contributor' }), 'Member');
+    assert.equal(roleTitle({}), 'Member');
 
     const fixedNowMs = Date.parse('2026-12-08T12:00:00.000Z');
     const sampleWorkspaceRows = [
@@ -5567,60 +5548,19 @@ async function runTests() {
     });
     const chatMod = await import(pathToFileURL(chatBundle).href);
 
-    assert.equal(chatMod.getInitialChatUnitIndex(), 0);
-    const ceoChatUnits = chatMod.resolveUserChatUnits({
-      userId: 'ceo-uid-1',
-      displayName: 'Mahmud Hasan',
-      isAdmin: true,
-      profile: {
-        id: 'ceo-uid-1',
-        full_name: 'Mahmud Hasan',
-        role: 'admin',
-        department: 'operations',
-        position_title: 'Interim CEO',
-        is_ceo: true,
-      },
-      teamProfiles: [
-        {
-          id: 'ceo-uid-1',
-          full_name: 'Mahmud Hasan',
-          role: 'admin',
-          department: 'operations',
-          position_title: 'Interim CEO',
-          is_ceo: true,
-        },
-        {
-          id: 'wasif-uid',
-          full_name: 'Wasif Abdullah Musa',
-          role: 'admin',
-          department: 'operations',
-          position_title: 'Contributor',
-          is_ceo: false,
-        },
-        {
-          id: 'contrib-uid-1',
-          full_name: 'Towfiq Ahmed Bhuiyan',
-          role: 'contributor',
-          department: 'operations',
-          position_title: 'Contributor',
-          is_ceo: false,
-        },
+    const unitMember = (id, name, title) => ({ id, name, title, avatar_url: null });
+    const ceoChatUnits = chatMod.mapChatUnits(
+      [
+        { unit_key: 'org:board', members: [unitMember('w', 'Wasif', 'Chairman'), unitMember('m', 'Mahmud', 'Interim CEO')] },
+        { unit_key: 'org:ceo:male', members: [unitMember('m', 'Mahmud', 'Interim CEO'), unitMember('c', 'Karim', 'Chief Marketing Officer')] },
+        { unit_key: 'org:dept:marketing:female', members: [unitMember('h', 'Rima', 'Head of Marketing')] },
       ],
-    });
-
-    assert.equal(ceoChatUnits.length, 2);
-    // Index 0 = Default Superior Unit: Chairman Wasif Abdullah Musa's Unit
-    assert.equal(ceoChatUnits[0].title, "Wasif Abdullah Musa's Unit");
-    assert.equal(ceoChatUnits[0].level, 'superior');
-    assert.deepEqual(
-      ceoChatUnits[0].members.map((m) => m.roleLabel),
-      ['Chairman', 'Vice Chairman', 'Managing Director', 'Male CEO', 'Female CEO']
+      'm'
     );
-    assert.equal(ceoChatUnits[0].members[0].name, 'Wasif Abdullah Musa');
-    assert.equal(
-      chatMod.buildUnitMembersSummaryText(ceoChatUnits[0].members),
-      'Wasif Abdullah Musa (Chairman), Vice Chairman, Managing Director, Mahmud Hasan (Male CEO), Female CEO'
-    );
+    assert.deepEqual(ceoChatUnits.map((u) => u.label), ['Board', 'CEO', 'Marketing']);
+    // A unit is named after its lead; without one, after its place.
+    assert.deepEqual(ceoChatUnits.map((u) => u.title), ["Wasif's Unit", "Mahmud's Unit", 'Marketing']);
+    assert.equal(ceoChatUnits[0].members[1].isCurrentUser, true);
 
     // The unit header shows a folding member list, not a long line of names that pushes the thread down.
     const chatSectionSrc = fs.readFileSync(path.resolve('src/features/workspace/sections/ChatSection.tsx'), 'utf8');
@@ -5630,29 +5570,15 @@ async function runTests() {
     assert.match(unitMembersSrc, /aria-expanded=\{open\}/, 'the member list opens and closes');
     assert.match(unitMembersSrc, /max-h-\[[^\]]+\] overflow-y-auto/, 'a long member list scrolls inside its panel');
 
-    // Down arrow switches to user's own unit (Mahmud Hasan's Unit) without listing Chairman underneath
-    const downIdx = chatMod.stepChatUnitIndex(0, 'down', ceoChatUnits.length);
-    assert.equal(downIdx, 1);
-    assert.equal(ceoChatUnits[downIdx].title, "Mahmud Hasan's Unit");
-    assert.equal(ceoChatUnits[downIdx].level, 'own');
-    assert.equal(
-      ceoChatUnits[downIdx].members.some((m) => m.name === 'Towfiq Ahmed Bhuiyan'),
-      true
-    );
-    assert.equal(
-      ceoChatUnits[downIdx].members.some((m) => m.name === 'Wasif Abdullah Musa'),
-      false
-    );
-
-    // Up arrow navigates cleanly back to superior unit
-    const upIdx = chatMod.stepChatUnitIndex(downIdx, 'up', ceoChatUnits.length);
-    assert.equal(upIdx, 0);
-    assert.equal(ceoChatUnits[upIdx].title, "Wasif Abdullah Musa's Unit");
+    // Units are tabs, chosen by the database; no person's name is written into the code.
+    assert.match(chatSectionSrc, /role="tablist"/);
+    const chatLibSrc = fs.readFileSync(path.resolve('src/lib/workspaceChat.ts'), 'utf8');
+    assert.doesNotMatch(chatLibSrc, /wasif|mahmud/i);
 
     // Per-unit Realtime isolation check
     const chairMsg = {
       id: 'chat-m1',
-      unit_key: chatMod.CHAIRMAN_UNIT_KEY,
+      unit_key: chatMod.BOARD_UNIT_KEY,
       unit_title: "Wasif Abdullah Musa's Unit",
       sender_id: 'ceo-uid-1',
       sender_name: 'Mahmud Hasan',
@@ -5671,25 +5597,23 @@ async function runTests() {
     const otherUnitMsg = {
       ...chairMsg,
       id: 'chat-m2',
-      unit_key: chatMod.EXECUTIVE_OPS_UNIT_KEY,
+      unit_key: chatMod.OLD_ROOM_UNIT_KEY,
       body: 'Ops team update',
     };
     const afterChairInsert = chatMod.applyUnitChatRealtimeEvent(
       [],
       { eventType: 'INSERT', newRow: chairMsg },
-      chatMod.CHAIRMAN_UNIT_KEY
+      chatMod.BOARD_UNIT_KEY
     );
     const afterIgnoredCrossUnit = chatMod.applyUnitChatRealtimeEvent(
       afterChairInsert,
       { eventType: 'INSERT', newRow: otherUnitMsg },
-      chatMod.CHAIRMAN_UNIT_KEY
+      chatMod.BOARD_UNIT_KEY
     );
     assert.equal(afterIgnoredCrossUnit.length, 1);
     assert.equal(afterIgnoredCrossUnit[0].id, 'chat-m1');
 
     assert.equal(latestWorkSectionsSrc.includes('Write a message'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Switch up to superior unit'), true);
-    assert.equal(latestWorkSectionsSrc.includes('Switch down to your own unit'), true);
     assert.equal(latestWorkSectionsSrc.includes('bump_unit_chat_message'), true);
     assert.equal(latestWorkSectionsSrc.includes('mark_unit_chat_seen'), true);
 
@@ -5817,7 +5741,7 @@ async function runTests() {
     assert.equal(mappedContributors[0].user_id, 'u-admin');
     assert.equal(mappedContributors[0].position_title, 'Admin');
     assert.equal(mappedContributors[1].user_id, 'u-contrib-1');
-    assert.equal(mappedContributors[1].position_title, 'Contributor');
+    assert.equal(mappedContributors[1].position_title, 'Member');
 
     const rankedIncludingAdmins = leaderboardMod.rankLeaderboardEntries(
       mappedContributors,
@@ -8035,6 +7959,8 @@ async function runTests() {
     await runUploadSizeChecks(tempRoot);
     const { runSecurityAuditChecks } = await import(pathToFileURL(path.resolve('scripts/lib/security-audit.checks.mjs')).href);
     await runSecurityAuditChecks(tempRoot);
+    const { runCompanyStructureChecks } = await import(pathToFileURL(path.resolve('scripts/lib/company-structure.checks.mjs')).href);
+    await runCompanyStructureChecks(tempRoot);
     const { runSignupApprovalChecks } = await import(pathToFileURL(path.resolve('scripts/lib/signup-approval.checks.mjs')).href);
     await runSignupApprovalChecks(tempRoot);
     const { runR12ReplayChecks } = await import(pathToFileURL(path.resolve('scripts/lib/r12-replay.checks.mjs')).href);

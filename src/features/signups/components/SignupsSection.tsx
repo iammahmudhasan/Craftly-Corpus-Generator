@@ -12,17 +12,14 @@ export const SignupsSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => (
       <div className="min-w-0">
         <h1 className="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight text-black sm:text-2xl">
           Sign-ups
-          <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-white">
-            Admin
-          </span>
         </h1>
-        <p className="mt-0.5 text-[13px] text-zinc-500">New accounts can sign in only after an admin approves them.</p>
+        <p className="mt-0.5 text-[13px] text-zinc-500">New accounts can sign in only after you approve them.</p>
       </div>
     </header>
     {isAdmin ? (
       <SignupRequestsPanel refreshKey={0} />
     ) : (
-      <p className="text-[13px] text-zinc-500">Only admins can review sign-ups.</p>
+      <p className="text-[13px] text-zinc-500">You do not have access to sign-ups.</p>
     )}
   </div>
 );

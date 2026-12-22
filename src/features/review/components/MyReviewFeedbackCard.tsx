@@ -88,7 +88,7 @@ export const MyReviewFeedbackCard: React.FC = () => {
                 <span className="rounded-full bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{summary.unread} new</span>
               )}
             </h3>
-            <p className="text-[12px] text-zinc-500">Admins review a sample of your cases. Fix the patterns below in your next archives.</p>
+            <p className="text-[12px] text-zinc-500">Reviewers check a sample of your cases. Fix the patterns below in your next archives.</p>
           </div>
         </div>
         {summary.unread > 0 && (

@@ -16,7 +16,7 @@ export const CodingTaskContributorsTable: React.FC<{ rows: AdminTaskContributor[
     <table className="w-full min-w-[640px] text-left text-[12.5px]">
       <thead>
         <tr className="border-b border-zinc-100 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">
-          <th className="px-4 py-2.5">Contributor</th>
+          <th className="px-4 py-2.5">Member</th>
           {COLUMNS.map((c) => (
             <th key={c.key} className="px-3 py-2.5 text-right">
               {c.label}

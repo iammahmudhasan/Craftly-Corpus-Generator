@@ -39,7 +39,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({
         id: 'sys-corpus-host',
         category: 'system' as const,
         title: 'Corpus Generator workspace ready inside Training',
-        detail: 'All uploads preserve contiguous disk serial 1..N and per-contributor 1..K views.',
+        detail: 'All uploads preserve contiguous disk serial 1..N and per-member 1..K views.',
         time: 'Active',
       },
       {

@@ -63,7 +63,7 @@ export function aggregateOwnUploadFallbackRows(
     {
       user_id: currentUserId,
       display_name: currentUserName?.trim() || 'You',
-      position_title: 'Contributor',
+      position_title: 'Member',
       active_count: ownRows.length,
       training_count: trainingCount,
       completed_count: completedCount,

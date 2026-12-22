@@ -95,7 +95,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             </div>
           </div>
           <div className="text-xs text-zinc-400 tabular-nums sm:text-right">
-            {summary.contributorCount} {summary.contributorCount === 1 ? 'contributor' : 'contributors'} •{' '}
+            {summary.contributorCount} {summary.contributorCount === 1 ? 'member' : 'members'} •{' '}
             {formatLeaderboardBytes(summary.totalBytes)}
           </div>
         </div>
@@ -105,7 +105,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 bg-[#FAFAFA] border-b border-zinc-200">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Contributor Standings
+                Member Standings
               </span>
               <span className="text-[11px] text-zinc-400 tabular-nums">
                 ({filteredEntries.length})
@@ -133,7 +133,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           ) : visibleEntries.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-zinc-500">
               {searchQuery.trim()
-                ? 'No contributors match that search.'
+                ? 'No members match that search.'
                 : 'No corpus archives uploaded yet. Upload your first archive above to appear here live.'}
             </div>
           ) : (
@@ -201,7 +201,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] text-zinc-500 truncate">
-                        {entry.position_title || 'Contributor'}
+                        {entry.position_title || 'Member'}
                       </div>
                     </div>
                   </div>
@@ -242,7 +242,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
               >
                 {showAll
                   ? 'Show top 10'
-                  : `Show all ${filteredEntries.length} contributors`}
+                  : `Show all ${filteredEntries.length} members`}
               </button>
             </div>
           )}

@@ -26,7 +26,7 @@ const Row: React.FC<{ row: ReviewPriorityRow }> = ({ row }) => (
     <span className="w-8 text-[13px] font-semibold tabular-nums text-zinc-400">#{row.rank}</span>
     <div className="min-w-[9rem] flex-1">
       <p className="text-[13.5px] font-semibold text-black">
-        {row.is_me ? 'Your uploads' : `Contributor ${row.rank}`}
+        {row.is_me ? 'Your uploads' : `Member ${row.rank}`}
         <span className="ml-2 font-normal text-zinc-500">
           {row.r12_archives.toLocaleString()} R12 · {pct(row.share_of_r12)} of training data
         </span>
@@ -86,7 +86,7 @@ export const ReviewPriorityPanel: React.FC<{ refreshKey: number }> = ({ refreshK
       {rows.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Tile label="Tiers set" value={`${summary.calibrated} / ${summary.contributors}`} sub="Contributors with R12 data" />
+            <Tile label="Tiers set" value={`${summary.calibrated} / ${summary.contributors}`} sub="Members with R12 data" />
             <Tile label="Data with a tier" value={pct(summary.calibratedShare)} sub="Of R12 archives" />
             <Tile
               label="Reviews to go"

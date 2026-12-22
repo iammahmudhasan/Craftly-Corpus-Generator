@@ -10,7 +10,7 @@ export function buildContributorSignupPayload(email: string, fullName: string): 
   metadata: { full_name: string };
 } {
   const trimmedEmail = email.trim();
-  const trimmedName = fullName.trim() || trimmedEmail.split('@')[0] || 'Contributor';
+  const trimmedName = fullName.trim() || trimmedEmail.split('@')[0] || 'Member';
   return {
     email: trimmedEmail,
     fullName: trimmedName,

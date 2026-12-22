@@ -134,7 +134,7 @@ export function reviewFormError(
   if (!isCompleteScores(scores)) return 'Score every criterion from 1 to 5.';
   if (!verdict) return 'Choose a verdict.';
   if (verdict !== 'approved' && errorTags.length === 0) return 'Pick at least one defect tag.';
-  if (verdict !== 'approved' && !notes.trim()) return 'Explain what is wrong so the contributor can fix it.';
+  if (verdict !== 'approved' && !notes.trim()) return 'Explain what is wrong so the member can fix it.';
   return null;
 }
 
@@ -212,7 +212,7 @@ export function segmentByHighlights(
 const ERROR_MESSAGES: readonly [string, string][] = [
   ['admin_only', 'Only admins can review cases.'],
   ['cannot_review_own_archive', 'You cannot review your own archive.'],
-  ['notes_required', 'Explain what is wrong so the contributor can fix it.'],
+  ['notes_required', 'Explain what is wrong so the member can fix it.'],
   ['error_tags_required', 'Pick at least one defect tag.'],
   ['invalid_error_tag', 'One of the defect tags is not recognised.'],
   ['invalid_highlights', 'A flagged passage is too long or malformed.'],

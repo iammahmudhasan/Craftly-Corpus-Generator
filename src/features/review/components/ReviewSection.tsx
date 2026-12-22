@@ -18,7 +18,7 @@ const TABS: readonly { id: ReviewTab; label: string }[] = [
   { id: 'tasks', label: 'Coding tasks' },
   { id: 'disputes', label: 'Disputes' },
   { id: 'reviewers', label: 'Reviewer quality' },
-  { id: 'contributors', label: 'Contributors' },
+  { id: 'contributors', label: 'Members' },
   { id: 'coaching', label: 'Coaching' },
   { id: 'training', label: 'Training set' },
 ];
@@ -33,8 +33,8 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
     return (
       <div className="mx-auto max-w-md rounded-2xl border border-zinc-200 bg-white px-6 py-12 text-center">
         <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
-        <p className="text-[15px] font-semibold text-black">Admins only</p>
-        <p className="mt-1 text-[13px] text-zinc-500">Case review is available to workspace admins.</p>
+        <p className="text-[15px] font-semibold text-black">Not open to you</p>
+        <p className="mt-1 text-[13px] text-zinc-500">Case review is open to those who run the workspace.</p>
       </div>
     );
   }
@@ -48,9 +48,6 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
         <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight text-black sm:text-2xl">
             Case Review
-            <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-white">
-              Admin
-            </span>
           </h1>
           <p className="mt-0.5 text-[13px] text-zinc-500">
             Blind, rubric-scored review of real cases. You never review your own uploads.

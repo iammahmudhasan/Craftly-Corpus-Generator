@@ -4,6 +4,7 @@ export type WorkspacePrimaryNavSection =
   | 'notifications'
   | 'chat'
   | 'department'
+  | 'people'
   | 'support'
   | 'training'
   | 'review'
@@ -36,10 +37,11 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
   { id: 'work', label: 'Work', description: 'Daily cadence, tasks, and review queue' },
   { id: 'notifications', label: 'Notifications', description: 'Recent workspace and pipeline updates' },
   { id: 'chat', label: 'Chat', description: 'Team channels and operational threads' },
-  { id: 'department', label: 'Department', description: 'Team structure and contributor scope' },
+  { id: 'department', label: 'Department', description: 'Team structure and department resources' },
+  { id: 'people', label: 'People', description: 'Company structure, positions and members' },
   { id: 'support', label: 'Support', description: 'Documentation, Prompt V22, and troubleshooting' },
   { id: 'training', label: 'Training', description: 'Corpus Generator and dataset training tools' },
-  { id: 'review', label: 'Review', description: 'Admin case review and contributor quality', adminOnly: true },
+  { id: 'review', label: 'Review', description: 'Case review and member quality', adminOnly: true },
   { id: 'agent', label: 'Agent', description: 'Automated maintenance and CLI orchestration' },
   { id: 'developer', label: 'API & CLI', description: 'API keys and command-line upload access' },
   { id: 'signups', label: 'Sign-ups', description: 'Approve or reject new accounts', adminOnly: true },
@@ -54,7 +56,7 @@ export const TRAINING_SUB_OPTIONS: readonly TrainingSubOptionItem[] = [
   },
 ] as const;
 
-/** Navigation items this user may see (admin-only items are hidden from contributors). */
+/** Navigation items this user may see (items for those who run the workspace are hidden from other members). */
 export function visibleNavItems(isAdmin: boolean): readonly WorkspaceNavItem[] {
   return WORKSPACE_NAV_ITEMS.filter((item) => isAdmin || !item.adminOnly);
 }
@@ -93,40 +95,20 @@ export function getGreetingByHour(hour?: number): 'Good Morning' | 'Good Afterno
   return 'Good Evening';
 }
 
+/** True for a member who has joined but holds no position. */
+export function hasNoPosition(positionTitle: unknown): boolean {
+  return ['', 'member', 'contributor'].includes(String(positionTitle ?? '').trim().toLowerCase());
+}
+
+/** The member's position as the company recorded it; "Member" until they are given one. */
 export function resolveWorkspaceRoleTitle(options: {
-  isAdmin: boolean;
   isResolvingProfile: boolean;
-  metadataTitle?: unknown;
   profilePositionTitle?: string | null;
   isCeo?: boolean;
-  displayName?: string | null;
 }): string {
-  if (options.isResolvingProfile) {
-    return 'Syncing profile...';
-  }
-  const dbTitle =
-    typeof options.profilePositionTitle === 'string' && options.profilePositionTitle.trim()
-      ? options.profilePositionTitle.trim()
-      : '';
-  if (options.isCeo) {
-    return dbTitle && dbTitle.toLowerCase() !== 'contributor'
-      ? dbTitle
-      : 'Interim CEO';
-  }
-  if (dbTitle && dbTitle.toLowerCase() !== 'contributor') {
-    return dbTitle;
-  }
-  if (typeof options.metadataTitle === 'string' && options.metadataTitle.trim()) {
-    return options.metadataTitle.trim();
-  }
-  if (options.isAdmin) {
-    const normalizedName = String(options.displayName || '').trim().toLowerCase();
-    if (normalizedName.includes('mahmud')) {
-      return 'Interim CEO';
-    }
-    return 'Administrator';
-  }
-  return 'Contributor';
+  if (options.isResolvingProfile) return 'Syncing profile...';
+  if (!hasNoPosition(options.profilePositionTitle)) return String(options.profilePositionTitle).trim();
+  return options.isCeo ? 'CEO' : 'Member';
 }
 
 export interface WorkspaceUploadSummaryRow {

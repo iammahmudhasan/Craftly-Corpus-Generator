@@ -25,7 +25,7 @@ export const REASON_LABELS: Record<string, string> = {
   format_excluded: 'Format not selected',
   awaiting_server_check: 'Waiting for the server check',
   flagged_archive: 'Flagged by review',
-  tier_excluded: 'Contributor tier not selected',
+  tier_excluded: 'Member tier not selected',
   rejected: 'Rejected',
   needs_fix: 'Needs fix',
   needs_fix_gate: 'Needs fix (batch gate)',

@@ -1,34 +1,15 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import type { ChatTeamProfileRow, UnitChatMessage } from '../../lib/workspaceChat';
-import type { DepartmentId } from '../../types/database';
+import type { ChatUnitRow, UnitChatMessage } from '../../lib/workspaceChat';
 import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
 
 const CHAT_SELECT_FIELDS =
   'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, seen_by, bumped_at, created_at, updated_at';
 
-/** Load full team roster for CEOs/admins or department roster for members. */
-export async function fetchChatTeamRoster(params: {
-  isCeo: boolean;
-  isAdmin: boolean;
-  assignedDepartment: DepartmentId;
-}): Promise<ChatTeamProfileRow[] | null> {
-  if (params.isCeo || params.isAdmin) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, email, avatar_url, role, department, position_title, is_ceo, reports_to')
-      .order('created_at', { ascending: true })
-      .limit(200);
-    if (!error && Array.isArray(data)) {
-      return data as ChatTeamProfileRow[];
-    }
-  }
-  const { data: rpcData, error: rpcErr } = await supabase.rpc('get_department_members', {
-    target_department: params.assignedDepartment,
-  });
-  if (!rpcErr && Array.isArray(rpcData)) {
-    return rpcData as ChatTeamProfileRow[];
-  }
-  return null;
+/** The caller's units, top first, with their members. */
+export async function fetchMyChatUnits(): Promise<ChatUnitRow[]> {
+  const { data, error } = await supabase.rpc('my_chat_units');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? (data as ChatUnitRow[]) : [];
 }
 
 /** Load chronological messages for a hierarchical chat unit. */

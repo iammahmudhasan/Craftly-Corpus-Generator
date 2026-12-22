@@ -1,20 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   applyUnitChatRealtimeEvent,
-  getInitialChatUnitIndex,
+  mapChatUnits,
   readUnitChatCache,
-  resolveUserChatUnits,
-  stepChatUnitIndex,
   writeUnitChatCache,
-  type ChatTeamProfileRow,
+  type ChatUnitDefinition,
   type UnitChatMessage,
 } from '../../lib/workspaceChat';
-import { resolveDepartmentAccess } from '../../lib/workspaceDepartments';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import type { UserProfile } from '../../types/database';
 import {
   bumpUnitChatMessageRpc,
-  fetchChatTeamRoster,
+  fetchMyChatUnits,
   fetchUnitChatMessages,
   insertUnitChatMessage,
   markUnitChatSeen,
@@ -25,24 +22,25 @@ interface UseChatSectionControllerParams {
   displayName: string;
   roleTitle: string;
   userId?: string | null;
-  isAdmin: boolean;
   profile?: UserProfile | null;
   seenRpcName: string;
   bumpRpcName: string;
 }
+
+const NO_UNIT: ChatUnitDefinition = { unitKey: '', label: '', title: '', subtitle: '', commanderName: '', members: [] };
 
 /** Controller hook managing hierarchical unit resolution, live message thread, and composer state. */
 export function useChatSectionController({
   displayName,
   roleTitle,
   userId,
-  isAdmin,
   profile,
   seenRpcName,
   bumpRpcName,
 }: UseChatSectionControllerParams) {
-  const [teamProfiles, setTeamProfiles] = useState<ChatTeamProfileRow[]>([]);
-  const [unitIndex, setUnitIndex] = useState<number>(() => getInitialChatUnitIndex());
+  const [units, setUnits] = useState<ChatUnitDefinition[]>([]);
+  const [unitsState, setUnitsState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<UnitChatMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState<boolean>(true);
   const [draft, setDraft] = useState('');
@@ -54,48 +52,27 @@ export function useChatSectionController({
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
 
-  const access = useMemo(
-    () => resolveDepartmentAccess({ profile, isAdmin, displayName }),
-    [profile, isAdmin, displayName]
-  );
-
   useEffect(() => {
-    if (!isSupabaseConfigured || !userId) return;
+    if (!isSupabaseConfigured || !userId) {
+      setUnitsState('ready');
+      return;
+    }
     let cancelled = false;
-
-    const loadTeamRoster = async () => {
-      try {
-        const rows = await fetchChatTeamRoster({
-          isCeo: access.isCeo,
-          isAdmin,
-          assignedDepartment: access.assignedDepartment,
-        });
-        if (!cancelled && rows) setTeamProfiles(rows);
-      } catch {
-        // Fallback to unit hierarchy defaults
-      }
-    };
-
-    void loadTeamRoster();
+    setUnitsState('loading');
+    fetchMyChatUnits().then(
+      (rows) => {
+        if (cancelled) return;
+        setUnits(mapChatUnits(rows, userId));
+        setUnitsState('ready');
+      },
+      () => !cancelled && setUnitsState('failed')
+    );
     return () => {
       cancelled = true;
     };
-  }, [userId, isAdmin, access.isCeo, access.assignedDepartment]);
+  }, [userId]);
 
-  const units = useMemo(
-    () =>
-      resolveUserChatUnits({
-        userId,
-        displayName,
-        isAdmin,
-        profile,
-        teamProfiles,
-      }),
-    [userId, displayName, isAdmin, profile, teamProfiles]
-  );
-
-  const clampedUnitIndex = Math.min(unitIndex, Math.max(0, units.length - 1));
-  const activeUnit = units[clampedUnitIndex] ?? units[0];
+  const activeUnit = units.find((u) => u.unitKey === chosenKey) ?? units[0] ?? NO_UNIT;
   // Latest open unit, read after awaits: the user may switch units while a send is in flight.
   const activeUnitKeyRef = useRef(activeUnit.unitKey);
   activeUnitKeyRef.current = activeUnit.unitKey;
@@ -121,8 +98,6 @@ export function useChatSectionController({
     );
     writeUnitChatCache(unitKey, cachedNext);
   };
-  const canStepUp = clampedUnitIndex > 0;
-  const canStepDown = clampedUnitIndex < units.length - 1;
 
   useEffect(() => {
     const unitKey = activeUnit.unitKey;
@@ -131,7 +106,7 @@ export function useChatSectionController({
     setReplyingTo(null);
     setErrorNote(null);
 
-    if (!isSupabaseConfigured || !userId) {
+    if (!isSupabaseConfigured || !userId || !unitKey) {
       setLoadingThread(false);
       return;
     }
@@ -187,14 +162,10 @@ export function useChatSectionController({
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, activeUnit.unitKey]);
 
-  const handleStepUnit = (direction: 'up' | 'down') => {
-    setUnitIndex((prev) => stepChatUnitIndex(prev, direction, units.length));
-  };
-
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text || sending || !activeUnit.unitKey) return;
     setErrorNote(null);
     setSending(true);
 
@@ -269,9 +240,9 @@ export function useChatSectionController({
 
   return {
     units,
+    unitsState,
     activeUnit,
-    canStepUp,
-    canStepDown,
+    selectUnit: setChosenKey,
     messages,
     loadingThread,
     draft,
@@ -283,7 +254,6 @@ export function useChatSectionController({
     errorNote,
     threadEndRef,
     composerInputRef,
-    handleStepUnit,
     handleSend,
     handleBumpMessage,
   };

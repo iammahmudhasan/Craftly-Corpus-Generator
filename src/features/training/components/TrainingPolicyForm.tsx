@@ -52,7 +52,7 @@ export const TrainingPolicyForm: React.FC<{
     </fieldset>
 
     <fieldset>
-      <legend className="text-[13px] font-semibold text-black">Unreviewed cases: by contributor tier</legend>
+      <legend className="text-[13px] font-semibold text-black">Unreviewed cases: by member tier</legend>
       <p className="text-[11.5px] text-zinc-500">Most cases are never reviewed. Choose whose unreviewed cases to trust, and how much (weight 0–1).</p>
       <ul className="mt-2 space-y-1.5">
         {TIERS.map((t) => {

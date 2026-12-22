@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserPlus, UserRound } from 'lucide-react';
+import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound, LogOut, MessageSquareWarning, Pencil, UserPlus, UserRound, Users } from 'lucide-react';
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
@@ -26,8 +26,9 @@ const GROUPS: readonly { title: string; items: readonly HubItem[] }[] = [
   {
     title: 'Workspace',
     items: [
+      { section: 'people', label: 'People', detail: 'Company structure and positions', icon: Users },
       { section: 'training', label: 'Training', detail: 'Corpus Generator, uploads and prompt', icon: Database },
-      { section: 'review', label: 'Case review', detail: 'Score cases and track contributor quality', icon: ClipboardCheck, adminOnly: true },
+      { section: 'review', label: 'Case review', detail: 'Score cases and track member quality', icon: ClipboardCheck, adminOnly: true },
       { section: 'signups', label: 'Sign-ups', detail: 'Approve or reject new accounts', icon: UserPlus, adminOnly: true },
       { section: 'notifications', label: 'Notifications', detail: 'Workspace and pipeline updates', icon: Bell },
       { section: 'agent', label: 'Agent', detail: 'Automation and CLI tools', icon: Bot },

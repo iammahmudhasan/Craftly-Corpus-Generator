@@ -210,12 +210,9 @@ export function useWorkspaceAppController() {
       : null);
 
   const roleTitle = resolveWorkspaceRoleTitle({
-    isAdmin,
     isResolvingProfile,
-    metadataTitle: user?.user_metadata?.title ?? user?.user_metadata?.job_title,
     profilePositionTitle: profile?.position_title,
     isCeo: isCeoProfile,
-    displayName,
   });
 
   const sharedSectionProps = {

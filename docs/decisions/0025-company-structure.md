@@ -1,0 +1,36 @@
+# 0025: Company structure, positions and the Code of Conduct
+
+Date: 22 December 2026
+
+## Need
+
+The workspace becomes the company's own system, not a corpus tool with admins and contributors.
+People join in numbers, wait without a position, and the CEO places them. Reporting lines and chat
+follow from the position. Everyone signs a Code of Conduct and says who they are.
+
+## Decision
+
+- **Positions are data.** `org_positions` holds 61 (board, CEO, and per department a chief, a head
+  and the specific positions, no junior or senior). A CEO adds more on the People page.
+- **Two sides.** CEO, chiefs, heads and staff belong to the male or the female side. Seats for the
+  Chairman, Vice Chairman, a CEO and an interim CEO per side, and a chief and head per department
+  and side are single; a unique index enforces it.
+- **Who acts.** The Chairman and the CEOs (interim included), with the second sign-in step. Nobody
+  changes their own position, so one of them always remains. The Chairman's seat is not changed
+  from the website.
+- **Powers follow the seat.** Chairman and CEO get `role = 'admin'` and `is_ceo`; losing the seat
+  ends both. Other positions give no extra powers yet. `role` stays an internal word and is not shown.
+- **Chat units:** `org:board` (Chairman, Vice Chairman, directors, CEOs), `org:ceo:<side>` (CEOs and
+  chiefs), `org:dept:<department>:<side>` (chief, head, staff). Only members read a unit; a CEO does
+  not read departments' rooms. Members from before this change share the old room until placed.
+- **Dismissal** ends sessions, bans sign-in and stops API keys. Work, history and signatures stay.
+  An access token already issued can still read the member's own rows until it expires (an hour at most).
+- **Code of Conduct** is versioned; a published version is never edited. Publishing asks everyone to
+  sign again, without a second identity document. Until the first version is published nobody is asked.
+- **Identity files** are redrawn in the browser (2,000 px, no location data), stored in a private
+  bucket and readable only by a CEO within five minutes of a logged opening.
+
+## Not decided here
+
+Sign-ups are still approved by hand before the first sign-in (decision 0022). What chiefs and heads
+may approve in their own unit is open.

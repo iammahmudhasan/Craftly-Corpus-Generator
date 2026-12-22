@@ -83,7 +83,7 @@ export const SignupRequestsPanel: React.FC<{ refreshKey: number }> = ({ refreshK
         <div>
           <h3 className="text-[15px] font-bold text-black">Sign-ups</h3>
           <p className="text-[12.5px] text-zinc-500">
-            New accounts cannot sign in until an admin approves them. Approve only people you know; a rejected
+            New accounts cannot sign in until you approve them. Approve only people you know; a rejected
             account stays blocked and can be approved later.
           </p>
         </div>

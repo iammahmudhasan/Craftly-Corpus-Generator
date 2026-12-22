@@ -1,0 +1,84 @@
+/**
+ * Checks for the company structure and the Code of Conduct (docs/decisions/0025): the database
+ * decides who may place, dismiss, publish and open identity files; titles cannot be written through
+ * the API; the website applies the same choice rules; the workspace opens only after signing.
+ * Run from verify-corpus-sync.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
+const fnBody = (sql, name) => {
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  assert.ok(start >= 0, `${name} is defined`);
+  return sql.slice(start, sql.indexOf('$$;', sql.indexOf('AS $$', start)) + 3);
+};
+
+async function load(tempRoot, entry, name) {
+  const outfile = path.join(tempRoot, `${name}.mjs`);
+  await build({ entryPoints: [path.resolve(entry)], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
+  return import(pathToFileURL(outfile).href);
+}
+
+export async function runCompanyStructureChecks(tempRoot) {
+  const org = read('supabase/migrations/20261222140000_company_structure.sql');
+  const conduct = read('supabase/migrations/20261222130000_code_of_conduct.sql');
+
+  // Every change goes through one rule; the rest check the CEO themselves.
+  assert.match(fnBody(org, 'private.org_begin_change'), /private\.is_current_user_ceo\(\)[\s\S]*p_user = auth\.uid\(\)[\s\S]*FOR UPDATE[\s\S]*'chairman'/);
+  for (const name of ['public.set_member_position', 'public.dismiss_member', 'public.reinstate_member']) {
+    assert.match(fnBody(org, name), /private\.org_begin_change\(p_user_id\)/, name);
+  }
+  for (const name of ['public.org_people', 'public.org_member_history', 'public.add_org_position']) {
+    assert.match(fnBody(org, name), /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/, name);
+  }
+  for (const name of ['public.publish_conduct', 'public.open_member_identity']) {
+    assert.match(fnBody(conduct, name), /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/, name);
+  }
+  const dismiss = fnBody(org, 'public.dismiss_member');
+  for (const step of [/banned_until = /, /DELETE FROM auth\.sessions/, /cli_api_keys SET is_active = false/, /is_ceo = false/]) assert.match(dismiss, step);
+  assert.doesNotMatch(dismiss, /DELETE FROM public\./, 'a dismissal deletes no work');
+
+  // A title gives powers, so the API cannot write one, and no new position may carry a CEO title.
+  assert.match(fnBody(org, 'private.guard_profile_structure'), /NEW\.position_title[\s\S]*IS DISTINCT FROM/);
+  assert.match(org, /BEFORE INSERT OR UPDATE ON public\.profiles/);
+  assert.match(org, /org_positions_reserved_titles/);
+  assert.match(fnBody(org, 'private.can_use_chat_unit'), /private\.conduct_signed/);
+
+  // Identity files: private, never read back by the member, read by a CEO only after a logged opening.
+  assert.match(conduct, /'member-identity', 'member-identity', false/);
+  assert.match(fnBody(conduct, 'private.may_read_identity_file'), /is_current_user_ceo\(\)[\s\S]*identity_access_log/);
+  assert.match(conduct, /REVOKE ALL ON public\.conduct_versions, public\.conduct_signatures, public\.identity_access_log FROM PUBLIC, anon, authenticated;/);
+
+  const app = read('src/App.tsx');
+  assert.ok(app.indexOf('<MfaGateScreen') < app.indexOf('<ConductScreen'), 'the code comes before the signature');
+  assert.match(app, /conduct\.failed/, 'an unreadable state keeps the workspace closed');
+
+  const people = await load(tempRoot, 'src/features/people/people.model.ts', 'peopleModel');
+  const pos = (key, level, single_seat) => ({ key, title: key, level, department: level === 'chief' || level === 'staff' ? 'marketing' : null, team: null, single_seat });
+  const chart = {
+    can_manage: true,
+    positions: [pos('chairman', 'chairman', true), pos('ceo', 'ceo', true), pos('cmo', 'chief', true), pos('writer', 'staff', false)],
+    people: [{ id: 'a', name: 'Karim', avatar_url: null, position_key: 'cmo', branch: 'male', interim: false }],
+  };
+  const problem = (positionKey, branch, member = 'b', interim = false) => people.choiceProblem(chart, { positionKey, branch, interim }, member);
+  assert.match(problem('cmo', 'male'), /Karim holds this position/);
+  assert.equal(problem('cmo', 'male', 'a'), null, 'the holder keeps the seat');
+  assert.equal(problem('cmo', 'female'), null, 'the female side is another seat');
+  assert.match(problem('writer', null), /male or female/);
+  assert.equal(problem('chairman', null), null, 'the board has no sides');
+  assert.equal(problem('ceo', 'male', 'b', true), null);
+
+  const model = await load(tempRoot, 'src/features/conduct/conduct.model.ts', 'conductModel');
+  assert.deepEqual(model.parseConductText('## A\n\n- one\ntext').map((b) => b.kind), ['heading', 'item', 'text']);
+  const form = { agreed: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
+  assert.equal(model.missingForSignature(form), null);
+  for (const gap of [{ agreed: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
+    assert.ok(model.missingForSignature({ ...form, ...gap }), JSON.stringify(gap));
+  }
+  assert.equal(model.missingForSignature({ ...form, needsIdentity: false, idKind: null, idFileCount: 0 }), null, 'no second document');
+  assert.ok(model.identityFileProblem({ type: 'text/html', size: 10 }));
+}

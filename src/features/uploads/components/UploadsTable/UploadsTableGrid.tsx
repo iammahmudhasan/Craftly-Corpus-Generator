@@ -126,7 +126,7 @@ export const UploadsTableGrid: React.FC<UploadsTableGridProps> = ({
               </th>
             )}
             <th className="py-3 px-2.5 whitespace-nowrap">Archive / Filename</th>
-            {showContributorColumn && <th className="py-3 px-2.5 whitespace-nowrap">Contributor</th>}
+            {showContributorColumn && <th className="py-3 px-2.5 whitespace-nowrap">Member</th>}
             <th className="hidden 2xl:table-cell py-3 px-2.5 whitespace-nowrap">Dataset / Model</th>
             <th className="hidden xl:table-cell py-3 px-2.5 whitespace-nowrap">Size</th>
             <th className="py-3 px-2.5 whitespace-nowrap">Status</th>

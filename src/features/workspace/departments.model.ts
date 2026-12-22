@@ -2,11 +2,11 @@ import type { DepartmentId, UserProfile } from '../../types/database';
 import {
   buildAttendanceSummary,
   buildPerformanceMetrics,
+  hasNoPosition,
   type WorkspaceUploadSummaryRow,
 } from '../../lib/workspaceNav';
 import {
   CANONICAL_DEPARTMENTS,
-  DEFAULT_DEPARTMENT_ROSTER,
   DEPARTMENT_RESOURCE_TABS,
 } from './departments.constants';
 import { DEFAULT_DEPARTMENT_RESOURCES } from './departmentResources.constants';
@@ -52,13 +52,12 @@ export function isCeoPosition(positionTitle: unknown): boolean {
   );
 }
 
-/** Detect leadership / head / manager titles allowed to view team rosters and applicants. */
+/** Titles that lead a department or the company: only these see team rosters and applicants. */
 export function isLeadershipPosition(positionTitle: unknown): boolean {
   const normalized = String(positionTitle || '')
     .trim()
     .toLowerCase();
-  if (!normalized) return false;
-  return /\b(ceo|coo|cfo|cmo|cto|chief|head|lead|director|manager|officer)\b/.test(normalized);
+  return /^(chairman|vice chairman|board director|interim ceo|c[efmo]o|chro|cpro|chief .+|head of .+)$/.test(normalized);
 }
 
 /** Compute effective department visibility, tabs, and management privileges. */
@@ -71,25 +70,8 @@ export function resolveDepartmentAccess(options: {
   const assignedDepartment = normalizeDepartmentId(options.profile?.department);
   const assignedDef = getDepartmentDefinition(assignedDepartment);
 
-  const rawTitle =
-    typeof options.profile?.position_title === 'string' && options.profile.position_title.trim()
-      ? options.profile.position_title.trim()
-      : '';
-
-  let positionTitle = rawTitle;
-  if (!positionTitle || positionTitle.toLowerCase() === 'contributor') {
-    if (rawIsCeo) {
-      positionTitle = 'Interim CEO';
-    } else if (options.isAdmin) {
-      const lowerName = String(options.displayName || options.profile?.full_name || '').toLowerCase();
-      positionTitle =
-        assignedDepartment === 'operations' && lowerName.includes('mahmud')
-          ? 'Interim CEO'
-          : assignedDef.leadTitle;
-    } else {
-      positionTitle = 'Contributor';
-    }
-  }
+  const rawTitle = String(options.profile?.position_title ?? '').trim();
+  const positionTitle = !hasNoPosition(rawTitle) ? rawTitle : rawIsCeo ? 'CEO' : 'Member';
 
   const isDepartmentLead =
     rawIsCeo || options.isAdmin || isLeadershipPosition(positionTitle);
@@ -142,11 +124,7 @@ export function buildDepartmentMembersForView(options: {
         (isCurrent ? options.currentUserName : `Member ${idx + 1}`);
       const posTitle =
         (row.position_title && row.position_title.trim()) ||
-        (row.is_ceo
-          ? 'Chief Executive Officer'
-          : row.role === 'admin'
-          ? deptDef.leadTitle
-          : 'Contributor');
+        (row.is_ceo ? 'CEO' : 'Member');
 
       return {
         id: row.id,
@@ -198,25 +176,8 @@ export function buildDepartmentMembersForView(options: {
     return mappedLive.map((m, idx) => ({ ...m, rank: idx + 1 }));
   }
 
-  const fallbackList = (DEFAULT_DEPARTMENT_ROSTER[options.departmentId] ?? []).map((entry) => ({
-    ...entry,
-    departmentId: options.departmentId,
-    departmentLabel: isCeoPosition(entry.positionTitle) ? 'Craftly' : deptDef.label,
-    isCurrentUser:
-      entry.name.trim().toLowerCase() === options.currentUserName.trim().toLowerCase(),
-  }));
-
-  if (
-    options.departmentId === options.access.assignedDepartment &&
-    !fallbackList.some((m) => m.isCurrentUser)
-  ) {
-    return [
-      buildCurrentMemberRecord('WhatsApp'),
-      ...fallbackList.map((m, idx) => ({ ...m, rank: idx + 2 })),
-    ];
-  }
-
-  return fallbackList;
+  // Nobody is placed here yet: only the viewer, in their own department.
+  return options.departmentId === options.access.assignedDepartment ? [buildCurrentMemberRecord('Workspace Directory')] : [];
 }
 
 /** Build filtered projects, applicants, playbooks, and blockers for a department. */
@@ -246,7 +207,7 @@ export function buildDepartmentResourcesForView(options: {
       if (item.id === 'ops-blk-1' && metrics.needsFixCount > 0) {
         return {
           ...item,
-          summary: `${metrics.needsFixCount.toLocaleString()} archive(s) flagged Needs Fix awaiting contributor re-upload.`,
+          summary: `${metrics.needsFixCount.toLocaleString()} archive(s) flagged Needs Fix awaiting re-upload.`,
           status: 'Action Needed',
         };
       }

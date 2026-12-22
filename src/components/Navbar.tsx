@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserAvatar } from './UserAvatar';
-import { LogOut, Pencil, Shield, User } from 'lucide-react';
+import { LogOut, Pencil } from 'lucide-react';
 
 interface NavbarProps {
   adminViewMode?: 'all' | 'mine';
@@ -97,18 +97,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                           {displayName}
                         </span>
 
-                        {/* Role badge */}
-                        {isAdmin ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-black text-white shrink-0 whitespace-nowrap">
-                            <Shield className="w-2.5 h-2.5" />
-                            <span>Admin</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase rounded bg-zinc-100 text-zinc-900 border border-zinc-300 shrink-0 whitespace-nowrap">
-                            <User className="w-2.5 h-2.5 text-zinc-600" />
-                            <span>Contributor</span>
-                          </span>
-                        )}
+                        {/* Position badge */}
+                        <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded bg-zinc-100 text-zinc-900 border border-zinc-300 shrink-0 whitespace-nowrap">
+                          {profile?.position_title || 'Member'}
+                        </span>
                       </>
                     )}
                   </div>

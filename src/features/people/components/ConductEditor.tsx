@@ -1,0 +1,47 @@
+import React, { useState } from 'react';
+import { CONDUCT_DRAFT, CONDUCT_TITLE, ConductText, publishConduct } from '../../conduct';
+import { useAction } from '../people.controller';
+import type { PublishedConduct } from '../people.types';
+
+/** The CEO writes and publishes the Code of Conduct. Each publication asks everyone to sign again. */
+export const ConductEditor: React.FC<{ published: PublishedConduct | null; memberCount: number; onPublished: () => void }> = ({ published, memberCount, onPublished }) => {
+  const [title, setTitle] = useState(published?.title ?? CONDUCT_TITLE);
+  const [body, setBody] = useState(published?.body ?? CONDUCT_DRAFT);
+  const [preview, setPreview] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const action = useAction();
+  const unchanged = published?.body === body.trim();
+  return (
+    <div>
+      <p className="rounded-2xl border border-zinc-200 bg-white px-5 py-4 text-[13px] leading-relaxed text-zinc-700">
+        {published
+          ? `Version ${published.version} was published on ${new Date(published.published_at).toLocaleDateString()}. ${published.signed} of ${memberCount} members have signed it.`
+          : 'Nothing is published, so nobody is asked to sign. The text below is a draft: change it until it says what you want, then publish.'}
+      </p>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} aria-label="Title" className="mt-4 h-12 w-full rounded-xl border border-zinc-300 px-4 text-[15px] font-semibold text-black focus:border-black focus:outline-none" />
+      {preview ? (
+        <div className="mt-3 rounded-xl border border-zinc-200 bg-white px-5 py-4"><ConductText body={body} /></div>
+      ) : (
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={60000} rows={22} aria-label="Text" className="mt-3 w-full rounded-xl border border-zinc-300 px-4 py-3 text-[14px] leading-relaxed text-black focus:border-black focus:outline-none" />
+      )}
+      <p className="mt-2 text-[12px] text-zinc-600">Start a line with ## for a heading and with - for a point.</p>
+      {action.error && <p role="alert" className="mt-3 text-[13px] text-red-600">{action.error}</p>}
+      {confirming ? (
+        <div className="mt-4 rounded-2xl border border-black px-5 py-4">
+          <p className="text-[14px] leading-relaxed text-black">
+            All {memberCount} members, you included, must read and sign this before they can use the workspace again.{published ? '' : ' They also give an identity document.'} Published text cannot be edited, only replaced.
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setConfirming(false)} className="h-11 cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black">Not yet</button>
+            <button type="button" disabled={action.busy} onClick={() => void action.run(() => publishConduct(title, body)).then((ok) => ok && onPublished())} className="h-11 cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">Publish now</button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={() => setPreview((p) => !p)} className="h-11 cursor-pointer rounded-xl border border-zinc-300 px-5 text-[14px] font-medium text-black hover:border-black">{preview ? 'Edit' : 'Preview'}</button>
+          <button type="button" disabled={unchanged} onClick={() => setConfirming(true)} className="h-11 cursor-pointer rounded-xl bg-black px-5 text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:cursor-default disabled:bg-zinc-200 disabled:text-zinc-500">Publish…</button>
+        </div>
+      )}
+    </div>
+  );
+};

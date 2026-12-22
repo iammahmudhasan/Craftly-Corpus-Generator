@@ -52,11 +52,11 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
             ? selectedContributor.full_name ||
               selectedContributor.email ||
               `User ${selectedContributor.id.slice(0, 8)}`
-            : `All Contributors (${contributors.length})`}
+            : `All Members (${contributors.length})`}
         </span>
         {selectedContributor && isAdminContributor(selectedContributor) && (
           <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-black text-white shrink-0">
-            Admin
+            Lead
           </span>
         )}
       </span>
@@ -88,7 +88,7 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
             ) : (
               <span className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>All Contributors</span>
+            <span>All Members</span>
           </span>
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/80 text-zinc-800 shrink-0">
             {contributors.length}
@@ -140,7 +140,7 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
                           </span>
                           {rowIsAdmin && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-zinc-900 text-white shrink-0">
-                              Admin
+                              Lead
                             </span>
                           )}
                         </div>

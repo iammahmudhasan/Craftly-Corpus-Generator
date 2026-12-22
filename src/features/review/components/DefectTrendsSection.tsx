@@ -65,7 +65,7 @@ export const DefectTrendsSection: React.FC<{ weeks: number; refreshKey: number }
       <section className="overflow-hidden rounded-2xl border border-zinc-200/90 bg-white">
         <header className="border-b border-zinc-100 px-4 py-3.5">
           <h3 className="text-[14px] font-semibold text-black">Most common defects → prompt fixes</h3>
-          <p className="text-[12px] text-zinc-500">Strengthen these rules in the generator prompt; the release notes tell contributors what changed.</p>
+          <p className="text-[12px] text-zinc-500">Strengthen these rules in the generator prompt; the release notes tell members what changed.</p>
         </header>
         {trends.tags.length === 0 ? (
           <p className="px-4 py-6 text-center text-[13px] text-zinc-500">No defects recorded in this period.</p>

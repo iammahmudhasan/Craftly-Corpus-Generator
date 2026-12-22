@@ -127,7 +127,7 @@ export const AuthScreen: React.FC = () => {
                 : isForgotPassword
                 ? 'Reset Your Password'
                 : isSignUp
-                ? 'Create Contributor Account'
+                ? 'Join Craftly'
                 : 'Sign In to Workspace'}
             </h2>
             <p className="text-xs text-zinc-600 mt-1">

@@ -132,11 +132,11 @@ export const UploadsTableEmptyOrLoadingRow: React.FC<{
           </p>
           <p className="text-[11px] text-zinc-500">
             {hasSecondaryFilters ? (
-              'Try switching tabs or resetting the active search, contributor, status, or dataset filters.'
+              'Try switching tabs or resetting the active search, member, status, or dataset filters.'
             ) : effectiveViewScope === 'trash' ? (
               'Trashed corpus .zip archives appear here until restored or deleted permanently.'
             ) : canManageTraining && effectiveViewScope === 'quality_check' ? (
-              'Filter by a contributor in Active, select archives, and click Send to Quality Check to inspect and verify via UI or API.'
+              'Filter by a member in Active, select archives, and click Send to Quality Check to inspect and verify via UI or API.'
             ) : canManageTraining && effectiveViewScope === 'training' ? (
               'Select archives in Active and click Send to Training to stage batches for model training.'
             ) : (

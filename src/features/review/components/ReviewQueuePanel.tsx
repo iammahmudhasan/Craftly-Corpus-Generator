@@ -38,7 +38,7 @@ export const ReviewQueuePanel: React.FC<{ onReviewSaved: () => void }> = ({ onRe
       <div className={`${cardClass} py-14 text-center`}>
         <CheckCircle2 className="mx-auto mb-3 h-8 w-8 text-emerald-600" />
         <p className="text-[15px] font-semibold text-black">Nothing left to review</p>
-        <p className="mt-1 text-[13px] text-zinc-500">Every contributor is at their sample rate. Check back after new uploads.</p>
+        <p className="mt-1 text-[13px] text-zinc-500">Every member is at their sample rate. Check back after new uploads.</p>
         <button
           type="button"
           onClick={() => void q.loadNext()}

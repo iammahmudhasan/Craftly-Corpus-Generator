@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUp, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ArrowUp, X } from 'lucide-react';
 import { formatChatTimestamp } from '../../../lib/workspaceChat';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { ChatUnitMembers } from '../components/ChatUnitMembers';
@@ -8,8 +8,6 @@ import { useChatSectionController } from '../chat.controller';
 
 export interface ChatSectionProps extends WorkspaceSectionSharedProps {
   placeholder?: string;
-  switchUpLabel?: string;
-  switchDownLabel?: string;
   bumpRpcName?: string;
   seenRpcName?: string;
 }
@@ -19,19 +17,16 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
   displayName,
   roleTitle,
   userId,
-  isAdmin,
   profile,
   placeholder = 'Write a message',
-  switchUpLabel = 'Switch up to superior unit',
-  switchDownLabel = 'Switch down to your own unit',
   bumpRpcName = 'bump_unit_chat_message',
   seenRpcName = 'mark_unit_chat_seen',
 }) => {
   const {
     units,
     activeUnit,
-    canStepUp,
-    canStepDown,
+    unitsState,
+    selectUnit,
     messages,
     loadingThread,
     draft,
@@ -43,22 +38,54 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     errorNote,
     threadEndRef,
     composerInputRef,
-    handleStepUnit,
     handleSend,
     handleBumpMessage,
   } = useChatSectionController({
     displayName,
     roleTitle,
     userId,
-    isAdmin,
     profile,
     seenRpcName,
     bumpRpcName,
   });
 
+  if (!activeUnit.unitKey) {
+    return (
+      <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white px-6 text-center">
+        <h1 className="text-[17px] font-bold text-black">
+          {unitsState === 'loading' ? 'Opening your units…' : unitsState === 'failed' ? 'Chat could not be opened' : 'You are not in a unit yet'}
+        </h1>
+        {unitsState !== 'loading' && (
+          <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-zinc-600">
+            {unitsState === 'failed' ? 'Check your connection and reload the page.' : 'Your unit opens here as soon as the CEO gives you a position.'}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 flex flex-col rounded-2xl border border-zinc-200 bg-white overflow-hidden h-[calc(100dvh-13.5rem)] min-h-[420px] lg:h-[calc(100vh-140px)] lg:min-h-[540px]">
-      {/* Hierarchical Unit Header */}
+      {units.length > 1 && (
+        <div role="tablist" aria-label="Your units" className="flex shrink-0 gap-1 overflow-x-auto border-b border-zinc-200 bg-zinc-50 px-3 py-2 sm:px-5">
+          {units.map((unit) => {
+            const isOpen = unit.unitKey === activeUnit.unitKey;
+            return (
+              <button
+                key={unit.unitKey}
+                type="button"
+                role="tab"
+                aria-selected={isOpen}
+                onClick={() => selectUnit(unit.unitKey)}
+                className={`h-9 shrink-0 cursor-pointer rounded-lg px-4 text-[13px] font-semibold transition-colors ${isOpen ? 'bg-black text-white' : 'text-zinc-700 hover:bg-zinc-200/70 hover:text-black'}`}
+              >
+                {unit.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {/* Unit Header */}
       <div className="px-6 py-4 border-b border-zinc-200 bg-white flex items-start justify-between gap-4 shrink-0">
         <div className="min-w-0 flex-1">
           <h1 className="text-base sm:text-[17px] font-bold tracking-tight text-black leading-snug">
@@ -70,38 +97,6 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
             members={activeUnit.members}
             commanderName={activeUnit.commanderName}
           />
-        </div>
-
-        {/* Up / Down Hierarchy Navigation Arrows */}
-        <div className="flex items-center gap-1 shrink-0 pt-0.5">
-          <button
-            type="button"
-            onClick={() => handleStepUnit('up')}
-            disabled={!canStepUp}
-            aria-label={switchUpLabel}
-            title={canStepUp ? `Up to ${units[0]?.title}` : 'Already in superior unit'}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-              canStepUp
-                ? 'text-black hover:bg-zinc-100 cursor-pointer'
-                : 'text-zinc-300 cursor-default'
-            }`}
-          >
-            <ChevronUp className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleStepUnit('down')}
-            disabled={!canStepDown}
-            aria-label={switchDownLabel}
-            title={canStepDown ? `Down to ${units[1]?.title}` : 'Already in your own unit'}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-              canStepDown
-                ? 'text-black hover:bg-zinc-100 cursor-pointer'
-                : 'text-zinc-300 cursor-default'
-            }`}
-          >
-            <ChevronDown className="w-4 h-4" />
-          </button>
         </div>
       </div>
 

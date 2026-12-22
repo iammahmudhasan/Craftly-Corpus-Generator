@@ -89,7 +89,7 @@ export const CodingTasksAdminPanel: React.FC<{ refreshKey?: number }> = ({ refre
               onClick={() => setView(v)}
               className={`h-7 rounded-md px-3 text-[12px] font-semibold capitalize cursor-pointer ${view === v ? 'bg-white text-black shadow-xs' : 'text-zinc-500 hover:text-black'}`}
             >
-              {v}
+              {v === 'tasks' ? 'Tasks' : 'Members'}
             </button>
           ))}
         </div>

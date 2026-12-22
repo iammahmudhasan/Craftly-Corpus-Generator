@@ -1,0 +1,76 @@
+import type { DepartmentId } from '../../types/database';
+
+export type OrgLevel = 'chairman' | 'vice_chairman' | 'director' | 'ceo' | 'chief' | 'head' | 'staff';
+export type OrgBranch = 'male' | 'female';
+export type PeopleFilter = 'all' | 'waiting' | 'placed' | 'dismissed';
+
+export interface OrgPosition {
+  key: string;
+  title: string;
+  level: OrgLevel;
+  department: DepartmentId | null;
+  team: string | null;
+  single_seat: boolean;
+}
+
+/** Someone who holds a position, as every member sees them. */
+export interface OrgPerson {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  position_key: string;
+  branch: OrgBranch | null;
+  interim: boolean;
+}
+
+export interface OrgChart {
+  can_manage: boolean;
+  positions: OrgPosition[];
+  people: OrgPerson[];
+}
+
+/** One row of the people database (Chairman and CEOs only). */
+export interface MemberRow {
+  id: string;
+  name: string;
+  email: string | null;
+  avatar_url: string | null;
+  title: string;
+  joined_at: string;
+  position_key: string | null;
+  branch: OrgBranch | null;
+  interim: boolean;
+  status: Exclude<PeopleFilter, 'all'>;
+  signed_version: number | null;
+  signed_at: string | null;
+  legal_name: string | null;
+}
+
+export interface PublishedConduct {
+  version: number;
+  title: string;
+  body: string;
+  published_at: string;
+  signed: number;
+}
+
+export interface PeoplePage {
+  total: number;
+  counts: Record<PeopleFilter, number>;
+  conduct: PublishedConduct | null;
+  rows: MemberRow[];
+}
+
+export interface MemberEvent {
+  id: number;
+  action: 'placed' | 'removed' | 'dismissed' | 'reinstated';
+  detail: string;
+  created_at: string;
+  actor: string | null;
+}
+
+export interface PositionChoice {
+  positionKey: string | null;
+  branch: OrgBranch | null;
+  interim: boolean;
+}

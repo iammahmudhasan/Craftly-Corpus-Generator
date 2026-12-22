@@ -1,0 +1,31 @@
+import { supabase } from '../../lib/supabase';
+import { PEOPLE_PAGE_SIZE } from './people.constants';
+import type { MemberEvent, OrgChart, PeopleFilter, PeoplePage, PositionChoice } from './people.types';
+
+async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+export const fetchOrgChart = () => call<OrgChart>('org_chart');
+
+export const fetchPeople = (search: string, filter: PeopleFilter, offset: number) =>
+  call<PeoplePage>('org_people', { p_search: search, p_filter: filter, p_limit: PEOPLE_PAGE_SIZE, p_offset: offset });
+
+export const fetchMemberHistory = (userId: string) => call<MemberEvent[]>('org_member_history', { p_user_id: userId });
+
+export const setMemberPosition = (userId: string, choice: PositionChoice) =>
+  call<{ title: string }>('set_member_position', {
+    p_user_id: userId,
+    p_position_key: choice.positionKey,
+    p_branch: choice.branch,
+    p_interim: choice.interim,
+  });
+
+export const dismissMember = (userId: string, reason: string) => call<null>('dismiss_member', { p_user_id: userId, p_reason: reason });
+
+export const reinstateMember = (userId: string) => call<null>('reinstate_member', { p_user_id: userId });
+
+export const addOrgPosition = (department: string, title: string, team: string | null) =>
+  call<string>('add_org_position', { p_department: department, p_title: title, p_team: team });
