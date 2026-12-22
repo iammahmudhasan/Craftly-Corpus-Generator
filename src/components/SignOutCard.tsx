@@ -1,7 +1,7 @@
 import React from 'react';
 import { LogOut } from 'lucide-react';
 
-/** The last row of the profile page: the Profile tab on a phone, Account Profile on a desktop. */
+/** Signing out: the last row of the Profile tab on a phone, under the name card of Account Profile on a desktop. */
 export const SignOutCard: React.FC<{ onSignOut: () => void }> = ({ onSignOut }) => (
   <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
     <button type="button" onClick={onSignOut} className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left text-red-600 transition-colors hover:bg-zinc-50 active:bg-zinc-50">

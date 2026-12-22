@@ -146,7 +146,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           })}
         </nav>
 
-        {/* Opens Account Profile, where signing out is the last row */}
+        {/* Opens Account Profile, where the Sign out button is */}
         <div className="mt-auto px-3 py-3">
           <div className="flex items-center gap-1.5 min-w-0">
             <button

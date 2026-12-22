@@ -19,7 +19,6 @@ import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { ExemplarLibraryCard, MyReviewFeedbackCard, ReviewSection, UploadFeedbackNotice } from './features/review';
 import { AppUpdateBanner } from './features/appUpdate';
 import { AccountProfileSection } from './components/AccountProfileSection';
-import { SignOutCard } from './components/SignOutCard';
 import {
   AgentSection,
   ChatSection,
@@ -240,11 +239,10 @@ export const App: React.FC = () => {
                       : user?.phone ?? null
                   }
                   onOpenProfileModal={() => setShowProfileModal(true)}
+                  onSignOut={signOut}
                 />
               )}
               {activeSection === 'account' && <ConductCard />}
-              {/* Phones sign out on the Profile tab. */}
-              {activeSection === 'account' && <div className="mt-6 hidden lg:block"><SignOutCard onSignOut={signOut} /></div>}
             </div>
           </main>
           <MobileTabBar

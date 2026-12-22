@@ -10,6 +10,7 @@ import {
   SECURITY_CREDENTIAL_ROWS,
   type SecurityCredentialActionId,
 } from '../lib/accountProfile';
+import { SignOutCard } from './SignOutCard';
 import { UserAvatar } from './UserAvatar';
 import { useAccountProfileController } from '../features/profile/accountProfile.controller';
 import { VerificationMethodsCard } from '../features/mfa';
@@ -26,6 +27,7 @@ interface AccountProfileSectionProps {
   profile?: UserProfile | null;
   metadataPhone?: string | null;
   onOpenProfileModal: () => void;
+  onSignOut: () => void;
 }
 
 const ACTION_ICONS: Record<SecurityCredentialActionId, React.FC<{ className?: string }>> = {
@@ -44,6 +46,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
   profile,
   metadataPhone,
   onOpenProfileModal,
+  onSignOut,
 }) => {
   const {
     access,
@@ -93,50 +96,54 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
       {/* Two-Column Monochrome Profile + Security Credentials */}
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-[minmax(0,390px)_1fr] gap-6 items-start">
         {/* Left Identity Summary Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-7 sm:p-8">
-          <div className="flex flex-col items-center text-center pb-6 border-b border-zinc-100">
-            <UserAvatar
-              name={displayName}
-              avatarUrl={avatarUrl}
-              size="profile"
-              tone="dark"
-              priority
-            />
+        <div>
+          <div className="rounded-2xl border border-zinc-200 bg-white p-7 sm:p-8">
+            <div className="flex flex-col items-center text-center pb-6 border-b border-zinc-100">
+              <UserAvatar
+                name={displayName}
+                avatarUrl={avatarUrl}
+                size="profile"
+                tone="dark"
+                priority
+              />
 
-            <h2 className="mt-4 text-lg font-bold tracking-tight text-black">{displayName}</h2>
+              <h2 className="mt-4 text-lg font-bold tracking-tight text-black">{displayName}</h2>
 
-            <span className="mt-1.5 inline-flex items-center px-2.5 py-0.5 rounded bg-zinc-100 text-[11px] font-semibold text-black">
-              {roleTitle}
-            </span>
+              <span className="mt-1.5 inline-flex items-center px-2.5 py-0.5 rounded bg-zinc-100 text-[11px] font-semibold text-black">
+                {roleTitle}
+              </span>
 
-            <p className="mt-1.5 text-xs text-zinc-400">{scopeLabel}</p>
+              <p className="mt-1.5 text-xs text-zinc-400">{scopeLabel}</p>
 
-            <button
-              type="button"
-              onClick={onOpenProfileModal}
-              className="mt-3 text-[11px] font-medium text-zinc-500 hover:text-black underline underline-offset-4 transition-colors cursor-pointer"
-            >
-              Edit name & avatar
-            </button>
-          </div>
-
-          <div className="pt-6 space-y-4 text-left">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-                REGISTERED PHONE
-              </p>
-              <p className="mt-1 text-xs font-medium text-black tabular-nums">{resolvedPhone}</p>
+              <button
+                type="button"
+                onClick={onOpenProfileModal}
+                className="mt-3 text-[11px] font-medium text-zinc-500 hover:text-black underline underline-offset-4 transition-colors cursor-pointer"
+              >
+                Edit name & avatar
+              </button>
             </div>
 
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-                WORKSPACE EMAIL
-              </p>
-              <p className="mt-1 text-xs font-medium text-black break-all">
-                {userEmail || '—'}
-              </p>
+            <div className="pt-6 space-y-4 text-left">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                  REGISTERED PHONE
+                </p>
+                <p className="mt-1 text-xs font-medium text-black tabular-nums">{resolvedPhone}</p>
+              </div>
+
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                  WORKSPACE EMAIL
+                </p>
+                <p className="mt-1 text-xs font-medium text-black break-all">
+                  {userEmail || '—'}
+                </p>
+              </div>
             </div>
           </div>
+          {/* Phones sign out on the Profile tab. */}
+          <div className="mt-3 hidden lg:block"><SignOutCard onSignOut={onSignOut} /></div>
         </div>
 
         {/* Right Security & Workspace Credentials List */}

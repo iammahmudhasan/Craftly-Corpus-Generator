@@ -66,9 +66,9 @@ export function runWorkspaceEntryChecks() {
   // Bell dots in both navs until the device answers; one event keeps every copy in step.
   assert.match(read('src/features/workspace/components/mobile/MobileTopBar.tsx'), /askAlerts/);
   assert.match(read('src/components/WorkspaceSidebar.tsx'), /askAlerts/);
-  // Signing out is the last row of the profile page, on phones and desktops alike, never beside the name.
+  // Signing out is on the profile page, on phones and desktops alike, never in the sidebar.
   assert.doesNotMatch(read('src/components/WorkspaceSidebar.tsx'), /onSignOut|LogOut/);
-  assert.match(read('src/App.tsx'), /activeSection === 'account' && <div[^>]*><SignOutCard /);
+  assert.match(read('src/components/AccountProfileSection.tsx'), /<SignOutCard /);
   assert.match(read('src/features/workspace/components/mobile/ProfileHubSection.tsx'), /<SignOutCard /);
   assert.match(read('src/features/workspace/promptNotify.controller.ts'), /dispatchEvent\(new Event\(PERMISSION_EVENT\)\)/);
 }
