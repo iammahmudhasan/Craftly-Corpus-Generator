@@ -19,6 +19,9 @@ const json = (body: unknown, status = 200) =>
 /** Stops a flood that gets past the captcha; far above any real launch. */
 const MAX_PER_HOUR = 1000;
 
+/** Said only after the captcha, so addresses cannot be tested in bulk. */
+const ALREADY_USED = 'This email has already been used to apply. Each email can apply once. Wait for approval, then sign in with the password you chose the first time.';
+
 /** Creating a user with the service role skips Supabase's captcha check, so it is done here. */
 async function captchaPassed(token: unknown): Promise<boolean> {
   const secret = Deno.env.get('TURNSTILE_SECRET_KEY');
@@ -53,11 +56,19 @@ Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
     if (recent.error) throw new Error(recent.error.message);
     if ((recent.count ?? 0) >= MAX_PER_HOUR) return json({ code: 'busy', error: 'Too many sign-ups right now. Please try again in an hour.' }, 429);
 
+    const taken = async () => {
+      const { data, error } = await admin.rpc('signup_email_taken', { p_email: input.email });
+      if (error) throw new Error(error.message);
+      return data === true;
+    };
+    if (await taken()) return json({ code: 'already_used', error: ALREADY_USED }, 409);
+
     const { error } = await admin.auth.admin.createUser({
       email: input.email, password: input.password, email_confirm: false, user_metadata: { full_name: input.fullName },
     });
-    // The same answer for an address that already has an account, so nobody can test who is a member.
-    if (error && error.code !== 'email_exists' && error.code !== 'user_already_exists') {
+    if (error) {
+      // Two requests at the same moment: the database refused the second.
+      if (await taken()) return json({ code: 'already_used', error: ALREADY_USED }, 409);
       if (error.status && error.status < 500) return json({ code: error.code ?? 'refused', error: error.message }, 400);
       throw new Error(error.message);
     }

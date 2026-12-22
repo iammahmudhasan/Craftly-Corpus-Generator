@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PromptNotifyPermission } from './promptNotify.service';
 import {
+  PUSH_ON_EVENT,
   fetchPushConfig,
   getBrowserSubscription,
   isPushSupported,
@@ -57,6 +58,15 @@ export function usePromptPush(permission: PromptNotifyPermission, autoSync: bool
       cancelled = true;
     };
   }, [permission, autoSync]);
+
+  useEffect(() => {
+    const onSubscribed = () => {
+      setState('on');
+      setMessage('');
+    };
+    window.addEventListener(PUSH_ON_EVENT, onSubscribed);
+    return () => window.removeEventListener(PUSH_ON_EVENT, onSubscribed);
+  }, []);
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true);

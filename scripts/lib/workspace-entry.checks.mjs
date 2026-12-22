@@ -37,6 +37,11 @@ export function runWorkspaceEntryChecks() {
   const forUsers = subs.slice(subs.indexOf('export async function loadSubscriptionsForUsers'));
   assert.doesNotMatch(forUsers, /topics/);
 
+  // The switch never stays off in silence: it says where the browser hides the question and follows the answer.
+  assert.match(cardSrc, /allowSteps\(browser\)/);
+  assert.match(cardSrc, /setAsk\(permission === 'default' \? 'closed' : 'idle'\)/);
+  assert.match(read('src/features/workspace/promptNotify.controller.ts'), /permissions\?\.query\(\{ name: 'notifications' \}\)/);
+
   // The opt-in is no longer buried in the collapsed release-notes panel.
   assert.doesNotMatch(read('src/features/workspace/components/PromptUpdateNotice.tsx'), /PromptNotifyToggle|NotificationsOptInCard/);
 

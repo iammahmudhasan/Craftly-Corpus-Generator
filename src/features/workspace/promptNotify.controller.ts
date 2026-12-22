@@ -31,7 +31,17 @@ export function usePromptNotifyPermission(): PromptNotifyResult {
     const sync = () => setPermission(getPromptNotifyPermission());
     window.addEventListener('focus', sync);
     window.addEventListener(PERMISSION_EVENT, sync);
+    // Allowed from the address bar or the site settings: no click on this page tells us.
+    let status: PermissionStatus | null = null;
+    let live = true;
+    navigator.permissions?.query({ name: 'notifications' }).then((s) => {
+      if (!live) return;
+      status = s;
+      s.addEventListener?.('change', sync);
+    }, () => undefined);
     return () => {
+      live = false;
+      status?.removeEventListener?.('change', sync);
       window.removeEventListener('focus', sync);
       window.removeEventListener(PERMISSION_EVENT, sync);
     };

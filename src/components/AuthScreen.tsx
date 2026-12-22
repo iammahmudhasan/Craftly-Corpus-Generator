@@ -189,7 +189,7 @@ export const AuthScreen: React.FC = () => {
                     autoFocus={!isSignUp}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@craftly.internal"
+                    placeholder="yourname@gmail.com"
                     className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                 </div>

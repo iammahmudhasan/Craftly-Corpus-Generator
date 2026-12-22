@@ -77,6 +77,13 @@ export async function runSignupApprovalChecks(tempRoot) {
   const good = { email: ' A@Example.com ', password: 'x'.repeat(12), full_name: ' Rahim  Uddin ' };
   assert.deepEqual(readSignup(good), { email: 'a@example.com', password: 'x'.repeat(12), fullName: 'Rahim Uddin' });
   for (const wrong of [{ email: 'a@b' }, { password: 'x'.repeat(11) }, { password: 'x'.repeat(73) }, { full_name: ' ' }]) assert.equal(typeof readSignup({ ...good, ...wrong }), 'string');
+  assert.match(readSignup({ ...good, email: 'rahim@craftly.internal' }), /real email address/);
+  assert.match(read('src/components/AuthScreen.tsx'), /placeholder="yourname@gmail\.com"/);
+  // One account per mailbox, asked by the function and enforced by the database.
+  const once = read('supabase/migrations/20261222200000_one_signup_per_email.sql');
+  assert.match(fnBody(once, 'public.hold_new_signup'), /pg_advisory_xact_lock[\s\S]*private\.email_key\(NEW\.email\)[\s\S]*banned_until := /);
+  assert.match(once, /GRANT EXECUTE ON FUNCTION public\.signup_email_taken\(TEXT\) TO service_role;/);
+  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('signup_email_taken'"), 'nobody tests addresses without the captcha');
   const bulk = fnBody(read('supabase/migrations/20261222100000_signup_without_email.sql'), 'public.decide_signup_requests');
   assert.match(bulk, /private\.is_current_user_admin\(\)/);
   assert.match(bulk, /r\.status = 'pending'/);

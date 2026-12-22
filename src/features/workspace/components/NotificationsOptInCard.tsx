@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Bell, BellOff, BellRing, Check, Send } from 'lucide-react';
 import { usePromptNotifyPermission } from '../promptNotify.controller';
+import { allowSteps, browserKind, unsupportedHelp } from '../notifyHelp.model';
 import { usePromptPush } from '../promptPush.controller';
 
 /** What a device gets once notifications are on. The server picks the audience by role. */
@@ -36,10 +37,15 @@ const AllowSwitch: React.FC<{ on: boolean; busy: boolean; onChange: (next: boole
 export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   const notify = usePromptNotifyPermission();
   const push = usePromptPush(notify.permission, false);
+  // 'asking': the browser has the question open, maybe only as a small icon. 'closed': it was closed without an answer.
+  const [ask, setAsk] = useState<'idle' | 'asking' | 'closed'>('idle');
   const turnOn = async () => {
+    if (notify.permission !== 'granted') setAsk('asking');
     const permission = notify.permission === 'granted' ? 'granted' : await notify.enable();
+    setAsk(permission === 'default' ? 'closed' : 'idle');
     if (permission === 'granted') await push.enable();
   };
+  const browser = browserKind(navigator.userAgent);
 
   const blocked = notify.permission === 'denied';
   const unsupported = notify.permission === 'unsupported' || push.state === 'unsupported';
@@ -53,11 +59,11 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
   if (unsupported) {
     icon = <BellOff className="h-5 w-5 text-zinc-400" />;
     title = 'This browser can’t show notifications';
-    detail = 'On iPhone or iPad, add this site to your Home Screen (Share → Add to Home Screen) and open it from there.';
+    detail = unsupportedHelp(browser);
   } else if (blocked) {
     icon = <BellOff className="h-5 w-5 text-zinc-400" />;
     title = 'Notifications are blocked';
-    detail = 'Allow notifications for this site in your browser settings, then come back here.';
+    detail = 'This browser was told to refuse them. Change it here, and the switch turns on by itself:';
   } else if (on) {
     icon = <BellRing className="h-5 w-5 text-emerald-600" />;
     title = 'Notifications are on';
@@ -73,6 +79,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
   const checking = push.state === 'checking' && notify.permission === 'granted';
   const canSwitch = !unsupported && !blocked && !openOnly && !checking;
   const showTurnOn = canSwitch && !on;
+  const steps = unsupported || on ? [] : blocked || (ask !== 'idle' && notify.permission === 'default') ? allowSteps(browser) : [];
 
   return (
     <section
@@ -89,6 +96,15 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
         </div>
         {canSwitch && <AllowSwitch on={on} busy={push.busy} onChange={(next) => void (next ? turnOn() : push.disable())} />}
       </div>
+      {steps.length > 0 && (
+        <div role="status" className="mt-3 ml-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-zinc-800">
+          {!blocked && <p className="font-semibold text-black">{ask === 'asking' ? 'Your browser is asking. Press Allow there.' : 'The question was closed without Allow.'}</p>}
+          {!blocked && <p className="mt-0.5">{ask === 'asking' ? 'No question on the screen? Do this:' : 'Switch it on again and press Allow. If no question appears:'}</p>}
+          <ol className={`list-decimal space-y-0.5 pl-5 ${blocked ? '' : 'mt-1.5'}`}>
+            {steps.map((step) => <li key={step}>{step}</li>)}
+          </ol>
+        </div>
+      )}
       <ul className="mt-3 space-y-1 pl-8">
         {items.map((item) => (
           <li key={item} className="flex items-start gap-2 text-[12px] text-zinc-700">
@@ -120,7 +136,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
         </div>
       )}
       {push.message && (
-        <p className="mt-3 text-[11px] text-zinc-600" role="status">
+        <p className="mt-3 pl-8 text-[13px] text-zinc-800" role="status">
           {push.message}
         </p>
       )}

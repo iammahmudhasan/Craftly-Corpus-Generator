@@ -2,6 +2,7 @@ import { BRANCHES } from './people.constants';
 import type { OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
 
 export function areaOf(position: OrgPosition): PositionArea {
+  if (position.unit === 'intelligence') return 'intelligence';
   return position.department ?? (position.level === 'member' ? 'member' : 'top');
 }
 

@@ -5,6 +5,7 @@
  */
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { getPromptServiceWorker } from './promptNotify.service';
+import { PUSH_SERVICE_REFUSED } from './notifyHelp.model';
 
 const OPT_OUT_KEY = 'craftly.prompt.pushOptOut.v1';
 const FUNCTION_PATH = '/functions/v1/prompt-push';
@@ -90,22 +91,50 @@ async function saveSubscription(sub: PushSubscription): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/** Fired when this device was subscribed, by the switch or by itself, so every copy of the switch agrees. */
+export const PUSH_ON_EVENT = 'craftly:push-on';
+
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The browser did not answer. Reload the page and try again.')), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/** The browser's own push service sometimes fails the first time, most often right after the permission. */
+async function subscribeWithRetry(reg: ServiceWorkerRegistration, key: Uint8Array<ArrayBuffer>): Promise<PushSubscription> {
+  const attempt = () => within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), 20_000);
+  try {
+    return await attempt();
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      return await attempt();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw new Error(PUSH_SERVICE_REFUSED);
+      throw err;
+    }
+  }
+}
+
 /** Subscribes this device (or refreshes the existing subscription) and stores it for the signed-in user. */
 export async function subscribeToPromptPush(): Promise<boolean> {
   if (!isPushSupported() || Notification.permission !== 'granted') return false;
   const cfg = await fetchPushConfig();
   if (!cfg.enabled || !cfg.vapidPublicKey) return false;
-  if (!(await getPromptServiceWorker())) return false;
-  const reg = await navigator.serviceWorker.ready; // subscribe needs an active worker
+  if (!(await getPromptServiceWorker())) throw new Error('The browser did not start the notification service. Reload the page and try again.');
+  // Subscribe needs an active worker; a broken one would keep this waiting for ever.
+  const reg = await within(navigator.serviceWorker.ready, 15_000);
   const key = base64UrlToBytes(cfg.vapidPublicKey);
   let sub = await reg.pushManager.getSubscription();
   if (sub && !sameKey(sub, key)) {
     await sub.unsubscribe().catch(() => false);
     sub = null;
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  sub ??= await subscribeWithRetry(reg, key);
   await saveSubscription(sub);
   writePushOptOut(false);
+  window.dispatchEvent(new Event(PUSH_ON_EVENT));
   return true;
 }
 

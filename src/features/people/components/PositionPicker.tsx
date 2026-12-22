@@ -1,6 +1,6 @@
 import React from 'react';
 import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
-import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
+import { BRANCHES, INTELLIGENCE_NAME, PLAIN_MEMBER_KEY } from '../people.constants';
 import { groupPositions, needsBranch } from '../people.model';
 import type { OrgChart, PositionArea, PositionChoice } from '../people.types';
 
@@ -40,6 +40,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
       >
         <option value="member">Member, no department yet</option>
         <option value="top">Board and CEO</option>
+        <option value="intelligence">{INTELLIGENCE_NAME}</option>
         {CANONICAL_DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
       </select>
       {area !== 'member' && <select aria-label="Position" value={`${choice.positionKey ?? ''}${choice.interim ? INTERIM : ''}`} onChange={(e) => pick(e.target.value)} className={selectClass}>

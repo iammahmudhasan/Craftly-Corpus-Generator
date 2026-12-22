@@ -88,6 +88,15 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.match(fnBody(member, 'public.org_people'), /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/);
   assert.match(fnBody(member, 'public.set_member_position'), /private\.org_begin_change\(p_user_id\)/);
 
+  // Special units (docs/decisions/0028): Security is Operations staff, Intelligence belongs to no department.
+  const units = read('supabase/migrations/20261222190000_special_units.sql');
+  assert.match(units, /'Security Team Member', 'staff', 'operations', 'Specialized Security Team', false, 67, 'security'/);
+  assert.match(units, /'Intelligence Team Member', 'member', NULL, 'Specialized Intelligence Team', false, 48, 'intelligence'/);
+  assert.match(units, /p\.level = 'member' AND p\.unit IS NULL\) THEN 'org:members:'/, 'Intelligence is not in the Members room');
+  const agent = { ...pos('intelligence_team_member', 'member', false), unit: 'intelligence' };
+  assert.equal(people.areaOf(agent), 'intelligence');
+  assert.equal(people.needsBranch(agent), true);
+
   const problem = (positionKey, branch, member = 'b', interim = false) => people.choiceProblem(chart, { positionKey, branch, interim }, member);
   assert.match(problem('cmo', 'male'), /Karim holds this position/);
   assert.equal(problem('cmo', 'male', 'a'), null, 'the holder keeps the seat');

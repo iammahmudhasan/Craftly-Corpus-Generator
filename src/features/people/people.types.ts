@@ -4,8 +4,8 @@ export type OrgLevel = 'chairman' | 'vice_chairman' | 'director' | 'ceo' | 'chie
 export type OrgBranch = 'male' | 'female';
 export type PeopleFilter = 'all' | 'waiting' | 'member' | 'placed' | 'dismissed';
 
-/** 'top' is the board and the CEOs, 'member' is no department. */
-export type PositionArea = DepartmentId | 'top' | 'member';
+/** 'top' is the board and the CEOs, 'member' is no department, 'intelligence' is a unit outside every department. */
+export type PositionArea = DepartmentId | 'top' | 'member' | 'intelligence';
 
 export interface OrgPosition {
   key: string;
@@ -13,6 +13,8 @@ export interface OrgPosition {
   level: OrgLevel;
   department: DepartmentId | null;
   team: string | null;
+  /** A special unit (docs/decisions/0028). */
+  unit?: 'security' | 'intelligence' | null;
   single_seat: boolean;
 }
 
