@@ -1,8 +1,11 @@
 import type { DepartmentId } from '../../types/database';
 
-export type OrgLevel = 'chairman' | 'vice_chairman' | 'director' | 'ceo' | 'chief' | 'head' | 'staff';
+export type OrgLevel = 'chairman' | 'vice_chairman' | 'director' | 'ceo' | 'chief' | 'head' | 'staff' | 'member';
 export type OrgBranch = 'male' | 'female';
-export type PeopleFilter = 'all' | 'waiting' | 'placed' | 'dismissed';
+export type PeopleFilter = 'all' | 'waiting' | 'member' | 'placed' | 'dismissed';
+
+/** 'top' is the board and the CEOs, 'member' is no department. */
+export type PositionArea = DepartmentId | 'top' | 'member';
 
 export interface OrgPosition {
   key: string;

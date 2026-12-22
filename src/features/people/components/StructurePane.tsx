@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
 import type { DepartmentId } from '../../../types/database';
-import { BRANCHES } from '../people.constants';
+import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
 import { groupPositions, holdersOf } from '../people.model';
 import { addOrgPosition } from '../people.service';
 import type { OrgBranch, OrgChart, OrgPerson } from '../people.types';
 
-const Holders: React.FC<{ people: OrgPerson[] }> = ({ people }) =>
+const Holders: React.FC<{ people: OrgPerson[]; empty?: string }> = ({ people, empty = 'Open' }) =>
   people.length === 0 ? (
-    <span className="text-[13px] text-zinc-500">Open</span>
+    <span className="text-[13px] text-zinc-500">{empty}</span>
   ) : (
     <span className="flex flex-col gap-1.5">
       {people.map((p) => (
@@ -22,10 +22,10 @@ const Holders: React.FC<{ people: OrgPerson[] }> = ({ people }) =>
     </span>
   );
 
-const Row: React.FC<{ title: string; people: OrgPerson[] }> = ({ title, people }) => (
+const Row: React.FC<{ title: string; people: OrgPerson[]; empty?: string }> = ({ title, people, empty }) => (
   <li className="grid grid-cols-2 items-start gap-4 px-4 py-2.5 sm:px-5">
     <span className="text-[13px] text-zinc-700">{title}</span>
-    <Holders people={people} />
+    <Holders people={people} empty={empty} />
   </li>
 );
 
@@ -90,6 +90,13 @@ export const StructurePane: React.FC<{ chart: OrgChart; onChanged: () => void }>
           ))}
           {chart.can_manage && <AddPosition department={department} onAdded={onChanged} />}
         </div>
+      </section>
+
+      <section aria-label="Members">
+        <h2 className="mb-3 text-[15px] font-semibold text-black">Members, no department yet</h2>
+        <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
+          {BRANCHES.map((b) => <Row key={b.id} title={b.label} people={holdersOf(chart, PLAIN_MEMBER_KEY, b.id)} empty="Nobody" />)}
+        </ul>
       </section>
     </div>
   );

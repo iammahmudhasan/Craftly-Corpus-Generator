@@ -2,9 +2,13 @@ import type { OrgBranch, PeopleFilter } from './people.types';
 
 export const PEOPLE_PAGE_SIZE = 50;
 
+/** The position without a department, for someone whose place is not known yet. */
+export const PLAIN_MEMBER_KEY = 'member';
+
 export const PEOPLE_FILTERS: readonly { id: PeopleFilter; label: string }[] = [
   { id: 'all', label: 'Everyone' },
   { id: 'waiting', label: 'No position yet' },
+  { id: 'member', label: 'Members' },
   { id: 'placed', label: 'In a position' },
   { id: 'dismissed', label: 'Dismissed' },
 ];

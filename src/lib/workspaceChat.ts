@@ -70,6 +70,9 @@ export function mapChatUnits(rows: ReadonlyArray<ChatUnitRow>, userId?: string |
       const name = getDepartmentDefinition(normalizeDepartmentId(department)).label;
       return { ...base, label: name, title: lead ? `${lead}'s Unit` : name, subtitle: `${name}: the chief, the head and everyone who reports to them.`, commanderName: lead ?? `the ${name} chief` };
     }
+    if (kind === 'members') {
+      return { ...base, label: 'Members', title: 'Members', subtitle: 'Members who are not in a department yet, with their CEO.', commanderName: lead ?? 'the CEO' };
+    }
     return { ...base, label: 'Everyone', title: 'Everyone', subtitle: 'The shared room from before positions. It closes for you once you have a position.', commanderName: lead ?? 'the CEO' };
   });
 }

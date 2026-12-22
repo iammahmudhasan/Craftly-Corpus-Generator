@@ -64,7 +64,7 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({ people, onOpen
                   <span className="block truncate text-[12px] font-medium text-black sm:hidden">{rowNote(m)}</span>
                 </span>
                 <span className="hidden min-w-0 max-w-[45%] text-right sm:block">
-                  <span className={`block truncate text-[13px] ${m.status === 'placed' ? 'font-medium text-black' : 'text-zinc-600'}`}>{rowNote(m)}</span>
+                  <span className={`block truncate text-[13px] ${m.status === 'placed' || m.status === 'member' ? 'font-medium text-black' : 'text-zinc-600'}`}>{rowNote(m)}</span>
                   {version !== null && m.status !== 'dismissed' && (
                     <span className="block text-[12px] text-zinc-600">{m.signed_version === version ? 'Signed' : 'Not signed yet'}</span>
                   )}

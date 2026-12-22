@@ -1,11 +1,14 @@
-import type { DepartmentId } from '../../types/database';
-import type { OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionChoice } from './people.types';
+import type { OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
 
-/** Positions of one area ('top' is the board and the CEOs), grouped by team in their own order. */
-export function groupPositions(positions: readonly OrgPosition[], area: DepartmentId | 'top'): { team: string | null; positions: OrgPosition[] }[] {
+export function areaOf(position: OrgPosition): PositionArea {
+  return position.department ?? (position.level === 'member' ? 'member' : 'top');
+}
+
+/** Positions of one area, grouped by team in their own order. */
+export function groupPositions(positions: readonly OrgPosition[], area: PositionArea): { team: string | null; positions: OrgPosition[] }[] {
   const groups: { team: string | null; positions: OrgPosition[] }[] = [];
   for (const p of positions) {
-    if ((p.department ?? 'top') !== area) continue;
+    if (areaOf(p) !== area) continue;
     const group = groups.find((g) => g.team === p.team);
     if (group) group.positions.push(p);
     else groups.push({ team: p.team, positions: [p] });

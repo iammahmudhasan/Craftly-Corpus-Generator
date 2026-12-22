@@ -10,6 +10,8 @@ async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<
 
 export const fetchOrgChart = () => call<OrgChart>('org_chart');
 
+export const fetchMyPosition = () => call<{ key: string; title: string } | null>('my_position');
+
 export const fetchPeople = (search: string, filter: PeopleFilter, offset: number) =>
   call<PeoplePage>('org_people', { p_search: search, p_filter: filter, p_limit: PEOPLE_PAGE_SIZE, p_offset: offset });
 

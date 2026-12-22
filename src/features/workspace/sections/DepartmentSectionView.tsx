@@ -57,7 +57,9 @@ export const DepartmentSectionView: React.FC<DepartmentSectionViewProps> = ({
           <span>
             {ctrl.access.canAccessAllDepartments
               ? 'CEO · All 5 Departments'
-              : `${ctrl.activeDeptDef.label} · ${ctrl.access.positionTitle}`}
+              : ctrl.access.positionTitle === 'Member'
+                ? 'Member'
+                : `${ctrl.activeDeptDef.label} · ${ctrl.access.positionTitle}`}
           </span>
         </span>
       </div>

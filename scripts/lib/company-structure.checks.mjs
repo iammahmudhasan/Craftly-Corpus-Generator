@@ -72,6 +72,16 @@ export async function runCompanyStructureChecks(tempRoot) {
     positions: [pos('chairman', 'chairman', true), pos('ceo', 'ceo', true), pos('cmo', 'chief', true), pos('writer', 'staff', false)],
     people: [{ id: 'a', name: 'Karim', avatar_url: null, position_key: 'cmo', branch: 'male', interim: false }],
   };
+  // A plain Member is no board seat: it has a side, and the picker keeps it apart.
+  const plain = pos('member', 'member', false);
+  assert.equal(people.areaOf(plain), 'member');
+  assert.deepEqual(people.groupPositions([plain, ...chart.positions], 'top').flatMap((g) => g.positions.map((p) => p.key)), ['chairman', 'ceo']);
+  assert.equal(people.needsBranch(plain), true);
+  const member = read('supabase/migrations/20261222160000_plain_member.sql');
+  assert.match(fnBody(member, 'private.org_unit_keys'), /level IN \('ceo', 'member'\) THEN 'org:members:'/);
+  assert.match(fnBody(member, 'public.org_people'), /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN/);
+  assert.match(fnBody(member, 'public.set_member_position'), /private\.org_begin_change\(p_user_id\)/);
+
   const problem = (positionKey, branch, member = 'b', interim = false) => people.choiceProblem(chart, { positionKey, branch, interim }, member);
   assert.match(problem('cmo', 'male'), /Karim holds this position/);
   assert.equal(problem('cmo', 'male', 'a'), null, 'the holder keeps the seat');

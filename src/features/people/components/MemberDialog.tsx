@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
-import type { DepartmentId } from '../../../types/database';
-import { EVENT_LABELS } from '../people.constants';
+import { EVENT_LABELS, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
-import { choiceProblem } from '../people.model';
+import { areaOf, choiceProblem } from '../people.model';
 import { dismissMember, fetchMemberHistory, reinstateMember, setMemberPosition } from '../people.service';
-import type { MemberEvent, MemberRow, OrgChart, PositionChoice } from '../people.types';
+import type { MemberEvent, MemberRow, OrgChart, PositionArea, PositionChoice } from '../people.types';
 import { MemberIdentityPanel } from './MemberIdentityPanel';
 import { PositionPicker } from './PositionPicker';
 
@@ -28,8 +27,8 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 /** One member: place, move, take off the position, dismiss, and the signed record. */
 export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
-  const [area, setArea] = useState<DepartmentId | 'top'>(current ? current.department ?? 'top' : 'operations');
-  const [choice, setChoice] = useState<PositionChoice>({ positionKey: member.position_key, branch: member.branch, interim: member.interim });
+  const [area, setArea] = useState<PositionArea>(current ? areaOf(current) : 'member');
+  const [choice, setChoice] = useState<PositionChoice>({ positionKey: member.position_key ?? PLAIN_MEMBER_KEY, branch: member.branch, interim: member.interim });
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState('');
   const [history, setHistory] = useState<MemberEvent[]>([]);

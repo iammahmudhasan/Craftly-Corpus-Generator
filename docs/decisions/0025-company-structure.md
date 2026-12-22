@@ -10,7 +10,11 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
 
 ## Decision
 
-- **Positions are data.** `org_positions` holds 61 (board, CEO, and per department a chief, a head
+- **Plain Member.** For someone whose place is not known yet: a side, no department, led by that
+  side's CEO (room `org:members:<side>`). Each department also has a member position without a
+  specific job (`marketing_member`), led by its chief. A new account is still in none of these until
+  the CEO chooses.
+- **Positions are data.** `org_positions` holds 67 (board, CEO, and per department a chief, a head
   and the specific positions, no junior or senior). A CEO adds more on the People page.
 - **Two sides.** CEO, chiefs, heads and staff belong to the male or the female side. Seats for the
   Chairman, Vice Chairman, a CEO and an interim CEO per side, and a chief and head per department
@@ -20,7 +24,7 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   from the website.
 - **Powers follow the seat.** Chairman and CEO get `role = 'admin'` and `is_ceo`; losing the seat
   ends both. A chief approves the work and leave of their own unit (same department and side); a
-  chief's own requests go to the CEO. Other positions give no extra powers. `role` stays an internal word and is not shown.
+  chief's own requests, and a plain Member's, go to the CEO. Other positions give no extra powers. `role` stays an internal word and is not shown.
 - **Chat units:** `org:board` (Chairman, Vice Chairman, directors, CEOs), `org:ceo:<side>` (CEOs and
   chiefs), `org:dept:<department>:<side>` (chief, head, staff). Only members read a unit; a CEO does
   not read departments' rooms. Members from before this change share the old room until placed.
