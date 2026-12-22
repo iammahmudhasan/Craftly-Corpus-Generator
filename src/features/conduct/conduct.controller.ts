@@ -37,6 +37,7 @@ export function useConductGate(userId: string | null, enabled: boolean) {
 /** The signing form: agreement, legal name, document and drawn signature. */
 export function useConductForm(userId: string, status: ConductStatus, onSigned: () => void | Promise<void>) {
   const [agreed, setAgreed] = useState(false);
+  const [knowsConsequence, setKnowsConsequence] = useState(false);
   const [legalName, setLegalName] = useState(status.legal_name ?? '');
   const [idKind, setIdKind] = useState<IdentityKind | null>(null);
   const [idFiles, setIdFiles] = useState<File[]>([]);
@@ -53,7 +54,7 @@ export function useConductForm(userId: string, status: ConductStatus, onSigned: 
   };
   const removeFile = (index: number) => setIdFiles((prev) => prev.filter((_, i) => i !== index));
 
-  const missing = missingForSignature({ agreed, legalName, needsIdentity, idKind, idFileCount: idFiles.length, hasSignature: Boolean(signature) });
+  const missing = missingForSignature({ agreed, knowsConsequence, legalName, needsIdentity, idKind, idFileCount: idFiles.length, hasSignature: Boolean(signature) });
 
   const submit = async () => {
     if (busy) return;
@@ -80,5 +81,5 @@ export function useConductForm(userId: string, status: ConductStatus, onSigned: 
     }
   };
 
-  return { agreed, setAgreed, legalName, setLegalName, idKind, setIdKind, idFiles, addFiles, removeFile, setSignature, needsIdentity, busy, error, submit };
+  return { agreed, setAgreed, knowsConsequence, setKnowsConsequence, legalName, setLegalName, idKind, setIdKind, idFiles, addFiles, removeFile, setSignature, needsIdentity, busy, error, submit };
 }

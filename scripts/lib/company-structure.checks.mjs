@@ -123,9 +123,9 @@ export async function runCompanyStructureChecks(tempRoot) {
   // The CEO sees the real signing page before publishing, and nothing can be sent from it.
   assert.match(read('src/features/people/components/ConductEditor.tsx'), /<ConductPreview /);
   assert.match(read('src/features/conduct/components/ConductSignForm.tsx'), /if \(!preview\) void form\.submit\(\)/);
-  const form = { agreed: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
+  const form = { agreed: true, knowsConsequence: true, legalName: 'Some Name', needsIdentity: true, idKind: 'passport', idFileCount: 1, hasSignature: true };
   assert.equal(model.missingForSignature(form), null);
-  for (const gap of [{ agreed: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
+  for (const gap of [{ agreed: false }, { knowsConsequence: false }, { legalName: ' a ' }, { idKind: null }, { idFileCount: 0 }, { hasSignature: false }]) {
     assert.ok(model.missingForSignature({ ...form, ...gap }), JSON.stringify(gap));
   }
   assert.equal(model.missingForSignature({ ...form, needsIdentity: false, idKind: null, idFileCount: 0 }), null, 'no second document');

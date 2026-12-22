@@ -14,6 +14,13 @@ interface ConductSignFormProps {
   preview: boolean;
 }
 
+const Tick: React.FC<{ checked: boolean; onChange: (checked: boolean) => void; children: React.ReactNode }> = ({ checked, onChange, children }) => (
+  <label className="flex cursor-pointer items-start gap-4 rounded-xl border border-zinc-300 p-4 text-[15px] leading-relaxed text-black transition-colors hover:border-black has-checked:border-black has-checked:bg-zinc-50">
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-6 w-6 shrink-0 accent-black" />
+    {children}
+  </label>
+);
+
 /** The last page of the document: who signs, the signature, and the button that opens the workspace. */
 export const ConductSignForm: React.FC<ConductSignFormProps> = ({ userId, status, onSigned, preview }) => {
   const form = useConductForm(userId, status, onSigned);
@@ -39,16 +46,20 @@ export const ConductSignForm: React.FC<ConductSignFormProps> = ({ userId, status
           <SignaturePad onChange={form.setSignature} name={form.legalName} />
         </div>
 
-        <label className="flex cursor-pointer items-start gap-4 text-[15px] leading-relaxed text-black">
-          <input type="checkbox" checked={form.agreed} onChange={(e) => form.setAgreed(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-black" />
-          I have read the whole text and accept it. I understand that breaking it can end my membership.
-        </label>
+        <fieldset>
+          <legend className="mb-3 text-[15px] font-semibold text-black">Will you follow all of this?</legend>
+          <div className="space-y-2">
+            <Tick checked={form.agreed} onChange={form.setAgreed}>Yes. I have read the whole text, I agree to every point, and I will follow it.</Tick>
+            <Tick checked={form.knowsConsequence} onChange={form.setKnowsConsequence}>I understand that if I break any of it, Craftly can act against me, and I can be removed from the company.</Tick>
+          </div>
+          <p className="mt-3 text-[14px] leading-relaxed text-zinc-600">Sign and join us only if you agree to everything above.</p>
+        </fieldset>
 
         <div>
           {form.error && <p role="alert" className="mb-3 text-[14px] font-medium text-red-600">{form.error}</p>}
           <button type="submit" disabled={form.busy || preview} aria-busy={form.busy} className="flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-black text-[16px] font-semibold text-white hover:bg-zinc-800 disabled:cursor-default disabled:bg-zinc-500">
             {form.busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {preview ? 'Preview: nothing can be signed here' : form.busy ? 'Saving your signature…' : 'Sign and enter the workspace'}
+            {preview ? 'Preview: nothing can be signed here' : form.busy ? 'Saving your signature…' : 'Sign and join Craftly'}
           </button>
         </div>
       </form>

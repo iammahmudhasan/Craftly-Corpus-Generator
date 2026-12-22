@@ -25,17 +25,19 @@ export function identityFileProblem(file: { type: string; size: number }): strin
 /** The first thing still missing before the member can sign, or null. */
 export function missingForSignature(form: {
   agreed: boolean;
+  knowsConsequence: boolean;
   legalName: string;
   needsIdentity: boolean;
   idKind: string | null;
   idFileCount: number;
   hasSignature: boolean;
 }): string | null {
-  if (!form.agreed) return 'Tick the box to say you have read the text.';
   if (form.legalName.trim().length < 3) return 'Write your full name as it is on your document.';
   if (form.needsIdentity && !form.idKind) return 'Choose which document you are giving.';
   if (form.needsIdentity && form.idFileCount === 0) return 'Add a photo or PDF of the document.';
   if (!form.hasSignature) return 'Draw your signature in the box.';
+  if (!form.agreed) return 'Tick the first box to say you will follow all of this.';
+  if (!form.knowsConsequence) return 'Tick the second box to say you know what breaking it can mean.';
   return null;
 }
 
