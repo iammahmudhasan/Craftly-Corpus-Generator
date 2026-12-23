@@ -43,9 +43,23 @@ export function inboxKindLabel(kind: string): string {
       return 'Upload';
     case 'ops_health':
       return 'System health';
+    case 'security':
+      return 'Security';
     case 'review_report':
       return 'Weekly review';
     default:
       return 'Alert';
   }
+}
+
+/** "10:44 AM" today, "Yesterday, 10:44 AM", then the date. */
+export function whenShort(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(at)) / 86_400_000);
+  if (days === 0) return time;
+  if (days === 1) return `Yesterday, ${time}`;
+  return `${at.toLocaleDateString([], { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
 }

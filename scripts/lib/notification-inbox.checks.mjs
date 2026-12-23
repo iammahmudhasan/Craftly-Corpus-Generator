@@ -41,7 +41,9 @@ export async function runNotificationInboxChecks() {
   // Opening the page marks the inbox read and clears every bell; a push refreshes open tabs.
   const ctrl = read('src/features/workspace/notificationInbox.controller.ts');
   assert.match(ctrl, /if \(await markAllInboxRead\(\)\) announce\(0\)/);
-  assert.match(read('src/features/workspace/sections/NotificationsSection.tsx'), /useNotificationInbox\(\)/);
+  const page = read('src/features/workspace/sections/NotificationsSection.tsx');
+  assert.match(page, /useNotificationInbox\(\)/);
+  assert.doesNotMatch(page, /readIds|sys-corpus-host|Mark all read/, 'read or not is what the server says, not what one visit remembers');
   assert.match(read('public/prompt-sw.js'), /postMessage\(\{ type: 'craftly-push' \}\)/);
   assert.match(ctrl, /type === 'craftly-push'/);
 }
