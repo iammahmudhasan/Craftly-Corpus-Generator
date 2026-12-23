@@ -1,6 +1,8 @@
 name: Uptime
 
-# Every 15 minutes, from outside Supabase. GitHub emails the repository owner when it fails.
+# From outside Supabase. GitHub starts a schedule of every 15 minutes only a few times a day (it missed the outage of
+# 23 December, 17:33 UTC). So one run keeps looking every three minutes for five hours and a half, and the next one waits
+# behind it. It ends at once when something does not answer, and GitHub emails the repository owner.
 on:
   schedule:
     - cron: '8,23,38,53 * * * *'
@@ -11,12 +13,14 @@ permissions:
 
 concurrency:
   group: uptime
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - run: scripts/uptime-check.sh
+        env:
+          UPTIME_FOR_MINUTES: ${{ github.event_name == 'schedule' && 330 || 0 }}

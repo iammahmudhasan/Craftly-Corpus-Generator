@@ -5,6 +5,8 @@ Status: accepted, 23 December 2026 (decision of the Interim CEO).
 Supabase Cloud, Vercel and Cloudflare are temporary. The workspace, its database, files, functions, calls and meetings will run on
 the company's Mac minis ([runbook](../runbooks/self-host-mac-mini.md)) as one platform.
 
+It stays where it is for two to four months: the Mac minis (two, 16 GB memory, 256 GB disk) do other work until then.
+
 ## The rule for new work
 
 - Prefer what runs anywhere: Postgres, standard web APIs, S3-compatible storage, open protocols.
