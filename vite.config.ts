@@ -47,6 +47,8 @@ export default defineConfig({
       },
     },
   ],
+  // A recorder loads its sound encoder only where the browser has none.
+  worker: { format: 'es' },
   build: {
     rolldownOptions: {
       output: {

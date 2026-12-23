@@ -6,6 +6,7 @@ import { openDoor, useDoorCode } from '../meetings.navigation';
 import { useRoom } from '../room/roomStore';
 import { leave } from '../room/session';
 import { MeetingRoom } from './MeetingRoom';
+import { RecordingCard } from './RecordingCard';
 
 interface Begun {
   code: string;
@@ -15,7 +16,7 @@ interface Begun {
 const SHOWN_MS = 60_000;
 
 /** On every page: the meeting somebody is in, and that one they are invited to has begun. */
-export const MeetingCenter: React.FC = () => {
+export const MeetingCenter: React.FC<{ userId: string }> = ({ userId }) => {
   const room = useRoom();
   const { status } = useKeyState();
   const code = useDoorCode();
@@ -31,6 +32,7 @@ export const MeetingCenter: React.FC = () => {
   return (
     <>
       {room && <MeetingRoom room={room} />}
+      <RecordingCard userId={userId} inMeeting={room !== null && !room.small} />
       {begun && begun.code !== room?.code && begun.code !== code && status === 'ready' && (
         <div role="alert" className="theme-fixed fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[70] mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink py-3 pl-4 pr-2 text-white shadow-2xl sm:left-auto sm:right-6 sm:mx-0">
           <Video className="h-5 w-5 shrink-0" aria-hidden="true" />

@@ -7,6 +7,7 @@ import { host, setMic } from '../room/controls';
 import { chosen } from '../room/devices';
 import { inside, show, type RoomNow, type View } from '../room/roomStore';
 import { leave } from '../room/session';
+import { stopRecording, useRecording } from '../record/recorder.controller';
 import { ChatPanel } from './ChatPanel';
 import { MeetBar, type Panel } from './MeetBar';
 import { Popover, Sound, useSecond } from './meetUi';
@@ -14,6 +15,17 @@ import { PeoplePanel } from './PeoplePanel';
 import { Stage } from './Stage';
 
 const Clock: React.FC<{ since: string }> = ({ since }) => <span role="timer" className="tabular-nums">{clockText(useSecond() - Date.parse(since))}</span>;
+
+/** Everybody sees it, as long as somebody records. Who does it stops it here. */
+const RecordMark: React.FC<{ room: RoomNow }> = ({ room }) => {
+  const { state, since } = useRecording();
+  const who = room.people.find((p) => p.recording && p.device !== DEVICE);
+  const mine = state === 'on';
+  if (!who && !mine) return null;
+  const mark = <><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 motion-safe:animate-pulse" aria-hidden="true" />{mine ? <span><Clock since={new Date(since).toISOString()} /> Stop</span> : <span>REC</span>}</>;
+  const look = 'flex h-9 shrink-0 items-center gap-2 rounded-full border border-red-500/70 px-3 text-[12.5px] font-semibold text-white';
+  return mine ? <button type="button" onClick={stopRecording} title="Stop recording" className={`${look} cursor-pointer hover:bg-red-600`}>{mark}</button> : <span title={`${who?.name} records this meeting`} aria-label={`${who?.name} records this meeting`} className={look}>{mark}</span>;
+};
 
 const Sounds: React.FC<{ room: RoomNow }> = ({ room }) => (
   <>{[...room.tracks].filter(([name]) => /( mic| sound)$/.test(name)).map(([name, track]) => <Sound key={`${name} ${track.id}`} track={track} output={chosen('audiooutput')} />)}</>
@@ -58,6 +70,11 @@ export const MeetingRoom: React.FC<{ room: RoomNow }> = ({ room }) => {
     const timer = window.setTimeout(() => show({ notice: null }), 8_000);
     return () => window.clearTimeout(timer);
   }, [room.notice, room.stage]);
+  // Being recorded is said once in words, and shown all the time.
+  const recorder = room.people.find((p) => p.recording && p.device !== DEVICE)?.name;
+  useEffect(() => {
+    if (recorder) show({ notice: `${recorder} is recording this meeting.` });
+  }, [recorder]);
   // M mutes, but not while somebody writes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,6 +107,7 @@ export const MeetingRoom: React.FC<{ room: RoomNow }> = ({ room }) => {
           <h1 className="truncate text-[15.5px] font-semibold">{room.title}</h1>
           {room.stage === 'in' && room.begunAt && <p className="text-[12.5px] text-zinc-300"><Clock since={room.begunAt} />, {count === 1 ? 'only you' : `${count} people`}{!room.linked ? ', reconnecting…' : ''}</p>}
         </div>
+        {room.stage === 'in' && <RecordMark room={room} />}
         {room.stage === 'in' && <button type="button" onClick={() => setSafety(!safety)} aria-expanded={safety} aria-label={room.locked ? 'End-to-end encrypted. Show the security number' : 'Changing the keys'} className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-700 px-3 text-[12.5px] text-zinc-200 hover:border-white"><LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" /><span className="hidden sm:inline">End-to-end encrypted</span></button>}
         {safety && <Popover label="Encryption" onClose={() => setSafety(false)} className="right-3 top-full w-[min(360px,calc(100vw-1.5rem))]"><Security room={room} /></Popover>}
       </header>

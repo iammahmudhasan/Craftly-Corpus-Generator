@@ -4,6 +4,7 @@ import { asHost, beat, DEVICE, enterMeeting, leaveMeeting, leaveOnClose, mediaOf
 import type { MeetKey, MeetNote, MeetPerson, MeetSignal, MeetState } from '../meetings.types';
 import { indexOf, keyTurn, makeKey, openKey, openNote, safetyDigits, type OpenKey } from './meetKey';
 import { Receiver, type Want } from './receiver';
+import type { Size } from './layout';
 import { inside, room, setRoom, show } from './roomStore';
 import { Sender, type Sent } from './sender';
 import { listenTo, stayAwake } from './voices';
@@ -20,6 +21,8 @@ export interface Live {
   worker: Worker;
   servers: Promise<RTCIceServer[]>;
   senders: Map<Sent, Sender>;
+  /** The cameras a recording of this page needs, besides those on the screen. */
+  filmed: Map<string, Size>;
   receiver: Receiver;
   mic: MediaStreamTrack | null;
   rev: number;
@@ -51,7 +54,8 @@ export function wantMedia(): void {
   for (const p of others()) {
     const device = p.device as string;
     if (p.mic_v) list.push({ device, kind: 'mic', v: p.mic_v, rid: 'a' });
-    const size = room.seen.get(device);
+    const sizes = [room.seen.get(device), live.filmed.get(device)].filter((s) => s !== undefined).sort();
+    const size = sizes[0];
     if (p.cam_v && size) list.push({ device, kind: 'cam', v: p.cam_v, rid: size });
     if (p.screen_v) {
       list.push({ device, kind: 'screen', v: p.screen_v, rid: 'a' });
@@ -276,7 +280,7 @@ export async function enter(c: Coming): Promise<void> {
   const worker = new Worker(new URL('./frames.worker.ts', import.meta.url), { type: 'module' });
   const media = mediaOf(c.id);
   const mine: Live = {
-    id: c.id, media, worker, servers: Promise.resolve([]), senders: new Map(), mic: c.mic, rev: 0, after: 0, keys: new Map(), key: null, newest: null, identities: new Set(), timers: {}, reading: null, notes: new Set(), tries: new Map(), stop: [],
+    id: c.id, media, worker, servers: Promise.resolve([]), senders: new Map(), filmed: new Map(), mic: c.mic, rev: 0, after: 0, keys: new Map(), key: null, newest: null, identities: new Set(), timers: {}, reading: null, notes: new Set(), tries: new Map(), stop: [],
     receiver: new Receiver(() => mine.servers, worker, media, (tracks) => live === mine && show({ tracks }), (linked) => live === mine && show({ linked })),
   };
   live = mine;

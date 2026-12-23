@@ -16,7 +16,7 @@ export const LiveCenter: React.FC<{ userId: string }> = ({ userId }) => {
   return (
     <>
       <CallCenter userId={userId} />
-      <MeetingCenter />
+      <MeetingCenter userId={userId} />
     </>
   );
 };

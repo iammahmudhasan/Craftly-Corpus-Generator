@@ -23,6 +23,7 @@ export const beat = (id: string, after: number) => call<MeetBeat>('meeting_beat'
 export const leaveMeeting = (id: string) => call<null>('leave_meeting', { p_meeting: id, p_device: DEVICE });
 export const setSelf = (id: string, change: { mic?: boolean; hand?: boolean; stop?: 'cam' | 'screen' }) =>
   call<null>('set_meeting_self', { p_meeting: id, p_device: DEVICE, p_mic: change.mic ?? null, p_hand: change.hand ?? null, p_stop: change.stop ?? null });
+export const announceRecording = (id: string, on: boolean) => call<null>('record_meeting', { p_meeting: id, p_device: DEVICE, p_on: on });
 export const putKey = (id: string, key: { id: string; after: string | null; proof: string; signature: string; parts: Record<string, { device: string; sealed: string }> }) =>
   call<boolean>('put_meeting_key', { p_meeting: id, p_device: DEVICE, p_id: key.id, p_after: key.after, p_proof: key.proof, p_signature: key.signature, p_parts: key.parts });
 export const sendNote = (id: string, noteId: string, body: string, keep: boolean) => call<null>('say_in_meeting', { p_meeting: id, p_device: DEVICE, p_note_id: noteId, p_body: body, p_keep: keep });

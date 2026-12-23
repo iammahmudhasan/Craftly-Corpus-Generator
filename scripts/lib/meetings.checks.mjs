@@ -12,6 +12,36 @@ const body = (sql, name) => {
   return sql.slice(from, sql.indexOf('\n$$;', from));
 };
 
+/** docs/decisions/0045 */
+async function runRecordingChecks(load, l) {
+  const c = await load('src/features/meetings/record/scene.ts', 'meetScene');
+  const crowd = Array.from({ length: 12 }, (_, i) => ({ device: `d${i}`, screen_v: null }));
+  const inside = (b, w, h) => b.x >= 0 && b.y >= 0 && b.x + b.w <= w + 0.01 && b.y + b.h <= h + 0.01;
+  for (const [w, h] of [[1600, 900], [1280, 720]]) {
+    for (let n = 1; n <= 12; n++) {
+      const s = c.sceneOf(crowd.slice(0, n), null, w, h);
+      assert.equal(s.tiles.length, Math.min(n, 9));
+      assert.equal(s.more, Math.max(0, n - 9));
+      assert.ok(s.tiles.every((t) => inside(t.box, w, h)), `${n} faces stay in the picture`);
+    }
+    const shared = c.sceneOf(crowd.map((p, i) => ({ ...p, screen_v: i === 3 ? 1 : null })), 'd9', w, h);
+    assert.equal(shared.screen.person.device, 'd3');
+    assert.ok(shared.tiles.some((t) => t.person.device === 'd9'), 'who speaks is beside the screen');
+    assert.ok(inside(shared.screen.box, w, h) && shared.tiles.every((t) => inside(t.box, w, h) && t.box.x >= shared.screen.box.x + shared.screen.box.w), 'faces do not cover the screen');
+  }
+  assert.equal(c.picturesOf(c.sceneOf(crowd.slice(0, 2), null, 1280, 720)).get('d0'), l.sizeFor(2));
+  assert.equal(c.recordingName('সাপ্তাহিক: মিটিং / "A"', new Date(2026, 11, 23, 9, 5, 7)), 'সাপ্তাহিক মিটিং A 2026-12-23 09.05.07');
+  assert.equal(c.recordingName('../..', new Date(2026, 0, 2, 3, 4, 5)), 'Meeting 2026-01-02 03.04.05');
+  const dir = 'src/features/meetings/record';
+  const code = fs.readdirSync(dir).map((n) => read(`${dir}/${n}`)).join('\n');
+  assert.doesNotMatch(code, /supabase|XMLHttpRequest|sendBeacon|WebSocket/, 'a recording goes to no server');
+  assert.equal(code.match(/\bfetch\(/g)?.length, 1, 'only the pictures of people are fetched');
+  assert.match(read(`${dir}/recorder.controller.ts`), /await announceRecording\(meet\.id, true\);[\s\S]*order\(worker, \{ start:/, 'everybody is told before it begins');
+  const rule = JSON.parse(read('vercel.json')).headers.find((h) => h.source === '/assets/record.worker(.*)');
+  assert.match(rule.headers[0].value, /default-src 'none';.*connect-src 'none'$/, 'the worker that makes the film has no connection');
+  assert.match(body(read('supabase/migrations/20261227000000_meeting_recording.sql'), 'public.record_meeting'), /p_on AND NOT EXISTS [^;]*p\.host/, 'only a host');
+}
+
 export async function runMeetingChecks(tempRoot) {
   const load = async (entry, name) => {
     const outfile = path.join(tempRoot, `${name}.mjs`);
@@ -67,7 +97,7 @@ export async function runMeetingChecks(tempRoot) {
   assert.match(read('src/features/meetings/room/session.ts'), /if \(!mine\.identities\.has\(key\.made_by\)\) throw/);
   const everything = fs.readdirSync('src/features/meetings', { recursive: true }).filter((n) => /\.tsx?$/.test(n)).map((n) => read(`src/features/meetings/${n}`)).join('\n');
   assert.doesNotMatch(everything, /\.channel\(/, 'no live connection of its own');
-  assert.doesNotMatch(everything, /MediaRecorder/, 'nothing is recorded');
+  await runRecordingChecks(load, l);
 
   // The database.
   const sql = read('supabase/migrations/20261225000000_meetings.sql');

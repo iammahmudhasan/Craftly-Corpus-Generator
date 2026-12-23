@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Hand, MessageSquare, Mic, MicOff, MonitorUp, MonitorX, MoreHorizontal, PhoneOff, SmilePlus, SwitchCamera, Users, Video, VideoOff } from 'lucide-react';
+import { Circle, Hand, MessageSquare, Mic, MicOff, MonitorUp, MonitorX, MoreHorizontal, PhoneOff, SmilePlus, Square, SwitchCamera, Users, Video, VideoOff } from 'lucide-react';
 import type { HostAction, MeetPerson } from '../meetings.types';
 import { canShareScreen } from '../../../lib/screen';
 import { changeMic, host, react, setCam, setHand, setMic, shareScreen, stopScreen } from '../room/controls';
 import type { RoomNow, View } from '../room/roomStore';
 import { endForAll, leave } from '../room/session';
+import { canRecord, startRecording, stopRecording, useRecording } from '../record/recorder.controller';
 import { DevicePicker } from './DevicePicker';
 import { BarButton, Popover } from './meetUi';
 
@@ -26,6 +27,12 @@ export const MeetBar: React.FC<{ room: RoomNow; me?: MeetPerson; panel: Panel; o
   const hand = Boolean(me?.hand_at);
   const waiting = room.people.filter((p) => p.state === 'waiting').length;
   const mayShare = canShareScreen() && (isHost || room.rules.members_share);
+  const { state: film } = useRecording();
+  const recording = film === 'on' || film === 'starting';
+  const mayRecord = isHost && canRecord();
+  const record = recording ? stopRecording : () => void startRecording();
+  const recordText = recording ? 'Stop recording' : 'Record the meeting';
+  const recordIcon = recording ? <Square className="h-5 w-5 fill-current text-red-500" aria-hidden="true" /> : <Circle className="h-5 w-5 fill-red-500 text-red-500" aria-hidden="true" />;
   const close = () => setOpen(null);
   const then = (run: () => void) => () => {
     close();
@@ -38,6 +45,7 @@ export const MeetBar: React.FC<{ room: RoomNow; me?: MeetPerson; panel: Panel; o
       <BarButton label={room.mic ? 'Mute' : 'Unmute'} look={room.mic ? 'off' : 'bad'} pressed={!room.mic} onClick={() => void setMic(!room.mic)}>{room.mic ? <Mic className={ICON} aria-hidden="true" /> : <MicOff className={ICON} aria-hidden="true" />}</BarButton>
       <BarButton label={room.cam ? 'Turn the camera off' : 'Turn the camera on'} look={room.cam ? 'off' : 'bad'} pressed={room.cam} onClick={() => void setCam(!room.cam)}>{room.cam ? <Video className={ICON} aria-hidden="true" /> : <VideoOff className={ICON} aria-hidden="true" />}</BarButton>
       {mayShare && <BarButton label={room.screen ? 'Stop showing the screen' : 'Show the screen'} look={room.screen ? 'on' : 'off'} pressed={room.screen} className="hidden sm:grid" onClick={share}>{room.screen ? <MonitorX className={ICON} aria-hidden="true" /> : <MonitorUp className={ICON} aria-hidden="true" />}</BarButton>}
+      {mayRecord && <BarButton label={recordText} look={recording ? 'on' : 'off'} pressed={recording} className="hidden sm:grid" onClick={record}>{recordIcon}</BarButton>}
       <BarButton label={hand ? 'Lower the hand' : 'Raise the hand'} look={hand ? 'on' : 'off'} pressed={hand} onClick={() => setHand(!hand)}><Hand className={ICON} aria-hidden="true" /></BarButton>
       <BarButton label="React" className="hidden sm:grid" onClick={() => setOpen(open === 'react' ? null : 'react')}><SmilePlus className={ICON} aria-hidden="true" /></BarButton>
       <BarButton label="People" look={panel === 'people' ? 'on' : 'off'} pressed={panel === 'people'} count={waiting} className="hidden sm:grid" onClick={() => toggle('people')}><Users className={ICON} aria-hidden="true" /></BarButton>
@@ -66,6 +74,7 @@ export const MeetBar: React.FC<{ room: RoomNow; me?: MeetPerson; panel: Panel; o
             <button type="button" onClick={then(() => onPanel('people'))} className={ITEM}><Users className="h-5 w-5" aria-hidden="true" />People{waiting > 0 ? ` (${waiting} waiting)` : ''}</button>
             <button type="button" onClick={then(() => onPanel('chat'))} className={ITEM}><MessageSquare className="h-5 w-5" aria-hidden="true" />Chat{room.unread > 0 ? ` (${room.unread} new)` : ''}</button>
             {mayShare && <button type="button" onClick={then(share)} className={ITEM}>{room.screen ? <MonitorX className="h-5 w-5" aria-hidden="true" /> : <MonitorUp className="h-5 w-5" aria-hidden="true" />}{room.screen ? 'Stop showing the screen' : 'Show the screen'}</button>}
+            {mayRecord && <button type="button" onClick={then(record)} className={ITEM}>{recordIcon}{recordText}</button>}
             {room.cam && <button type="button" onClick={then(() => void setCam(true, !room.back))} className={ITEM}><SwitchCamera className="h-5 w-5" aria-hidden="true" />Other camera</button>}
           </div>
           <button type="button" onClick={then(() => onView(view === 'grid' ? 'speaker' : 'grid'))} className={ITEM}>{view === 'grid' ? 'Show who speaks large' : 'Show everybody the same size'}</button>

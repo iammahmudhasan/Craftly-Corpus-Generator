@@ -56,6 +56,8 @@ export interface MeetPerson {
   cam_v: number | null;
   screen_v: number | null;
   screen_sound: boolean;
+  /** This page records the meeting. */
+  recording: boolean;
 }
 
 export interface MeetKey {
