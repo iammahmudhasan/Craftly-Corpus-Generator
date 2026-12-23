@@ -1,45 +1,17 @@
-import { useSyncExternalStore } from 'react';
-import { loadRing, lockNote, openNote } from '../crypto/keyring';
-import { toBase64, fromBase64, randomBytes, type Bytes } from '../crypto/primitives';
-import { DEVICE, fetchIceServers, joinCall, leaveCall, leaveOnClose, readCall, sendNote, startCall } from './calls.service';
+import { loadRing, openNote } from '../crypto/keyring';
+import { toBase64, fromBase64, randomBytes } from '../crypto/primitives';
+import { DEVICE, fetchIceServers, joinCall, leaveCall, leaveOnClose, readCall, reportCall, startCall } from './calls.service';
 import type { CallNote, CallNow, CallView, Nudge, Remote, Signal } from './calls.types';
-import { mediaProblem, openCamera, openMicrophone } from './media';
+import { about, addMicrophone, send, setCamera, watchTrack } from './callMedia';
+import { inCall, now, run, setNow, setRun, show, type Running } from './callStore';
+import { mediaProblem, openMicrophone } from './media';
 import { Peer } from './peer';
 
 const BUSY_MS = 1_500;
 const CALM_MS = 5_000;
 const GOODBYE_MS = 2_500;
 
-/** Everything of the call this page is in. There is never more than one. */
-interface Running {
-  key: Bytes;
-  worker: Worker;
-  peers: Map<string, Peer>;
-  servers: Promise<RTCIceServer[]>;
-  after: number;
-  /** Notes that came live, so they are not read twice. */
-  done: Set<number>;
-  timer: number | undefined;
-  reading: boolean;
-  again: boolean;
-  wake: { release(): Promise<void> } | null;
-}
-
-let now: CallNow | null = null;
-let run: Running | null = null;
 let early: { id: string; servers: Promise<RTCIceServer[]> } | null = null;
-const listeners = new Set<() => void>();
-const show = (next: Partial<CallNow>) => {
-  if (!now) return;
-  now = { ...now, ...next };
-  listeners.forEach((l) => l());
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => void listeners.delete(l);
-};
-export const useCallNow = (): CallNow | null => useSyncExternalStore(subscribe, () => now);
-export const inCall = () => run !== null;
 
 /** While it rings: the addresses and keys are there when somebody answers. */
 export function prepareCall({ id, unit_key: unitKey }: CallView): void {
@@ -48,59 +20,7 @@ export function prepareCall({ id, unit_key: unitKey }: CallView): void {
   void loadRing(unitKey).catch(() => undefined);
 }
 
-// Microphone and camera ---------------------------------------------------------------------------
-
-function watchTrack(track: MediaStreamTrack): void {
-  // A phone call or another app took the microphone: take it back when it ends.
-  track.onended = () => {
-    if (run && now?.local.getTracks().includes(track) && track.kind === 'audio') void openMicrophone().then((s) => swap('audio', s.getAudioTracks()[0]), () => show({ mic: false }));
-    else if (run && track.kind === 'video') void setCamera(false);
-  };
-}
-async function swap(kind: 'audio' | 'video', track: MediaStreamTrack | null): Promise<void> {
-  if (!now || !run) return track?.stop();
-  const old = now.local.getTracks().filter((t) => t.kind === kind);
-  old.forEach((t) => t.stop());
-  const rest = now.local.getTracks().filter((t) => t.kind !== kind);
-  if (track) {
-    watchTrack(track);
-    if (kind === 'audio') track.enabled = now.mic;
-  }
-  show({ local: new MediaStream(track ? [...rest, track] : rest) });
-  await Promise.all([...run.peers.values()].map((p) => p.replace(kind, track)));
-}
-
-const tell = (signal: Signal) => run?.peers.forEach((_, device) => void send(device, signal));
-const about = () => ({ mic: now?.mic ?? false, cam: now?.cam ?? false });
-
-export function setMicrophone(on: boolean): void {
-  now?.local.getAudioTracks().forEach((t) => (t.enabled = on));
-  show({ mic: on });
-  tell({ t: 'state', ...about() });
-}
-
-export async function setCamera(on: boolean, back = now?.back ?? false): Promise<void> {
-  try {
-    // Many phones open one camera at a time.
-    now?.local.getVideoTracks().forEach((t) => t.stop());
-    const track = on ? (await openCamera(back)).getVideoTracks()[0] : null;
-    show({ cam: on, back, notice: null });
-    await swap('video', track);
-  } catch (err) {
-    show({ cam: false, notice: mediaProblem(err, 'camera') });
-    await swap('video', null);
-  }
-  tell({ t: 'state', ...about() });
-}
-
 // Notes between the pages -------------------------------------------------------------------------
-
-async function send(to: string, signal: Signal): Promise<void> {
-  const view = now?.view;
-  if (!view) return;
-  const id = crypto.randomUUID();
-  await sendNote(view.id, to, id, await lockNote(view.unit_key, id, JSON.stringify([view.id, DEVICE, to, signal])));
-}
 
 const setRemote = (device: string, next: Partial<Remote>) => show({ remotes: (now?.remotes ?? []).map((r) => (r.device === device ? { ...r, ...next } : r)) });
 
@@ -117,6 +37,9 @@ async function meetPeople(state: CallView): Promise<void> {
   }
   const fresh = others.filter((p) => !mine.peers.has(p.device as string));
   if (fresh.length) {
+    // The clock runs from the answer, not from when the networks have agreed.
+    show({ stage: 'connected', since: now?.since ?? Date.now() });
+    mine.begun ??= performance.now();
     const servers = await mine.servers;
     if (run !== mine) return;
     for (const p of fresh) {
@@ -125,6 +48,7 @@ async function meetPeople(state: CallView): Promise<void> {
         device,
         offers: (me?.joined_at ?? '') > (p.joined_at ?? ''),
         servers,
+        fresh: () => (mine.servers = fetchIceServers()),
         worker: mine.worker,
         tracks: () => ({ audio: now?.local.getAudioTracks()[0] ?? null, video: now?.local.getVideoTracks()[0] ?? null }),
         about: () => ({ key: toBase64(mine.key), ...about() }),
@@ -136,7 +60,7 @@ async function meetPeople(state: CallView): Promise<void> {
         onLink: (link) => {
           setRemote(device, { link });
           if (link === 'open') {
-            if (now?.stage !== 'connected') show({ stage: 'connected', since: Date.now() });
+            void report(peer);
             void peer.limit(mine.peers.size);
           }
           plan();
@@ -147,6 +71,17 @@ async function meetPeople(state: CallView): Promise<void> {
     }
   }
   mine.peers.forEach((p) => void p.limit(mine.peers.size));
+}
+
+/** Once a call: how long the connection took. */
+let reported: Running | null = null;
+async function report(peer: Peer | null): Promise<void> {
+  const mine = run;
+  const id = now?.view?.id;
+  if (!mine || !id || mine.begun === null || reported === mine) return;
+  reported = mine;
+  const ms = performance.now() - mine.begun;
+  await reportCall(id, ms, peer ? await peer.path().catch(() => 'direct' as const) : 'none').catch(() => undefined);
 }
 
 /** Notes are opened one after the other: an address must not overtake the offer it belongs to. */
@@ -216,7 +151,7 @@ export async function readCallNow(): Promise<void> {
 function plan(): void {
   if (!run) return;
   window.clearTimeout(run.timer);
-  const calm = now?.stage === 'connected' && now.remotes.every((r) => r.link === 'open');
+  const calm = now?.stage === 'connected' && now.remotes.length > 0 && now.remotes.every((r) => r.link === 'open');
   run.timer = window.setTimeout(() => void readCallNow(), calm ? CALM_MS : BUSY_MS);
 }
 
@@ -231,7 +166,8 @@ async function stayAwake(): Promise<void> {
 function finish(notice: string | null): void {
   const mine = run;
   if (!mine) return;
-  run = null;
+  void report(null);
+  setRun(null);
   early = null;
   window.clearTimeout(mine.timer);
   mine.peers.forEach((p) => p.close());
@@ -248,13 +184,14 @@ function finish(notice: string | null): void {
   window.setTimeout(() => {
     // Only this goodbye goes away, not a call begun in the meantime.
     if (run || now !== last) return;
-    now = null;
-    listeners.forEach((l) => l());
+    setNow(null);
   }, GOODBYE_MS);
 }
 
-async function enter(unitKey: string, video: boolean, known: CallView | null, open: () => Promise<CallView>): Promise<void> {
-  if (run) return;
+const takeEarly = (id: string) => (early?.id === id ? early.servers : fetchIceServers());
+
+async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: CallView | null, open: () => Promise<CallView>): Promise<void> {
+  if (inCall()) return;
   const mine: Running = {
     key: randomBytes(32),
     worker: new Worker(new URL('./frames.worker.ts', import.meta.url), { type: 'module' }),
@@ -263,34 +200,35 @@ async function enter(unitKey: string, video: boolean, known: CallView | null, op
     after: 0,
     done: new Set(),
     timer: undefined,
+    begun: null,
     reading: false,
     again: false,
     wake: null,
   };
-  run = mine;
-  now = { view: known, unitKey, video, stage: 'starting', since: null, mic: true, cam: false, back: false, local: new MediaStream(), remotes: [], notice: null };
-  show({});
+  setRun(mine);
+  setNow({ view: known, to, unitKey, video, stage: 'starting', since: null, mic: !known, cam: false, back: false, local: new MediaStream(), remotes: [], notice: null });
   mine.worker.postMessage({ key: { side: 'send', raw: mine.key.slice().buffer } });
   let entered: string | null = null;
   try {
-    const microphone = openMicrophone().catch((err: unknown) => {
-      throw new Error(mediaProblem(err, 'microphone'));
-    });
-    // Somebody who answers has the call waiting: enter while the microphone opens. Nobody is rung before it is open.
-    const entering = known ? open() : microphone.then(open);
-    entering.then((view) => (entered = view.id), () => undefined);
-    const sound = await microphone;
-    if (run !== mine) {
-      sound.getTracks().forEach((t) => t.stop());
-      return void entering.then((view) => leaveCall(view.id)).catch(() => undefined);
+    if (!known) {
+      // Nobody is rung by somebody who cannot speak.
+      const asking = window.setTimeout(() => run === mine && show({ notice: 'Allow the microphone to call.' }), 700);
+      const sound = await openMicrophone()
+        .catch((err: unknown) => {
+          throw new Error(mediaProblem(err, 'microphone'));
+        })
+        .finally(() => window.clearTimeout(asking));
+      if (run !== mine) return sound.getTracks().forEach((t) => t.stop());
+      sound.getAudioTracks().forEach(watchTrack);
+      show({ local: sound, notice: null });
     }
-    sound.getAudioTracks().forEach(watchTrack);
-    show({ local: sound });
-    // The camera must not hold up the call: it joins as soon as it is open.
-    if (video) void setCamera(true);
-    const view = await entering;
+    // Whoever answers is connected at once; a question about the microphone must not hold that up.
+    else void addMicrophone().then(() => (video && run === mine ? setCamera(true) : undefined));
+    if (video && !known) void setCamera(true);
+    const view = await open();
+    entered = view.id;
     if (run !== mine) return void leaveCall(view.id).catch(() => undefined);
-    mine.servers = early?.id === view.id ? early.servers : fetchIceServers();
+    mine.servers = takeEarly(view.id);
     show({ view, stage: 'waiting' });
     window.addEventListener('pagehide', onClose);
     document.addEventListener('visibilitychange', stayAwake);
@@ -303,8 +241,8 @@ async function enter(unitKey: string, video: boolean, known: CallView | null, op
   }
 }
 
-export const beginCall = (unitKey: string, video: boolean) => enter(unitKey, video, null, () => startCall(unitKey, video));
-export const answerCall = (view: CallView, video: boolean) => enter(view.unit_key, video, view, () => joinCall(view.id));
+export const beginCall = (unitKey: string, to: CallNow['to'], video: boolean) => enter(unitKey, to, video, null, () => startCall(unitKey, video));
+export const answerCall = (view: CallView, video: boolean) => enter(view.unit_key, { name: view.group_name ?? '', title: null }, video, view, () => joinCall(view.id));
 
 export function hangUp(): void {
   const id = now?.view?.id;

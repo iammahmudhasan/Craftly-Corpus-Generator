@@ -1,6 +1,9 @@
 export interface CallPerson {
   user_id: string;
   name: string;
+  title: string;
+  /** One of their devices rings, or did. */
+  rang: boolean;
   avatar_url: string | null;
   state: 'ringing' | 'in' | 'left' | 'declined';
   device: string | null;
@@ -61,10 +64,12 @@ export interface Remote {
 
 export interface CallNow {
   view: CallView | null;
+  /** The chat it is made from, until the server has answered. */
+  to: { name: string; title: string | null };
   unitKey: string;
   video: boolean;
   stage: 'starting' | 'waiting' | 'connected' | 'ended';
-  /** When the first other person was heard. */
+  /** When it was answered. */
   since: number | null;
   mic: boolean;
   cam: boolean;

@@ -3,7 +3,8 @@ import { ChevronDown, Lock, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff
 import { UserAvatar } from '../../../../components/UserAvatar';
 import { seconds } from '../../chat.model';
 import type { CallNow, CallPerson, Remote } from '../calls.types';
-import { hangUp, setCamera, setMicrophone } from '../callSession';
+import { setCamera, setMicrophone } from '../callMedia';
+import { hangUp } from '../callSession';
 import { ring } from '../tones';
 
 const Picture: React.FC<{ stream: MediaStream; mirror?: boolean; className: string }> = ({ stream, mirror, className }) => {
@@ -17,7 +18,14 @@ const Picture: React.FC<{ stream: MediaStream; mirror?: boolean; className: stri
 const Sound: React.FC<{ stream: MediaStream }> = ({ stream }) => {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
-    if (ref.current) ref.current.srcObject = stream;
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    // Some browsers let sound begin only after a tap.
+    const play = () => void (el.paused && el.play().catch(() => undefined));
+    play();
+    document.addEventListener('pointerup', play);
+    return () => document.removeEventListener('pointerup', play);
   }, [stream]);
   return <audio ref={ref} autoPlay />;
 };
@@ -31,18 +39,29 @@ const Clock: React.FC<{ since: number }> = ({ since }) => {
   return <span className="tabular-nums" role="timer">{seconds((Date.now() - since) / 1000)}</span>;
 };
 
+/** True when something has lasted for some seconds. */
+function useSlow(on: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!on) return setSlow(false);
+    const timer = window.setTimeout(() => setSlow(true), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [on]);
+  return slow;
+}
+
 const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean }> = ({ remote, person, alone }) => {
   const name = person?.name ?? 'Member';
   const seen = remote.cam && remote.link !== 'connecting';
   return (
     <div className={`relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden ${alone ? '' : 'rounded-2xl bg-[#1F2C34]'}`}>
       {seen ? <Picture stream={remote.stream} className={`h-full w-full ${alone ? 'object-contain' : 'object-cover'}`} /> : (
-        <span className="flex flex-col items-center gap-4"><UserAvatar name={name} avatarUrl={person?.avatar_url} size="xl" />{alone && <span className="text-[24px] font-semibold">{name}</span>}</span>
+        <span className="flex flex-col items-center gap-4"><UserAvatar name={name} avatarUrl={person?.avatar_url} size="xl" />{alone && <span className="text-center"><span className="block text-[24px] font-semibold">{name}</span><span className="mt-1 block text-[14px] text-zinc-300">{person?.title}</span></span>}</span>
       )}
       {(!alone || !remote.mic || remote.link === 'lost') && (
         <span className="absolute bottom-3 left-3 flex max-w-[90%] items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[13px]">
           {!remote.mic && <MicOff className="h-3.5 w-3.5 shrink-0" aria-label="Microphone off" />}
-          <span className="truncate">{name}{remote.link === 'lost' ? ', reconnecting…' : remote.link === 'connecting' ? ', connecting…' : ''}</span>
+          <span className="truncate">{name}{remote.link === 'lost' ? ', reconnecting…' : ''}</span>
         </span>
       )}
     </div>
@@ -55,9 +74,9 @@ const Control: React.FC<{ label: string; pressed?: boolean; danger?: boolean; di
 
 function statusText(now: CallNow): string {
   if (now.stage === 'ended') return now.notice ?? 'Call ended';
-  if (now.stage === 'starting') return 'Starting…';
-  if (now.remotes.length) return 'Connecting…';
-  return now.view?.answered ? 'Waiting for the others…' : 'Ringing…';
+  // "Ringing" only when a device of theirs really rings.
+  if (!now.view?.answered) return now.view?.people.some((p) => p.rang && p.state === 'ringing') ? 'Ringing…' : 'Calling…';
+  return 'Waiting for the others…';
 }
 
 const COLUMNS = ['', 'grid-cols-1', 'grid-cols-1 sm:grid-cols-2', 'grid-cols-2', 'grid-cols-2', 'grid-cols-2 lg:grid-cols-3', 'grid-cols-2 lg:grid-cols-3', 'grid-cols-2 lg:grid-cols-4'];
@@ -67,12 +86,14 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
   const [small, setSmall] = useState(false);
   const people = now.view?.people.filter((p) => p.user_id !== userId) ?? [];
   const personOf = (id: string) => people.find((p) => p.user_id === id);
-  const title = now.view?.group_name ?? people[0]?.name ?? '';
+  const title = now.view?.group_name ?? people[0]?.name ?? now.to.name;
   const ended = now.stage === 'ended';
-  const ringing = now.stage === 'waiting' && !now.remotes.length && !now.view?.answered && now.view?.started_by === userId;
+  const calling = now.stage === 'waiting' && !now.view?.answered && now.view?.started_by === userId;
+  const ringing = calling && now.view?.people.some((p) => p.rang && p.state === 'ringing') === true;
+  const slow = useSlow(now.remotes.length > 0 && now.remotes.every((r) => r.link !== 'open'));
   useEffect(() => (ringing ? ring('outgoing') : undefined), [ringing]);
   const sounds = now.remotes.map((r) => <Sound key={r.device} stream={r.stream} />);
-  const status = now.stage === 'connected' && now.since ? <Clock since={now.since} /> : statusText(now);
+  const status = now.stage === 'connected' && now.since ? <><Clock since={now.since} />{slow && <span>Weak connection</span>}</> : statusText(now);
 
   if (small && !ended) {
     return (
@@ -101,8 +122,8 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
-            <span className={ringing ? 'animate-pulse motion-reduce:animate-none' : ''}><UserAvatar name={title || 'Member'} avatarUrl={now.view?.group_name ? null : people[0]?.avatar_url} size="xl" /></span>
-            <p className="text-[24px] font-semibold">{title}</p>
+            <span className={calling ? 'animate-pulse motion-reduce:animate-none' : ''}><UserAvatar name={title || 'Member'} avatarUrl={now.view?.group_name ? null : people[0]?.avatar_url} size="xl" /></span>
+            <p><span className="block text-[24px] font-semibold">{title}</span>{!now.view?.group_name && <span className="mt-1 block text-[14px] text-zinc-300">{people[0]?.title ?? now.to.title}</span>}</p>
           </div>
         )}
         {now.cam && !ended && <Picture stream={now.local} mirror={!now.back} className="absolute bottom-3 right-3 aspect-[3/4] w-[104px] rounded-xl bg-black object-cover shadow-lg sm:aspect-video sm:w-56" />}

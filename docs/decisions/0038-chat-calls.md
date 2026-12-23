@@ -19,7 +19,13 @@ Everyone in such a chat may call. Who may start the chat itself is still `privat
   20–28 s otherwise), so a call works while the live connection is down.
 - **Ringing:** the live topic for open pages, and a push that is thrown away after 40 seconds. After 45 seconds it is a missed call, and the
   notification says so.
-- **End:** `private.settle_call` ends a call in which nobody is left to talk to, writes "made a voice call, 4 min" into the chat and deletes the
+- **"Calling" and "Ringing":** the caller reads "Ringing" once a device of the other person rings: an open page that shows the call, or a phone
+  whose service worker got the push and sent its token back (`call_rang`). From the answer on the clock runs; "Weak connection" appears only
+  after six seconds without a connection.
+- **Answering never waits for the microphone.** The first call on a phone asks for permission, and waiting for that kept the very first real
+  call from connecting. The page now joins and hears at once, and adds the microphone when it is allowed.
+- **`report_call`** keeps how many milliseconds a connection took and whether it went directly or over the relay, nothing else.
+- **End:** `private.settle_call` ends a call in which nobody is left to talk to, writes "made a voice call, 4 min" into the chat (shown as a card, `callOf`) and deletes the
   notes. Pages that are silent for 40 seconds have left. The job `chat-calls-settle` does the same when all pages are gone.
 - **Relay:** many mobile networks let no direct connection through. `chat-calls` then gives a Cloudflare TURN relay to people in a call. It
   passes on packets it cannot read. It needs the secrets `CF_TURN_KEY_ID` and `CF_TURN_KEY_TOKEN`; without them only direct

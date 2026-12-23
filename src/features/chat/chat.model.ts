@@ -99,10 +99,27 @@ export function toShown(rows: ReadonlyArray<UnitChatMessage>, peek: (row: UnitCh
   });
 }
 
+export interface PastCall {
+  video: boolean;
+  /** How long it was; null when nobody answered. */
+  length: string | null;
+}
+/** The line that the database writes when a call is over (settle_call). */
+export function callOf(body: string): PastCall | null {
+  const [, kind, length] = /^made a (video|voice) call, (no answer|\d+ (?:s|min))$/.exec(body) ?? [];
+  return kind ? { video: kind === 'video', length: length === 'no answer' ? null : length } : null;
+}
+export function callText({ video, length }: PastCall, own: boolean): string {
+  if (!length && !own) return video ? 'Missed video call' : 'Missed voice call';
+  return `${video ? 'Video call' : 'Voice call'}, ${length ?? 'no answer'}`;
+}
+
 export function lastLine(chat: Pick<ChatEntry, 'last' | 'kind'>, userId: string): string {
   const { last, kind } = chat;
   if (!last) return kind === 'direct' ? 'Write the first message' : 'No messages yet';
   const own = last.sender_id === userId;
+  const call = last.event ? callOf(last.body) : null;
+  if (call) return callText(call, own);
   if (last.event) return `${own ? 'You' : last.sender_name} ${last.body}`;
   const text = last.deleted ? 'Deleted message' : last.body;
   if (own) return `You: ${text}`;

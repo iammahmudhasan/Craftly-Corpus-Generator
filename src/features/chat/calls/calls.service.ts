@@ -16,6 +16,7 @@ export const readCall = (id: string, after: number) => call<CallState>('call_sta
 export const sendNote = (id: string, to: string, noteId: string, body: string) => call<null>('send_call_note', { p_call: id, p_device: DEVICE, p_to_device: to, p_note_id: noteId, p_body: body });
 export const leaveCall = (id: string) => call<null>('leave_call', { p_call: id, p_device: DEVICE });
 export const declineCall = (id: string) => call<null>('leave_call', { p_call: id });
+export const reportCall = (id: string, ms: number, path: 'direct' | 'relay' | 'none') => call<null>('report_call', { p_call: id, p_device: DEVICE, p_ms: Math.round(ms), p_path: path });
 export const fetchMyCalls = () => call<CallView[]>('my_calls');
 
 let token = '';

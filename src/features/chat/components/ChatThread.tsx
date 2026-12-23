@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, Lock } from 'lucide-react';
-import { threadItems } from '../chat.model';
+import { callOf, threadItems } from '../chat.model';
 import { useStagedFiles } from '../files/staged.controller';
 import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
 import { usePeopleKeys } from '../chatKeys.controller';
 import { useChatThread, type ChatSelf } from '../chatThread.controller';
 import { useKeyState } from '../crypto/session';
 import { KeysClosed } from './ChatKeys';
+import { beginCall } from '../calls/callSession';
+import { CallCard } from '../calls/components/CallCard';
 import { CallButtons, JoinCallBar } from '../calls/components/CallButtons';
 import { ChatAvatar } from './chatUi';
 import { Composer } from './Composer';
@@ -108,7 +110,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
             <span className="block truncate text-[13px] text-zinc-600">{named ? `${chat.people} people` : chat.gone ? 'No longer in the company' : chat.title}</span>
           </span>
         </button>
-        {chat.kind !== 'room' && canWrite && <CallButtons unitKey={chat.key} name={chat.name} ready={named || !keys || keys.ready.includes(chat.other_id ?? '')} />}
+        {chat.kind !== 'room' && canWrite && <CallButtons unitKey={chat.key} name={chat.name} title={chat.kind === 'direct' ? chat.title : null} ready={named || !keys || keys.ready.includes(chat.other_id ?? '')} />}
       </header>
       <JoinCallBar unitKey={chat.key} />
 
@@ -131,6 +133,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
             if (item.type === 'locked') return <Chip key={item.id}><Lock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />End-to-end encrypted from here on</Chip>;
             const m = item.message;
             const own = m.sender_id === self.id;
+            const call = item.type === 'event' ? callOf(m.body) : null;
+            if (call) return <CallCard key={item.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
             if (item.type === 'event') return <Chip key={item.id}>{own ? 'You' : m.sender_name} {m.body}</Chip>;
             return (
               <MessageBubble

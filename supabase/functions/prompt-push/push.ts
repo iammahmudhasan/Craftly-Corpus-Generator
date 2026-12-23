@@ -66,15 +66,14 @@ export async function sendPushToAll(
   subs: StoredSubscription[],
   payload: unknown,
   vapid: VapidConfig,
-  concurrency = 10,
-  ttl?: number
+  concurrency = 10
 ): Promise<PushOutcome[]> {
   const out: PushOutcome[] = [];
   let next = 0;
   const worker = async () => {
     while (next < subs.length) {
       const sub = subs[next++];
-      out.push(await sendPush(sub, payload, vapid, ttl));
+      out.push(await sendPush(sub, payload, vapid));
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, subs.length) }, worker));

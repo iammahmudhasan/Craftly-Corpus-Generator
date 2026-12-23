@@ -43,7 +43,7 @@ export async function runCallChecks(tempRoot) {
   assert.match(peer, /attach\(audio\.sender[^]*attach\(video\.sender[^]*this\.open\(audio\.receiver\)[^]*this\.open\(video\.receiver\)/, 'both directions, before the first frame');
   assert.match(peer, /export const canCall = [^\n]*scriptTransform\(\)\) \|\| oldStreams\(\)/);
   const session = read('src/features/chat/calls/callSession.ts');
-  assert.match(session, /await lockNote\(view\.unit_key, id, JSON\.stringify\(\[view\.id, DEVICE, to, signal\]\)\)/);
+  assert.match(read('src/features/chat/calls/callMedia.ts'), /await lockNote\(view\.unit_key, id, JSON\.stringify\(\[view\.id, DEVICE, to, signal\]\)\)/);
   assert.match(session, /id === state\.id && from === note\.from_device && to === DEVICE/);
 
   const sql = read('supabase/migrations/20261223120000_chat_calls.sql');
@@ -55,5 +55,21 @@ export async function runCallChecks(tempRoot) {
     const body = sql.slice(sql.indexOf(`FUNCTION public.${name}(`)).split('$$;')[0];
     assert.match(body, /private\.can_use_chat_unit/, name);
   }
+  // Answering joins first; the microphone comes when it is allowed.
+  assert.match(session, /else void addMicrophone\(\)[^]*const view = await open\(\)/);
+  const ringing = read('supabase/migrations/20261223130000_call_ringing.sql');
+  assert.ok(read('supabase/schema.sql').includes(ringing));
+  assert.match(ringing, /GRANT EXECUTE ON FUNCTION public\.call_rang\(UUID\) TO service_role/);
+  assert.doesNotMatch(ringing.slice(ringing.indexOf('FUNCTION private.call_view'), ringing.indexOf('FUNCTION private.mark_rang')), /ring_token/, 'the token goes to the phone only');
+
+  const modelFile = path.join(tempRoot, 'callModel.mjs');
+  await build({ entryPoints: [path.resolve('src/features/chat/chat.model.ts')], bundle: true, platform: 'node', format: 'esm', outfile: modelFile, logLevel: 'silent' });
+  const { callOf, callText } = await import(pathToFileURL(modelFile).href);
+  assert.deepEqual(callOf('made a voice call, 7 s'), { video: false, length: '7 s' });
+  assert.deepEqual(callOf('made a video call, no answer'), { video: true, length: null });
+  assert.equal(callOf('added Rafi'), null);
+  assert.equal(callText({ video: true, length: null }, false), 'Missed video call');
+  assert.equal(callText({ video: false, length: '4 min' }, false), 'Voice call, 4 min');
+
   assert.match(read('vercel.json'), /camera=\(self\), microphone=\(self\)/);
 }

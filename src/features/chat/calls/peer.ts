@@ -42,6 +42,8 @@ export interface PeerOptions {
   send: (signal: Signal) => Promise<void>;
   onTheirs: (about: { key?: string; mic: boolean; cam: boolean }) => void;
   onLink: (link: 'connecting' | 'open' | 'lost') => void;
+  /** Addresses to try again with. */
+  fresh: () => Promise<RTCIceServer[]>;
 }
 
 /** The connection to one other person in the call. */
@@ -120,12 +122,28 @@ export class Peer {
     onlyVp8(video);
   }
 
+  private async renew(): Promise<void> {
+    this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers: await this.o.fresh() });
+  }
+
+  /** Whether the packets go straight to the other side or over the relay. */
+  async path(): Promise<'direct' | 'relay'> {
+    const all = await this.pc.getStats();
+    let relay = false;
+    all.forEach((s: { type: string; selectedCandidatePairId?: string }) => {
+      const pair = s.type === 'transport' && s.selectedCandidatePairId ? (all.get(s.selectedCandidatePairId) as { localCandidateId: string; remoteCandidateId: string } | undefined) : undefined;
+      if (pair && [pair.localCandidateId, pair.remoteCandidateId].some((id) => (all.get(id) as { candidateType?: string } | undefined)?.candidateType === 'relay')) relay = true;
+    });
+    return relay ? 'relay' : 'direct';
+  }
+
   private async offer(restart: boolean): Promise<void> {
     if (!this.audio) {
       const { audio, video } = this.o.tracks();
       this.take(this.pc.addTransceiver(audio ?? 'audio', { direction: 'sendrecv' }), this.pc.addTransceiver('video', { direction: 'sendrecv' }));
       await this.video?.sender.replaceTrack(video);
     }
+    if (restart) await this.renew();
     if (restart && this.pc.signalingState === 'have-local-offer') await this.pc.setLocalDescription({ type: 'rollback' });
     await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: restart }));
     await this.send({ t: 'offer', sdp: this.pc.localDescription?.sdp ?? '', ...this.o.about() });
@@ -141,6 +159,7 @@ export class Peer {
         return;
       }
       if (signal.t === 'answer' && this.pc.signalingState !== 'have-local-offer') return;
+      if (signal.t === 'offer' && this.pc.remoteDescription) await this.renew();
       // Their key first: the first frame can follow at once.
       this.o.onTheirs(signal);
       await this.pc.setRemoteDescription({ type: signal.t, sdp: signal.sdp });

@@ -3,7 +3,8 @@ import { Phone, PhoneOff, Video } from 'lucide-react';
 import { UserAvatar } from '../../../../components/UserAvatar';
 import { declineCall } from '../calls.service';
 import { lookForCalls, useCallWatch, useMyCalls } from '../calls.controller';
-import { answerCall, hangUp, useCallNow } from '../callSession';
+import { answerCall, hangUp } from '../callSession';
+import { useCallNow } from '../callStore';
 import type { CallView } from '../calls.types';
 import { canCall } from '../peer';
 import { ring } from '../tones';
@@ -30,7 +31,8 @@ const Incoming: React.FC<{ call: CallView; busy: boolean; onDecline: () => void 
       <div className="flex flex-col items-center text-center">
         <UserAvatar name={name} avatarUrl={caller?.avatar_url} size="xl" />
         <p className="mt-5 text-[24px] font-semibold leading-tight">{name}</p>
-        <p className="mt-1 text-[15px] text-zinc-300">Incoming {type}{call.group_name ? ` in ${call.group_name}` : ''}</p>
+        {caller?.title && <p className="mt-1 text-[14px] text-zinc-300">{caller.title}</p>}
+        <p className="mt-3 text-[15px] text-zinc-100">Incoming {type}{call.group_name ? ` in ${call.group_name}` : ''}</p>
         {!canCall() && <p className="mt-4 text-[14px] text-amber-200">Update this browser to answer encrypted calls.</p>}
       </div>
       <div className="flex w-full items-start justify-evenly">

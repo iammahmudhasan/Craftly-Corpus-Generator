@@ -28,6 +28,10 @@ self.addEventListener('push', (event) => {
     badge: '/craftly-badge.png',
     data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
   };
+  // The caller reads "Ringing" once a phone rings.
+  if (typeof data.rang === 'string' && /^https:\/\/[a-z]+\.supabase\.co\/functions\/v1\/prompt-push\?/.test(data.rang)) {
+    event.waitUntil(fetch(data.rang, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => undefined));
+  }
   // Open tabs refresh the red count on the bell right away.
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
