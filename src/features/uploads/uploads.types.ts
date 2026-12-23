@@ -13,6 +13,7 @@ export interface IncomingHashCandidate<T = File> {
   v21CaseIds?: string[];
   v21CaseRawHashes?: string[];
   validationError?: string | null;
+  problems?: string[];
   r12Summary?: R12Summary | null;
   readError?: string | null;
 }
@@ -24,6 +25,8 @@ export interface ClassifiedQueueCandidate<T = File> {
   reason?: string;
   /** 'content': the upload rules refused the ZIP; 'system': the file could not be read. */
   failureKind?: 'content' | 'system';
+  /** Every problem found in a refused ZIP. */
+  problems?: string[];
   sha256?: string | null;
   contentSha256?: string | null;
   v21BatchId?: string | null;

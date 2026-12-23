@@ -135,7 +135,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
         const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(members.get(chosenTxt)!);
         if (decoded.startsWith('\uFEFF')) return fail(`${chosenTxt}: UTF-8 BOM is not allowed`);
         const repErr =
-          checkAntiRepetitionExhibit(cid, exId, decoded, '.txt') ??
+          checkAntiRepetitionExhibit(cid, exId, decoded, '.txt', !isInvented) ??
           (await checkExhibitCompressionRatio(cid, exId, new TextEncoder().encode(decoded)));
         if (repErr) return fail(repErr);
         exhibitTexts.set(exId, decoded);
@@ -152,7 +152,7 @@ export async function validateCaseExhibitsAndDiscovery(params: {
         const csvErr = ext === '.csv' ? csvCompanionError(cid, exId, exPath, ex.text_path, allowedPrefix, txt, members) : null;
         if (csvErr) return fail(csvErr);
         const repErr =
-          checkAntiRepetitionExhibit(cid, exId, txt, ext) ??
+          checkAntiRepetitionExhibit(cid, exId, txt, ext, !isInvented) ??
           (await checkExhibitCompressionRatio(cid, exId, exBytes));
         if (repErr) return fail(repErr);
         exhibitTexts.set(exId, txt);

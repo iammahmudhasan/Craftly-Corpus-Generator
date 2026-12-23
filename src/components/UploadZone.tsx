@@ -22,6 +22,7 @@ import type { QueueItem } from '../features/uploads/uploadZone.types';
 import { UploadDropArea } from '../features/uploads/components/UploadZone/UploadDropArea';
 import { UploadProgressCard } from '../features/uploads/components/UploadZone/UploadProgressCard';
 import { ReplayWarning } from '../features/uploads/components/UploadZone/ReplayWarning';
+import { RefusedProblems } from '../features/uploads/components/UploadZone/RefusedProblems';
 
 // Serialize Postgres DB commits cleanly in 20-row batch transactions while pipelining
 // 12x parallel Storage uploads and parallel batch serial-storage finalization.
@@ -338,6 +339,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                           {item.reason}
                         </p>
                       )}
+                      <RefusedProblems item={item} />
                       <ReplayWarning item={item} />
                     </div>
                   </div>

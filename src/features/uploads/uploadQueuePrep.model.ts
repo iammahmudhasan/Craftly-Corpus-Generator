@@ -41,6 +41,7 @@ async function snapshotSingleIncomingItem(
   let v21CaseIds: string[] = [];
   let v21CaseRawHashes: string[] = [];
   let validationError: string | null = null;
+  let problems: string[] = [];
   let r12Summary: R12Summary | null = null;
   let readError: string | null = null;
 
@@ -60,6 +61,7 @@ async function snapshotSingleIncomingItem(
       v21CaseIds = snap.v21CaseIds;
       v21CaseRawHashes = snap.v21CaseRawHashes;
       validationError = snap.r12Defect ?? null;
+      problems = snap.r12Problems ?? [];
       r12Summary = snap.r12Summary ?? null;
       readError = snap.readError;
     } catch (err) {
@@ -80,6 +82,7 @@ async function snapshotSingleIncomingItem(
     v21CaseIds,
     v21CaseRawHashes,
     validationError,
+    problems,
     r12Summary,
     readError,
   };
@@ -159,6 +162,7 @@ export async function streamPrepareQueueItems(params: {
         reason: cls.reason,
         // Without this a rule rejection reached diagnostics as a system failure and never auto-resolved.
         failureKind: cls.failureKind,
+        problems: cls.problems,
         sha256: cls.sha256 ?? null,
         contentSha256: cls.contentSha256 ?? null,
         v21BatchId: cls.v21BatchId ?? null,

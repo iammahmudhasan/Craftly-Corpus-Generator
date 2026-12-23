@@ -4,6 +4,8 @@ import { checkNoPadding, checkPii, decodeStrictText, isLikelyTextPath, sha256Hex
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const AI_AUTHOR_RE = /\b(?:gemini|gmni|claude|chat\s*gpt|gpt-\d[\w.-]*|openai|anthropic|astra|deepseek|llama-\d)\b/i;
+/** A page at a real address: its own words, tables and repeated lines are not the author's. */
+const REAL_PAGE_RE = /^https?:\/\/(?!(?:[^/]*\.)?example(?:\.(?:com|org|net))?(?:[:/]|$))/i;
 const PROPOSAL_MODES = new Set(['direct', 'neutral_expansion']);
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const UTF8_ENCODER = new TextEncoder();
@@ -45,11 +47,102 @@ function isNonEmptyScope(val: unknown): boolean {
   return false;
 }
 
+/** Reads one entry of the index into the store; returns what is wrong with it, or null. */
+async function readLibraryDoc(
+  raw: unknown,
+  i: number,
+  libIndexPath: string,
+  members: Map<string, Uint8Array>,
+  store: LibraryStore
+): Promise<string | null> {
+  const d = raw as Record<string, unknown> | null;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) {
+    return `${libIndexPath}: documents[${i}] must be an object`;
+  }
+  const docId = typeof d.doc_id === 'string' ? d.doc_id.trim() : '';
+  const version = typeof d.version === 'string' || typeof d.version === 'number' ? String(d.version).trim() : '';
+  const docPath = typeof d.path === 'string' ? d.path.trim() : '';
+  if (!SAFE_ID_REGEX.test(docId)) return `${libIndexPath}: documents[${i}] invalid doc_id`;
+  if (store.docsById.has(docId)) return `${libIndexPath}: duplicate doc_id "${docId}"`;
+  if (!version) return `${libIndexPath}: doc "${docId}" missing version`;
+  if (!docPath.startsWith('library/') || !members.has(docPath)) {
+    return `${libIndexPath}: doc "${docId}" missing file at "${docPath}"`;
+  }
+  const rawBytes = members.get(docPath)!;
+  if (d.sha256 !== undefined) {
+    const expectedSha = String(d.sha256).toLowerCase();
+    if (!SHA256_HEX_REGEX.test(expectedSha) || (await sha256HexBytes(rawBytes)) !== expectedSha) {
+      return `${libIndexPath}: doc "${docId}" sha256 mismatch`;
+    }
+  }
+  const issuedAt = typeof d.issued_at === 'string' ? d.issued_at.trim() : '';
+  const firstPub = typeof d.first_public_at === 'string' ? d.first_public_at.trim() : '';
+  const effFrom = typeof d.effective_from === 'string' ? d.effective_from.trim() : '';
+  const effTo = d.effective_to === null || d.effective_to === undefined ? null : String(d.effective_to).trim();
+  if (!ISO_DATE_RE.test(issuedAt) || !ISO_DATE_RE.test(firstPub) || !ISO_DATE_RE.test(effFrom)) {
+    return `${libIndexPath}: doc "${docId}" requires ISO issued_at, first_public_at, and effective_from`;
+  }
+  if (effTo !== null && effTo !== '' && !ISO_DATE_RE.test(effTo)) {
+    return `${libIndexPath}: doc "${docId}" invalid effective_to date`;
+  }
+  const author = String(d.author ?? d.publisher ?? '').trim();
+  if (!author || AI_AUTHOR_RE.test(author)) {
+    return `${libIndexPath}: doc "${docId}" requires named human author/publisher`;
+  }
+  const licence = typeof d.licence === 'string' ? d.licence.trim() : '';
+  const srcUrl = typeof d.source_url === 'string' ? d.source_url.trim() : '';
+  if (!licence || !srcUrl || BENCHMARK_MARKERS_REGEX.test(srcUrl) || BENCHMARK_MARKERS_REGEX.test(licence)) {
+    return `${libIndexPath}: doc "${docId}" requires valid source_url and licence`;
+  }
+  const scopeRaw = d.effective_scope ?? d.scope ?? null;
+  if (scopeRaw !== null && scopeRaw !== undefined && !isNonEmptyScope(scopeRaw)) {
+    return `${libIndexPath}: doc "${docId}" invalid scope`;
+  }
+
+  store.docBytes.set(docId, rawBytes);
+  if (isLikelyTextPath(docPath)) {
+    const textDec = decodeStrictText(rawBytes, docPath);
+    if (textDec.defect || textDec.text === null) return textDec.defect || `${docPath}: invalid UTF-8`;
+    const realPage = REAL_PAGE_RE.test(srcUrl);
+    if (!realPage && AI_AUTHOR_RE.test(textDec.text)) {
+      return `${docPath}: library document must not contain AI model/vendor attributions`;
+    }
+    const padErr = realPage ? null : checkNoPadding(textDec.text, docPath);
+    if (padErr) return padErr;
+    const piiErr = checkPii(textDec.text, docPath);
+    if (piiErr) return piiErr;
+    const dotIdx = docPath.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? docPath.slice(dotIdx).toLowerCase() : '.txt';
+    const repErr =
+      checkAntiRepetitionExhibit('library', docId, textDec.text, ext, realPage) ??
+      (await checkExhibitCompressionRatio('library', docId, rawBytes));
+    if (repErr) return repErr;
+    store.docTexts.set(docId, textDec.text);
+  }
+
+  store.docsById.set(docId, {
+    doc_id: docId,
+    version,
+    path: docPath,
+    issued_at: issuedAt,
+    first_public_at: firstPub,
+    effective_from: effFrom,
+    effective_to: effTo,
+    supersedes: typeof d.supersedes === 'string' && d.supersedes.trim() ? d.supersedes.trim() : null,
+    scope: scopeRaw as string | string[] | null,
+    author,
+    source_url: srcUrl,
+    licence,
+  });
+  return null;
+}
+
 /** Parses and validates shared `library/` store and optional `scorer_only.jsonl` metadata. */
 export async function validateLibraryArchiveStore(
   members: Map<string, Uint8Array>
-): Promise<{ error: string | null; store: LibraryStore }> {
+): Promise<{ errors: string[]; store: LibraryStore }> {
   const store = emptyStore();
+  const errors: string[] = [];
   const hasLibFiles = Array.from(members.keys()).some((p) => p.startsWith('library/'));
   const libIndexPath = members.has('library/index.json')
     ? 'library/index.json'
@@ -58,19 +151,19 @@ export async function validateLibraryArchiveStore(
       : null;
 
   if (hasLibFiles && !libIndexPath) {
-    return { error: 'library/ folder requires library/index.json metadata index', store };
+    return { errors: [...errors, 'library/ folder requires library/index.json metadata index'], store };
   }
 
   if (libIndexPath) {
     const dec = decodeStrictText(members.get(libIndexPath)!, libIndexPath);
     if (dec.defect || dec.text === null) {
-      return { error: dec.defect || `${libIndexPath}: invalid encoding`, store };
+      return { errors: [...errors, dec.defect || `${libIndexPath}: invalid encoding`], store };
     }
     let parsedIdx: unknown;
     try {
       parsedIdx = JSON.parse(dec.text);
     } catch {
-      return { error: `${libIndexPath}: invalid JSON`, store };
+      return { errors: [...errors, `${libIndexPath}: invalid JSON`], store };
     }
     const rawDocs = Array.isArray(parsedIdx)
       ? parsedIdx
@@ -80,114 +173,35 @@ export async function validateLibraryArchiveStore(
           ? ((parsedIdx as Record<string, unknown>).docs as unknown[])
           : null;
     if (!rawDocs) {
-      return { error: `${libIndexPath}: expected documents[] array`, store };
+      return { errors: [...errors, `${libIndexPath}: expected documents[] array`], store };
     }
 
     for (let i = 0; i < rawDocs.length; i++) {
-      const d = rawDocs[i] as Record<string, unknown> | null;
-      if (!d || typeof d !== 'object' || Array.isArray(d)) {
-        return { error: `${libIndexPath}: documents[${i}] must be an object`, store };
-      }
-      const docId = typeof d.doc_id === 'string' ? d.doc_id.trim() : '';
-      const version = typeof d.version === 'string' || typeof d.version === 'number' ? String(d.version).trim() : '';
-      const docPath = typeof d.path === 'string' ? d.path.trim() : '';
-      if (!SAFE_ID_REGEX.test(docId)) return { error: `${libIndexPath}: documents[${i}] invalid doc_id`, store };
-      if (store.docsById.has(docId)) return { error: `${libIndexPath}: duplicate doc_id "${docId}"`, store };
-      if (!version) return { error: `${libIndexPath}: doc "${docId}" missing version`, store };
-      if (!docPath.startsWith('library/') || !members.has(docPath)) {
-        return { error: `${libIndexPath}: doc "${docId}" missing file at "${docPath}"`, store };
-      }
-      const rawBytes = members.get(docPath)!;
-      if (d.sha256 !== undefined) {
-        const expectedSha = String(d.sha256).toLowerCase();
-        if (!SHA256_HEX_REGEX.test(expectedSha) || (await sha256HexBytes(rawBytes)) !== expectedSha) {
-          return { error: `${libIndexPath}: doc "${docId}" sha256 mismatch`, store };
-        }
-      }
-      const issuedAt = typeof d.issued_at === 'string' ? d.issued_at.trim() : '';
-      const firstPub = typeof d.first_public_at === 'string' ? d.first_public_at.trim() : '';
-      const effFrom = typeof d.effective_from === 'string' ? d.effective_from.trim() : '';
-      const effTo = d.effective_to === null || d.effective_to === undefined ? null : String(d.effective_to).trim();
-      if (!ISO_DATE_RE.test(issuedAt) || !ISO_DATE_RE.test(firstPub) || !ISO_DATE_RE.test(effFrom)) {
-        return {
-          error: `${libIndexPath}: doc "${docId}" requires ISO issued_at, first_public_at, and effective_from`,
-          store,
-        };
-      }
-      if (effTo !== null && effTo !== '' && !ISO_DATE_RE.test(effTo)) {
-        return { error: `${libIndexPath}: doc "${docId}" invalid effective_to date`, store };
-      }
-      const author = String(d.author ?? d.publisher ?? '').trim();
-      if (!author || AI_AUTHOR_RE.test(author)) {
-        return { error: `${libIndexPath}: doc "${docId}" requires named human author/publisher`, store };
-      }
-      const licence = typeof d.licence === 'string' ? d.licence.trim() : '';
-      const srcUrl = typeof d.source_url === 'string' ? d.source_url.trim() : '';
-      if (!licence || !srcUrl || BENCHMARK_MARKERS_REGEX.test(srcUrl) || BENCHMARK_MARKERS_REGEX.test(licence)) {
-        return { error: `${libIndexPath}: doc "${docId}" requires valid source_url and licence`, store };
-      }
-      const scopeRaw = d.effective_scope ?? d.scope ?? null;
-      if (scopeRaw !== null && scopeRaw !== undefined && !isNonEmptyScope(scopeRaw)) {
-        return { error: `${libIndexPath}: doc "${docId}" invalid scope`, store };
-      }
-
-      store.docBytes.set(docId, rawBytes);
-      if (isLikelyTextPath(docPath)) {
-        const textDec = decodeStrictText(rawBytes, docPath);
-        if (textDec.defect || textDec.text === null) return { error: textDec.defect || `${docPath}: invalid UTF-8`, store };
-        if (AI_AUTHOR_RE.test(textDec.text)) {
-          return { error: `${docPath}: library document must not contain AI model/vendor attributions`, store };
-        }
-        const padErr = checkNoPadding(textDec.text, docPath);
-        if (padErr) return { error: padErr, store };
-        const piiErr = checkPii(textDec.text, docPath);
-        if (piiErr) return { error: piiErr, store };
-        const dotIdx = docPath.lastIndexOf('.');
-        const ext = dotIdx >= 0 ? docPath.slice(dotIdx).toLowerCase() : '.txt';
-        const repErr =
-          checkAntiRepetitionExhibit('library', docId, textDec.text, ext) ??
-          (await checkExhibitCompressionRatio('library', docId, rawBytes));
-        if (repErr) return { error: repErr, store };
-        store.docTexts.set(docId, textDec.text);
-      }
-
-      store.docsById.set(docId, {
-        doc_id: docId,
-        version,
-        path: docPath,
-        issued_at: issuedAt,
-        first_public_at: firstPub,
-        effective_from: effFrom,
-        effective_to: effTo,
-        supersedes: typeof d.supersedes === 'string' && d.supersedes.trim() ? d.supersedes.trim() : null,
-        scope: scopeRaw as string | string[] | null,
-        author,
-        source_url: srcUrl,
-        licence,
-      });
+      const problem = await readLibraryDoc(rawDocs[i], i, libIndexPath, members, store);
+      if (problem) errors.push(problem);
     }
   }
 
   for (const [mPath, mBytes] of members.entries()) {
     if (mPath === 'scorer_only.jsonl' || (mPath.startsWith('scorer/') && mPath.endsWith('.jsonl'))) {
       const dec = decodeStrictText(mBytes, mPath);
-      if (dec.defect || dec.text === null) return { error: dec.defect || `${mPath}: invalid UTF-8`, store };
+      if (dec.defect || dec.text === null) return { errors: [...errors, dec.defect || `${mPath}: invalid UTF-8`], store };
       for (const ln of dec.text.split('\n').filter((l) => l.trim().length > 0)) {
         let rec: unknown;
         try {
           rec = JSON.parse(ln);
         } catch {
-          return { error: `${mPath}: invalid JSON line`, store };
+          return { errors: [...errors, `${mPath}: invalid JSON line`], store };
         }
         const obj = rec as Record<string, unknown> | null;
         const cid = obj && typeof obj.case_id === 'string' ? obj.case_id.trim() : '';
-        if (!SAFE_ID_REGEX.test(cid)) return { error: `${mPath}: missing valid case_id`, store };
+        if (!SAFE_ID_REGEX.test(cid)) return { errors: [...errors, `${mPath}: missing valid case_id`], store };
         store.scorerByCaseId.set(cid, obj!);
       }
     }
   }
 
-  return { error: null, store };
+  return { errors, store };
 }
 
 /** Validates Astra A/B/C metadata, byte_start/byte_end UTF-8 slices, and library references on a case. */

@@ -14,6 +14,8 @@ SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 BENCHMARK_RE = re.compile(r"\b(gsm8k|humaneval|mmlu|mbpp|hellaswag)\b", re.IGNORECASE)
 AI_AUTHOR_RE = re.compile(r"\b(?:gemini|gmni|claude|chat\s*gpt|gpt-\d[\w.-]*|openai|anthropic|astra|deepseek|llama-\d)\b", re.I)
+# A page at a real address: its own words, tables and repeated lines are not the author's.
+REAL_PAGE_RE = re.compile(r"^https?://(?!(?:[^/]*\.)?example(?:\.(?:com|org|net))?(?:[:/]|$))", re.I)
 PROPOSAL_MODES = frozenset({"direct", "neutral_expansion"})
 
 
@@ -103,11 +105,13 @@ def validate_library_archive_store(
                 txt = raw_b.decode("utf-8", errors="strict")
                 if txt.startswith("\ufeff") or "\r" in txt:
                     raise ValueError(f"{doc_path}: library document must be UTF-8 LF without BOM")
-                if AI_AUTHOR_RE.search(txt):
+                real_page = bool(REAL_PAGE_RE.match(src_url))
+                if not real_page and AI_AUTHOR_RE.search(txt):
                     raise ValueError(f"{doc_path}: library document must not contain AI model/vendor attributions")
-                check_no_padding(txt, doc_path)
+                if not real_page:
+                    check_no_padding(txt, doc_path)
                 check_pii(txt, doc_path)
-                rep_err = r12_anti_repetition.check_anti_repetition_exhibit("library", doc_id, txt, ext)
+                rep_err = r12_anti_repetition.check_anti_repetition_exhibit("library", doc_id, txt, ext, real_page=real_page)
                 if rep_err:
                     raise ValueError(rep_err)
                 doc_texts[doc_id] = txt

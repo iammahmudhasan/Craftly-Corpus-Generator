@@ -70,6 +70,13 @@ export async function runIntakeToleranceChecks(tempRoot) {
   assert.match(tol.exactMismatchMessage('c-1', 'a', 'b'), /^Case c-1: exact answer mismatch: answer "a" is not check.expected "b"$/);
   assert.ok(tol.isRoleEmail('iesg@ietf.org') && tol.isRoleEmail('httpbis-chairs@ietf.org'));
   assert.ok(!tol.isRoleEmail('chris.newman@sun.com'));
+  // 23 Dec diagnostics: project mailing lists and the reserved example domains are nobody's own address.
+  for (const a of ['python-dev@python.org', 'ietf-http-wg@w3.org', 'user@mail.example.com']) assert.ok(tol.isRoleEmail(a), a);
+  for (const a of ['john-ietf@jck.com', 'lukasz@python.org', 'python-fan@gmail.com']) assert.ok(!tol.isRoleEmail(a), a);
+  // A saved real page keeps its own tables; an invented one made of table rows is still refused.
+  const table = Array.from({ length: 1500 }, (_, i) => `| ${i * 7919 % 9973} | ${(i * 31337 % 65521).toString(36)} entry ${i * i % 7907} | ${i * 104729 % 99991} |`).join('\n');
+  assert.equal(anti.checkAntiRepetitionExhibit('c-1', 'e1', table, '.txt', true), null);
+  assert.match(anti.checkAntiRepetitionExhibit('c-1', 'e1', table, '.txt') ?? '', /pipe/i);
   assert.equal(tol.manifestLicence({ license: 'CC-BY-4.0' }), 'CC-BY-4.0');
   assert.equal(tol.manifestLicence({ licence: ' ' }), '');
 

@@ -15,13 +15,13 @@ _RIGID_INSPECTION_LINE_RE = re.compile(r"^Inspection Note REC-\d+-\d+:\s*Sector\
 _NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
-def check_anti_repetition_exhibit(cid: str, ex_id: str, text: str, ext: str) -> str | None:
+def check_anti_repetition_exhibit(cid: str, ex_id: str, text: str, ext: str, real_page: bool = False) -> str | None:
     if not text or len(text) < 25_000:
         return None
 
     lines = text.split("\n")
     non_empty = [ln for ln in lines if ln.strip()]
-    if ext != ".csv" and len(text) >= 50_000 and non_empty:
+    if not real_page and ext != ".csv" and len(text) >= 50_000 and non_empty:
         pipe_lines = sum(1 for ln in non_empty if "|" in ln)
         if pipe_lines / len(non_empty) >= 0.35:
             return (

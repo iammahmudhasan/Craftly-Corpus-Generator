@@ -25,17 +25,20 @@ export function exactMismatchMessage(cid: string, answer: unknown, expected: unk
 
 /**
  * Group and role mailboxes printed in real open documents (RFCs, government pages) are not
- * personal data: iesg@ietf.org, info@..., the-wg-chairs@... A named person's address still fails.
+ * personal data: iesg@ietf.org, info@..., the-wg-chairs@..., python-dev@python.org. A named person's address still fails.
  */
 const ROLE_LOCAL_RE =
   /^(?:info|contact|support|help|helpdesk|admin|webmaster|postmaster|hostmaster|abuse|noreply|no-reply|press|media|office|secretariat|editor|editors|rfc-editor|iesg|iab|iana|ietf|irtf|isoc|chair|chairs|feedback|legal|privacy|security|sales|enquiries|inquiries|registrar|library|[a-z0-9.]+-(?:chairs|ads|request|editor|editors|announce|discuss|owner))$/i;
 
 /** Mailing lists and registries of the standards bodies, printed in every RFC; and names that can never be real (RFC 2606). */
-const LIST_DOMAIN_RE = /^(?:(?:[a-z0-9-]+\.)*(?:ietf|irtf|iana|iab|rfc-editor)\.org|(?:.+\.)?(?:invalid|example|test|localhost))$/i;
+const LIST_DOMAIN_RE = /^(?:(?:[a-z0-9-]+\.)*(?:ietf|irtf|iana|iab|rfc-editor)\.org|(?:.+\.)?(?:invalid|example|example\.(?:com|org|net)|test|localhost))$/i;
+
+/** Public mailing lists named after their project: python-dev@python.org, public-webcrypto@w3.org. */
+const LIST_ADDRESS_RE = /^(?:ietf|python|w3c|public)-[a-z0-9-]+@(?:[a-z0-9-]+\.)+org$/i;
 
 export function isRoleEmail(address: string): boolean {
   const at = address.lastIndexOf('@');
-  return at > 0 && (ROLE_LOCAL_RE.test(address.slice(0, at)) || LIST_DOMAIN_RE.test(address.slice(at + 1)));
+  return at > 0 && (ROLE_LOCAL_RE.test(address.slice(0, at)) || LIST_DOMAIN_RE.test(address.slice(at + 1)) || LIST_ADDRESS_RE.test(address));
 }
 
 /** The batch licence; the American spelling `license` is accepted as the same field. */

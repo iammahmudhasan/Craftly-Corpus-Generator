@@ -33,10 +33,11 @@ class ToleranceTests(unittest.TestCase):
     def test_role_emails(self):
         self.assertTrue(_is_role_email("iesg@ietf.org"))
         self.assertTrue(_is_role_email("httpbis-chairs@ietf.org"))
-        for a in ("jose-reg-review@ietf.org", "cbor@ietf.org", "redacted@example.invalid"):
+        for a in ("python-dev@python.org", "ietf-http-wg@w3.org", "user@mail.example.com", "jose-reg-review@ietf.org", "cbor@ietf.org", "redacted@example.invalid"):
             self.assertTrue(_is_role_email(a), a)
         self.assertFalse(_is_role_email("someone@notietf.org"))
-        self.assertFalse(_is_role_email("chris.newman@sun.com"))
+        for a in ("chris.newman@sun.com", "john-ietf@jck.com", "lukasz@python.org", "python-fan@gmail.com"):
+            self.assertFalse(_is_role_email(a), a)
 
     def test_licence_spelling(self):
         self.assertEqual(_manifest_licence({"license": "CC-BY-4.0"}), "CC-BY-4.0")

@@ -24,6 +24,8 @@ export interface QueueItem {
   reason?: string;
   /** 'content' when the upload rules refused the ZIP (the reason says what to fix). */
   failureKind?: 'content' | 'system';
+  /** Every problem found in a refused ZIP (the reason shows the first few). */
+  problems?: string[];
   sha256?: string | null;
   contentSha256?: string | null;
   v21BatchId?: string | null;

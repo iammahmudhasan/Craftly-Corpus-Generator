@@ -9,6 +9,12 @@ import { MAX_UPLOAD_ZIP_BYTES } from './uploads.constants';
 import { normalizeZipMimeType } from './uploadDedupe.model';
 import type { BatchQueueSnapItem } from './uploads.types';
 
+/** The one-line reason of a refused ZIP: its first problems and how many more there are. */
+export function summarizeDefects(defects: string[]): string {
+  const more = defects.length - 4;
+  return defects.slice(0, 4).join(' | ') + (more > 0 ? ` | and ${more} more` : '') || 'Invalid r12.1-zip/1 corpus archive';
+}
+
 /** Computes lowercase hex SHA-256 digest for in-memory ZIP bytes. */
 export async function computeBytesSha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null;
@@ -31,6 +37,8 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
   v21CaseIds: string[];
   v21CaseRawHashes: string[];
   r12Defect?: string | null;
+  /** Every problem the upload rules found, for the copy button. */
+  r12Problems?: string[];
   r12Summary?: R12Summary | null;
   readError: string | null;
 }> {
@@ -84,7 +92,8 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
       v21CaseRawHashes: r12Result.caseRawHashes.length > 0 ? r12Result.caseRawHashes : fingerprint.v21CaseRawHashes,
       r12Defect: r12Result.valid
         ? null
-        : (r12Result.defects.slice(0, 4).join(' | ') || 'Invalid r12.1-zip/1 corpus archive'),
+        : summarizeDefects(r12Result.defects),
+      r12Problems: r12Result.valid ? [] : r12Result.defects,
       r12Summary: r12Result.summary,
       readError: null,
     };

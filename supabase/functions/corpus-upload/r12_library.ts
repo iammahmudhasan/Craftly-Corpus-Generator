@@ -6,6 +6,8 @@ const SAFE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const AI_AUTHOR_RE = /\b(?:gemini|gmni|claude|chat\s*gpt|gpt-\d[\w.-]*|openai|anthropic|astra|deepseek|llama-\d)\b/i;
+/** A page at a real address: its own words, tables and repeated lines are not the author's. */
+const REAL_PAGE_RE = /^https?:\/\/(?!(?:[^/]*\.)?example(?:\.(?:com|org|net))?(?:[:/]|$))/i;
 const PROPOSAL_MODES = new Set(['direct', 'neutral_expansion']);
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const UTF8_ENCODER = new TextEncoder();
@@ -146,21 +148,22 @@ export async function validateLibraryArchiveStore(
 
       store.docBytes.set(docId, rawBytes);
       if (isLikelyTextPath(docPath)) {
+        const realPage = REAL_PAGE_RE.test(srcUrl);
         let textDec: string;
         try {
           textDec = decodeStrictText(rawBytes, docPath);
-          assertNoPadding(textDec, docPath);
+          if (!realPage) assertNoPadding(textDec, docPath);
           assertNoPii(textDec, docPath);
         } catch (e) {
           return { error: e instanceof Error ? e.message : `${docPath}: invalid library text`, store };
         }
-        if (AI_AUTHOR_RE.test(textDec)) {
+        if (!realPage && AI_AUTHOR_RE.test(textDec)) {
           return { error: `${docPath}: library document must not contain AI model/vendor attributions`, store };
         }
         const dotIdx = docPath.lastIndexOf('.');
         const ext = dotIdx >= 0 ? docPath.slice(dotIdx).toLowerCase() : '.txt';
         const repErr =
-          checkAntiRepetitionExhibit('library', docId, textDec, ext) ??
+          checkAntiRepetitionExhibit('library', docId, textDec, ext, realPage) ??
           (await checkExhibitCompressionRatio('library', docId, rawBytes));
         if (repErr) return { error: repErr, store };
         store.docTexts.set(docId, textDec);

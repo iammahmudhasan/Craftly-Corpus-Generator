@@ -5,19 +5,20 @@ const RIGID_INSPECTION_LINE_RE = /^Inspection Note REC-\d+-\d+:\s*Sector\s+/gm;
 
 /**
  * Rejects #6398/#6401 long-document monoculture: constant +1.1 linear table steps,
- * >=35% pipe-delimited lines on >=50,000-char docs, and flooded Inspection Note templates.
+ * >=35% pipe-delimited lines on >=50,000-char docs (a saved real page keeps its own tables), and flooded Inspection Note templates.
  */
 export function checkAntiRepetitionExhibit(
   cid: string,
   exId: string,
   text: string,
-  ext: string
+  ext: string,
+  realPage = false
 ): string | null {
   if (!text || text.length < 25_000) return null;
 
   const lines = text.split('\n');
   const nonEmptyLines = lines.filter((ln) => ln.trim().length > 0);
-  if (ext !== '.csv' && text.length >= 50_000 && nonEmptyLines.length > 0) {
+  if (!realPage && ext !== '.csv' && text.length >= 50_000 && nonEmptyLines.length > 0) {
     let pipeLines = 0;
     for (const ln of nonEmptyLines) {
       if (ln.includes('|')) pipeLines += 1;

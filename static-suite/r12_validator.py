@@ -164,14 +164,18 @@ _ROLE_LOCAL_RE = re.compile(
 
 
 _LIST_DOMAIN_RE = re.compile(
-    r"^(?:(?:[a-z0-9-]+\.)*(?:ietf|irtf|iana|iab|rfc-editor)\.org|(?:.+\.)?(?:invalid|example|test|localhost))$",
+    r"^(?:(?:[a-z0-9-]+\.)*(?:ietf|irtf|iana|iab|rfc-editor)\.org|(?:.+\.)?(?:invalid|example|example\.(?:com|org|net)|test|localhost))$",
     re.IGNORECASE,
 )
 
 
+# Public mailing lists named after their project: python-dev@python.org, public-webcrypto@w3.org.
+_LIST_ADDRESS_RE = re.compile(r"^(?:ietf|python|w3c|public)-[a-z0-9-]+@(?:[a-z0-9-]+\.)+org$", re.IGNORECASE)
+
+
 def _is_role_email(address: str) -> bool:
     at = address.rfind("@")
-    return at > 0 and bool(_ROLE_LOCAL_RE.match(address[:at]) or _LIST_DOMAIN_RE.match(address[at + 1 :]))
+    return at > 0 and bool(_ROLE_LOCAL_RE.match(address[:at]) or _LIST_DOMAIN_RE.match(address[at + 1 :]) or _LIST_ADDRESS_RE.match(address))
 
 
 def _manifest_licence(manifest: dict) -> str:
@@ -1132,7 +1136,7 @@ def validate_r12_zip_bytes(
                     if not chosen_txt:
                         raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' ({ext}) requires a companion UTF-8 .txt file")
                     txt_dec = members[chosen_txt].decode("utf-8", errors="strict")
-                    rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ".txt")
+                    rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ".txt", real_page=not is_invented)
                     if rep_err:
                         raise R12ValidationError(rep_err)
                     exhibit_texts[ex_id] = txt_dec
@@ -1144,7 +1148,7 @@ def validate_r12_zip_bytes(
                         csv_err = csv_companion_error(cid, ex_id, ex_path, ex.get("text_path"), allowed_prefix, txt_dec, members) if ext == ".csv" else None
                         if csv_err:
                             raise R12ValidationError(csv_err)
-                        rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ext)
+                        rep_err = r12_anti_repetition.check_anti_repetition_exhibit(cid, ex_id, txt_dec, ext, real_page=not is_invented)
                         if rep_err:
                             raise R12ValidationError(rep_err)
                         exhibit_texts[ex_id] = txt_dec

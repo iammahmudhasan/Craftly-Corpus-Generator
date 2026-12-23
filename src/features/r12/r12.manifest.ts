@@ -20,7 +20,8 @@ import { INTAKE_CONTRACT, intakeManifestError } from './r12.intakeContract';
 import { MISSING_LICENCE_MESSAGE, manifestLicence } from './r12.intakeTolerance';
 
 export interface ManifestLayoutResult {
-  error: string | null;
+  /** Every problem found, in the order of the file; empty when the archive may go on. */
+  errors: string[];
   batchId: string;
   targetMixTag: string;
   declaredTools: Set<string>;
@@ -37,8 +38,10 @@ export async function validateR12ManifestAndLayout(
   options?: { requireCourseCorrection?: boolean }
 ): Promise<ManifestLayoutResult> {
   const requireCourseCorrection = options?.requireCourseCorrection ?? true;
+  // Problems are collected, so one upload shows all of them; only a file that cannot be read stops the check.
+  const errors: string[] = [];
   const errOut = (error: string): ManifestLayoutResult => ({
-    error,
+    errors: [...errors, error],
     batchId: '',
     targetMixTag: '',
     declaredTools: new Set(),
@@ -80,14 +83,14 @@ export async function validateR12ManifestAndLayout(
     return errOut(`Unsupported format_version "${String(manifest.format_version ?? '')}" — expected "${R12_FORMAT_VERSION}"`);
   }
   const contractError = intakeManifestError(manifest);
-  if (contractError) return errOut(contractError);
+  if (contractError) errors.push(contractError);
 
   const batchId = typeof manifest.batch_id === 'string' ? manifest.batch_id.trim() : '';
   if (!SAFE_ID_REGEX.test(batchId)) {
-    return errOut('manifest.json: invalid or missing batch_id');
+    errors.push('manifest.json: invalid or missing batch_id');
   }
   if (wrapperPrefix && wrapperPrefix !== batchId) {
-    return errOut(`ZIP outer folder "${wrapperPrefix}" must match manifest.batch_id "${batchId}" (or omit wrapper folder)`);
+    errors.push(`ZIP outer folder "${wrapperPrefix}" must match manifest.batch_id "${batchId}" (or omit wrapper folder)`);
   }
 
   const createdRaw =
@@ -98,11 +101,11 @@ export async function validateR12ManifestAndLayout(
         : '';
   const created = createdRaw.trim();
   if (!CREATED_DATE_REGEX.test(created)) {
-    return errOut('manifest.json: invalid or missing created date (use YYYY-MM-DD or ISO-8601)');
+    errors.push('manifest.json: invalid or missing created date (use YYYY-MM-DD or ISO-8601)');
   }
 
   if (!Array.isArray(manifest.authors) || manifest.authors.length === 0 || manifest.authors.some((a) => typeof a !== 'string' || !a.trim())) {
-    return errOut('manifest.json: authors must be a non-empty array of pseudonym strings');
+    errors.push('manifest.json: authors must be a non-empty array of pseudonym strings');
   }
 
   if (manifest.tools_used !== undefined) {
@@ -118,32 +121,32 @@ export async function validateR12ManifestAndLayout(
           !(t as Record<string, unknown>).purpose
       )
     ) {
-      return errOut('manifest.json: tools_used items must have {name, purpose} strings');
+      errors.push('manifest.json: tools_used items must have {name, purpose} strings');
     }
   } else {
-    return errOut('manifest.json: missing tools_used array (record consistent tool entries)');
+    errors.push('manifest.json: missing tools_used array (record consistent tool entries)');
   }
 
   if (!manifestLicence(manifest as Record<string, unknown>)) {
-    return errOut(MISSING_LICENCE_MESSAGE);
+    errors.push(MISSING_LICENCE_MESSAGE);
   }
   const targetMixTag = typeof manifest.target_mix_tag === 'string' ? manifest.target_mix_tag.trim() : '';
   if (requireCourseCorrection) {
     const rights = typeof manifest.rights_status === 'string' ? manifest.rights_status.trim() : '';
     if (!rights || PLACEHOLDER_RIGHTS_RE.test(rights)) {
-      return errOut(
+      errors.push(
         'manifest.json: rights_status must be filled (not empty or "pending review"; use "cleared_original_work", or "cleared_original_and_open_seed" when a case uses a real page)'
       );
     }
     if (!targetMixTag) {
-      return errOut('manifest.json: target_mix_tag is required (use "r12.5-intake")');
+      errors.push('manifest.json: target_mix_tag is required (use "r12.5-intake")');
     }
     if (
-      (manifest.tools_used as Record<string, unknown>[]).some((t) =>
-        /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i.test(String(t.name || '').trim())
+      (Array.isArray(manifest.tools_used) ? (manifest.tools_used as (Record<string, unknown> | null)[]) : []).some((t) =>
+        /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i.test(String(t?.name || '').trim())
       )
     ) {
-      return errOut(
+      errors.push(
         'manifest.json: tools_used must name real drafting tool(s) (e.g. "gemini-2.5-pro", "claude-sonnet"), not "Developed by Craftly\'s Development Team"'
       );
     }
@@ -151,10 +154,10 @@ export async function validateR12ManifestAndLayout(
 
   const caseCount = manifest.case_count;
   if (typeof caseCount !== 'number' || !Number.isInteger(caseCount) || caseCount < R12_MIN_CASES || caseCount > R12_MAX_CASES) {
-    return errOut(`manifest.json: case_count must be ${R12_MIN_CASES}-${R12_MAX_CASES} cases per zip`);
+    errors.push(`manifest.json: case_count must be ${R12_MIN_CASES}-${R12_MAX_CASES} cases per zip`);
   }
   if (BENCHMARK_MARKERS_REGEX.test(manifestLicence(manifest as Record<string, unknown>))) {
-    return errOut('manifest.json: benchmark dataset licences are forbidden');
+    errors.push('manifest.json: benchmark dataset licences are forbidden');
   }
   const declaredTools = extractDeclaredTools(manifest);
 
@@ -166,23 +169,24 @@ export async function validateR12ManifestAndLayout(
         : null;
 
   if (!rawHashMap) {
-    return errOut('manifest.json: missing sha256 object mapping archive files to SHA-256 hex digests');
+    errors.push('manifest.json: missing sha256 object mapping archive files to SHA-256 hex digests');
   }
 
-  for (const [entryPath, data] of members.entries()) {
+  for (const [entryPath, data] of rawHashMap ? members.entries() : []) {
     if (entryPath === 'manifest.json') continue;
-    const expectedHash = rawHashMap[entryPath];
+    const expectedHash = rawHashMap?.[entryPath];
     if (typeof expectedHash !== 'string' || !SHA256_HEX_REGEX.test(expectedHash.toLowerCase())) {
-      return errOut(`manifest.json: missing or invalid sha256 entry for ${entryPath}`);
+      errors.push(`manifest.json: missing or invalid sha256 entry for ${entryPath}`);
+      continue;
     }
     const actualHash = await sha256HexBytes(data);
     if (actualHash !== expectedHash.toLowerCase()) {
-      return errOut(`manifest.json: sha256 mismatch for ${entryPath}`);
+      errors.push(`manifest.json: sha256 mismatch for ${entryPath}`);
     }
   }
-  for (const listedPath of Object.keys(rawHashMap)) {
+  for (const listedPath of Object.keys(rawHashMap ?? {})) {
     if (listedPath !== 'manifest.json' && !members.has(listedPath)) {
-      return errOut(`manifest.json: lists sha256 for missing file ${listedPath} (build the manifest last, from the files that are in the ZIP)`);
+      errors.push(`manifest.json: lists sha256 for missing file ${listedPath} (build the manifest last, from the files that are in the ZIP)`);
     }
   }
 
@@ -192,7 +196,7 @@ export async function validateR12ManifestAndLayout(
   }
   const caseLines = casesDecoded.text.split('\n').filter((l) => l.trim().length > 0);
   if (caseLines.length !== caseCount) {
-    return errOut(`manifest.json: case_count (${caseCount}) does not match cases.jsonl lines (${caseLines.length})`);
+    errors.push(`manifest.json: case_count (${caseCount}) does not match cases.jsonl lines (${caseLines.length})`);
   }
 
   const caseIds: string[] = [];
@@ -204,18 +208,22 @@ export async function validateR12ManifestAndLayout(
     try {
       row = JSON.parse(caseLines[i]);
     } catch {
-      return errOut(`cases.jsonl line ${i + 1}: invalid JSON`);
+      errors.push(`cases.jsonl line ${i + 1}: invalid JSON`);
+      continue;
     }
     if (!row || typeof row !== 'object' || Array.isArray(row)) {
-      return errOut(`cases.jsonl line ${i + 1}: must be a JSON object`);
+      errors.push(`cases.jsonl line ${i + 1}: must be a JSON object`);
+      continue;
     }
     const c = row as Record<string, unknown>;
     const cid = typeof c.case_id === 'string' ? c.case_id.trim() : '';
     if (!SAFE_ID_REGEX.test(cid)) {
-      return errOut(`cases.jsonl line ${i + 1}: invalid or missing case_id`);
+      errors.push(`cases.jsonl line ${i + 1}: invalid or missing case_id`);
+      continue;
     }
     if (caseIdSet.has(cid)) {
-      return errOut(`cases.jsonl: duplicate case_id "${cid}"`);
+      errors.push(`cases.jsonl: duplicate case_id "${cid}"`);
+      continue;
     }
     caseIdSet.add(cid);
     caseIds.push(cid);
@@ -234,19 +242,23 @@ export async function validateR12ManifestAndLayout(
     }
     const parts = entryPath.split('/');
     if (parts.length < 3 || (parts[0] !== 'exhibits' && parts[0] !== 'programs') || !caseIdSet.has(parts[1])) {
-      return errOut(`Unexpected file outside r12.1-zip/1 layout: ${entryPath} (no case in cases.jsonl has that id: when you drop a case, delete its files and their lines in manifest.json too)`);
+      errors.push(`Unexpected file outside r12.1-zip/1 layout: ${entryPath} (no case in cases.jsonl has that id: when you drop a case, delete its files and their lines in manifest.json too)`);
+      continue;
     }
     if (isLikelyTextPath(entryPath)) {
       const dec = decodeStrictText(members.get(entryPath)!, entryPath);
-      if (dec.defect) return errOut(dec.defect);
+      if (dec.defect || dec.text === null) {
+        errors.push(dec.defect || `${entryPath}: invalid UTF-8`);
+        continue;
+      }
       if (parts[0] === 'exhibits') {
-        const padErr = checkNoPadding(dec.text!, entryPath);
-        if (padErr) return errOut(padErr);
-        const piiErr = checkPii(dec.text!, entryPath);
-        if (piiErr) return errOut(piiErr);
+        const padErr = checkNoPadding(dec.text, entryPath);
+        if (padErr) errors.push(padErr);
+        const piiErr = checkPii(dec.text, entryPath);
+        if (piiErr) errors.push(piiErr);
       }
     }
   }
 
-  return { error: null, batchId, targetMixTag, declaredTools, members, caseIds, parsedCases, intakeContract: manifest.contract === INTAKE_CONTRACT };
+  return { errors, batchId, targetMixTag, declaredTools, members, caseIds, parsedCases, intakeContract: manifest.contract === INTAKE_CONTRACT };
 }
