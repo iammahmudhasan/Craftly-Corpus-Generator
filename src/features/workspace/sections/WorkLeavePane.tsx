@@ -22,7 +22,7 @@ export const WorkLeavePane: React.FC<{ ctrl: WorkSectionController }> = ({ ctrl 
               type="button"
               aria-pressed={ctrl.leaveType === id}
               onClick={() => ctrl.setLeaveType(id)}
-              className={`h-11 cursor-pointer rounded-xl border text-[13px] font-medium transition-colors ${ctrl.leaveType === id ? 'border-black bg-[#09090B] text-white' : 'border-zinc-300 bg-white text-black hover:border-black'}`}
+              className={`h-11 cursor-pointer rounded-xl border text-[13px] font-medium transition-colors ${ctrl.leaveType === id ? 'border-black bg-ink text-white' : 'border-zinc-300 bg-white text-black hover:border-black'}`}
             >
               {label}
             </button>

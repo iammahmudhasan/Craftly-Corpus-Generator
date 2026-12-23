@@ -31,7 +31,7 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
   onDownloadAgreement,
 }) => (
   <div
-    className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
     onClick={onClose}
   >
     <div
@@ -63,7 +63,7 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
 
       {activeModal === 'legal_agreement' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="rounded-xl border border-zinc-200 bg-paper p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 SIGNATORY
@@ -93,7 +93,7 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
           <button
             type="button"
             onClick={onDownloadAgreement}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Agreement Summary (PDF)</span>
@@ -112,12 +112,12 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
                 type="text"
                 readOnly
                 value={inviteUrl}
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-zinc-200 bg-[#FAFAFA] text-xs text-black"
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-zinc-200 bg-paper text-xs text-black"
               />
               <button
                 type="button"
                 onClick={() => onCopy(inviteUrl, 'invite-url')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
               >
                 {copiedId === 'invite-url' ? (
                   <Check className="w-3.5 h-3.5" />

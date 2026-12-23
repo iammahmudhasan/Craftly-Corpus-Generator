@@ -77,7 +77,7 @@ export const AuthScreen: React.FC = () => {
 
         {/* Warning if Supabase is unconfigured */}
         {!isConfigured && (
-          <div className="mb-6 p-4 rounded-lg bg-[#FAFAFA] border border-zinc-300 text-zinc-800 text-xs leading-relaxed">
+          <div className="mb-6 p-4 rounded-lg bg-paper border border-zinc-300 text-zinc-800 text-xs leading-relaxed">
             <div className="flex items-start space-x-2.5">
               <AlertCircle className="w-4 h-4 text-black shrink-0 mt-0.5" />
               <div>
@@ -150,7 +150,7 @@ export const AuthScreen: React.FC = () => {
           )}
 
           {successMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
+            <div className="mb-4 p-3 rounded-lg bg-paper border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
               <span className="leading-snug">{successMessage}</span>
             </div>
@@ -170,7 +170,7 @@ export const AuthScreen: React.FC = () => {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Alex Rivera"
-                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                 </div>
               </div>
@@ -190,7 +190,7 @@ export const AuthScreen: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="yourname@gmail.com"
-                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                 </div>
               </div>
@@ -226,7 +226,7 @@ export const AuthScreen: React.FC = () => {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                   {/* Password Show / Hide Toggle Button */}
                   <button
@@ -258,7 +258,7 @@ export const AuthScreen: React.FC = () => {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
+                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
                   />
                 </div>
               </div>

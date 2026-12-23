@@ -55,7 +55,7 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
   onStartUpload,
   onClearAll,
 }) => (
-  <div className="p-4 rounded-xl bg-[#FAFAFA] border border-zinc-200 space-y-3">
+  <div className="p-4 rounded-xl bg-paper border border-zinc-200 space-y-3">
     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
       {/* Metrics pills */}
       <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -141,8 +141,8 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
             disabled={isUploading || isCheckingDuplicates}
             className={`relative overflow-hidden inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
               isUploading || isCheckingDuplicates
-                ? `bg-[#09090B] text-white border border-black shadow-sm cursor-wait ${darkShimmerClass}`
-                : 'bg-[#09090B] text-white hover:bg-zinc-800 shadow-xs cursor-pointer'
+                ? `bg-ink text-white border border-black shadow-sm cursor-wait ${darkShimmerClass}`
+                : 'bg-ink text-white hover:bg-zinc-800 shadow-xs cursor-pointer'
             }`}
           >
             {isUploading ? (
@@ -254,7 +254,7 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
       </div>
       <div className="w-full h-2 bg-zinc-200/90 rounded-full overflow-hidden">
         <div
-          className={`relative h-full bg-[#09090B] rounded-full transition-all duration-300 ease-out overflow-hidden ${
+          className={`relative h-full bg-ink rounded-full transition-all duration-300 ease-out overflow-hidden ${
             isUploading ? darkShimmerClass : ''
           }`}
           style={{ width: `${counts.percent}%` }}

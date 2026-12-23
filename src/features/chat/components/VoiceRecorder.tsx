@@ -28,10 +28,10 @@ export const VoiceRecorder: React.FC<{ onClose: () => void; onSend: (voice: Read
       )}
       <div className="mt-3 flex items-center gap-2">
         <button type="button" onClick={onClose} aria-label="Delete the recording" title="Delete" className="grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-red-50 text-red-600 transition-transform duration-150 hover:bg-red-100 active:scale-90"><Trash2 className="h-[22px] w-[22px]" aria-hidden="true" /></button>
-        <button type="button" disabled={!going} onClick={() => rec.pause(!paused)} className="flex h-[52px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-3 rounded-full bg-[#F4F4F6] text-[16px] font-medium text-black transition-colors enabled:hover:bg-zinc-200 disabled:cursor-default disabled:text-zinc-500">
+        <button type="button" disabled={!going} onClick={() => rec.pause(!paused)} className="flex h-[52px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-3 rounded-full bg-field text-[16px] font-medium text-black transition-colors enabled:hover:bg-zinc-200 disabled:cursor-default disabled:text-zinc-500">
           {paused ? <Mic className="h-5 w-5 text-red-600" aria-hidden="true" /> : <Pause className="h-5 w-5" aria-hidden="true" />}{paused ? 'Resume' : 'Pause'}
         </button>
-        <button type="button" disabled={!going && rec.status !== 'done'} onClick={() => void send()} aria-label="Send voice message" className="grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-[#09090B] text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default disabled:bg-zinc-300"><SendIcon /></button>
+        <button type="button" disabled={!going && rec.status !== 'done'} onClick={() => void send()} aria-label="Send voice message" className="grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default disabled:bg-zinc-300"><SendIcon /></button>
       </div>
     </div>
   );

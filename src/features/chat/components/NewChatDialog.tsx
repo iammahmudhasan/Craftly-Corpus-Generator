@@ -37,7 +37,7 @@ export const NewChatDialog: React.FC<{ onClose: () => void; onOpened: (key: stri
           onTap={(p) => void run(() => startDirectChat(p.id))}
           top={
             <button type="button" onClick={() => setStep('people')} className="flex w-full cursor-pointer items-center gap-3 px-5 py-2.5 text-left hover:bg-zinc-50">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#09090B] text-white"><Users className="h-5 w-5" aria-hidden="true" /></span>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-white"><Users className="h-5 w-5" aria-hidden="true" /></span>
               <span className="text-[14.5px] font-semibold text-black">New group</span>
             </button>
           }

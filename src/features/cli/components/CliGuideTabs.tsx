@@ -10,7 +10,7 @@ interface CliGuideTabsProps {
 }
 
 const CodeBlock: React.FC<{ step: CliGuideStep; copied: boolean; onCopy: () => void }> = ({ step, copied, onCopy }) => (
-  <div className="overflow-hidden rounded-xl bg-[#0b0b0d]">
+  <div className="theme-fixed overflow-hidden rounded-xl bg-[#0b0b0d]">
     <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
       <span className="font-mono text-[11px] text-zinc-500">terminal</span>
       <button

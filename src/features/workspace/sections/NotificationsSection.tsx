@@ -21,7 +21,7 @@ const Row: React.FC<{ icon: LucideIcon; title: string; detail: string; time: str
   return (
     <li>
       <Tag {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`flex w-full items-start gap-3.5 px-4 py-3.5 text-left sm:px-5 ${onOpen ? 'cursor-pointer hover:bg-zinc-50' : ''}`}>
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${fresh ? 'bg-[#09090B] text-white' : 'bg-zinc-100 text-zinc-700'}`}><Icon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${fresh ? 'bg-ink text-white' : 'bg-zinc-100 text-zinc-700'}`}><Icon className="h-[18px] w-[18px]" aria-hidden="true" /></span>
         <span className="min-w-0 flex-1">
           <span className={`block text-[14.5px] leading-snug [overflow-wrap:anywhere] ${fresh ? 'font-semibold text-black' : 'font-medium text-zinc-800'}`}>{title}</span>
           <span className="mt-0.5 line-clamp-3 block text-[13px] leading-snug text-zinc-600 [overflow-wrap:anywhere]">{detail}</span>
@@ -51,7 +51,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({ ro
         </div>
         <div className="flex gap-2" role="tablist" aria-label="Notifications">
           {(['alerts', 'uploads'] as const).map((name) => (
-            <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)} className={`h-10 cursor-pointer rounded-full px-4 text-[14px] font-medium capitalize ${tab === name ? 'bg-[#09090B] text-white' : 'bg-zinc-100 text-zinc-700 hover:text-black'}`}>{name}</button>
+            <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)} className={`h-10 cursor-pointer rounded-full px-4 text-[14px] font-medium capitalize ${tab === name ? 'bg-ink text-white' : 'bg-zinc-100 text-zinc-700 hover:text-black'}`}>{name}</button>
           ))}
         </div>
       </div>

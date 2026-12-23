@@ -128,7 +128,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
     <div className="rounded-2xl border border-zinc-200 bg-white overflow-hidden min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-zinc-200">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl border border-zinc-200 bg-paper flex items-center justify-center shrink-0">
             <Layers className="w-4 h-4 text-black" />
           </div>
           <div className="min-w-0">
@@ -136,7 +136,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
               <h2 className="text-[15px] font-bold tracking-tight text-black">
                 Next 5,000 r12.1-zip/1 Mix Progress
               </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border border-zinc-200 bg-[#FAFAFA] text-zinc-700">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border border-zinc-200 bg-paper text-zinc-700">
                 Target: 5,000 zips • ≥40% Bangla • 10–100 cases/zip
               </span>
             </div>
@@ -150,7 +150,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
           type="button"
           onClick={() => void loadMix(true)}
           disabled={refreshing}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-paper text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-50 self-start sm:self-auto"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -159,7 +159,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
 
       <div className="p-5 space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-3">
+          <div className="rounded-xl border border-zinc-200 bg-paper px-3.5 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               r12.1 Zips / 5,000
             </div>
@@ -167,7 +167,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
               {loading ? '—' : totalBatches.toLocaleString()}
             </div>
           </div>
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-3">
+          <div className="rounded-xl border border-zinc-200 bg-paper px-3.5 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Verified Cases
             </div>
@@ -175,7 +175,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
               {loading ? '—' : totalCases.toLocaleString()}
             </div>
           </div>
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-3">
+          <div className="rounded-xl border border-zinc-200 bg-paper px-3.5 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Bangla / Mixed Share
             </div>
@@ -184,7 +184,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
               <span className="ml-1.5 text-[11px] font-normal text-zinc-500">target ≥40%</span>
             </div>
           </div>
-          <div className="rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-3">
+          <div className="rounded-xl border border-zinc-200 bg-paper px-3.5 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Noise / Late Fixes
             </div>

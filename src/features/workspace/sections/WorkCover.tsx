@@ -21,7 +21,7 @@ export const WorkCover: React.FC<{ ctrl: WorkSectionController; userId?: string 
   const [line, line2] = team ? [`of ${today ? people.toLocaleString('en-US') : '–'} ${today?.scope === 'unit' ? 'people you lead' : 'people'}`, 'came to work today'] : ['of the last 14 days', 'you were at work'];
 
   return (
-    <section className="-mx-4 -mt-6 rounded-b-[28px] bg-[#09090B] px-4 pb-7 pt-4 text-white sm:-mx-7 sm:-mt-8 sm:px-7 lg:mx-0 lg:mt-0 lg:rounded-[28px] lg:p-9">
+    <section className="theme-fixed -mx-4 -mt-6 rounded-b-[28px] bg-ink dark:bg-[#1c1c20] px-4 pb-7 pt-4 text-white sm:-mx-7 sm:-mt-8 sm:px-7 lg:mx-0 lg:mt-0 lg:rounded-[28px] lg:p-9">
       <h1 className="sr-only">Work</h1>
       <p className="break-words text-[17px] font-medium text-zinc-300">{getGreetingByHour().replace(/ \w/, (c) => c.toLowerCase())}, {firstName(displayName)}</p>
       <div className="mt-6 flex items-end gap-3">

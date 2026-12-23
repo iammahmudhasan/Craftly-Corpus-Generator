@@ -8,7 +8,7 @@ export const DownloadAllProgressBanner: React.FC<{
   done: number;
   total: number;
 }> = ({ done, total }) => (
-  <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 space-y-1.5">
+  <div className="mb-4 p-3 rounded-lg bg-paper border border-zinc-200 space-y-1.5">
     <div className="flex items-center justify-between text-[11px] font-mono text-zinc-700">
       <span>Downloading &amp; bundling {total} corpus ZIPs into a single archive...</span>
       <span className="font-bold text-black">
@@ -30,7 +30,7 @@ export const BulkProgressBanner: React.FC<{
   isCancellingDelete: boolean;
   onCancelBulkDelete: () => void;
 }> = ({ deleteProgress, bulkActionMode, isCancellingDelete, onCancelBulkDelete }) => (
-  <div className="mb-4 p-3 rounded-lg bg-[#FAFAFA] border border-zinc-300 space-y-1.5">
+  <div className="mb-4 p-3 rounded-lg bg-paper border border-zinc-300 space-y-1.5">
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-700">
       <span className="flex items-center space-x-2">
         <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
@@ -106,7 +106,7 @@ export const StatusAlertBanners: React.FC<{
     )}
 
     {errorMessage && (
-      <div className="mb-4 p-3 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-black text-xs flex items-center justify-between gap-3">
+      <div className="mb-4 p-3 rounded-xl bg-paper border border-zinc-200 text-black text-xs flex items-center justify-between gap-3">
         <div className="flex items-center space-x-2 min-w-0">
           <AlertCircle className="w-4 h-4 shrink-0 text-black" />
           <span className="truncate sm:whitespace-normal">{errorMessage}</span>
@@ -141,7 +141,7 @@ export const PermanentDeleteModal: React.FC<{
   onConfirm: () => void;
 }> = ({ pendingPermanentDeleteIds, selectedContributorBreakdown, onCancel, onConfirm }) => (
   <div
-    className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
     role="dialog"
     aria-modal="true"
     aria-labelledby="confirm-bulk-delete-title"
@@ -168,7 +168,7 @@ export const PermanentDeleteModal: React.FC<{
       </div>
 
       {selectedContributorBreakdown.length > 0 && (
-        <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs space-y-1.5">
+        <div className="p-3 rounded-lg bg-paper border border-zinc-200 text-xs space-y-1.5">
           <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
             Selected Scope
           </div>

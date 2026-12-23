@@ -26,7 +26,7 @@ export const Ring: React.FC<{ part: number }> = ({ part }) => (
 );
 
 const Stop: React.FC<{ progress: number; onStop?: () => void }> = ({ progress, onStop }) => (
-  <button type="button" onClick={onStop} aria-label={`Stop sending, ${Math.round(progress * 100)}% sent`} className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-black/60 text-white"><Ring part={progress} /><X className="h-5 w-5" aria-hidden="true" /></button>
+  <button type="button" onClick={onStop} aria-label={`Stop sending, ${Math.round(progress * 100)}% sent`} className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-shade/60 text-snow"><Ring part={progress} /><X className="h-5 w-5" aria-hidden="true" /></button>
 );
 
 const MediaTile: React.FC<{ note: FileNote; style?: React.CSSProperties; className: string; more?: number; onOpen?: () => void }> = ({ note, style, className, more, onOpen }) => {
@@ -38,13 +38,13 @@ const MediaTile: React.FC<{ note: FileNote; style?: React.CSSProperties; classNa
       {note.kind === 'image' && file.url && <img src={file.url} alt={note.name} className="absolute inset-0 h-full w-full object-cover" />}
       <button type="button" onClick={() => (file.error ? void loadFile(note) : onOpen?.())} disabled={!onOpen} aria-label={`${file.error ? 'Load again' : 'Open'} ${note.name}`} className="absolute inset-0 grid cursor-pointer place-items-center focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black disabled:cursor-default">
         {file.error ? (
-          <span className="grid h-11 w-11 place-items-center rounded-full bg-black/60 text-white" title={file.error}><RotateCw className="h-5 w-5" aria-hidden="true" /></span>
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-shade/60 text-snow" title={file.error}><RotateCw className="h-5 w-5" aria-hidden="true" /></span>
         ) : more ? (
-          <span className="grid h-full w-full place-items-center bg-black/50 text-[22px] font-semibold text-white">+{more}</span>
+          <span className="grid h-full w-full place-items-center bg-shade/50 text-[22px] font-semibold text-snow">+{more}</span>
         ) : note.kind === 'video' ? (
           <>
-            <span className="grid h-12 w-12 place-items-center rounded-full bg-black/60 text-white"><Play className="ml-0.5 h-5 w-5 fill-white" aria-hidden="true" /></span>
-            <span className="absolute bottom-1.5 left-2 rounded bg-black/55 px-1.5 text-[11.5px] tabular-nums text-white">{note.seconds ? seconds(note.seconds) : fileSize(note.size)}</span>
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-shade/60 text-snow"><Play className="ml-0.5 h-5 w-5 fill-snow" aria-hidden="true" /></span>
+            <span className="absolute bottom-1.5 left-2 rounded bg-shade/55 px-1.5 text-[11.5px] tabular-nums text-snow">{note.seconds ? seconds(note.seconds) : fileSize(note.size)}</span>
           </>
         ) : null}
       </button>

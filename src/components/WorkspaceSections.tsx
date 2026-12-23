@@ -69,7 +69,7 @@ export const SupportSection: React.FC<{ onNavigateSection: (s: WorkspaceSection)
         ))}
       </div>
 
-      <div className="p-5 rounded-2xl border border-zinc-200 bg-[#FAFAFA] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="p-5 rounded-2xl border border-zinc-200 bg-paper flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-black">Need to submit a corpus archive right now?</p>
           <p className="text-xs text-zinc-500 mt-0.5">
@@ -127,7 +127,7 @@ export const AgentSection: React.FC<{
         <button
           type="button"
           onClick={() => onNavigateSection('developer')}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-zinc-800 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
         >
           <Terminal className="w-3.5 h-3.5" />
           <span>{isAdmin ? 'Manage CLI keys' : 'Open API & CLI'}</span>
@@ -141,7 +141,7 @@ export const AgentSection: React.FC<{
               <p className="text-sm font-bold text-black">{cap.title}</p>
               <p className="text-xs text-zinc-500 mt-0.5">{cap.detail}</p>
             </div>
-            <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-[#FAFAFA] text-[11px] font-semibold text-black self-start sm:self-auto shrink-0">
+            <span className="px-2.5 py-1 rounded-md border border-zinc-200 bg-paper text-[11px] font-semibold text-black self-start sm:self-auto shrink-0">
               {cap.status}
             </span>
           </div>

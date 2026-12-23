@@ -27,7 +27,7 @@ export const RecoveryCodesList: React.FC<{ codes: string[]; email: string | null
   const button = `inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13px] font-medium transition-colors ${dark ? 'border-zinc-800 bg-zinc-950 text-white hover:bg-zinc-900' : 'border-zinc-200 bg-white text-black hover:border-black'}`;
   return (
     <div>
-      <ul className={`grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-lg border p-4 text-center font-mono text-[13px] ${dark ? 'border-zinc-800 bg-zinc-950 text-white' : 'border-zinc-200 bg-[#FAFAFA] text-black'}`}>
+      <ul className={`grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-lg border p-4 text-center font-mono text-[13px] ${dark ? 'border-zinc-800 bg-zinc-950 text-white' : 'border-zinc-200 bg-paper text-black'}`}>
         {codes.map((code) => <li key={code} className="whitespace-nowrap">{code}</li>)}
       </ul>
       <div className="mt-2 flex gap-2">

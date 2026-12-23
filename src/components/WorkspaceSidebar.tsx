@@ -98,7 +98,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
       {/* Desktop (phones use MobileTopBar + MobileTabBar) Full-Height Monochrome Sidebar Matching Reference */}
       <aside
         aria-label="Workspace sidebar"
-        className="hidden lg:flex lg:flex-col lg:w-[232px] xl:w-[244px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#F7F7F7] border-r border-zinc-200/90"
+        className="hidden lg:flex lg:flex-col lg:w-[232px] xl:w-[244px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-paper border-r border-zinc-200/90"
       >
         {/* Top Craftly WORKSPACE Wordmark */}
         <div className="px-5 pt-6 pb-5">
@@ -127,14 +127,14 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 title={item.description}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#09090B] text-white font-medium shadow-xs'
+                    ? 'bg-ink text-white font-medium shadow-xs'
                     : 'text-zinc-700 hover:text-black hover:bg-zinc-200/60 font-medium'
                 }`}
               >
                 <Icon
                   active={isActive}
                   className={`w-[18px] h-[18px] shrink-0 ${
-                    isActive ? 'text-white [--tab-icon-detail:#09090B]' : 'text-zinc-600'
+                    isActive ? 'text-white [--tab-icon-detail:var(--color-ink)]' : 'text-zinc-600'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -159,7 +159,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               title="Open Account Profile"
               className={`flex-1 flex items-center gap-3 min-w-0 px-2.5 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                 activeSection === 'account'
-                  ? 'bg-[#09090B] text-white shadow-xs'
+                  ? 'bg-ink text-white shadow-xs'
                   : 'hover:bg-zinc-200/70 text-black'
               }`}
             >

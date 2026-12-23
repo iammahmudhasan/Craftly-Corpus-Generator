@@ -15,7 +15,7 @@ const ROLE_STYLE: Record<string, { label: string; box: string }> = {
   system: { label: 'System', box: 'bg-zinc-50 text-zinc-600 border-dashed' },
   user: { label: 'User', box: 'bg-white' },
   assistant: { label: 'Assistant', box: 'bg-zinc-50' },
-  tool: { label: 'Tool result', box: 'bg-[#FAFAFA] font-mono text-[12px] text-zinc-700' },
+  tool: { label: 'Tool result', box: 'bg-paper font-mono text-[12px] text-zinc-700' },
 };
 
 const Chip: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (

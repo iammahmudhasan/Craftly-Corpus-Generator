@@ -205,7 +205,7 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
         onClick={() => onDownload(id, storagePath, originalFilename, corpusSeq)}
         disabled={isDownloading}
         aria-label={`Download ${originalFilename}`}
-        className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-[#09090B] text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-ink text-white hover:bg-zinc-800 active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
         title="Generate 60-second signed URL and download ZIP"
       >
         {isDownloading ? (
@@ -252,7 +252,7 @@ export const UploadRowActions: React.FC<UploadRowActionsProps> = ({
               onClick={() => onSendToTraining(id)}
               disabled={isDeleteDisabled}
               aria-label="Send to Training"
-              className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-black bg-white hover:bg-[#FAFAFA] text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+              className="group inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-medium border border-zinc-200 hover:border-black bg-white hover:bg-paper text-zinc-700 hover:text-black active:scale-[0.98] transition-all disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
               title="Send to Training"
             >
               <Layers className="w-3 h-3 text-zinc-500 group-hover:text-black shrink-0" />

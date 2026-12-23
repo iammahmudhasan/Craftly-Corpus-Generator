@@ -44,13 +44,13 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!isResolvingProfile && isAdmin && (
-            <div className="inline-flex items-center p-0.5 bg-[#F7F7F7] rounded-lg border border-zinc-200 text-xs">
+            <div className="inline-flex items-center p-0.5 bg-paper rounded-lg border border-zinc-200 text-xs">
               <button
                 type="button"
                 onClick={() => onAdminViewModeChange('all')}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   adminViewMode === 'all'
-                    ? 'bg-[#09090B] text-white'
+                    ? 'bg-ink text-white'
                     : 'text-zinc-600 hover:text-black'
                 }`}
               >
@@ -61,7 +61,7 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
                 onClick={() => onAdminViewModeChange('mine')}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   adminViewMode === 'mine'
-                    ? 'bg-[#09090B] text-white'
+                    ? 'bg-ink text-white'
                     : 'text-zinc-600 hover:text-black'
                 }`}
               >

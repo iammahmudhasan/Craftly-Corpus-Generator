@@ -9,7 +9,7 @@ export const EmojiPanel: React.FC<{ onPick: (emoji: string) => void; onClose: ()
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div role="group" aria-label="Emoji" className="mb-2 max-h-56 animate-[chatRise_180ms_ease-out] overflow-y-auto overscroll-contain rounded-2xl bg-[#F4F4F6] p-2 motion-reduce:animate-none">
+    <div role="group" aria-label="Emoji" className="mb-2 max-h-56 animate-[chatRise_180ms_ease-out] overflow-y-auto overscroll-contain rounded-2xl bg-field p-2 motion-reduce:animate-none">
       {EMOJI.map(({ name, list }) => (
         <section key={name} aria-label={name}>
           <h3 className="px-1.5 pb-1 pt-1.5 text-[12px] font-medium text-zinc-600">{name}</h3>

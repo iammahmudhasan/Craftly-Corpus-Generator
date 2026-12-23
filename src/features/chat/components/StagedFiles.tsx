@@ -12,7 +12,7 @@ const Tile: React.FC<{ file: ReadyFile; onRemove: () => void }> = ({ file: { not
     <li className={`relative h-20 shrink-0 overflow-hidden rounded-lg bg-white ${picture ? 'w-20' : 'flex w-52 items-center gap-2.5 px-3 pr-9'}`}>
       {note.kind === 'image' && url && <img src={url} alt={note.name} className="h-full w-full object-cover" />}
       {note.kind === 'video' && (
-        <span className="grid h-full w-full place-items-center bg-zinc-900 bg-cover bg-center" style={note.tiny ? { backgroundImage: `url(data:image/jpeg;base64,${note.tiny})` } : undefined}><Play className="h-6 w-6 fill-white text-white" aria-label={note.name} /></span>
+        <span className="grid h-full w-full place-items-center bg-zinc-900 bg-cover bg-center" style={note.tiny ? { backgroundImage: `url(data:image/jpeg;base64,${note.tiny})` } : undefined}><Play className="h-6 w-6 fill-snow text-snow" aria-label={note.name} /></span>
       )}
       {!picture && (
         <>
@@ -20,7 +20,7 @@ const Tile: React.FC<{ file: ReadyFile; onRemove: () => void }> = ({ file: { not
           <span className="min-w-0"><span className="block truncate text-[13px] font-medium text-black">{note.name}</span><span className="block text-[12px] text-zinc-600">{fileSize(note.size)}</span></span>
         </>
       )}
-      <button type="button" onClick={onRemove} aria-label={`Remove ${note.name}`} className="absolute right-0 top-0 grid h-9 w-9 cursor-pointer place-items-center"><span className="grid h-6 w-6 place-items-center rounded-full bg-black/65 text-white"><X className="h-3.5 w-3.5" aria-hidden="true" /></span></button>
+      <button type="button" onClick={onRemove} aria-label={`Remove ${note.name}`} className="absolute right-0 top-0 grid h-9 w-9 cursor-pointer place-items-center"><span className="grid h-6 w-6 place-items-center rounded-full bg-shade/65 text-snow"><X className="h-3.5 w-3.5" aria-hidden="true" /></span></button>
     </li>
   );
 };

@@ -69,7 +69,7 @@ export const TaskReviewForm: React.FC<TaskReviewFormProps> = (p) => (
           rows={4}
           maxLength={2000}
           placeholder="What to change, in plain words."
-          className="w-full rounded-lg border border-zinc-300 bg-[#FAFAFA] px-3 py-2 text-[12.5px] text-black focus:border-black focus:outline-none"
+          className="w-full rounded-lg border border-zinc-300 bg-paper px-3 py-2 text-[12.5px] text-black focus:border-black focus:outline-none"
         />
       </label>
       {(p.saveError || p.disabledReason) && <p className="text-[12px] text-rose-700">{p.saveError ?? p.disabledReason}</p>}

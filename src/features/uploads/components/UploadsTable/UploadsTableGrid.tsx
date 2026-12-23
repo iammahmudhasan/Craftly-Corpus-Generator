@@ -110,8 +110,8 @@ export const UploadsTableGrid: React.FC<UploadsTableGridProps> = ({
       } overflow-y-auto overflow-x-auto max-md:overflow-x-hidden lg:overflow-x-visible rounded-xl border border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]`}
     >
       <table className="w-full text-left border-collapse max-md:block">
-        <thead className="sticky top-0 z-20 bg-[#FAFAFA] shadow-[0_1px_0_0_#e4e4e7] max-md:hidden">
-          <tr className="bg-[#FAFAFA] text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+        <thead className="sticky top-0 z-20 bg-paper shadow-[0_1px_0_0_#e4e4e7] max-md:hidden">
+          <tr className="bg-paper text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             {isAdmin && (
               <th className="py-3 pl-3 pr-1.5 w-8">
                 <input

@@ -38,7 +38,7 @@ export const AvatarCropControls: React.FC<AvatarCropControlsProps> = ({
 }) => (
   <>
     {/* Sliders: Zoom & Brightness */}
-    <div className="space-y-2.5 bg-[#FAFAFA] border border-zinc-200 rounded-xl p-3">
+    <div className="space-y-2.5 bg-paper border border-zinc-200 rounded-xl p-3">
       <div className="flex items-center gap-2.5">
         <button
           type="button"

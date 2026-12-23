@@ -13,7 +13,7 @@ const RINGS = ['inset-0 border-zinc-800', 'inset-[15%] border-zinc-700', 'inset-
 
 /** Full-screen dark page shared by every verification screen. */
 export const MfaFrame: React.FC<MfaFrameProps> = ({ title, intro, icon: Icon = Smartphone, onSignOut, children }) => (
-  <div className="flex min-h-dvh flex-col bg-black px-6 pb-10 pt-6 text-white">
+  <div className="theme-fixed flex min-h-dvh flex-col bg-black px-6 pb-10 pt-6 text-white">
     <img src="/craftly-logo.png" alt="Craftly" className="h-14 w-14 object-contain" />
     <main className="mx-auto flex w-full max-w-[400px] flex-1 flex-col pt-6 sm:justify-center sm:pt-0">
       <div className="relative mx-auto h-[176px] w-[176px]" aria-hidden="true">

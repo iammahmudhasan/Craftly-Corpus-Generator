@@ -28,11 +28,11 @@ export const PromptDownloadButton: React.FC<PromptDownloadButtonProps> = ({
   const baseClass =
     variant === 'solid'
       ? hasUpdate
-        ? 'bg-[#09090B] text-white ring-2 ring-amber-400/80 hover:bg-zinc-800'
-        : 'bg-[#09090B] text-white hover:bg-zinc-800'
+        ? 'bg-ink text-white ring-2 ring-amber-400/80 hover:bg-zinc-800'
+        : 'bg-ink text-white hover:bg-zinc-800'
       : hasUpdate
         ? 'border-amber-500 bg-amber-50/75 hover:border-black hover:bg-amber-50 text-black'
-        : 'border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] text-black';
+        : 'border-zinc-200 bg-white hover:border-black hover:bg-paper text-black';
 
   return (
     <a

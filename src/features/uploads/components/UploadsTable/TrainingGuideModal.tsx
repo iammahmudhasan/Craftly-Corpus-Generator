@@ -36,7 +36,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
   onCopyTrainingSnippet,
 }) => (
   <div
-    className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+    className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
     role="dialog"
     aria-modal="true"
     aria-labelledby="training-guide-modal-title"
@@ -67,7 +67,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
         </button>
       </div>
 
-      <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="p-3 rounded-lg bg-paper border border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
           <Key className="w-3.5 h-3.5 text-black shrink-0" />
           <span className="font-semibold text-black">API Key:</span>
@@ -148,7 +148,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto max-h-60 overflow-y-auto leading-relaxed">
+        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto max-h-60 overflow-y-auto leading-relaxed">
           {trainingSnippets.notebookPython}
         </pre>
       </div>
@@ -181,7 +181,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
           {trainingSnippets.cliWorkflow}
         </pre>
       </div>
@@ -211,7 +211,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-[#FAFAFA] border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
           {trainingSnippets.curlCheckAndComplete}
         </pre>
       </div>

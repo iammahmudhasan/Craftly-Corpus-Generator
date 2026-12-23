@@ -11,6 +11,7 @@ import {
   type SecurityCredentialActionId,
 } from '../lib/accountProfile';
 import { SignOutCard } from './SignOutCard';
+import { ThemeSwitch } from './ThemeSwitch';
 import { UserAvatar } from './UserAvatar';
 import { useAccountProfileController } from '../features/profile/accountProfile.controller';
 import { VerificationMethodsCard } from '../features/mfa';
@@ -130,7 +131,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
             </div>
           </div>
           {/* Phones sign out on the Profile tab. */}
-          <div className="mt-3 hidden lg:block"><SignOutCard onSignOut={onSignOut} /></div>
+          <div className="mt-3 hidden space-y-3 lg:block"><ThemeSwitch /><SignOutCard onSignOut={onSignOut} /></div>
         </div>
 
         {/* Right Security & Workspace Credentials List */}
@@ -153,10 +154,10 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                     if (item.id === 'department') onOpenDepartment();
                     else setActiveModal(item.id);
                   }}
-                  className="w-full flex items-center justify-between gap-4 p-4 rounded-xl border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] transition-colors text-left cursor-pointer"
+                  className="w-full flex items-center justify-between gap-4 p-4 rounded-xl border border-zinc-200 bg-white hover:border-black hover:bg-paper transition-colors text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-9 h-9 rounded-lg border border-zinc-200 bg-[#FAFAFA] flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-lg border border-zinc-200 bg-paper flex items-center justify-center shrink-0">
                       <Icon className="w-4 h-4 text-zinc-700" />
                     </div>
                     <div className="min-w-0">

@@ -24,7 +24,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
   const showCount = unread > 0 && !onNotifications;
 
   return (
-    <header className={`lg:hidden sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${dark ? 'border-[#09090B] bg-[#09090B]' : 'border-zinc-200/80 bg-white/90 backdrop-blur-md'}`}>
+    <header className={`lg:hidden sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] ${dark ? 'theme-fixed border-transparent bg-ink dark:bg-[#1c1c20]' : 'border-zinc-200/80 bg-white/90 backdrop-blur-md'}`}>
       <div className="flex h-14 items-center justify-between gap-3 px-4">
         {childTitle ? (
           <button
@@ -53,7 +53,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
           aria-label={showCount ? `Notifications: ${unread} unread` : askAlerts ? 'Notifications: turn them on for this device' : 'Notifications'}
           aria-current={onNotifications ? 'page' : undefined}
           className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-            onNotifications ? 'bg-[#09090B] text-white' : dark ? 'text-white active:bg-zinc-800' : 'text-zinc-700 active:bg-zinc-100'
+            onNotifications ? 'bg-ink text-white' : dark ? 'text-white active:bg-zinc-800' : 'text-zinc-700 active:bg-zinc-100'
           }`}
         >
           <Bell className="h-[18px] w-[18px]" />

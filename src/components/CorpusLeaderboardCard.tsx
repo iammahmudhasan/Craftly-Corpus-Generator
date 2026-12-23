@@ -53,7 +53,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-zinc-200">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl border border-zinc-200 bg-paper flex items-center justify-center shrink-0">
             <Trophy className="w-4 h-4 text-black" />
           </div>
           <div className="min-w-0">
@@ -74,7 +74,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             type="button"
             onClick={() => void loadLeaderboard(false, true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-[#FAFAFA] text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:border-black hover:bg-paper text-xs font-medium text-black transition-colors cursor-pointer disabled:opacity-50"
             title="Refresh leaderboard"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -85,7 +85,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
 
       <div className="p-5 space-y-5">
         {/* Total Corpus Generated Summary Card */}
-        <div className="rounded-xl border border-black bg-[#09090B] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+        <div className="rounded-xl border border-black bg-ink text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
           <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
               Total Corpus Generated
@@ -102,7 +102,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
 
         {/* Ranked Standings List */}
         <div className="rounded-xl border border-zinc-200 overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 bg-[#FAFAFA] border-b border-zinc-200">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-4 py-3 bg-paper border-b border-zinc-200">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
                 Member Standings
@@ -143,17 +143,17 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
                   key={entry.user_id}
                   className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors ${
                     entry.rank === 1
-                      ? 'bg-[#FAFAFA]'
+                      ? 'bg-paper'
                       : entry.isCurrentUser
-                        ? 'bg-[#FAFAFA]/80'
-                        : 'bg-white hover:bg-[#FAFAFA]/70'
+                        ? 'bg-paper/80'
+                        : 'bg-white hover:bg-paper/70'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-14 shrink-0 flex items-center justify-start">
                       {entry.rank === 1 ? (
                         <span
-                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#09090B] text-white text-[11px] font-bold tracking-tight tabular-nums ring-2 ring-black/10"
+                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-ink text-white text-[11px] font-bold tracking-tight tabular-nums ring-2 ring-black/10"
                           title="1st Place"
                         >
                           <Crown className="w-3 h-3 shrink-0" />
@@ -234,7 +234,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
           )}
 
           {filteredEntries.length > 10 && !searchQuery.trim() && (
-            <div className="px-4 py-2.5 bg-[#FAFAFA] border-t border-zinc-200 flex justify-center">
+            <div className="px-4 py-2.5 bg-paper border-t border-zinc-200 flex justify-center">
               <button
                 type="button"
                 onClick={() => setShowAll((prev) => !prev)}

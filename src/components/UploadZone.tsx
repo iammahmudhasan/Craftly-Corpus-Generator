@@ -146,7 +146,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
         );
       case 'uploaded':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold bg-[#09090B] text-white border border-black shadow-[0_1px_2px_rgba(0,0,0,0.08)] whitespace-nowrap shrink-0 animate-[uploadBadgePop_220ms_ease-out]">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold bg-ink text-white border border-black shadow-[0_1px_2px_rgba(0,0,0,0.08)] whitespace-nowrap shrink-0 animate-[uploadBadgePop_220ms_ease-out]">
             <CheckCircle2 className="w-3 h-3 text-white shrink-0" />
             <span>Uploaded</span>
             {isAdmin && item.corpusSeq != null && (
@@ -305,7 +305,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                   key={item.id}
                   className={`px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors ${
                     item.status === 'uploading'
-                      ? 'relative overflow-hidden bg-[#FAFAFA] upload-shimmer-light'
+                      ? 'relative overflow-hidden bg-paper upload-shimmer-light'
                       : 'hover:bg-zinc-50'
                   }`}
                 >

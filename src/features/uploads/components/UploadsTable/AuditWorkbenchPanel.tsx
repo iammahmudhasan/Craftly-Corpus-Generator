@@ -61,7 +61,7 @@ export const AuditWorkbenchPanel: React.FC<AuditWorkbenchPanelProps> = ({
   onTogglePromptPreview,
   onCopyAgentPrompt,
 }) => (
-  <div className="mb-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 space-y-3">
+  <div className="mb-4 rounded-xl border border-zinc-200 bg-paper p-4 space-y-3">
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
       <div className="rounded-lg bg-white border border-zinc-200 p-3.5 flex flex-col justify-between gap-2.5">
         <div className="flex items-start justify-between gap-2">
@@ -203,7 +203,7 @@ export const AuditWorkbenchPanel: React.FC<AuditWorkbenchPanelProps> = ({
                   value={selectedAgentKeyId}
                   onChange={(e) => onSelectAgentKey(e.target.value)}
                   aria-label="Select Agent API key"
-                  className="h-6 bg-[#FAFAFA] border border-zinc-300 rounded px-2 text-[11px] font-mono text-black max-w-[205px]"
+                  className="h-6 bg-paper border border-zinc-300 rounded px-2 text-[11px] font-mono text-black max-w-[205px]"
                 >
                   {agentKeys.map((k) => (
                     <option key={k.id} value={k.id}>

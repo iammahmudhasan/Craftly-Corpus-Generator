@@ -67,7 +67,7 @@ export const LastDays: React.FC<{ ctrl: WorkSectionController }> = ({ ctrl }) =>
           <li
             key={d}
             aria-label={`${formatDay(d)}${active.has(d) ? ', active' : ''}`}
-            className={`grid h-[38px] place-items-center rounded-[10px] text-[13px] font-semibold tabular-nums ${active.has(d) ? 'bg-[#09090B] text-white' : d === ctrl.todayKey ? 'border-[1.5px] border-black text-black' : 'bg-zinc-100 text-zinc-600'}`}
+            className={`grid h-[38px] place-items-center rounded-[10px] text-[13px] font-semibold tabular-nums ${active.has(d) ? 'bg-ink text-white' : d === ctrl.todayKey ? 'border-[1.5px] border-black text-black' : 'bg-zinc-100 text-zinc-600'}`}
           >
             {Number(d.slice(8))}
           </li>

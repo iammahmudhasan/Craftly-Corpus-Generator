@@ -23,7 +23,7 @@ export const Sheet: React.FC<{ label: string; onClose?: () => void; children: Re
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-shade/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <div role="dialog" aria-modal="true" aria-label={label} className="flex max-h-[92dvh] w-full max-w-[520px] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl">{children}</div>
     </div>
   );

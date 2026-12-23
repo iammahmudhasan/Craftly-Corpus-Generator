@@ -16,7 +16,7 @@ export const ChatKeysNotice: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-semibold text-black">{locked ? 'Your chats are locked on this device' : 'Save your recovery code'}</p>
         <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-700">{locked ? 'Enter your recovery code to read and write here.' : 'Without it, a new phone or browser cannot open your messages. Nobody can reset it for you.'}</p>
-        <button type="button" onClick={onOpen} className="mt-2.5 h-9 cursor-pointer rounded-lg bg-[#09090B] px-4 text-[13px] font-semibold text-white hover:bg-zinc-800">{locked ? 'Unlock' : 'Get the code'}</button>
+        <button type="button" onClick={onOpen} className="mt-2.5 h-9 cursor-pointer rounded-lg bg-ink px-4 text-[13px] font-semibold text-white hover:bg-zinc-800">{locked ? 'Unlock' : 'Get the code'}</button>
       </div>
     </div>
   );

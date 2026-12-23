@@ -28,7 +28,7 @@ const SIZE_CLASSES: Record<NonNullable<UserAvatarProps['size']>, string> = {
 
 const TONE_CLASSES: Record<NonNullable<UserAvatarProps['tone']>, string> = {
   light: 'bg-zinc-100 border border-zinc-300 text-black',
-  dark: 'bg-[#18181B] text-white',
+  dark: 'bg-zinc-900 text-white',
   inverted: 'bg-white text-black',
 };
 

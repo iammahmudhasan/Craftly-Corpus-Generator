@@ -23,7 +23,7 @@ const RIBBONS = [ribbon(30, 150, 46, 96, 1.5, 0.4), ribbon(22, 170, -58, 70, 2.1
 export const ConductPattern: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg viewBox={`0 0 ${WIDTH} 320`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={`pointer-events-none absolute ${className}`}>
     {RIBBONS.map((d, i) => (
-      <path key={i} d={d} fill="none" stroke="#000" strokeWidth={0.7} strokeOpacity={i === 0 ? 0.34 : 0.2} />
+      <path key={i} d={d} fill="none" stroke="var(--color-black)" strokeWidth={0.7} strokeOpacity={i === 0 ? 0.34 : 0.2} />
     ))}
   </svg>
 );

@@ -67,7 +67,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           </button>
         </header>
-        <div className="hidden grid-cols-[minmax(0,1.6fr)_90px_90px_150px_110px] gap-x-3 border-b border-zinc-100 bg-[#FAFAFA] px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 md:grid">
+        <div className="hidden grid-cols-[minmax(0,1.6fr)_90px_90px_150px_110px] gap-x-3 border-b border-zinc-100 bg-paper px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 md:grid">
           <span>Member</span>
           <span>Avg score</span>
           <span>Reviewed</span>

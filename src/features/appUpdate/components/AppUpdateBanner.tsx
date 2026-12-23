@@ -9,7 +9,7 @@ export const AppUpdateBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl bg-[#09090B] px-4 py-3 text-white shadow-lg lg:bottom-5"
+      className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl bg-ink px-4 py-3 text-white shadow-lg lg:bottom-5"
     >
       <p className="text-[12px] leading-snug">
         <span className="font-semibold">Craftly was updated.</span> Reload before uploading, so your files are

@@ -124,7 +124,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
 
       <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
         {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-black bg-white/90 text-[15px] font-semibold text-black">Drop the files here</p>}
-        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#FAFAFA]">
+        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-paper">
           {/* The outer box keeps its size, so a glide never changes how far one can scroll. */}
           <div className="overflow-clip"><div ref={track} className="pb-3 pt-1">
           {thread.earlier !== 'none' && (

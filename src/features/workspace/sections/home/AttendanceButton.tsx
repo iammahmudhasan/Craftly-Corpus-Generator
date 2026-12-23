@@ -12,7 +12,7 @@ export const AttendanceButton: React.FC<{ ctrl: WorkSectionController; onDark?: 
     <button
       type="button"
       onClick={() => setChoosing(true)}
-      className={`flex h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] px-6 text-[15px] font-semibold transition-colors lg:w-auto ${onDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-[#09090B] text-white hover:bg-zinc-800'}`}
+      className={`flex h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] px-6 text-[15px] font-semibold transition-colors lg:w-auto ${onDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-ink text-white hover:bg-zinc-800'}`}
     >
       {!onDark && <Check className="h-[18px] w-[18px]" aria-hidden="true" />}
       Mark {onDark ? 'my ' : ''}attendance

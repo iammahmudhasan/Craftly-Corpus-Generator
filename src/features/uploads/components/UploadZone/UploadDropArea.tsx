@@ -37,7 +37,7 @@ export const UploadDropArea: React.FC<UploadDropAreaProps> = ({
         ? 'border-black bg-zinc-100/90 ring-2 ring-black/10 scale-[0.998]'
         : isUploading
           ? 'border-zinc-200 bg-zinc-50/70 cursor-not-allowed opacity-75'
-          : 'border-zinc-300 bg-[#FAFAFA] hover:border-zinc-900 hover:bg-zinc-50 cursor-pointer'
+          : 'border-zinc-300 bg-paper hover:border-zinc-900 hover:bg-zinc-50 cursor-pointer'
     }`}
   >
     <input

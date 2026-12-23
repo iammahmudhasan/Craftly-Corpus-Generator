@@ -58,7 +58,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({ overview, onOpen, on
       )}
 
       {unplaced > 0 && (
-        <button type="button" onClick={onAdd} className="mt-6 flex w-full cursor-pointer items-center gap-4 rounded-2xl bg-[#09090B] px-4 py-4 text-left text-white hover:bg-zinc-800 sm:px-5">
+        <button type="button" onClick={onAdd} className="mt-6 flex w-full cursor-pointer items-center gap-4 rounded-2xl bg-ink px-4 py-4 text-left text-white hover:bg-zinc-800 sm:px-5">
           <UserPlus className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">{unplaced} {unplaced === 1 ? 'person has' : 'people have'} no position yet</span>

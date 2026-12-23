@@ -59,7 +59,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4 overscroll-contain"
+      className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4 overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-settings-title"
@@ -71,7 +71,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     >
       <div className="w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain rounded-xl bg-white border border-zinc-300 shadow-xl">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-[#FAFAFA] sticky top-0 z-10">
+        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-paper sticky top-0 z-10">
           <div className="flex items-center gap-2.5">
             <h2 id="profile-settings-title" className="text-base font-bold text-black">
               {isEditingPhoto ? 'Edit Profile Picture' : 'Profile Settings'}
@@ -223,7 +223,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 maxLength={MAX_DISPLAY_NAME_LENGTH}
                 disabled={saving}
                 placeholder="Enter your display name"
-                className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black placeholder-zinc-400 transition-colors disabled:opacity-60"
+                className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg px-3 py-2 text-xs text-black placeholder-zinc-400 transition-colors disabled:opacity-60"
               />
               <p className="text-[11px] text-zinc-500">
                 Visible in your top bar, welcome header, and corpus upload records.

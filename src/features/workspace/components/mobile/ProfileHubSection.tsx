@@ -3,6 +3,7 @@ import { Bell, Bot, ChevronRight, ClipboardCheck, Database, Headphones, KeyRound
 import type { WorkspaceSection } from '../../../../lib/workspaceNav';
 import { NotificationCountBadge } from '../NotificationCountBadge';
 import { SignOutCard } from '../../../../components/SignOutCard';
+import { ThemeSwitch } from '../../../../components/ThemeSwitch';
 import { UserAvatar } from '../../../../components/UserAvatar';
 
 interface ProfileHubSectionProps {
@@ -108,6 +109,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
       </section>
     ))}
 
+    <ThemeSwitch />
     <SignOutCard onSignOut={onSignOut} />
   </div>
 );

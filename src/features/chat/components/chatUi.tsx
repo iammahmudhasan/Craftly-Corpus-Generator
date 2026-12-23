@@ -8,7 +8,7 @@ export const ChatAvatar: React.FC<{ chat: Pick<ChatEntry, 'kind' | 'name' | 'ava
   if (chat.kind === 'direct') return <UserAvatar name={chat.name} avatarUrl={chat.avatar_url} size={large ? 'xl' : small ? 'md' : 'lg'} />;
   const size = large ? 'h-20 w-20' : small ? 'h-10 w-10' : 'h-12 w-12';
   return (
-    <span className={`grid shrink-0 place-items-center rounded-full ${size} ${chat.kind === 'room' ? 'bg-[#09090B] text-white' : 'border border-zinc-300 bg-white text-black'}`} aria-hidden="true">
+    <span className={`grid shrink-0 place-items-center rounded-full ${size} ${chat.kind === 'room' ? 'bg-ink text-white' : 'border border-zinc-300 bg-white text-black'}`} aria-hidden="true">
       <Users className={large ? 'h-9 w-9' : 'h-5 w-5'} strokeWidth={1.9} />
     </span>
   );
@@ -22,7 +22,7 @@ export const ChatDialog: React.FC<{ title: string; onClose: () => void; children
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-shade/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:max-h-[min(92dvh,720px)] sm:rounded-2xl">
         <header className="flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-4">
           <h2 className="min-w-0 truncate text-[17px] font-bold text-black">{title}</h2>

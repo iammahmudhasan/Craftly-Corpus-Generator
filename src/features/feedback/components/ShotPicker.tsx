@@ -18,7 +18,7 @@ export const ShotPicker: React.FC<{ shots: Shot[]; disabled: boolean; onAdd: (fi
       {shots.map((s, i) => (
         <div key={s.id} className="relative aspect-square overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100">
           <img src={s.url} alt={`Screenshot ${i + 1}`} className="h-full w-full object-cover" />
-          <button type="button" disabled={disabled} onClick={() => onRemove(s.id)} aria-label={`Remove screenshot ${i + 1}`} className="absolute right-1 top-1 grid h-8 w-8 cursor-pointer place-items-center rounded-full bg-black/75 text-white hover:bg-black"><X className="h-4 w-4" /></button>
+          <button type="button" disabled={disabled} onClick={() => onRemove(s.id)} aria-label={`Remove screenshot ${i + 1}`} className="absolute right-1 top-1 grid h-8 w-8 cursor-pointer place-items-center rounded-full bg-shade/75 text-snow hover:bg-black"><X className="h-4 w-4" /></button>
         </div>
       ))}
       {shots.length < MAX_SHOTS && (

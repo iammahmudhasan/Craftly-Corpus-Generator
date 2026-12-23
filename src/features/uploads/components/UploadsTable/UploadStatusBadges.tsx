@@ -120,7 +120,7 @@ export function renderStatusBadge(
   }
   return (
     <span
-      className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono font-medium bg-[#FAFAFA] text-zinc-700 border border-zinc-200 whitespace-nowrap shrink-0 ${widthClass}`}
+      className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono font-medium bg-paper text-zinc-700 border border-zinc-200 whitespace-nowrap shrink-0 ${widthClass}`}
     >
       <Clock className="w-3 h-3 text-zinc-500 shrink-0" />
       <span>Queued</span>

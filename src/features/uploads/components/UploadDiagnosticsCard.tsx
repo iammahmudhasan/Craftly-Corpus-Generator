@@ -234,7 +234,7 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-zinc-200/80 bg-[#FAFAFA] px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-900 break-words space-y-1">
+                    <div className="rounded-lg border border-zinc-200/80 bg-paper px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-900 break-words space-y-1">
                       {reasonParts.length > 1 ? (
                         reasonParts.map((part, pIdx) => (
                           <div key={`${row.id}-part-${pIdx}`} className="flex items-start gap-1.5">

@@ -23,7 +23,7 @@ const Row: React.FC<{ chat: ChatEntry; open: boolean; userId: string; onOpen: ()
             <span className={`truncate ${chat.last?.deleted ? 'italic' : ''}`}>{lastLine(chat, userId)}</span>
           </span>
           {chat.unread > 0 && (
-            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[#09090B] px-1.5 text-[11.5px] font-bold tabular-nums text-white" aria-label={`${chat.unread} new`}>{chat.unread > 99 ? '99+' : chat.unread}</span>
+            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-ink px-1.5 text-[11.5px] font-bold tabular-nums text-white" aria-label={`${chat.unread} new`}>{chat.unread > 99 ? '99+' : chat.unread}</span>
           )}
         </span>
       </span>
@@ -58,7 +58,7 @@ export const ChatList: React.FC<{
             <LockKeyhole className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
           {canStart && (
-            <button type="button" onClick={onNew} aria-label="New chat" title="New chat" className="grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-[#09090B] text-white hover:bg-zinc-800">
+            <button type="button" onClick={onNew} aria-label="New chat" title="New chat" className="grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-ink text-white hover:bg-zinc-800">
               <SquarePen className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           )}
@@ -68,7 +68,7 @@ export const ChatList: React.FC<{
         <SearchField value={search} onChange={setSearch} label="Search chats" />
         <div role="group" aria-label="Show" className="flex gap-2">
           {FILTERS.map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium ${filter === f ? 'bg-[#09090B] text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{f}</button>
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium ${filter === f ? 'bg-ink text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{f}</button>
           ))}
         </div>
       </header>

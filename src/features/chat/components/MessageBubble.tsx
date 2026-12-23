@@ -45,7 +45,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
     <div id={`message-${m.id}`} data-own={own} className={`flex px-3 sm:px-[5%] ${first ? 'mt-2.5' : 'mt-[3px]'} ${own ? 'justify-end' : 'justify-start'}`}>
       {named && !own && <span className="mr-2 w-8 shrink-0">{first && <UserAvatar name={m.sender_name} avatarUrl={m.sender_avatar_url} size="sm" />}</span>}
       <div className={`flex max-w-[82%] flex-col sm:max-w-[68%] ${own ? 'items-end' : 'items-start'}`}>
-        <div {...hold} className={`group relative min-w-20 rounded-[14px] px-3.5 pb-2 pt-2.5 text-[16px] leading-[1.45] [-webkit-touch-callout:none] sm:text-[15px] [@media(hover:none)]:select-none ${own ? 'rounded-br-[4px] bg-[#09090B] text-white' : 'rounded-bl-[4px] border border-zinc-200 bg-white text-zinc-900'}`}>
+        <div {...hold} className={`group relative min-w-20 rounded-[14px] px-3.5 pb-2 pt-2.5 text-[16px] leading-[1.45] [-webkit-touch-callout:none] sm:text-[15px] [@media(hover:none)]:select-none ${own ? 'theme-fixed rounded-br-[4px] bg-ink text-white dark:bg-[#2d2d33]' : 'rounded-bl-[4px] border border-zinc-200 bg-white text-zinc-900'}`}>
           {named && !own && first && (
             <p className="flex min-w-0 items-baseline gap-2 text-[13px]">
               <span className={`shrink-0 max-w-[60%] truncate font-semibold ${nameColor(m.sender_id)}`}>{m.sender_name}</span>
@@ -80,7 +80,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
               aria-label="Message options"
               aria-haspopup="menu"
               onClick={(e) => onMenu(e.currentTarget.getBoundingClientRect())}
-              className={`absolute right-0.5 top-0.5 grid h-7 w-7 cursor-pointer place-items-center rounded-full opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:sr-only ${own ? 'bg-[#09090B] text-zinc-400' : 'bg-white text-zinc-500'}`}
+              className={`absolute right-0.5 top-0.5 grid h-7 w-7 cursor-pointer place-items-center rounded-full opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:sr-only ${own ? 'bg-ink text-zinc-400 dark:bg-[#2d2d33]' : 'bg-white text-zinc-500'}`}
             >
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
             </button>

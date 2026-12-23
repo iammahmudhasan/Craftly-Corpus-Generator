@@ -20,7 +20,7 @@ export const reportDay = (iso: string) => new Date(iso).toLocaleDateString('en-G
 
 /** One choice of a short list, as a pill. */
 export const Pill: React.FC<{ on: boolean; onClick: () => void; children: React.ReactNode }> = ({ on, onClick, children }) => (
-  <button type="button" role="radio" aria-checked={on} onClick={onClick} className={`h-10 cursor-pointer rounded-full border px-4 text-[13px] font-medium transition-colors ${on ? 'border-black bg-[#09090B] text-white' : 'border-zinc-300 bg-white text-black hover:border-black'}`}>
+  <button type="button" role="radio" aria-checked={on} onClick={onClick} className={`h-10 cursor-pointer rounded-full border px-4 text-[13px] font-medium transition-colors ${on ? 'border-black bg-ink text-white' : 'border-zinc-300 bg-white text-black hover:border-black'}`}>
     {children}
   </button>
 );

@@ -67,7 +67,7 @@ export const SignaturePad: React.FC<{ onChange: (png: Blob | null) => void; name
 
   return (
     <div>
-      <div className="relative rounded-2xl bg-zinc-100">
+      <div className="theme-fixed relative rounded-2xl bg-zinc-100">
         <canvas
           ref={canvasRef}
           aria-label="Signature box"

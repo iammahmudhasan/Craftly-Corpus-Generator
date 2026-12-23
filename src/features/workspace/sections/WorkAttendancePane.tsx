@@ -58,7 +58,7 @@ export const WorkAttendancePane: React.FC<{ ctrl: WorkSectionController }> = ({ 
                 aria-label={`${formatDay(day)}${state ? `, ${state}` : ''}`}
                 role="img"
                 className={`mx-auto grid h-9 w-9 place-items-center rounded-full text-[13px] tabular-nums ${
-                  entry ? 'bg-[#09090B] font-semibold text-white' : leave ? 'bg-amber-100 text-amber-900' : day > ctrl.todayKey ? 'text-zinc-400' : 'text-zinc-700'
+                  entry ? 'bg-ink font-semibold text-white' : leave ? 'bg-amber-100 text-amber-900' : day > ctrl.todayKey ? 'text-zinc-400' : 'text-zinc-700'
                 } ${day === ctrl.todayKey ? 'ring-2 ring-black ring-offset-2' : ''}`}
               >
                 {Number(day.slice(8))}
@@ -67,7 +67,7 @@ export const WorkAttendancePane: React.FC<{ ctrl: WorkSectionController }> = ({ 
           })}
         </div>
         <div className="mt-4 flex gap-5 text-[12px] text-zinc-600">
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#09090B]" />Active</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-ink" />Active</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-200" />Approved leave</span>
         </div>
       </section>

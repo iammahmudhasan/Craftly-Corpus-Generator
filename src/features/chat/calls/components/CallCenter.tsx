@@ -20,7 +20,7 @@ const Incoming: React.FC<{ call: CallView; busy: boolean; onDecline: () => void 
     void answerCall(call, video);
   };
   return (
-    <div role="alertdialog" aria-modal="true" aria-label={`Incoming ${type} from ${name}`} className="fixed inset-0 z-[90] flex flex-col items-center justify-between bg-[#09090B] px-6 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(5rem,env(safe-area-inset-top))] text-white sm:inset-auto sm:right-6 sm:top-6 sm:w-[360px] sm:gap-8 sm:rounded-3xl sm:pb-8 sm:pt-7 sm:shadow-2xl">
+    <div role="alertdialog" aria-modal="true" aria-label={`Incoming ${type} from ${name}`} className="theme-fixed fixed inset-0 z-[90] flex flex-col items-center justify-between bg-ink px-6 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(5rem,env(safe-area-inset-top))] text-white sm:inset-auto sm:right-6 sm:top-6 sm:w-[360px] sm:gap-8 sm:rounded-3xl sm:pb-8 sm:pt-7 sm:shadow-2xl">
       <div className="flex flex-col items-center text-center">
         <p className="text-[15px] font-medium text-zinc-300">Incoming {type}{call.group_name ? ` in ${call.group_name}` : ''}</p>
         <span className="mt-14 sm:mt-10"><CallAvatar name={name} url={caller?.avatar_url} waves /></span>

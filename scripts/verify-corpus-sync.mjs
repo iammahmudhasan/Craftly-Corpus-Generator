@@ -7706,6 +7706,7 @@ async function runTests() {
     await runNotificationInboxChecks();
     const { runOwnCheckChecks } = await import(pathToFileURL(path.resolve('scripts/lib/own-check.checks.mjs')).href);
     await runOwnCheckChecks(tempRoot);
+    (await import(pathToFileURL(path.resolve('scripts/lib/theme.checks.mjs')).href)).runThemeChecks();
     const { runMemberRejectChecks } = await import(pathToFileURL(path.resolve('scripts/lib/member-rejects.checks.mjs')).href);
     await runMemberRejectChecks(tempRoot);
     const { runIntakeToleranceChecks } = await import(pathToFileURL(path.resolve('scripts/lib/intake-tolerance.checks.mjs')).href);

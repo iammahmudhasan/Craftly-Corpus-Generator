@@ -89,7 +89,7 @@ export const ConductScreen: React.FC<ConductScreenProps> = ({ userId, status, on
         </div>
       )}
 
-      <dialog ref={sheet} aria-label="Contents" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-3xl bg-white p-0 backdrop:bg-black/50">
+      <dialog ref={sheet} aria-label="Contents" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-3xl bg-white p-0 backdrop:bg-shade/50">
         <div className="px-4 pb-8 pt-4">
           <div className="mb-2 flex items-center justify-between pl-3">
             <h2 className="text-[20px] font-bold text-black">Contents</h2>

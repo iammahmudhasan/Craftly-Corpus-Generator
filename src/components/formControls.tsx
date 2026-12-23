@@ -5,9 +5,9 @@ import type { LucideIcon } from 'lucide-react';
 export const FIELD =
   'w-full rounded-xl border border-zinc-300 bg-white px-4 text-base text-black placeholder:text-zinc-500 transition-colors focus:border-black focus:outline-none sm:text-sm';
 export const PRIMARY =
-  'inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-default disabled:opacity-50';
+  'inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-ink px-5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-default disabled:opacity-50';
 export const SMALL_DARK =
-  'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-4 text-[13px] font-semibold text-white hover:bg-zinc-800 disabled:cursor-default disabled:opacity-50';
+  'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-ink px-4 text-[13px] font-semibold text-white hover:bg-zinc-800 disabled:cursor-default disabled:opacity-50';
 export const SMALL_LIGHT =
   'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 text-[13px] font-medium text-black hover:border-black disabled:cursor-default disabled:opacity-50';
 export const TEXT_BUTTON = 'h-9 cursor-pointer text-[13px] font-medium text-black underline underline-offset-4 disabled:opacity-50';
@@ -56,7 +56,7 @@ export function SegmentTabs<T extends string>({ name, label, tabs, active, onSel
             aria-selected={on}
             aria-controls={`${name}-panel`}
             onClick={() => onSelect(id)}
-            className={`relative flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors sm:h-11 sm:flex-row sm:gap-2 sm:py-0 sm:text-[13px] ${on ? 'bg-[#09090B] text-white' : 'text-zinc-700 hover:text-black'}`}
+            className={`relative flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition-colors sm:h-11 sm:flex-row sm:gap-2 sm:py-0 sm:text-[13px] ${on ? 'bg-ink text-white' : 'text-zinc-700 hover:text-black'}`}
           >
             <Icon className="h-[18px] w-[18px] shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
             {text}

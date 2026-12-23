@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script src="/theme.js"></script>
     <link rel="icon" type="image/png" href="/craftly-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -37,6 +38,10 @@
       .cl-boot__track { position: relative; width: 132px; height: 2px; border-radius: 2px; background: #f0f0f1; overflow: hidden; }
       .cl-boot__track::before { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 2px; background: linear-gradient(90deg, transparent, #09090b, transparent); animation: cl-glide 1.4s cubic-bezier(.65,0,.35,1) infinite; }
       .cl-boot__label { font-size: 11px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; color: #71717a; }
+      .dark .cl-boot { background: #111113; }
+      .dark .cl-boot__ring { background: conic-gradient(from var(--cl-a, 0deg), transparent 0deg, rgba(255,255,255,.08) 120deg, #f4f4f5 300deg, transparent 360deg); }
+      .dark .cl-boot__track { background: #2d2d32; }
+      .dark .cl-boot__track::before { background: linear-gradient(90deg, transparent, #f4f4f5, transparent); }
       @property --cl-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
       @keyframes cl-spin { to { --cl-a: 360deg; } }
       @keyframes cl-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

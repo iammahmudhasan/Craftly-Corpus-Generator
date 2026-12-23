@@ -74,19 +74,19 @@ export const VoicePlayer: React.FC<{ note: FileNote; own: boolean; sending: bool
         ) : (
           <>
             <UserAvatar name={from.name} avatarUrl={from.avatar} size="lg" />
-            <span className={`absolute -bottom-0.5 -right-1 grid h-[22px] w-[22px] place-items-center rounded-full ${own ? 'bg-[#09090B] text-white' : 'bg-white text-black'}`}><Mic className="h-4 w-4" aria-hidden="true" /></span>
+            <span className={`absolute -bottom-0.5 -right-1 grid h-[22px] w-[22px] place-items-center rounded-full ${own ? 'bg-ink text-white dark:bg-[#2d2d33]' : 'bg-white text-black'}`}><Mic className="h-4 w-4" aria-hidden="true" /></span>
           </>
         )}
       </span>
-      <button type="button" onClick={toggle} disabled={!file.url && !file.error} aria-label={label} className={`-mb-3 grid h-11 w-9 shrink-0 cursor-pointer place-items-center self-start transition-transform duration-150 enabled:active:scale-90 disabled:cursor-default ${own ? 'text-white' : 'text-[#09090B]'}`}>
+      <button type="button" onClick={toggle} disabled={!file.url && !file.error} aria-label={label} className={`-mb-3 grid h-11 w-9 shrink-0 cursor-pointer place-items-center self-start transition-transform duration-150 enabled:active:scale-90 disabled:cursor-default ${own ? 'text-white' : 'text-ink'}`}>
         {file.error ? <RotateCw className="h-5 w-5" aria-hidden="true" /> : !file.url ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : on ? <Pause className="h-7 w-7 fill-current stroke-none" aria-hidden="true" /> : <Play className="h-7 w-7 fill-current" aria-hidden="true" />}
       </button>
       <span className="min-w-0 flex-1 self-start pt-1.5">
         <span className="relative block">
           {/* The same bars twice: the bright ones are uncovered from the left while it plays. */}
           <Bars heights={bars} color={own ? 'bg-zinc-600' : 'bg-zinc-300'} />
-          <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - done * 100}% 0 0)` }}><Bars heights={bars} color={own ? 'bg-white' : 'bg-[#09090B]'} /></span>
-          <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${own ? 'bg-white' : 'bg-[#09090B]'}`} style={{ left: `${done * 100}%` }} aria-hidden="true" />
+          <span className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - done * 100}% 0 0)` }}><Bars heights={bars} color={own ? 'bg-white' : 'bg-ink'} /></span>
+          <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${own ? 'bg-white' : 'bg-ink'}`} style={{ left: `${done * 100}%` }} aria-hidden="true" />
           <input type="range" min={0} max={length || 1} step={0.1} value={Math.min(at, length || 1)} disabled={!file.url} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the voice message" aria-valuetext={seconds(at)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
         <span className={`mt-1 block text-[11.5px] leading-4 tabular-nums ${own ? 'text-zinc-400' : 'text-zinc-600'}`}>{broken ? 'This browser cannot play it.' : file.error ?? seconds(used ? at : length)}</span>

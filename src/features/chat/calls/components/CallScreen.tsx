@@ -68,7 +68,7 @@ const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean; stat
         alone ? <Person name={name} title={person?.title} url={person?.avatar_url} status={status} /> : <CallAvatar name={name} url={person?.avatar_url} />
       )}
       {(!alone || !remote.mic || remote.link === 'lost') && (
-        <span className="absolute bottom-3 left-3 flex max-w-[90%] items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[13px]">
+        <span className="absolute bottom-3 left-3 flex max-w-[90%] items-center gap-1.5 rounded-full bg-shade/55 px-3 py-1 text-[13px]">
           {!remote.mic && <MicOff className="h-3.5 w-3.5 shrink-0" aria-label="Microphone off" />}
           <span className="truncate">{name}{remote.link === 'lost' ? ', reconnecting…' : ''}</span>
         </span>
@@ -97,7 +97,7 @@ function useAtEar(on: boolean): [boolean, () => void] {
   return [on && covered, () => setCovered(false)];
 }
 const EarCover: React.FC<{ status: React.ReactNode; title: string; onWake: () => void }> = ({ status, title, onWake }) => (
-  <button type="button" onDoubleClick={onWake} onKeyDown={(e) => e.key === 'Enter' && onWake()} aria-label="Show the call buttons" className="fixed inset-0 z-[80] flex cursor-pointer touch-manipulation select-none flex-col items-center justify-center gap-1 bg-black text-[15px] text-zinc-500">
+  <button type="button" onDoubleClick={onWake} onKeyDown={(e) => e.key === 'Enter' && onWake()} aria-label="Show the call buttons" className="theme-fixed fixed inset-0 z-[80] flex cursor-pointer touch-manipulation select-none flex-col items-center justify-center gap-1 bg-black text-[15px] text-zinc-500">
     <span>{title}</span><span className="flex gap-2">{status}</span><span className="mt-6 text-[13px]">Tap twice for the buttons</span>
   </button>
 );
@@ -131,7 +131,7 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
     return (
       <>
         {sounds}
-        <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] mx-auto flex h-14 max-w-sm items-center gap-2 rounded-full bg-[#09090B] pl-5 pr-2 text-white shadow-xl">
+        <div className="theme-fixed fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] mx-auto flex h-14 max-w-sm items-center gap-2 rounded-full bg-ink pl-5 pr-2 text-white shadow-xl">
           <button type="button" onClick={() => setSmall(false)} className="min-w-0 flex-1 cursor-pointer text-left"><span className="block truncate text-[14px] font-semibold">{title}</span><span className="block text-[12.5px] text-zinc-300">{status}. Back to the call</span></button>
           <button type="button" onClick={hangUp} aria-label="Hang up" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-red-600 hover:bg-red-700"><PhoneOff className="h-5 w-5" aria-hidden="true" /></button>
         </div>
@@ -143,7 +143,7 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
   const faces = now.remotes.length > 1 || now.remotes.some((r) => r.cam && r.link !== 'connecting');
   if (atEar) return <>{sounds}<EarCover status={status} title={title} onWake={wake} /></>;
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Call with ${title}`} className="fixed inset-0 z-[80] flex flex-col bg-[#09090B] text-white">
+    <div role="dialog" aria-modal="true" aria-label={`Call with ${title}`} className="theme-fixed fixed inset-0 z-[80] flex flex-col bg-ink text-white">
       {sounds}
       <header className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button type="button" onClick={() => setSmall(true)} disabled={ended} aria-label="Make the call small" className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-white/10"><ChevronDown className="h-6 w-6" aria-hidden="true" /></button>

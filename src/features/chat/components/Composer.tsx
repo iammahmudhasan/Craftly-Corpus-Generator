@@ -20,7 +20,7 @@ interface ComposerProps {
   onSend: (text: string, files?: ReadyFile[]) => void;
 }
 
-const ROUND = 'grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-[#09090B] text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default';
+const ROUND = 'grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default';
 
 /** Enter sends on a computer and starts a new line on a phone. */
 export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onCancelReply, staged, onSend }) => {
@@ -70,7 +70,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
         <>
           {emoji && <EmojiPanel onPick={insert} onClose={() => setEmoji(false)} />}
           <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1 rounded-[26px] bg-[#F4F4F6] p-1 ring-zinc-300 transition-shadow focus-within:ring-1">
+            <div className="min-w-0 flex-1 rounded-[26px] bg-field p-1 ring-zinc-300 transition-shadow focus-within:ring-1">
               {replyTo && (
                 <div className="mb-1 flex items-center gap-2 rounded-[22px] bg-white py-1.5 pl-3 pr-1 text-[13px]">
                   <span className="min-w-0 flex-1 border-l-[3px] border-violet-600 pl-2.5">

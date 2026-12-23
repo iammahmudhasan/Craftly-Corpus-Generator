@@ -8,7 +8,6 @@ export default {
   theme: {
     extend: {
       colors: {
-        black: '#000000',
         charcoal: {
           900: '#0a0a0a',
           800: '#121212',

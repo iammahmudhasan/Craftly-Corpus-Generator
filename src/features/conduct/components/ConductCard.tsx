@@ -20,7 +20,7 @@ export const ConductCard: React.FC = () => {
   return (
     <section aria-label="Code of Conduct" className="mt-6 rounded-2xl border border-zinc-200 bg-white">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full cursor-pointer items-center gap-3.5 p-4 text-left">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-[#FAFAFA]"><ScrollText className="h-4 w-4 text-zinc-700" /></span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-paper"><ScrollText className="h-4 w-4 text-zinc-700" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-bold text-black">{status.title}</span>
           <span className="mt-0.5 block text-xs text-zinc-600">

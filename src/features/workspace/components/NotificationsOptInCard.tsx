@@ -128,7 +128,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
             type="button"
             onClick={() => void push.sendTest()}
             disabled={push.busy}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#09090B] px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-zinc-800 cursor-pointer disabled:cursor-wait disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
             {push.busy ? 'Sending…' : 'Send test'}

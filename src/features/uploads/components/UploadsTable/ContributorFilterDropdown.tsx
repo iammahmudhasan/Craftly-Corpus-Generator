@@ -39,7 +39,7 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
       aria-haspopup="listbox"
       aria-expanded={isContributorMenuOpen}
       aria-label="Filter by contributor"
-      className="inline-flex items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 focus:border-black focus:outline-none text-zinc-800 rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors w-full sm:w-auto sm:min-w-[200px] sm:max-w-[280px]"
+      className="inline-flex items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border border-zinc-300 focus:border-black focus:outline-none text-zinc-800 rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors w-full sm:w-auto sm:min-w-[200px] sm:max-w-[280px]"
     >
       <span className="inline-flex items-center gap-2 min-w-0">
         {selectedContributor ? (

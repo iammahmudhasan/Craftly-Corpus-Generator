@@ -137,7 +137,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
       ref={measureRowRef}
       style={phoneCardLayout(isAdmin, showContributorColumn)}
       className={`border-b border-zinc-100 last:border-b-0 transition-colors max-md:grid max-md:gap-x-3 max-md:gap-y-2.5 max-md:px-3.5 max-md:py-3.5 ${
-        isAdmin && isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-[#FAFAFA]'
+        isAdmin && isSelected ? 'bg-zinc-100/80 hover:bg-zinc-100' : 'hover:bg-paper'
       }`}
     >
       {isAdmin && (
@@ -155,7 +155,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
 
       <td className="py-3 px-2.5 min-w-0 max-md:p-0" style={{ gridArea: 'file' }}>
         <div className="flex items-center gap-2 min-w-0">
-          <div className="hidden 2xl:flex p-1.5 rounded-lg bg-[#FAFAFA] text-black shrink-0 border border-zinc-200">
+          <div className="hidden 2xl:flex p-1.5 rounded-lg bg-paper text-black shrink-0 border border-zinc-200">
             <FileArchive className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
@@ -217,7 +217,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
       <td className="hidden 2xl:table-cell py-3 px-2.5 whitespace-nowrap">
         <div className="space-y-0.5 font-mono">
           <span
-            className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#FAFAFA] text-zinc-900 border border-zinc-200 whitespace-nowrap truncate max-w-[104px]"
+            className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-paper text-zinc-900 border border-zinc-200 whitespace-nowrap truncate max-w-[104px]"
             title={datasetName || '—'}
           >
             {datasetName || '—'}
@@ -245,12 +245,12 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
               title="Click to change archive status"
               className={`min-w-[108px] h-7 px-2.5 rounded-lg border inline-flex items-center justify-between gap-1.5 text-[11px] font-mono transition-colors focus:outline-none cursor-pointer disabled:opacity-45 ${
                 rowSelectValue === 'completed'
-                  ? 'bg-[#09090B] border-black text-white font-semibold'
+                  ? 'bg-ink border-black text-white font-semibold'
                   : rowSelectValue === 'in_training'
                     ? 'bg-zinc-100 border-zinc-300 text-black font-medium'
                     : isStatusMenuOpen
                       ? 'border-black bg-zinc-100 text-black font-medium'
-                      : 'border-zinc-200 bg-[#FAFAFA] text-zinc-800 hover:border-zinc-400 hover:text-black font-medium'
+                      : 'border-zinc-200 bg-paper text-zinc-800 hover:border-zinc-400 hover:text-black font-medium'
               }`}
             >
               <span className="inline-flex items-center gap-1.5 truncate">

@@ -96,7 +96,7 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
             onClick={onDownloaded}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
               hasUpdate
-                ? 'bg-[#09090B] text-white hover:bg-zinc-800'
+                ? 'bg-ink text-white hover:bg-zinc-800'
                 : 'border border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-black sm:hidden'
             }`}
           >

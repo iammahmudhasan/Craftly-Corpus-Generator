@@ -21,7 +21,7 @@ const Choices: React.FC<{ value: WorkAttendanceStatus | null; busy: boolean; onP
           aria-pressed={value === id}
           onClick={() => onPick(id)}
           className={`flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border text-[13px] font-medium transition-colors disabled:cursor-default disabled:opacity-50 ${
-            value === id ? 'border-black bg-[#09090B] text-white' : 'border-zinc-300 bg-white text-black hover:border-black'
+            value === id ? 'border-black bg-ink text-white' : 'border-zinc-300 bg-white text-black hover:border-black'
           }`}
         >
           <Icon className="h-[18px] w-[18px]" aria-hidden="true" />

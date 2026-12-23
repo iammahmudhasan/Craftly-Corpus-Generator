@@ -129,7 +129,7 @@ export const CodingTasksAdminPanel: React.FC<{ refreshKey?: number }> = ({ refre
                 value={a.query}
                 onChange={(e) => a.setQuery(e.target.value)}
                 placeholder="Task id or contributor"
-                className="h-8 w-full rounded-lg border border-zinc-200 bg-[#FAFAFA] pl-8 pr-3 text-[12px] text-black focus:border-black focus:outline-none"
+                className="h-8 w-full rounded-lg border border-zinc-200 bg-paper pl-8 pr-3 text-[12px] text-black focus:border-black focus:outline-none"
               />
             </label>
           </div>

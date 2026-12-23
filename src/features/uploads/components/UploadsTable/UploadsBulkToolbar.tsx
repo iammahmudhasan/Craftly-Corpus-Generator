@@ -45,7 +45,7 @@ export const UploadsBulkToolbar: React.FC<UploadsBulkToolbarProps> = ({
   onBulkTrainingStatus,
   onBulkQualityStatus,
 }) => (
-  <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-[#FAFAFA] border border-zinc-200/90 flex flex-wrap items-center justify-between gap-2.5">
+  <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-paper border border-zinc-200/90 flex flex-wrap items-center justify-between gap-2.5">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <button
         type="button"

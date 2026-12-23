@@ -28,11 +28,11 @@ export const MyPresence: React.FC<{ markedDays: string[]; todayKey: string }> = 
         <div className="mt-5 grid grid-cols-[1fr_auto] gap-x-3">
           <div className="relative h-36 sm:h-56 lg:h-80">
             <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" role="img" aria-label={`${percent}% now, ${days[0].percent}% on ${formatDay(days[0].day)}`}>
-              {[0, H / 2, H].map((y) => <line key={y} x1="0" x2={W} y1={y} y2={y} stroke="#E4E4E7" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-              <path d={`${line}L${W} ${H}L0 ${H}Z`} fill="#09090B" fillOpacity="0.06" />
-              <path d={line} fill="none" stroke="#09090B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              {[0, H / 2, H].map((y) => <line key={y} x1="0" x2={W} y1={y} y2={y} stroke="var(--color-zinc-200)" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+              <path d={`${line}L${W} ${H}L0 ${H}Z`} fill="var(--color-ink)" fillOpacity="0.06" />
+              <path d={line} fill="none" stroke="var(--color-ink)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             </svg>
-            <span className="absolute right-0 h-3 w-3 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-white bg-[#09090B]" style={{ top: `${100 - percent}%` }} aria-hidden="true" />
+            <span className="absolute right-0 h-3 w-3 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-white bg-ink" style={{ top: `${100 - percent}%` }} aria-hidden="true" />
           </div>
           <div className="flex flex-col justify-between text-right text-[11px] leading-none tabular-nums text-zinc-600" aria-hidden="true">
             {['100%', '50%', '0%'].map((l) => <span key={l} className="-my-[5px]">{l}</span>)}

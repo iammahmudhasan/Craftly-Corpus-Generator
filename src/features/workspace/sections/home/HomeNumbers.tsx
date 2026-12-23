@@ -43,7 +43,7 @@ export const UploadsChart: React.FC<{ days: { day: string; count: number }[] }> 
           return (
             <li key={day} aria-label={`${formatDay(day)}: ${count} files`} className={`flex min-w-0 flex-col items-center gap-1.5 text-[11px] tabular-nums ${isToday ? 'font-bold text-black' : 'font-medium text-zinc-600'}`}>
               <span className={count === most ? 'font-bold text-black' : undefined}>{count.toLocaleString('en-US')}</span>
-              <span className={`w-full rounded-b-sm rounded-t-md ${isToday ? 'bg-[#09090B]' : 'bg-zinc-300'}`} style={{ height: Math.max(3, Math.round((count / most) * BAR_HEIGHT)) }} />
+              <span className={`w-full rounded-b-sm rounded-t-md ${isToday ? 'bg-ink' : 'bg-zinc-300'}`} style={{ height: Math.max(3, Math.round((count / most) * BAR_HEIGHT)) }} />
               <span>{Number(day.slice(8))}</span>
             </li>
           );
@@ -66,10 +66,10 @@ export const UnitsToday: React.FC<{ units: { key: string; members: number; prese
           {/* One piece per person while they can be told apart, then a plain bar. */}
           {u.members > 0 && u.members <= 24 ? (
             <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
-              {Array.from({ length: u.members }, (_, i) => <span key={i} className={`h-2 flex-1 rounded-[2px] ${i < u.present ? 'bg-[#09090B]' : 'bg-zinc-200'}`} />)}
+              {Array.from({ length: u.members }, (_, i) => <span key={i} className={`h-2 flex-1 rounded-[2px] ${i < u.present ? 'bg-ink' : 'bg-zinc-200'}`} />)}
             </div>
           ) : (
-            <div className="mt-1.5 h-2 overflow-hidden rounded-[2px] bg-zinc-200" aria-hidden="true"><div className="h-full bg-[#09090B]" style={{ width: `${(u.present / Math.max(1, u.members)) * 100}%` }} /></div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-[2px] bg-zinc-200" aria-hidden="true"><div className="h-full bg-ink" style={{ width: `${(u.present / Math.max(1, u.members)) * 100}%` }} /></div>
           )}
         </li>
       ))}

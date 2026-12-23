@@ -83,7 +83,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="Search contributor, email, ID, file..."
         aria-label="Search contributor, email, ID, or filename"
-        className="w-full bg-[#FAFAFA] border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 h-9 sm:h-8 text-xs text-black placeholder-zinc-400 transition-colors"
+        className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-8 pr-7 h-9 sm:h-8 text-xs text-black placeholder-zinc-400 transition-colors"
       />
       {searchQuery && (
         <button
@@ -116,7 +116,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
     <button
       type="button"
       onClick={onToggleSortOrder}
-      className="inline-flex items-center justify-center gap-1.5 bg-[#FAFAFA] hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 h-9 sm:h-8 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
+      className="inline-flex items-center justify-center gap-1.5 bg-paper hover:bg-zinc-100 border border-zinc-300 hover:border-black text-zinc-800 hover:text-black rounded-lg px-2.5 h-9 sm:h-8 text-xs font-medium transition-colors shrink-0 whitespace-nowrap"
       title={
         sortOrder === 'desc'
           ? 'Sorted newest first (#N..#1). Click to switch to oldest first.'
@@ -134,7 +134,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
         aria-haspopup="listbox"
         aria-expanded={isStatusMenuOpen}
         aria-label="Filter by status"
-        className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[136px] ${
+        className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[136px] ${
           isStatusMenuOpen || statusFilter !== 'all'
             ? 'border-black text-black'
             : 'border-zinc-300 text-zinc-800'
@@ -202,7 +202,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
           aria-haspopup="listbox"
           aria-expanded={isDatasetMenuOpen}
           aria-label="Filter by dataset"
-          className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-[#FAFAFA] hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[130px] sm:max-w-[200px] ${
+          className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[130px] sm:max-w-[200px] ${
             isDatasetMenuOpen || datasetFilter !== 'all'
               ? 'border-black text-black'
               : 'border-zinc-300 text-zinc-800'
