@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { decideMfaGate, describeMfaError, isCompleteTotpCode, normalizeTotpCode } from './mfa.model';
-import { loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
+import { keptMfaStatus, loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
 import type { MfaGate, MfaStatus, TotpEnrollment } from './mfa.types';
 
 /**
@@ -27,8 +27,17 @@ export function useMfaGate(userId: string | null, isPasswordRecovery: boolean, p
 
   useEffect(() => {
     setStatus(null);
+    let on = true;
+    // Opens at once for somebody whose session already passed; the server's answer comes after and may still close it.
+    if (userId)
+      void keptMfaStatus()
+        .catch(() => null)
+        .then((kept) => on && kept && decideMfaGate(kept) === 'none' && setStatus((now) => now ?? kept));
     void refresh();
-  }, [refresh]);
+    return () => {
+      on = false;
+    };
+  }, [refresh, userId]);
 
   const loading = Boolean(userId) && (!profileReady || (status === null && error === null));
   const gate: MfaGate = !userId || !status ? 'none' : decideMfaGate(status, isPasswordRecovery);

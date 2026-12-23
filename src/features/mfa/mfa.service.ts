@@ -12,6 +12,17 @@ function ownAuthenticators<T extends { status: string; friendly_name?: string }>
   return totp.filter((f) => f.status === 'verified' && f.friendly_name !== SERVER_FACTOR_NAME);
 }
 
+/**
+ * The same from the session this device keeps, without asking the server, for somebody who has passed the second step.
+ * The page only decides what to show: the database reads the level from the signed session wherever it matters.
+ */
+export async function keptMfaStatus(): Promise<MfaStatus | null> {
+  const [aal, kept] = await Promise.all([supabase.auth.mfa.getAuthenticatorAssuranceLevel(), supabase.auth.getSession()]);
+  const factors = kept.data.session?.user.factors?.filter((f) => f.factor_type === 'totp') ?? [];
+  if (aal.error || !factors.length) return null;
+  return { currentLevel: level(aal.data?.currentLevel), nextLevel: level(aal.data?.nextLevel), factorId: ownAuthenticators(factors)[0]?.id ?? null };
+}
+
 /** The session's assurance level and the user's verified authenticator, if any. */
 export async function loadMfaStatus(): Promise<MfaStatus> {
   const [aal, factors] = await Promise.all([

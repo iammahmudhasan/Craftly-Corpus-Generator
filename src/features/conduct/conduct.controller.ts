@@ -3,6 +3,25 @@ import { missingForSignature } from './conduct.model';
 import { fetchMyConduct, signConduct } from './conduct.service';
 import type { ConductStatus } from './conduct.types';
 
+/** Whose signature the server has confirmed on this device. Signing once is enough, so the next start need not wait for the answer. */
+const SIGNED_KEY = 'craftly_conduct_signed';
+const SIGNED: ConductStatus = { required: false, version: null };
+function signedBefore(userId: string | null): boolean {
+  try {
+    return userId !== null && window.localStorage.getItem(SIGNED_KEY) === userId;
+  } catch {
+    return false;
+  }
+}
+function remember(userId: string, status: ConductStatus): void {
+  try {
+    if (!status.required && status.signed_version) window.localStorage.setItem(SIGNED_KEY, userId);
+    else window.localStorage.removeItem(SIGNED_KEY);
+  } catch {
+    // Not kept: the next start asks first.
+  }
+}
+
 /** Decides whether the member must sign before the workspace opens. If that cannot be read, it stays closed. */
 export function useConductGate(userId: string | null, enabled: boolean) {
   const [loaded, setLoaded] = useState<{ userId: string; status: ConductStatus } | null>(null);
@@ -12,7 +31,9 @@ export function useConductGate(userId: string | null, enabled: boolean) {
     if (!userId) return;
     try {
       setFailed(null);
-      setLoaded({ userId, status: await fetchMyConduct() });
+      const status = await fetchMyConduct();
+      remember(userId, status);
+      setLoaded({ userId, status });
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
     }
@@ -29,15 +50,17 @@ export function useConductGate(userId: string | null, enabled: boolean) {
     void Promise.resolve(early.current).then((found) => {
       early.current = null;
       if (!on) return;
-      if (found) setLoaded({ userId, status: found });
-      else void refresh();
+      if (found) {
+        remember(userId, found);
+        setLoaded({ userId, status: found });
+      } else if (!signedBefore(userId)) void refresh();
     });
     return () => {
       on = false;
     };
   }, [enabled, userId, refresh]);
 
-  const status = loaded && loaded.userId === userId ? loaded.status : null;
+  const status = loaded && loaded.userId === userId ? loaded.status : signedBefore(userId) ? SIGNED : null;
   const active = Boolean(userId) && enabled;
   return {
     status,
