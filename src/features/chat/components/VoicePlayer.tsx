@@ -56,7 +56,7 @@ export const VoicePlayer: React.FC<{ note: FileNote; own: boolean; sending: bool
           setAt(0);
         }} />}
         <button type="button" onClick={toggle} disabled={!file.url && !file.error} aria-label={label} className={`grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full disabled:cursor-default ${own ? 'bg-white text-black hover:bg-zinc-200 disabled:bg-zinc-500' : 'bg-[#09090B] text-white hover:bg-zinc-800 disabled:bg-zinc-400'}`}>
-          {file.error ? <RotateCw className="h-4 w-4" aria-hidden="true" /> : !file.url ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : on ? <Pause className="h-4 w-4 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />}
+          {file.error ? <RotateCw className="h-4 w-4" aria-hidden="true" /> : !file.url ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : on ? <Pause className="h-[18px] w-[18px]" aria-hidden="true" /> : <Play className="ml-0.5 h-[18px] w-[18px]" aria-hidden="true" />}
         </button>
         <span className="relative min-w-0 flex-1">
           <span className="flex h-8 items-center justify-between" aria-hidden="true">
@@ -64,7 +64,7 @@ export const VoicePlayer: React.FC<{ note: FileNote; own: boolean; sending: bool
           </span>
           <input type="range" min={0} max={length || 1} step={0.1} value={Math.min(at, length || 1)} disabled={!file.url} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the voice message" aria-valuetext={seconds(at)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
-        <button type="button" onClick={faster} aria-label={`Speed ${speed}`} className={`h-7 w-10 shrink-0 cursor-pointer rounded-full text-[12px] font-semibold tabular-nums ${own ? 'bg-zinc-800 hover:bg-zinc-700' : 'bg-zinc-100 text-black hover:bg-zinc-200'}`}>{speed}×</button>
+        {(on || at > 0 || speed !== 1) && <button type="button" onClick={faster} aria-label={`Speed ${speed}`} className={`h-7 w-10 shrink-0 cursor-pointer rounded-full text-[12px] font-semibold tabular-nums ${own ? 'bg-zinc-800 hover:bg-zinc-700' : 'bg-zinc-100 text-black hover:bg-zinc-200'}`}>{speed}×</button>}
       </div>
       <p className={`mt-0.5 pl-12 text-[11.5px] tabular-nums ${own ? 'text-zinc-400' : 'text-zinc-600'}`}>{broken ? 'This browser cannot play it.' : file.error ?? seconds(on || at ? at : length)}</p>
     </div>

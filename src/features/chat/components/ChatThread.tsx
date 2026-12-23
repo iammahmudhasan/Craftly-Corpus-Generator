@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, Lock } from 'lucide-react';
 import { callOf, threadItems } from '../chat.model';
 import { useStagedFiles } from '../files/staged.controller';
@@ -13,6 +13,7 @@ import { CallButtons, JoinCallBar } from '../calls/components/CallButtons';
 import { ChatAvatar } from './chatUi';
 import { Composer } from './Composer';
 import { MediaViewer } from './MediaViewer';
+import { useThreadMotion } from '../thread.motion';
 import { MessageBubble } from './MessageBubble';
 import { MessageMenu } from './MessageMenu';
 
@@ -29,7 +30,7 @@ interface ChatThreadProps {
 }
 
 const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="mx-auto my-3 w-fit max-w-[85%] px-3 py-1 text-center text-[12.5px] font-medium text-zinc-600 [overflow-wrap:anywhere]">{children}</p>
+  <p className="mx-auto my-3 w-fit max-w-[85%] px-3 py-1 text-center text-[12.5px] font-semibold text-zinc-600 [overflow-wrap:anywhere]">{children}</p>
 );
 
 export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
@@ -51,33 +52,40 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
   const pendingIds = useMemo(() => new Set(outbox.map((m) => m.id)), [outbox]);
 
   // A chat opens at its end and follows new messages, unless the reader has scrolled up.
-  useLayoutEffect(() => {
+  const track = useRef<HTMLDivElement>(null);
+  const { remember } = useThreadMotion(track, useMemo(() => all.map((m) => m.id), [all]), () => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el) return false;
     if (topBefore.current && all[0]?.id !== topBefore.current.id) {
       el.scrollTop = el.scrollHeight - topBefore.current.fromEnd;
       topBefore.current = null;
-    } else if (atEnd.current) el.scrollTop = el.scrollHeight;
-  }, [items, all, replyTo]);
+      return false;
+    }
+    if (atEnd.current) el.scrollTop = el.scrollHeight;
+    return atEnd.current;
+  }, replyTo);
   useEffect(() => {
     const el = scroller.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     // The keyboard and a growing composer make the thread shorter.
     const watch = new ResizeObserver(() => {
-      if (atEnd.current) el.scrollTop = el.scrollHeight;
+      if (!atEnd.current) return;
+      el.scrollTop = el.scrollHeight;
+      remember();
     });
     watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [remember]);
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END_PX;
     setAway(!atEnd.current);
+    if (atEnd.current) remember();
   };
   const toEnd = () => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    el?.scrollTo({ top: el.scrollHeight, behavior: el.scrollHeight - el.scrollTop < 6 * el.clientHeight ? 'smooth' : 'auto' });
   };
   const showEarlier = () => {
     const el = scroller.current;
@@ -116,14 +124,16 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
 
       <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
         {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-black bg-white/90 text-[15px] font-semibold text-black">Drop the files here</p>}
-        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#FAFAFA] pb-3 pt-1">
+        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#FAFAFA]">
+          {/* The outer box keeps its size, so a glide never changes how far one can scroll. */}
+          <div className="overflow-clip"><div ref={track} className="pb-3 pt-1">
           {thread.earlier !== 'none' && (
             <button type="button" disabled={thread.earlier === 'loading'} onClick={showEarlier} className="mx-auto mt-2 block h-9 cursor-pointer rounded-full border border-zinc-300 bg-white px-4 text-[13px] font-medium text-black hover:bg-zinc-50 disabled:opacity-60">{thread.earlier === 'loading' ? 'Loading…' : 'Earlier messages'}</button>
           )}
           {thread.earlier === 'none' && !thread.loading && (
             <p className="mx-auto mt-3 w-fit max-w-[88%] px-3 py-1.5 text-center text-[12.5px] leading-relaxed text-zinc-600">
-              <Lock className="mr-1.5 inline h-3 w-3 text-violet-700 align-[-1px]" aria-hidden="true" />
-              {messages[0]?.before ? 'New messages are end-to-end encrypted.' : 'Messages are end-to-end encrypted.'} Only {named ? 'the people in this chat' : `you and ${chat.name}`} can read them.
+              <Lock className="mr-1.5 inline h-3.5 w-3.5 text-violet-700 align-[-2px]" aria-hidden="true" />
+{messages[0]?.before ? 'New messages: only' : 'Only'} {named ? 'the people in this chat' : 'you two'} can read {messages[0]?.before ? 'them' : 'this chat'}
             </p>
           )}
           {thread.loading && all.length === 0 && <Chip>Loading…</Chip>}
@@ -134,7 +144,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
             const m = item.message;
             const own = m.sender_id === self.id;
             const call = item.type === 'event' ? callOf(m.body) : null;
-            if (call) return <CallCard key={item.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
+            if (call) return <CallCard key={item.id} id={m.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
             if (item.type === 'event') return <Chip key={item.id}>{own ? 'You' : m.sender_name} {m.body}</Chip>;
             return (
               <MessageBubble
@@ -156,6 +166,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
           })}
           {changed.length > 0 && <Chip>{changed.join(', ')} got new chat keys, from a new device or a fresh start. If you did not expect this, ask them.</Chip>}
           {!named && !chat.gone && keys && !keys.ready.includes(chat.other_id ?? '') && <Chip>{chat.name} has not opened the workspace since chats are encrypted. Your messages open for them after that.</Chip>}
+          </div></div>
         </div>
         {away && lastId && (
           <button type="button" onClick={toEnd} aria-label="To the newest message" className="absolute bottom-4 right-4 grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-white text-zinc-700 shadow-md hover:text-black"><ArrowDown className="h-5 w-5" aria-hidden="true" /></button>

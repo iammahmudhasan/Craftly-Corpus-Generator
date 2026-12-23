@@ -61,3 +61,6 @@ a voice call from the moment its owner turns a camera on.
 - The browser tests can only imitate the devices. Where the sound really comes out has to be heard on a phone.
 
 The chat and the call screen are black, white and grey; violet marks only the lock, a quote and a message that was read.
+
+A call nobody answered is red on both sides. A new message rises into its place while the thread glides up
+(`thread.motion.ts`, 280 ms, off when the phone asks for less motion). On a touch screen a message is held for its options.

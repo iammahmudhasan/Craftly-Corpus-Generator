@@ -79,7 +79,7 @@ export const Attachments: React.FC<{ files: FileNote[]; own: boolean; progress: 
   const ratio = one?.w && one.h ? Math.min(1.8, Math.max(0.7, one.w / one.h)) : 1.3;
   const open = (note: FileNote) => (progress === null ? () => onOpenMedia(note.id) : undefined);
   return (
-    <div className={`-mx-1 space-y-1 ${caption ? 'mb-1' : 'mb-5'}`}>
+    <div className={`-mx-1.5 -mt-0.5 space-y-1 ${caption ? 'mb-1.5' : 'mb-1'}`}>
       {media.length === 1 && (
         <div className="relative"><MediaTile note={one} style={{ aspectRatio: ratio, width: `min(${Math.round(Math.min(330, 340 * ratio))}px, 66vw)` }} className="rounded-xl" onOpen={open(one)} />{progress !== null && <Stop progress={progress} onStop={onStop} />}</div>
       )}

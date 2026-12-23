@@ -95,6 +95,12 @@
 }
 
 /* Monochrome bulk upload animations */
+@keyframes chatFade {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes uploadShimmer {
   0% {
     transform: translateX(-100%);

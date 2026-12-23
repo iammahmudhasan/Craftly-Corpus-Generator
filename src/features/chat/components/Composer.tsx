@@ -92,7 +92,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
               {!some && !staged.busy && canRecord() && (
                 <button type="button" onClick={() => setRecording(true)} aria-label="Record a voice message" title="Voice message" className="mr-1 grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-zinc-700 hover:bg-zinc-200 hover:text-black"><Mic className="h-5 w-5" aria-hidden="true" /></button>
               )}
-              <button type="submit" disabled={!some || staged.busy} aria-label="Send message" onMouseDown={(e) => e.preventDefault()} className="grid h-10 w-12 shrink-0 cursor-pointer place-items-center rounded-xl bg-[#09090B] text-white hover:bg-zinc-800 disabled:cursor-default disabled:bg-zinc-300">
+              <button type="submit" disabled={!some || staged.busy} aria-label="Send message" onMouseDown={(e) => e.preventDefault()} className="grid h-10 w-12 shrink-0 cursor-pointer place-items-center rounded-xl bg-[#09090B] text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default">
                 {staged.busy ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : <ArrowUp className="h-5 w-5" aria-hidden="true" />}
               </button>
             </div>
