@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Hand, Maximize2, MicOff, Pin, PinOff } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { usePictureZoom, WHOLE, type View as Zoomed } from '../../../lib/pictureZoom';
+import { toggleFullScreen } from '../../../lib/screen';
 import { DEVICE } from '../meetings.service';
 import type { MeetPerson } from '../meetings.types';
 import { setSeen } from '../room/controls';
@@ -42,7 +43,7 @@ const Shared: React.FC<{ person: MeetPerson; room: RoomNow }> = ({ person, room 
     <div ref={box} className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-black">
       {track ? <div ref={picture} className="h-full w-full"><Picture track={track} whole label={`Screen of ${own ? 'you' : person.name}`} /></div> : <p className="text-[14px] text-zinc-300">Opening the screen of {person.name}…</p>}
       <span className="absolute bottom-2 left-2 rounded-full bg-shade/70 px-3 py-1 text-[12.5px] font-medium text-snow">{own ? 'You show your screen' : `${person.name} shows a screen`}</span>
-      <button type="button" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.())} aria-label="Full screen" className="absolute bottom-2 right-2 grid h-9 w-9 cursor-pointer place-items-center rounded-full bg-shade/70 text-snow hover:bg-shade"><Maximize2 className="h-4 w-4" aria-hidden="true" /></button>
+      {document.fullscreenEnabled && <button type="button" onClick={() => void toggleFullScreen(box.current).catch(() => undefined)} aria-label="Full screen" className="absolute bottom-2 right-2 grid h-9 w-9 cursor-pointer place-items-center rounded-full bg-shade/70 text-snow hover:bg-shade"><Maximize2 className="h-4 w-4" aria-hidden="true" /></button>}
     </div>
   );
 };

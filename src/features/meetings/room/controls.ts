@@ -1,3 +1,4 @@
+import { openScreen } from '../../../lib/screen';
 import { mediaProblem, openFor } from '../../chat';
 import { asHost, sendNote, setSelf } from '../meetings.service';
 import type { HostAction } from '../meetings.types';
@@ -65,23 +66,13 @@ export async function setCam(on: boolean, back = room?.back ?? false): Promise<v
   }
 }
 
-/** Phones have no way to show their screen from a website. */
-export const canShareScreen = () => Boolean(navigator.mediaDevices?.getDisplayMedia) && !/Android|iPhone|iPad/i.test(navigator.userAgent);
-
 export async function shareScreen(): Promise<void> {
   const mine = live;
   if (!mine || room?.screen) return;
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: true });
-  } catch (err) {
-    // Closing the picker is an answer, not a problem.
-    if (!(err instanceof DOMException && err.name === 'NotAllowedError')) complain(err);
-    return;
-  }
+  const stream = await openScreen(true).catch(complain);
+  if (!stream) return;
   if (live !== mine) return stream.getTracks().forEach((t) => t.stop());
   const [video] = stream.getVideoTracks();
-  video.contentHint = 'detail';
   video.onended = () => stopScreen();
   show({ screen: true, localScreen: stream, notice: null });
   await send('screen', () => room?.localScreen?.getTracks() ?? []);

@@ -1,21 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LockKeyhole, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react';
+import { ChevronDown, LockKeyhole, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react';
 import { useNoZoom } from '../../../../lib/noZoom';
+import { canShareScreen } from '../../../../lib/screen';
 import { seconds } from '../../chat.model';
 import type { CallNow, CallPerson, Remote } from '../calls.types';
-import { hearOn, setCamera, setMicrophone } from '../callMedia';
+import { hearOn, setCamera, setMicrophone, shareScreen, stopScreen } from '../callMedia';
 import { hangUp } from '../callSession';
 import { ring } from '../tones';
-import { CallAvatar, Control } from './callUi';
+import { CallAvatar, Control, Picture } from './callUi';
+import { SharedScreen, SharingNow } from './SharedScreen';
 
-const Picture: React.FC<{ stream: MediaStream; mirror?: boolean; className: string }> = ({ stream, mirror, className }) => {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
-  }, [stream]);
-  // The sound comes from its own element, so it goes on while the picture is hidden.
-  return <video ref={ref} autoPlay playsInline muted className={`${className} ${mirror ? '-scale-x-100' : ''}`} />;
-};
 const Sound: React.FC<{ stream: MediaStream }> = ({ stream }) => {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
@@ -63,6 +57,7 @@ const Person: React.FC<{ name: string; title?: string | null; url?: string | nul
 const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean; status: React.ReactNode }> = ({ remote, person, alone, status }) => {
   const name = person?.name ?? 'Member';
   const seen = remote.cam && remote.link !== 'connecting';
+  if (seen && remote.screen) return <SharedScreen stream={remote.stream} name={name} />;
   return (
     <div className={`relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden ${alone ? '' : 'rounded-2xl bg-zinc-900'}`}>
       {seen ? <Picture stream={remote.stream} className={`h-full w-full ${alone ? 'object-contain' : 'object-cover'}`} /> : (
@@ -134,7 +129,7 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
       <>
         {sounds}
         <div className="theme-fixed fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] mx-auto flex h-14 max-w-sm items-center gap-2 rounded-full bg-ink pl-5 pr-2 text-white shadow-xl">
-          <button type="button" onClick={() => setSmall(false)} className="min-w-0 flex-1 cursor-pointer text-left"><span className="block truncate text-[14px] font-semibold">{title}</span><span className="block text-[12.5px] text-zinc-300">{status}. Back to the call</span></button>
+          <button type="button" onClick={() => setSmall(false)} className="min-w-0 flex-1 cursor-pointer text-left"><span className="block truncate text-[14px] font-semibold">{title}</span><span className="block text-[12.5px] text-zinc-300">{now.screen ? 'You are sharing your screen' : status}. Back to the call</span></button>
           <button type="button" onClick={hangUp} aria-label="Hang up" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-red-600 hover:bg-red-700"><PhoneOff className="h-5 w-5" aria-hidden="true" /></button>
         </div>
       </>
@@ -143,6 +138,9 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
   const alone = now.remotes.length === 1;
   // With one face without a picture the name stands in the middle; otherwise it is on top.
   const faces = now.remotes.length > 1 || now.remotes.some((r) => r.cam && r.link !== 'connecting');
+  const shown = alone ? undefined : now.remotes.find((r) => r.screen && r.link !== 'connecting');
+  const tile = (r: Remote) => <Tile key={r.device} remote={r} person={personOf(r.userId)} alone={alone} status={status} />;
+  const own = (place: string) => now.cam && !ended && <Picture stream={now.local} mirror={!now.back} className={`bg-black object-cover ${place}`} />;
   if (atEar) return <>{sounds}<EarCover status={status} title={title} onWake={wake} /></>;
   return (
     <div role="dialog" aria-modal="true" aria-label={`Call with ${title}`} className="theme-fixed fixed inset-0 z-[80] flex flex-col bg-ink text-white">
@@ -156,15 +154,21 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
         <span className="w-11 shrink-0" />
       </header>
       <div className="relative min-h-0 flex-1 px-3">
-        {now.remotes.length ? (
+        {shown ? (
+          <div className="flex h-full flex-col gap-2">
+            <div className="min-h-0 flex-1">{tile(shown)}</div>
+            <div className="flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-32">{now.remotes.filter((r) => r !== shown).map((r) => <div key={r.device} className="grid w-32 shrink-0 sm:w-52">{tile(r)}</div>)}{own('w-20 shrink-0 rounded-2xl sm:w-52')}</div>
+          </div>
+        ) : now.remotes.length ? (
           <div className={`grid h-full auto-rows-fr gap-2 ${COLUMNS[now.remotes.length] ?? 'grid-cols-2 lg:grid-cols-4'}`}>
-            {now.remotes.map((r) => <Tile key={r.device} remote={r} person={personOf(r.userId)} alone={alone} status={status} />)}
+            {now.remotes.map(tile)}
           </div>
         ) : (
           <Person name={title} title={now.view?.group_name ? null : (people[0]?.title ?? now.to.title)} url={now.view?.group_name ? null : people[0]?.avatar_url} status={status} waves={calling} />
         )}
-        {now.cam && !ended && <Picture stream={now.local} mirror={!now.back} className="absolute bottom-3 right-3 aspect-[3/4] w-[104px] rounded-xl bg-black object-cover shadow-lg sm:aspect-video sm:w-56" />}
+        {!shown && own('absolute bottom-3 right-3 aspect-[3/4] w-[104px] rounded-xl shadow-lg sm:aspect-video sm:w-56')}
       </div>
+      {!ended && now.screen && <SharingNow onStop={() => void stopScreen()} />}
       {!ended && now.notice && <p role="alert" className="mx-auto mt-3 max-w-md rounded-lg bg-white/10 px-4 py-2 text-center text-[13.5px]">{now.notice}</p>}
       <footer className="shrink-0 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
         {!ended && (
@@ -172,6 +176,7 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
             {now.route && <Control label={now.route === 'speaker' ? 'Turn the speaker off' : 'Turn the speaker on'} name="Speaker" look={now.route === 'speaker' ? 'on' : 'off'} pressed={now.route === 'speaker'} onClick={() => void hearOn(now.route === 'speaker' ? 'quiet' : 'speaker')}><Volume2 className="h-6 w-6" aria-hidden="true" /></Control>}
             {now.cam && navigator.maxTouchPoints > 0 && <Control label="Other camera" name="Flip" onClick={() => void setCamera(true, !now.back)}><SwitchCamera className="h-6 w-6" aria-hidden="true" /></Control>}
             <Control label={now.cam ? 'Turn the camera off' : 'Turn the camera on'} name="Camera" look={now.cam ? 'on' : 'off'} pressed={now.cam} onClick={() => void setCamera(!now.cam)}>{now.cam ? <Video className="h-6 w-6" aria-hidden="true" /> : <VideoOff className="h-6 w-6" aria-hidden="true" />}</Control>
+            {canShareScreen() && <Control label={now.screen ? 'Stop sharing the screen' : 'Share the screen'} name="Share" look={now.screen ? 'on' : 'off'} pressed={now.screen} onClick={() => void (now.screen ? stopScreen() : shareScreen())}>{now.screen ? <MonitorX className="h-6 w-6" aria-hidden="true" /> : <MonitorUp className="h-6 w-6" aria-hidden="true" />}</Control>}
             <Control label={now.mic ? 'Mute' : 'Unmute'} look={now.mic ? 'off' : 'on'} pressed={!now.mic} onClick={() => setMicrophone(!now.mic)}>{now.mic ? <Mic className="h-6 w-6" aria-hidden="true" /> : <MicOff className="h-6 w-6" aria-hidden="true" />}</Control>
             <Control label="Hang up" name="End" look="end" onClick={hangUp}><PhoneOff className="h-6 w-6" aria-hidden="true" /></Control>
           </div>

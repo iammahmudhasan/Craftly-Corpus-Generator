@@ -45,13 +45,20 @@ export interface CallState extends CallView {
   notes: CallNote[];
 }
 
+/** `cam`: a picture is sent. `screen`: it is the screen, not a face. Pages from before screens leave it out. */
+export interface Showing {
+  mic: boolean;
+  cam: boolean;
+  screen?: boolean;
+}
+
 /** What two pages tell each other, always locked. */
 export type Signal =
-  | { t: 'offer' | 'answer'; sdp: string; key: string; mic: boolean; cam: boolean }
+  | ({ t: 'offer' | 'answer'; sdp: string; key: string } & Showing)
   | { t: 'ice'; list: RTCIceCandidateInit[] }
   /** Please offer again: the connection was lost. */
   | { t: 'again' }
-  | { t: 'state'; mic: boolean; cam: boolean };
+  | ({ t: 'state' } & Showing);
 
 export interface Remote {
   device: string;
@@ -60,6 +67,7 @@ export interface Remote {
   link: 'connecting' | 'open' | 'lost';
   mic: boolean;
   cam: boolean;
+  screen: boolean;
 }
 
 /** `quiet`: at the ear, or in a headset. */
@@ -81,6 +89,8 @@ export interface CallNow {
   since: number | null;
   mic: boolean;
   cam: boolean;
+  /** Own screen instead of the camera. */
+  screen: boolean;
   /** The phone's back camera is on. */
   back: boolean;
   local: MediaStream;

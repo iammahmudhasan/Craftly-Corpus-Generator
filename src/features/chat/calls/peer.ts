@@ -1,5 +1,5 @@
 import { attach, connectionOptions, onlyVp8 } from '../../../lib/frameStreams';
-import type { Signal } from './calls.types';
+import type { Showing, Signal } from './calls.types';
 
 const LOST_MS = 4_000;
 const GATHER_MS = 80;
@@ -11,9 +11,9 @@ export interface PeerOptions {
   servers: RTCIceServer[];
   worker: Worker;
   tracks: () => { audio: MediaStreamTrack | null; video: MediaStreamTrack | null };
-  about: () => { key: string; mic: boolean; cam: boolean };
+  about: () => Showing & { key: string };
   send: (signal: Signal) => Promise<void>;
-  onTheirs: (about: { key?: string; mic: boolean; cam: boolean }) => void;
+  onTheirs: (about: Showing & { key?: string }) => void;
   onLink: (link: 'connecting' | 'open' | 'lost') => void;
   /** Addresses to try again with. */
   fresh: () => Promise<RTCIceServer[]>;
@@ -157,14 +157,15 @@ export class Peer {
     await (kind === 'audio' ? this.audio : this.video)?.sender.replaceTrack(track).catch(() => undefined);
   }
 
-  /** Everyone sends to everyone, so the picture gets smaller when more people are in. */
-  async limit(people: number): Promise<void> {
+  /** Everyone sends to everyone, so the picture gets smaller when more people are in. A screen keeps its size, or nobody could read it. */
+  async limit(people: number, screen: boolean): Promise<void> {
     const sender = this.video?.sender;
     const parameters = sender?.getParameters();
     if (!sender || !parameters?.encodings?.length) return;
     const [most, smaller] = people <= 1 ? [1_500_000, 1] : people <= 3 ? [500_000, 2] : [200_000, 3];
-    parameters.encodings[0].maxBitrate = most;
-    parameters.encodings[0].scaleResolutionDownBy = smaller;
+    parameters.encodings[0].maxBitrate = screen ? (people <= 1 ? 2_500_000 : people <= 3 ? 1_000_000 : 500_000) : most;
+    parameters.encodings[0].scaleResolutionDownBy = screen ? 1 : smaller;
+    parameters.encodings[0].maxFramerate = screen ? 15 : 30;
     await sender.setParameters(parameters).catch(() => undefined);
   }
 

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Hand, MessageSquare, Mic, MicOff, MonitorUp, MonitorX, MoreHorizontal, PhoneOff, SmilePlus, SwitchCamera, Users, Video, VideoOff } from 'lucide-react';
 import type { HostAction, MeetPerson } from '../meetings.types';
-import { canShareScreen, changeMic, host, react, setCam, setHand, setMic, shareScreen, stopScreen } from '../room/controls';
+import { canShareScreen } from '../../../lib/screen';
+import { changeMic, host, react, setCam, setHand, setMic, shareScreen, stopScreen } from '../room/controls';
 import type { RoomNow, View } from '../room/roomStore';
 import { endForAll, leave } from '../room/session';
 import { DevicePicker } from './DevicePicker';
@@ -64,6 +65,7 @@ export const MeetBar: React.FC<{ room: RoomNow; me?: MeetPerson; panel: Panel; o
             <div className="flex justify-between px-2 py-1">{EMOJIS.slice(0, 7).map((e) => <button key={e} type="button" onClick={then(() => void react(e))} aria-label={`React ${e}`} className="grid h-11 w-10 cursor-pointer place-items-center text-[23px]">{e}</button>)}</div>
             <button type="button" onClick={then(() => onPanel('people'))} className={ITEM}><Users className="h-5 w-5" aria-hidden="true" />People{waiting > 0 ? ` (${waiting} waiting)` : ''}</button>
             <button type="button" onClick={then(() => onPanel('chat'))} className={ITEM}><MessageSquare className="h-5 w-5" aria-hidden="true" />Chat{room.unread > 0 ? ` (${room.unread} new)` : ''}</button>
+            {mayShare && <button type="button" onClick={then(share)} className={ITEM}>{room.screen ? <MonitorX className="h-5 w-5" aria-hidden="true" /> : <MonitorUp className="h-5 w-5" aria-hidden="true" />}{room.screen ? 'Stop showing the screen' : 'Show the screen'}</button>}
             {room.cam && <button type="button" onClick={then(() => void setCam(true, !room.back))} className={ITEM}><SwitchCamera className="h-5 w-5" aria-hidden="true" />Other camera</button>}
           </div>
           <button type="button" onClick={then(() => onView(view === 'grid' ? 'speaker' : 'grid'))} className={ITEM}>{view === 'grid' ? 'Show who speaks large' : 'Show everybody the same size'}</button>

@@ -45,5 +45,5 @@ only "key frame" and the picture size.
 
 - 60 people. No recording, no blurred background, no captions, no telephone line.
 - "Mute" by a host is a request that the page follows; a changed page could ignore it. Taking somebody out is enforced by the keys.
-- A phone cannot show its screen from a website. The browser must be able to lock frames (Chrome, Edge, Safari 15.4, Firefox 117 or later).
+- Android lets no website show the screen; computers and iPhones from iOS 27 do (`lib/screen.ts`). The browser must be able to lock frames (Chrome, Edge, Safari 15.4, Firefox 117 or later).
 - A note-taker comes later. It has to run on the device of somebody in the meeting, since no server can listen.

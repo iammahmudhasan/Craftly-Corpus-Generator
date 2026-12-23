@@ -1,5 +1,14 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { UserAvatar } from '../../../../components/UserAvatar';
+
+export const Picture: React.FC<{ stream: MediaStream; mirror?: boolean; className: string }> = ({ stream, mirror, className }) => {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
+  }, [stream]);
+  // The sound comes from its own element, so it goes on while the picture is hidden.
+  return <video ref={ref} autoPlay playsInline muted className={`${className} ${mirror ? '-scale-x-100' : ''}`} />;
+};
 
 /** The face in the middle of a call; waves while it rings. */
 export const CallAvatar: React.FC<{ name: string; url?: string | null; waves?: boolean }> = ({ name, url, waves }) => (

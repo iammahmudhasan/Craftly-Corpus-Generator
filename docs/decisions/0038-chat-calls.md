@@ -64,3 +64,17 @@ The chat and the call screen are black, white and grey; violet marks only the lo
 
 A call nobody answered is red on both sides. A new message rises into its place while the thread glides up
 (`thread.motion.ts`, 280 ms, off when the phone asks for less motion). On a touch screen a message is held for its options.
+
+## Showing the screen (23 December 2026)
+
+- **The screen takes the place of the camera picture.** It goes over the same connection through the same worker, so every frame is locked
+  with the key of the call (AES-256-GCM) that travelled in a post-quantum locked note. No second key, no second path, nothing new on the server.
+  It also starts at once, because the two pages need not agree on anything again. Stopping brings the camera back if it was on.
+- The locked note `state` says `screen: true`, so the other side shows it whole, with its own zoom and a full-screen button. A page from before
+  this change shows it as a camera picture. In a group the screen is large and the faces are below it.
+- The screen keeps its full size and is sent with at most 15 pictures a second, 2.5 Mbit/s to one person and less to each in a group, so letters stay readable.
+- The own screen is not shown back to its owner, only a bar with Stop. The browser's own "Stop sharing" does the same.
+- The sound of the computer is not sent in a call. A meeting sends it, and the face next to the screen ([0041](0041-meetings.md)).
+- **Where it works:** every current browser on a computer, and iPhones from iOS 27. No browser on Android lets a website show the screen
+  (MDN compatibility data 8.1.14, December 2026), so there the button is not shown; watching works everywhere. The page asks the browser
+  (`lib/screen.ts`) and not its name, so the button appears by itself when Android allows it. Until then only an Android app could do it.

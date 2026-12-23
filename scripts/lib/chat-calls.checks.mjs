@@ -42,6 +42,11 @@ export async function runCallChecks(tempRoot) {
   const peer = read('src/features/chat/calls/peer.ts');
   assert.match(peer, /attach\(audio\.sender[^]*attach\(video\.sender[^]*this\.open\(audio\.receiver\)[^]*this\.open\(video\.receiver\)/, 'both directions, before the first frame');
   assert.match(read('src/lib/frameStreams.ts'), /export const canCall = [^\n]*scriptTransform\(\)\) \|\| oldStreams\(\)/);
+  assert.equal(peer.match(/addTransceiver\(/g).length, 2, 'a screen has no way of its own past the lock');
+  const media = read('src/features/chat/calls/callMedia.ts');
+  assert.match(media, /openScreen\(false\)[^]*await swap\('video', stream\.getVideoTracks\(\)\[0\]\)/, 'the screen takes the place of the camera');
+  assert.match(media, /now\.screen \? stopScreen\(\) : setCamera\(false\)/, "the browser's own stop button");
+  assert.doesNotMatch(read('src/lib/screen.ts'), /userAgent/, 'the browser is asked, not its name');
   const session = read('src/features/chat/calls/callSession.ts');
   const route = read('src/features/chat/calls/route.ts');
   assert.ok(route.includes("'Speakerphone'") && route.includes("'Headset earpiece'"), 'a voice call starts at the ear by these names of Chrome');

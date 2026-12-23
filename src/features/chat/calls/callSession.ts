@@ -2,7 +2,7 @@ import { loadRing, openNote } from '../crypto/keyring';
 import { toBase64, fromBase64, randomBytes } from '../crypto/primitives';
 import { DEVICE, fetchIceServers, joinCall, leaveCall, leaveOnClose, readCall, reportCall, startCall } from './calls.service';
 import type { CallNote, CallNow, CallView, Nudge, Remote, Signal } from './calls.types';
-import { about, addMicrophone, devicesChanged, send, setCamera, watchTrack } from './callMedia';
+import { about, addMicrophone, devicesChanged, fit, send, setCamera, watchTrack } from './callMedia';
 import { freeMicrophone, inCall, now, run, setNow, setRun, show, type Running } from './callStore';
 import { mediaProblem } from './media';
 import { Peer } from './peer';
@@ -54,24 +54,24 @@ async function meetPeople(state: CallView): Promise<void> {
         tracks: () => ({ audio: now?.local.getAudioTracks()[0] ?? null, video: now?.local.getVideoTracks()[0] ?? null }),
         about: () => ({ key: toBase64(mine.key), ...about() }),
         send: (signal) => send(device, signal),
-        onTheirs: ({ key, mic, cam }) => {
+        onTheirs: ({ key, mic, cam, screen = false }) => {
           if (key) mine.worker.postMessage({ key: { side: device, raw: fromBase64(key).buffer } });
-          setRemote(device, { mic, cam });
+          setRemote(device, { mic, cam, screen });
         },
         onLink: (link) => {
           setRemote(device, { link });
           if (link === 'open') {
             void report(peer);
-            void peer.limit(mine.peers.size);
+            fit();
           }
           plan();
         },
       });
       mine.peers.set(device, peer);
-      show({ remotes: [...(now?.remotes ?? []), { device, userId: p.user_id, stream: peer.stream, link: 'connecting', mic: true, cam: false }] });
+      show({ remotes: [...(now?.remotes ?? []), { device, userId: p.user_id, stream: peer.stream, link: 'connecting', mic: true, cam: false, screen: false }] });
     }
   }
-  mine.peers.forEach((p) => void p.limit(mine.peers.size));
+  fit();
 }
 
 /** Once a call: how long the connection took. */
@@ -209,7 +209,7 @@ async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: 
     wake: null,
   };
   setRun(mine);
-  setNow({ route: null, ear: false, audible: !known || !soundWaits(), view: known, to, unitKey, video, stage: 'starting', since: null, mic: !known, cam: false, back: false, local: new MediaStream(), remotes: [], notice: null });
+  setNow({ route: null, ear: false, audible: !known || !soundWaits(), view: known, to, unitKey, video, stage: 'starting', since: null, mic: !known, cam: false, screen: false, back: false, local: new MediaStream(), remotes: [], notice: null });
   mine.worker.postMessage({ key: { side: 'send', raw: mine.key.slice().buffer } });
   let entered: string | null = null;
   try {
