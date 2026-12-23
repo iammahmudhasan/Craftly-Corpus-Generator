@@ -1,1 +1,1 @@
-export { PeopleSection, WaitingForPosition } from '../features/people';
+export { PeopleSection } from '../features/people';

@@ -1,28 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { isCeoPosition } from '../../lib/workspaceDepartments';
-import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   resolveWorkspaceRoleTitle,
   resolveWorkspaceSectionFromHash,
   type WorkspaceSection,
   type WorkspaceUploadSummaryRow,
 } from '../../lib/workspaceNav';
-import { readWorkWorkspaceCache, writeWorkWorkspaceCache } from './workspace.model';
-import { fetchWorkWorkspaceSnapshot, fetchWorkspaceSummaryRows } from './workspace.service';
-import type {
-  UploadDay,
-  WorkAttendanceRecord,
-  WorkLeaveRequestRecord,
-  WorkTaskRecord,
-} from './workspace.types';
-import { INBOX_EVENT } from './notificationInbox.controller';
+import { useWorkLists } from './workLists.controller';
+import { fetchWorkspaceSummaryRows } from './workspace.service';
 import { canReviewWork } from './workSection.model';
 
-/** Opening Work or coming back to the tab reloads the lists, but not more often than this. */
-const WORK_RELOAD_MIN_MS = 30_000;
-
-/** Coordinates workspace navigation, summary sync, work realtime subscriptions, and role resolution. */
+/** Coordinates workspace navigation, summary sync, the work lists, and role resolution. */
 export function useWorkspaceAppController() {
   const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
   const isResolvingProfile = isProfileLoading && !profile;
@@ -42,13 +31,6 @@ export function useWorkspaceAppController() {
   const [summaryRows, setSummaryRows] = useState<WorkspaceUploadSummaryRow[]>([]);
   const [summaryTotalCount, setSummaryTotalCount] = useState(0);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  const [workTasks, setWorkTasks] = useState<WorkTaskRecord[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<WorkAttendanceRecord[]>([]);
-  const [leaveRequests, setLeaveRequests] = useState<WorkLeaveRequestRecord[]>([]);
-  const [uploadDays, setUploadDays] = useState<UploadDay[]>();
-
-  const reloadWorkRef = useRef<() => void>(() => undefined);
-
   const handleSelectSection = useCallback((section: WorkspaceSection) => {
     setActiveSection(section);
     if (typeof window !== 'undefined') {
@@ -119,116 +101,7 @@ export function useWorkspaceAppController() {
     };
   }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, adminViewMode, refreshKey]);
 
-  useEffect(() => {
-    if (!user || isPasswordRecovery || isResolvingProfile) {
-      setWorkTasks([]);
-      setAttendanceRecords([]);
-      setLeaveRequests([]);
-      setUploadDays(undefined);
-      return;
-    }
-
-    const cached = readWorkWorkspaceCache(user.id);
-    setWorkTasks(cached.tasks);
-    setAttendanceRecords(cached.attendance);
-    setLeaveRequests(cached.leaves);
-    setUploadDays(cached.uploadDays);
-
-    if (!isSupabaseConfigured) return;
-    let cancelled = false;
-    let loadedAt = 0;
-    let current = cached;
-
-    const loadWork = async () => {
-      loadedAt = Date.now();
-      try {
-        const next = await fetchWorkWorkspaceSnapshot({ userId: user.id, reviewsUnit, fallback: current });
-        if (cancelled) return;
-        setWorkTasks(next.tasks);
-        setAttendanceRecords(next.attendance);
-        setLeaveRequests(next.leaves);
-        setUploadDays(next.uploadDays);
-        current = next;
-        writeWorkWorkspaceCache(user.id, next);
-      } catch {
-        // Keep L1 cached work records on transient errors
-      }
-    };
-
-    void loadWork();
-
-    // A new request or a decision comes with a notification; that reloads the lists. A live
-    // connection per open page would stop at 200 people (docs/decisions/0026).
-    let unread: number | null = null;
-    const onInbox = (e: Event) => {
-      const count = Number((e as CustomEvent).detail) || 0;
-      if (unread !== null && count > unread) void loadWork();
-      unread = count;
-    };
-    const onReturn = () => {
-      const opened = document.visibilityState === 'visible' && Date.now() - loadedAt > WORK_RELOAD_MIN_MS;
-      if (opened) void loadWork();
-    };
-    reloadWorkRef.current = onReturn;
-    window.addEventListener(INBOX_EVENT, onInbox);
-    document.addEventListener('visibilitychange', onReturn);
-
-    return () => {
-      cancelled = true;
-      reloadWorkRef.current = () => undefined;
-      window.removeEventListener(INBOX_EVENT, onInbox);
-      document.removeEventListener('visibilitychange', onReturn);
-    };
-  }, [user, isPasswordRecovery, isResolvingProfile, reviewsUnit, refreshKey]);
-
-  useEffect(() => {
-    if (activeSection === 'work') reloadWorkRef.current();
-  }, [activeSection]);
-
-  // Handlers can run from an older render (e.g. attendance auto-marked right after a task
-  // submit), so the cache is always written from the latest lists, never from closures.
-  const latestWorkStateRef = useRef({
-    tasks: workTasks,
-    attendance: attendanceRecords,
-    leaves: leaveRequests,
-    uploadDays,
-  });
-  latestWorkStateRef.current = { tasks: workTasks, attendance: attendanceRecords, leaves: leaveRequests, uploadDays };
-
-  const persistWorkState = useCallback(
-    (patch: Partial<{ tasks: WorkTaskRecord[]; attendance: WorkAttendanceRecord[]; leaves: WorkLeaveRequestRecord[] }>) => {
-      latestWorkStateRef.current = { ...latestWorkStateRef.current, ...patch };
-      writeWorkWorkspaceCache(user?.id, latestWorkStateRef.current);
-    },
-    [user?.id]
-  );
-
-  const handleWorkTasksChange = useCallback(
-    (update: (current: WorkTaskRecord[]) => WorkTaskRecord[]) => {
-      const next = update(latestWorkStateRef.current.tasks);
-      setWorkTasks(next);
-      persistWorkState({ tasks: next });
-    },
-    [persistWorkState]
-  );
-
-  const handleWorkAttendanceChange = useCallback(
-    (update: (current: WorkAttendanceRecord[]) => WorkAttendanceRecord[]) => {
-      const next = update(latestWorkStateRef.current.attendance);
-      setAttendanceRecords(next);
-      persistWorkState({ attendance: next });
-    },
-    [persistWorkState]
-  );
-
-  const handleWorkLeavesChange = useCallback(
-    (update: (current: WorkLeaveRequestRecord[]) => WorkLeaveRequestRecord[]) => {
-      const next = update(latestWorkStateRef.current.leaves);
-      setLeaveRequests(next);
-      persistWorkState({ leaves: next });
-    },
-    [persistWorkState]
-  );
+  const work = useWorkLists(user && !isPasswordRecovery && !isResolvingProfile ? user.id : null, reviewsUnit, refreshKey, activeSection === 'work');
 
   const handleUploadSuccess = () => {
     setRefreshKey((prev) => prev + 1);
@@ -266,13 +139,7 @@ export function useWorkspaceAppController() {
     userId: user?.id ?? null,
     userEmail: user?.email ?? null,
     profile,
-    workTasks,
-    attendanceRecords,
-    leaveRequests,
-    uploadDays,
-    onWorkTasksChange: handleWorkTasksChange,
-    onWorkAttendanceChange: handleWorkAttendanceChange,
-    onWorkLeavesChange: handleWorkLeavesChange,
+    ...work,
     onNavigateSection: handleSelectSection,
   };
 

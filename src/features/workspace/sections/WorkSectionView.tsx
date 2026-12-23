@@ -26,7 +26,7 @@ export const WorkSectionView: React.FC<WorkspaceSectionSharedProps & { firstTab?
 
   return (
     <div className="mx-auto min-w-0 max-w-[1040px]">
-      <WorkCover ctrl={ctrl} userId={props.userId} displayName={props.displayName} isAdmin={props.isAdmin} />
+      <WorkCover ctrl={ctrl} userId={props.userId} displayName={props.displayName} isAdmin={props.isAdmin} workKnown={props.workKnown} />
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
         <aside className="hidden lg:order-last lg:block"><WorkStats ctrl={ctrl} /></aside>
@@ -42,10 +42,11 @@ export const WorkSectionView: React.FC<WorkspaceSectionSharedProps & { firstTab?
 
           <div id="work-panel" role="tabpanel" aria-labelledby={`work-tab-${ctrl.activeTab}`} className="mt-5">
             {ctrl.activeTab === 'submit' && <WorkSubmitPane ctrl={ctrl} />}
-            {ctrl.activeTab === 'my-work' && <WorkMyWorkPane ctrl={ctrl} />}
-            {ctrl.activeTab === 'attendance' && <WorkAttendancePane ctrl={ctrl} />}
-            {ctrl.activeTab === 'leave' && <WorkLeavePane ctrl={ctrl} />}
-            {ctrl.activeTab === 'review' && <WorkReviewPane ctrl={ctrl} />}
+            {!props.workKnown && ctrl.activeTab !== 'submit' && <p role="status" className="py-10 text-center text-sm text-zinc-600">Loading</p>}
+            {props.workKnown && ctrl.activeTab === 'my-work' && <WorkMyWorkPane ctrl={ctrl} />}
+            {props.workKnown && ctrl.activeTab === 'attendance' && <WorkAttendancePane ctrl={ctrl} />}
+            {props.workKnown && ctrl.activeTab === 'leave' && <WorkLeavePane ctrl={ctrl} />}
+            {props.workKnown && ctrl.activeTab === 'review' && <WorkReviewPane ctrl={ctrl} />}
           </div>
         </div>
       </div>

@@ -81,6 +81,8 @@ export interface CachedWorkWorkspaceState {
   attendance: WorkAttendanceRecord[];
   leaves: WorkLeaveRequestRecord[];
   uploadDays?: UploadDay[];
+  /** False until the lists were read once: an empty list then means nothing yet. */
+  known: boolean;
 }
 
 export interface UnifiedHomeWorkMetrics {

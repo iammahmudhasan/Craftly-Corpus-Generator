@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
+import { keepSeen, lastSeen } from '../../../lib/lastSeen';
 import { fetchMyPosition } from '../people.service';
 
 /** Home, for a member who has joined but holds no position. A plain Member has the same title, so the database is asked. */
-export const WaitingForPosition: React.FC<{ onChoose: () => void }> = ({ onChoose }) => {
-  const [waiting, setWaiting] = useState(false);
+export const WaitingForPosition: React.FC<{ userId: string; onChoose: () => void }> = ({ userId, onChoose }) => {
+  const [waiting, setWaiting] = useState(() => lastSeen<boolean>('no-position', userId) === true);
   useEffect(() => {
     let live = true;
-    fetchMyPosition().then((position) => live && setWaiting(position === null), () => undefined);
+    fetchMyPosition().then((position) => {
+      if (!live) return;
+      keepSeen('no-position', userId, position === null);
+      setWaiting(position === null);
+    }, () => undefined);
     return () => {
       live = false;
     };
-  }, []);
+  }, [userId]);
   if (!waiting) return null;
   return (
     <section aria-label="Your position" className="mb-6 rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-4 sm:px-6">

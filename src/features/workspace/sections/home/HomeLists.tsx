@@ -5,7 +5,7 @@ import { lastDays, recentWork, type WaitingItem } from '../../today.model';
 import type { WorkSectionController } from '../../workSection.controller';
 import { formatDay } from '../../workSection.model';
 import type { WorkNavTabId, WorkTaskRecord } from '../../workspace.types';
-import { HomeHeading } from './HomeNumbers';
+import { Coming, HomeHeading } from './HomeNumbers';
 
 const LIST = 'divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white';
 
@@ -25,10 +25,12 @@ const Row: React.FC<{ icon: LucideIcon; title: string; note: string; count?: num
 
 const WAITING_ICONS: Record<WaitingItem['id'], LucideIcon> = { signups: UserPlus, join: Building2, tasks: ListChecks, leaves: CalendarOff, unplaced: Users, feedback: MessageSquareText };
 
-export const WaitingForYou: React.FC<{ items: WaitingItem[]; onOpen: (section: WorkspaceSection, tab?: WorkNavTabId) => void }> = ({ items, onOpen }) => (
+export const WaitingForYou: React.FC<{ items: WaitingItem[] | null; onOpen: (section: WorkspaceSection, tab?: WorkNavTabId) => void }> = ({ items, onOpen }) => (
   <section>
     <HomeHeading title="Waiting for you" />
-    {items.length === 0 ? (
+    {!items ? (
+      <Coming className="h-[66px]" />
+    ) : items.length === 0 ? (
       <p className="flex items-center gap-2 text-[13px] text-zinc-600"><Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />Nothing. You are up to date.</p>
     ) : (
       <ul className={LIST}>{items.map((i) => <Row key={i.id} icon={WAITING_ICONS[i.id]} title={i.title} note={i.note} count={i.count} onClick={() => onOpen(i.section, i.tab)} />)}</ul>
@@ -38,16 +40,21 @@ export const WaitingForYou: React.FC<{ items: WaitingItem[]; onOpen: (section: W
 
 const TASK_ICONS: Record<WorkTaskRecord['status'], LucideIcon> = { submitted: Clock3, in_review: Clock3, needs_revision: Pencil, accepted: Check };
 
-export const YourWork: React.FC<{ tasks: WorkTaskRecord[]; onOpen: (tab: WorkNavTabId) => void }> = ({ tasks, onOpen }) => (
+/** `tasks` is null while they are not here yet; only a list that was read may be called empty. */
+export const YourWork: React.FC<{ tasks: WorkTaskRecord[] | null; onOpen: (tab: WorkNavTabId) => void }> = ({ tasks, onOpen }) => (
   <section>
     <HomeHeading title="Your work" />
-    <ul className={LIST}>
-      {tasks.length === 0 ? (
-        <Row icon={ArrowUp} title="Submit your first work" note="Say what you finished, and add files" onClick={() => onOpen('submit')} />
-      ) : (
-        recentWork(tasks).map((t) => <Row key={t.id} icon={TASK_ICONS[t.status]} title={t.title} note={t.note} onClick={() => onOpen('my-work')} />)
-      )}
-    </ul>
+    {!tasks ? (
+      <Coming className="h-[66px]" />
+    ) : (
+      <ul className={LIST}>
+        {tasks.length === 0 ? (
+          <Row icon={ArrowUp} title="Submit your first work" note="Say what you finished, and add files" onClick={() => onOpen('submit')} />
+        ) : (
+          recentWork(tasks).map((t) => <Row key={t.id} icon={TASK_ICONS[t.status]} title={t.title} note={t.note} onClick={() => onOpen('my-work')} />)
+        )}
+      </ul>
+    )}
   </section>
 );
 

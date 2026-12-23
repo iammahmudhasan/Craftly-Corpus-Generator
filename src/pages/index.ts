@@ -15,6 +15,8 @@ export const ProfileModal = lazyPage(() => import('./profile').then((m) => m.Pro
 export const LiveCenter = lazyPage(() => import('./live').then((m) => m.LiveCenter), true);
 
 export const HomePage = lazyPage(() => sections().then((m) => m.HomeSection));
+/** Part of Home, so that it does not push the page down a moment later. */
+export const WaitingForPosition = lazyPage(() => sections().then((m) => m.WaitingForPosition), true);
 export const WorkPage = lazyPage(() => sections().then((m) => m.WorkSection));
 export const NotificationsPage = lazyPage(() => sections().then((m) => m.NotificationsSection));
 export const SupportPage = lazyPage(() => sections().then((m) => m.SupportSection));
@@ -23,7 +25,6 @@ export const ChatPage = lazyPage(() => import('./chat').then((m) => m.ChatSectio
 export const MeetingsPage = lazyPage(() => import('./meetings').then((m) => m.MeetingsSection));
 export const DepartmentPage = lazyPage(() => import('./department').then((m) => m.DepartmentSection));
 export const PeoplePage = lazyPage(() => import('./people').then((m) => m.PeopleSection));
-export const WaitingForPosition = lazyPage(() => import('./people').then((m) => m.WaitingForPosition), true);
 export const TrainingPage = lazyPage(() => import('./training').then((m) => m.TrainingPage));
 export const ReviewPage = lazyPage(() => import('./review').then((m) => m.ReviewSection));
 export const DeveloperPage = lazyPage(() => import('./developer').then((m) => m.DeveloperPage));
@@ -31,7 +32,7 @@ export const FeedbackPage = lazyPage(() => import('./feedback').then((m) => m.Fe
 export const AccountPage = lazyPage(() => import('./account').then((m) => m.AccountPage));
 
 const PAGE: Partial<Record<WorkspaceSection, { preload: () => Promise<unknown> }>> = {
-  home: HomePage,
+  home: { preload: () => Promise.all([HomePage.preload(), WaitingForPosition.preload()]) },
   work: WorkPage,
   notifications: NotificationsPage,
   support: SupportPage,
@@ -58,7 +59,7 @@ const hasSession = (): boolean => {
 };
 
 /** Started with the first file, while the account is still being checked, so both are there together. */
-export const firstPart: Promise<unknown> = (hasSession() ? (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? HomePage) : SignedOut).preload().then(
+export const firstPart: Promise<unknown> = (hasSession() ? (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? PAGE.home!) : SignedOut).preload().then(
   () => void (hasSession() || preloadLater([HomePage, MfaGateScreen, LiveCenter])),
   () => undefined // the part tries again where it is shown
 );

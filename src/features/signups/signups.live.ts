@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { keepSeen, lastSeen } from '../../lib/lastSeen';
 import { isLive, onSignal } from '../../lib/live';
 import { startPoll } from '../../lib/poll';
 import { fetchSignupWaiting } from './signups.service';
@@ -12,17 +13,21 @@ const GATHER_MS = 250;
 
 /**
  * How many sign-ups wait, kept current on any page of someone who runs the workspace.
- * `marker` changes with every request and decision.
+ * Starts with the last count of this device; `known` is false until there is one. `marker` changes with every request and decision.
  */
-export function useWaitingSignups(enabled: boolean): SignupWaiting {
-  const [waiting, setWaiting] = useState<SignupWaiting>({ count: 0, marker: '' });
+export function useWaitingSignups(adminId: string | null): SignupWaiting & { known: boolean } {
+  const [waiting, setWaiting] = useState<SignupWaiting | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    setWaiting(lastSeen<SignupWaiting>('signups', adminId));
+    if (!adminId) return;
     let cancelled = false;
     const poll = startPoll(
       async () => {
         const next = await fetchSignupWaiting();
-        if (!cancelled && next) setWaiting((prev) => (prev.marker === next.marker ? prev : next));
+        if (!cancelled && next) {
+          keepSeen('signups', adminId, next);
+          setWaiting((prev) => (prev?.marker === next.marker && prev.count === next.count ? prev : next));
+        }
         return next !== null;
       },
       { every: () => (isLive() ? POLL_LIVE_MS : POLL_ALONE_MS) }
@@ -33,6 +38,6 @@ export function useWaitingSignups(enabled: boolean): SignupWaiting {
       poll.stop();
       stops.forEach((end) => end());
     };
-  }, [enabled]);
-  return enabled ? waiting : { count: 0, marker: '' };
+  }, [adminId]);
+  return { count: 0, marker: '', ...waiting, known: adminId === null || waiting !== null };
 }

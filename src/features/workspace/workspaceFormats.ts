@@ -26,6 +26,8 @@ export interface WorkspaceSectionSharedProps {
   attendanceRecords?: WorkAttendanceRecord[];
   leaveRequests?: WorkLeaveRequestRecord[];
   uploadDays?: UploadDay[];
+  /** False while the three lists above are not here yet; they are empty then, but nobody may say so. */
+  workKnown: boolean;
   onWorkTasksChange?: ListChange<WorkTaskRecord>;
   onWorkAttendanceChange?: ListChange<WorkAttendanceRecord>;
   onWorkLeavesChange?: ListChange<WorkLeaveRequestRecord>;

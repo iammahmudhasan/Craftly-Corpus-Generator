@@ -137,20 +137,22 @@ export function formatWorkLeaveTypeLabel(leaveType: WorkLeaveType): string {
 /** Reads L1 localStorage work cache for fast initial workspace paint. */
 export function readWorkWorkspaceCache(userId: string | null | undefined): CachedWorkWorkspaceState {
   if (!userId || typeof window === 'undefined') {
-    return { tasks: [], attendance: [], leaves: [] };
+    return { tasks: [], attendance: [], leaves: [], known: false };
   }
   try {
     const raw = window.localStorage.getItem(`${WORK_CACHE_PREFIX}${userId}`);
-    if (!raw) return { tasks: [], attendance: [], leaves: [] };
+    if (!raw) return { tasks: [], attendance: [], leaves: [], known: false };
     const parsed = JSON.parse(raw) as Partial<CachedWorkWorkspaceState>;
     return {
       tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
       uploadDays: Array.isArray(parsed.uploadDays) ? parsed.uploadDays : undefined,
+      // Kept by an older version: something in it means that it was read.
+      known: parsed.known ?? Boolean(parsed.tasks?.length || parsed.attendance?.length),
     };
   } catch {
-    return { tasks: [], attendance: [], leaves: [] };
+    return { tasks: [], attendance: [], leaves: [], known: false };
   }
 }
 
@@ -168,6 +170,7 @@ export function writeWorkWorkspaceCache(
         attendance: state.attendance.slice(0, 400),
         leaves: state.leaves.slice(0, 60),
         uploadDays: state.uploadDays,
+        known: state.known,
       })
     );
   } catch {

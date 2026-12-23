@@ -42,7 +42,6 @@ export const App: React.FC = () => {
     roleTitle,
     sharedSectionProps,
   } = useWorkspaceAppController();
-  const signups = useWaitingSignups(isAdmin);
   useNoZoom(activeSection === 'chat' || activeSection === 'meetings');
   // Home opens Work on a certain tab; every other way in starts at the first one.
   const [workTab, setWorkTab] = useState<WorkNavTabId>();
@@ -61,6 +60,7 @@ export const App: React.FC = () => {
   const insideId = user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null;
   useOwnLine(insideId);
   const inside = insideId !== null;
+  const signups = useWaitingSignups(isAdmin ? insideId : null);
   useEffect(() => (inside ? preloadLater(Page.LATER) : undefined), [inside]);
   const [partHere, setPartHere] = useState(false);
   useEffect(() => void Page.firstPart.finally(() => setPartHere(true)), []);
@@ -126,8 +126,8 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <Page.WaitingForPosition onChoose={() => handleSelectSection('department')} />}
-              {activeSection === 'home' && <Page.HomePage {...sharedSectionProps} waitingSignups={signups.count} onOpen={openSection} />}
+              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <Page.WaitingForPosition userId={user.id} onChoose={() => handleSelectSection('department')} />}
+              {activeSection === 'home' && <Page.HomePage {...sharedSectionProps} waitingSignups={signups.known ? signups.count : null} onOpen={openSection} />}
 
               {activeSection === 'work' && <Page.WorkPage {...sharedSectionProps} firstTab={workTab} />}
 

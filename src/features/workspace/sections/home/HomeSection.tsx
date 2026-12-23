@@ -10,20 +10,23 @@ import type { WorkspaceSectionSharedProps } from '../../workspaceFormats';
 import { WorkTodayCard } from '../WorkTodayCard';
 import { AttendanceButton } from './AttendanceButton';
 import { LastDays, WaitingForYou, YourWork } from './HomeLists';
-import { TodayNumbers, UnitsToday, UploadsChart } from './HomeNumbers';
+import { Coming, TodayNumbers, UnitsToday, UploadsChart } from './HomeNumbers';
 import { MyPresence } from './MyPresence';
 
 export interface HomeSectionProps extends WorkspaceSectionSharedProps {
-  waitingSignups: number;
+  /** Null while the count is not here yet. */
+  waitingSignups: number | null;
   onOpen: (section: WorkspaceSection, tab?: WorkNavTabId) => void;
 }
 
 /** The first page. People who run something see the company and what waits for them; a member sees their own attendance. */
 export const HomeSection: React.FC<HomeSectionProps> = (props) => {
   const ctrl = useWorkSectionController({ ...props, workTasks: props.workTasks ?? [], attendanceRecords: props.attendanceRecords ?? [], leaveRequests: props.leaveRequests ?? [] });
-  const { today, error } = useWorkspaceToday(props.userId, ctrl.isMarkedToday);
-  const runs = today ? today.scope !== null : props.isAdmin;
-  const waiting = today ? waitingItems(today, props.waitingSignups, ctrl.queue?.tasks.length ?? 0, ctrl.queue?.leaves.length ?? 0) : null;
+  const { today, error } = useWorkspaceToday(props.userId, props.workKnown ? ctrl.isMarkedToday : null);
+  // Before the first answer on a device the position says which page this will be.
+  const scope = today ? today.scope : !ctrl.canReviewTeamWork ? null : props.isAdmin ? 'all' : 'unit';
+  const coming = !error;
+  const waiting = today && props.workKnown && props.waitingSignups !== null ? waitingItems(today, props.waitingSignups, ctrl.queue?.tasks.length ?? 0, ctrl.queue?.leaves.length ?? 0) : null;
   const openWork = (tab: WorkNavTabId) => props.onOpen('work', tab);
 
   return (
@@ -36,26 +39,29 @@ export const HomeSection: React.FC<HomeSectionProps> = (props) => {
       </header>
       {error && <div className="mt-5"><Banner banner={{ kind: 'err', text: error }} /></div>}
 
-      {runs ? (
+      {props.isResolvingProfile ? (
+        <Coming className="mt-6 h-[84px]" />
+      ) : scope !== null ? (
         <div className="mt-6 space-y-7">
-          <AttendanceButton ctrl={ctrl} />
-          <TodayNumbers today={today} waiting={waiting?.reduce((n, i) => n + i.count, 0) ?? null} />
+          {props.workKnown && <AttendanceButton ctrl={ctrl} />}
+          <TodayNumbers today={today} waiting={waiting?.reduce((n, i) => n + i.count, 0) ?? null} leads={scope === 'unit'} coming={coming} />
           <div className="grid gap-9 lg:grid-cols-2 lg:gap-x-12">
             <div className="min-w-0 space-y-9">
-              {today?.uploads && <UploadsChart days={today.uploads} />}
-              {today?.units && <UnitsToday units={allUnits(today.units)} />}
-              {today?.scope === 'unit' && <LastDays ctrl={ctrl} />}
+              {scope === 'all' && (today?.uploads || coming) && <UploadsChart days={today?.uploads} />}
+              {scope === 'all' && (today?.units || coming) && <UnitsToday units={today?.units && allUnits(today.units)} />}
+              {scope === 'unit' && props.workKnown && <LastDays ctrl={ctrl} />}
             </div>
             <div className="min-w-0 space-y-9">
-              {waiting && <WaitingForYou items={waiting} onOpen={props.onOpen} />}
-              <YourWork tasks={ctrl.myTasks} onOpen={openWork} />
+              {(waiting || coming) && <WaitingForYou items={waiting} onOpen={props.onOpen} />}
+              <YourWork tasks={props.workKnown ? ctrl.myTasks : null} onOpen={openWork} />
             </div>
           </div>
         </div>
       ) : (
         <div className="mt-6 space-y-3">
-          {!ctrl.isMarkedToday && <WorkTodayCard ctrl={ctrl} />}
-          <MyPresence markedDays={(props.attendanceRecords ?? []).filter((a) => a.user_id === props.userId).map((a) => a.attendance_date)} todayKey={ctrl.todayKey} />
+          {props.workKnown && !ctrl.isMarkedToday && <WorkTodayCard ctrl={ctrl} />}
+          {!props.workKnown && <Coming className="h-[420px]" />}
+          {props.workKnown && <MyPresence markedDays={(props.attendanceRecords ?? []).filter((a) => a.user_id === props.userId).map((a) => a.attendance_date)} todayKey={ctrl.todayKey} />}
         </div>
       )}
     </div>

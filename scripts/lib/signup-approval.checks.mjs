@@ -95,7 +95,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.match(now, /'signup-approval-notice',\s+'\* \* \* \* \*'/);
   assert.match(fnBody(now, 'public.signup_waiting'), /private\.is_current_user_admin\(\)/);
   assert.match(notice, /url: '\/#people'/, 'the notice opens the requests');
-  assert.match(read('src/App.tsx'), /useWaitingSignups\(isAdmin\)/);
+  assert.match(read('src/App.tsx'), /useWaitingSignups\(isAdmin \? insideId : null\)/);
   assert.match(read('src/features/people/components/NewPeoplePane.tsx'), /<SignupRequestsPanel/);
   assert.match(read('src/features/people/components/PeopleSection.tsx'), /usePeople\(canManage, 'waiting'\)/, 'earlier contributors without a position are listed too');
   assert.doesNotMatch(read('src/features/review/components/ReviewSection.tsx'), /signups|SignupRequestsPanel/i);

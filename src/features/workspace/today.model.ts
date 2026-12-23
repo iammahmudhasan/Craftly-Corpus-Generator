@@ -16,6 +16,23 @@ export interface WorkspaceToday {
   feedback_title?: string | null;
 }
 
+/** An answer and the day it was given on, by the clock of the device. */
+export interface KeptToday {
+  day: string;
+  today: WorkspaceToday;
+}
+
+/**
+ * What can be shown of a kept answer. On the same day all of it; on a later day nobody has come yet that
+ * we know of, so who is here, the units and the chart wait for the new answer.
+ */
+export function todayFrom(kept: KeptToday | null, todayKey: string): WorkspaceToday | null {
+  if (!kept?.today) return null;
+  if (kept.day === todayKey) return kept.today;
+  const { present: _present, units: _units, uploads: _uploads, ...rest } = kept.today;
+  return rest;
+}
+
 export interface WaitingItem {
   id: 'signups' | 'unplaced' | 'join' | 'tasks' | 'leaves' | 'feedback';
   title: string;

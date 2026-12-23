@@ -61,9 +61,10 @@ async function readAll<T>(queries: PromiseLike<{ data: unknown; error: unknown }
 export async function fetchWorkWorkspaceSnapshot(params: {
   userId: string;
   reviewsUnit: boolean;
-  fallback: CachedWorkWorkspaceState;
-}): Promise<CachedWorkWorkspaceState> {
-  const { userId, reviewsUnit, fallback } = params;
+  /** Read when the answers are here: something may have been submitted meanwhile. */
+  fallback: () => CachedWorkWorkspaceState;
+}): Promise<{ lists: CachedWorkWorkspaceState; complete: boolean }> {
+  const { userId, reviewsUnit } = params;
   const tasks = () => supabase.from('work_tasks').select(TASK_FIELDS).order('created_at', { ascending: false });
   const leaves = () => supabase.from('work_leave_requests').select(LEAVE_FIELDS).order('created_at', { ascending: false });
   const [taskLists, attendance, leaveLists, uploadDays] = await Promise.all([
@@ -87,10 +88,14 @@ export async function fetchWorkWorkspaceSnapshot(params: {
       supabase.rpc('my_upload_days', { p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }),
     ]),
   ]);
-  return {
+  const fallback = params.fallback();
+  const complete = Boolean(taskLists && attendance && leaveLists);
+  const lists = {
     tasks: taskLists ? mergeById(...taskLists) : fallback.tasks,
     attendance: attendance ? attendance[0] : fallback.attendance,
     leaves: leaveLists ? mergeById(...leaveLists) : fallback.leaves,
     uploadDays: uploadDays ? uploadDays[0] : fallback.uploadDays,
+    known: complete || fallback.known,
   };
+  return { lists, complete };
 }

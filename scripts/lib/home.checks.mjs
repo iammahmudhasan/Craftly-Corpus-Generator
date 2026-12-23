@@ -49,6 +49,15 @@ export async function runHomeChecks(tempRoot) {
   const work = model.recentWork([task('a', 'accepted', '4'), task('b', 'needs_revision', '1'), task('c', 'submitted', '3', ' First line\nSecond'), task('d', 'accepted', '2'), task('e', 'in_review', '5', '')]);
   assert.deepEqual(work.map((t) => t.title), ['b', 'report.pdf', 'a'], 'what must be changed comes first');
 
+  // A page that is loaded again starts with the last answer; of another day only what does not belong to that day.
+  const whole = { scope: 'all', people: 100, present: 40, units: [], uploads: [], unplaced: 45 };
+  assert.equal(model.todayFrom({ day: '2026-12-24', today: whole }, '2026-12-24'), whole);
+  assert.deepEqual(model.todayFrom({ day: '2026-12-23', today: whole }, '2026-12-24'), { scope: 'all', people: 100, unplaced: 45 });
+  assert.equal(model.todayFrom(null, '2026-12-24'), null);
+  const src = (p) => fs.readFileSync(path.resolve('src', p), 'utf8');
+  assert.match(src('features/workspace/sections/home/HomeSection.tsx'), /tasks=\{props\.workKnown \? ctrl\.myTasks : null\}/, 'a list that is not here yet is not called empty');
+  assert.match(src('lib/userScopedCaches.ts'), /forgetSeen\(\);/, 'signing out removes the kept numbers');
+
   const sql = fs.readFileSync(path.resolve('supabase/migrations/20261223020000_workspace_today.sql'), 'utf8');
   assert.equal(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(sql.trim()), true, 'schema.sql must contain the workspace_today migration verbatim');
   assert.match(sql, /IF NOT \(SELECT private\.is_current_user_ceo\(\)\) THEN[\s\S]*?RETURN jsonb_build_object\('scope', NULL\)/, 'a member learns nothing about others');
