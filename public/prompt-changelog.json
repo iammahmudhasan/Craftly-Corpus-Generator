@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "9f5b8a2a5033",
+      "date": "2026-12-23",
+      "title": "library/index.json spelled out",
+      "changes": [
+        "O2: a table of every field `library/index.json` needs (version, three dates, author, source_url, licence). Most refused ZIPs of 22 and 23 December lacked one of them.",
+        "O2: a page without a date is an ordinary exhibit, not a library file; dates are read, never guessed.",
+        "O2: cut the authors' email addresses from RFCs before saving them."
+      ],
+      "source": "commit",
+      "commit": "b9b493b"
+    },
+    {
       "hash": "b3166901cca3",
       "date": "2026-12-22",
       "title": "Prompt update — Dec 22, 2026",
