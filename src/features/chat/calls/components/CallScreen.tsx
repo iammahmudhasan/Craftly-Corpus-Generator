@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LockKeyhole, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react';
+import { useNoZoom } from '../../../../lib/noZoom';
 import { seconds } from '../../chat.model';
 import type { CallNow, CallPerson, Remote } from '../calls.types';
 import { hearOn, setCamera, setMicrophone } from '../callMedia';
@@ -114,6 +115,7 @@ const COLUMNS = ['', 'grid-cols-1', 'grid-cols-1 sm:grid-cols-2', 'grid-cols-2',
 /** The call this page is in: over the whole screen, or as a bar while its owner does something else. */
 export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, userId }) => {
   const [small, setSmall] = useState(false);
+  useNoZoom(!small);
   const people = now.view?.people.filter((p) => p.user_id !== userId) ?? [];
   const personOf = (id: string) => people.find((p) => p.user_id === id);
   const title = now.view?.group_name ?? people[0]?.name ?? now.to.name;

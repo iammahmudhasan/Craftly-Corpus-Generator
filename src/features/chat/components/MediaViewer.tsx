@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
+import { usePictureZoom, WHOLE, type View } from '../../../lib/pictureZoom';
 import { clock, dayLabel } from '../chat.model';
 import type { FileNote } from '../crypto/files';
 import { saveFile, useChatFile } from '../files/fileStore';
@@ -11,12 +12,14 @@ interface Item {
   at: string;
 }
 
-const Stage: React.FC<{ note: FileNote }> = ({ note }) => {
+const Stage: React.FC<{ note: FileNote; view: { current: View } }> = ({ note, view }) => {
   const { url, progress, error } = useChatFile(note, true);
   const [broken, setBroken] = useState(false);
+  const picture = useRef<HTMLImageElement>(null);
+  usePictureZoom(picture, view, Boolean(url) && note.kind !== 'video');
   const fit = 'max-h-full max-w-full object-contain';
   if (error || broken) return <p role="alert" className="px-8 text-center text-[15px] text-white">{error ?? 'This browser cannot play this video. Download it to watch it.'}</p>;
-  if (url) return note.kind === 'video' ? <video key={url} src={url} controls autoPlay playsInline onError={() => setBroken(true)} className={fit} /> : <img src={url} alt={note.name} className={fit} />;
+  if (url) return note.kind === 'video' ? <video key={url} src={url} controls autoPlay playsInline onError={() => setBroken(true)} className={fit} /> : <img ref={picture} src={url} alt={note.name} draggable={false} className={`${fit} select-none will-change-transform`} />;
   return (
     <>
       {note.tiny && <img src={`data:image/jpeg;base64,${note.tiny}`} alt="" className="h-full w-full object-contain opacity-60 blur-xl" />}
@@ -27,12 +30,13 @@ const Stage: React.FC<{ note: FileNote }> = ({ note }) => {
 
 const ROUND = 'grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-white hover:bg-white/15';
 
-/** Photos and videos of the chat over the whole screen; arrows or a swipe go to the next one. */
+/** Photos and videos of the chat over the whole screen; arrows or a swipe go to the next one, two fingers or a double tap enlarge a photo. */
 export const MediaViewer: React.FC<{ items: Item[]; openId: string; onClose: () => void }> = ({ items, openId, onClose }) => {
   const [id, setId] = useState(openId);
   const at = items.findIndex((i) => i.note.id === id);
   const item = items[at];
   const start = useRef<number | null>(null);
+  const view = useRef<View>(WHOLE);
   const root = useRef<HTMLDivElement>(null);
   const go = useCallback((by: number) => items[at + by] && setId(items[at + by].note.id), [items, at]);
   useEffect(() => root.current?.focus(), []);
@@ -58,14 +62,14 @@ export const MediaViewer: React.FC<{ items: Item[]; openId: string; onClose: () 
         <button type="button" onClick={() => void saveFile(item.note)} aria-label="Download" className={ROUND}><Download className="h-5 w-5" /></button>
       </header>
       <div
-        className="relative flex min-h-0 flex-1 items-center justify-center"
-        onTouchStart={(e) => (start.current = e.touches.length === 1 ? e.touches[0].clientX : null)}
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+        onTouchStart={(e) => (start.current = e.touches.length === 1 && view.current.scale === 1 ? e.touches[0].clientX : null)}
         onTouchEnd={(e) => {
           const moved = start.current === null ? 0 : e.changedTouches[0].clientX - start.current;
-          if (Math.abs(moved) > 60 && (window.visualViewport?.scale ?? 1) < 1.05) go(moved < 0 ? 1 : -1);
+          if (Math.abs(moved) > 60 && view.current.scale === 1) go(moved < 0 ? 1 : -1);
         }}
       >
-        <Stage key={item.note.id} note={item.note} />
+        <Stage key={item.note.id} note={item.note} view={view} />
         {at > 0 && <button type="button" onClick={() => go(-1)} aria-label="Previous" className={`${ROUND} absolute left-3 bg-shade/50 max-sm:hidden`}><ChevronLeft className="h-6 w-6" /></button>}
         {at < items.length - 1 && <button type="button" onClick={() => go(1)} aria-label="Next" className={`${ROUND} absolute right-3 bg-shade/50 max-sm:hidden`}><ChevronRight className="h-6 w-6" /></button>}
       </div>

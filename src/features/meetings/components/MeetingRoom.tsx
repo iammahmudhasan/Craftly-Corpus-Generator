@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, LockKeyhole, Mic, MicOff, PhoneOff, X } from 'lucide-react';
+import { useNoZoom } from '../../../lib/noZoom';
 import { clockText } from '../meetings.model';
 import { DEVICE } from '../meetings.service';
 import { host, setMic } from '../room/controls';
@@ -51,6 +52,7 @@ export const MeetingRoom: React.FC<{ room: RoomNow }> = ({ room }) => {
   const [safety, setSafety] = useState(false);
   const me = room.people.find((p) => p.device === DEVICE);
   const count = inside(room.people).length;
+  useNoZoom(!room.small);
   useEffect(() => {
     if (!room.notice || room.stage === 'ended') return;
     const timer = window.setTimeout(() => show({ notice: null }), 8_000);

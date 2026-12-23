@@ -31,6 +31,7 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
+import { useNoZoom } from './lib/noZoom';
 import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
 import {
   MobileTabBar,
@@ -65,6 +66,7 @@ export const App: React.FC = () => {
     sharedSectionProps,
   } = useWorkspaceAppController();
   const signups = useWaitingSignups(isAdmin);
+  useNoZoom(activeSection === 'chat' || activeSection === 'meetings');
   // Home opens Work on a certain tab; every other way in starts at the first one.
   const [workTab, setWorkTab] = useState<WorkNavTabId>();
   useEffect(() => {
