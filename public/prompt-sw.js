@@ -35,7 +35,7 @@ self.addEventListener('push', (event) => {
   // Open tabs refresh the red count on the bell right away.
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      clients.forEach((client) => client.postMessage({ type: 'craftly-push' }));
+      clients.forEach((client) => client.postMessage({ type: 'craftly-push', url: options.data.url }));
       // A chat message or a call needs no alert while its reader has the workspace in front of them: the chat shows it.
       if (options.data.url.startsWith('/#chat/') && clients.some((client) => client.focused)) return undefined;
       return self.registration.showNotification(title, options);

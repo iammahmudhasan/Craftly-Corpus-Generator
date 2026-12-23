@@ -3,7 +3,8 @@ import { MessagesSquare } from 'lucide-react';
 import { openChat, openChatAt, useOpenChat } from '../chat.navigation';
 import { useChatList } from '../chatList.controller';
 import type { ChatSelf } from '../chatThread.controller';
-import { markUnitChatSeen, setChatPrefs } from '../chat.service';
+import { setChatPrefs } from '../chat.service';
+import { forgetRead, noteRead } from '../read';
 import type { ChatPrefsChange } from '../chat.types';
 import { ChatDialog } from './chatUi';
 import { JoinGroup } from './JoinGroup';
@@ -61,8 +62,11 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
     setDialog(null);
     openChatAt(key, id);
   };
-  const setPrefs = (key: string, change: ChatPrefsChange) =>
-    void (change.unread === false ? markUnitChatSeen(key) : setChatPrefs(key, change)).catch(() => undefined).then(reload);
+  const setPrefs = (key: string, change: ChatPrefsChange) => {
+    if (change.unread === false) return noteRead(key, null);
+    if (change.unread) forgetRead(key);
+    void setChatPrefs(key, change).catch(() => undefined).then(reload);
+  };
   const invite = openKey?.startsWith('join:') ? openKey.slice(5) : null;
   const note = list.loading
     ? 'Opening your chats…'

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
+const text = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
 async function bundle(tempRoot, entry, name) {
   const outfile = path.join(tempRoot, `${name}.mjs`);
@@ -18,10 +18,10 @@ async function bundle(tempRoot, entry, name) {
 
 export async function runQuickPagesChecks(tempRoot) {
   // Chat, meetings and calls do not zoom; other pages do, and a photo has a zoom of its own.
-  assert.match(read('src/App.tsx'), /useNoZoom\(activeSection === 'chat' \|\| activeSection === 'meetings'\)/);
-  assert.match(read('src/features/chat/calls/components/CallScreen.tsx'), /useNoZoom\(!small\)/);
-  assert.match(read('src/index.css'), /html\.no-zoom \{\s*touch-action: pan-x pan-y;/);
-  assert.doesNotMatch(read('index.html'), /user-scalable|maximum-scale/, 'pages with something to read keep the zoom');
+  assert.match(text('src/App.tsx'), /useNoZoom\(activeSection === 'chat' \|\| activeSection === 'meetings'\)/);
+  assert.match(text('src/features/chat/calls/components/CallScreen.tsx'), /useNoZoom\(!small\)/);
+  assert.match(text('src/index.css'), /html\.no-zoom \{\s*touch-action: pan-x pan-y;/);
+  assert.doesNotMatch(text('index.html'), /user-scalable|maximum-scale/, 'pages with something to read keep the zoom');
   const z = await bundle(tempRoot, 'src/lib/pictureZoom.ts', 'picture-zoom');
   const grown = z.zoomAt(z.WHOLE, 2, 100, 50);
   assert.deepEqual(grown, { scale: 2, x: -100, y: -50 }, 'the point under the finger stays there');
@@ -33,23 +33,24 @@ export async function runQuickPagesChecks(tempRoot) {
   await pollChecks(await bundle(tempRoot, 'src/lib/poll.ts', 'poll'));
   signalChecks();
   downloadChecks();
+  await readChecks(tempRoot);
 }
 
 /** The parts of the workspace stay out of the first download, and what the page may load is listed. */
 function downloadChecks() {
-  const app = read('src/App.tsx');
+  const app = text('src/App.tsx');
   assert.doesNotMatch(app, /from '\.\/features\/(chat|meetings|people|departments|review|feedback|cli)'/, 'pages come from src/pages');
   const parts = fs.readdirSync(path.resolve('src/pages')).filter((f) => f !== 'index.ts').map((f) => f.replace(/\.ts$/, ''));
-  const list = read('src/pages/index.ts');
+  const list = text('src/pages/index.ts');
   for (const part of parts) assert.ok(list.includes(`import('./${part}')`), part);
   const files = fs.readdirSync(path.resolve('src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
-  for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /from '[./]*\/pages\/\w+'/, `${f} would pull a part into the first download`);
-  assert.deepEqual(JSON.parse(read('package.json')).sideEffects, ['./src/main.tsx', '**/*.css']);
-  assert.match(read('src/lib/lazyPage.tsx'), /isAppReloadHeld\(\) \|\| !navigator\.onLine/, 'no reload over a call or an upload');
-  assert.match(read('src/components/LiveCenter.tsx'), /holdAppReload\(true\)/, 'a release does not end a call');
-  assert.doesNotMatch(read('index.html') + read('src/index.css'), /googleapis|gstatic/, 'no other server sees who opens the site');
+  for (const f of files) assert.doesNotMatch(text(path.join('src', f)), /from '[./]*\/pages\/\w+'/, `${f} would pull a part into the first download`);
+  assert.deepEqual(JSON.parse(text('package.json')).sideEffects, ['./src/main.tsx', '**/*.css']);
+  assert.match(text('src/lib/lazyPage.tsx'), /isAppReloadHeld\(\) \|\| !navigator\.onLine/, 'no reload over a call or an upload');
+  assert.match(text('src/components/LiveCenter.tsx'), /holdAppReload\(true\)/, 'a release does not end a call');
+  assert.doesNotMatch(text('index.html') + text('src/index.css'), /googleapis|gstatic/, 'no other server sees who opens the site');
 
-  const headers = JSON.parse(read('vercel.json')).headers;
+  const headers = JSON.parse(text('vercel.json')).headers;
   const of = (source, key) => headers.find((h) => h.source === source)?.headers.find((h) => h.key === key)?.value;
   assert.match(of('/assets/(.*)', 'Cache-Control'), /max-age=31536000, immutable/);
   const csp = Object.fromEntries(of('/(.*)', 'Content-Security-Policy').split(';').map((d) => d.trim().split(/ (.*)/s)));
@@ -96,10 +97,32 @@ async function pollChecks({ pollDelay, startPoll, POLL_LONGEST_MS }) {
 }
 
 /** The database says what changed; no page follows a table any more. */
+/** What was read counts at once, and the server is told until it has heard it (docs/decisions/0043). */
+async function readChecks(tempRoot) {
+  const { stillNew } = await bundle(tempRoot, 'src/features/chat/chat.model.ts', 'chat-model-read');
+  const chat = { at: '2026-12-23T13:34:02.5+00:00', unread: 3, marked: false };
+  const read = (until, toldAt) => ({ until, toldAt });
+  assert.deepEqual(stillNew(chat, undefined, 10), { unread: 3, marked: false });
+  assert.equal(stillNew(chat, read(chat.at, null), 10).unread, 0, 'read here, the server has not heard it');
+  assert.equal(stillNew(chat, read(chat.at, 20), 10).unread, 0, 'a list from before the server heard it');
+  assert.equal(stillNew(chat, read(chat.at, 20), 30).unread, 3, 'after that the server knows best');
+  assert.equal(stillNew(chat, read('2026-12-23T13:34:00+00:00', null), 10).unread, 3, 'somebody wrote again');
+  assert.equal(stillNew({ ...chat, unread: 0, marked: true }, read(chat.at, 20), 30).marked, true, 'marked as unread by hand');
+
+  const service = text('src/features/chat/chat.service.ts');
+  assert.match(service, /markUnitChatSeen = [^\n]* => call</, 'a refused report is an error, not a success');
+  assert.doesNotMatch(text('src/features/chat/chatThread.controller.ts') + text('src/features/chat/components/ChatSection.tsx'), /markUnitChatSeen/, 'only read.ts reports');
+  const sql = text('supabase/migrations/20261226020000_read_until.sql');
+  assert.match(sql, /seen_at = GREATEST\(r\.seen_at, EXCLUDED\.seen_at\)/, 'a late report takes nothing back');
+  // The push names the chat, never what is in it.
+  assert.match(text('public/prompt-sw.js'), /postMessage\(\{ type: 'craftly-push', url: options\.data\.url \}\)/);
+  assert.doesNotMatch(text('supabase/functions/prompt-push/chat_notice.ts'), /message_id|m\.body|\.text\b/);
+}
+
 function signalChecks() {
   const files = fs.readdirSync(path.resolve('src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
-  for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /postgres_changes'/, `${f} follows a table`);
-  const sql = read('supabase/migrations/20261226000000_live_signals.sql');
+  for (const f of files) assert.doesNotMatch(text(path.join('src', f)), /postgres_changes'/, `${f} follows a table`);
+  const sql = text('supabase/migrations/20261226000000_live_signals.sql');
   const policy = sql.match(/CREATE POLICY "Listen to own chats"[\s\S]*?;/)[0];
   assert.match(policy, /ANY \(\(SELECT private\.my_chat_unit_keys\(\)\)::TEXT\[\]\)/, 'only chats the person is in, looked up once');
   // A message goes out as locked as it is stored, and a signal that fails stops nothing.
@@ -108,7 +131,7 @@ function signalChecks() {
   assert.match(sql, /private\.tell_room\(TEXT, TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
   assert.match(sql, /private\.tell_people\(UUID\[\], TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
   // A publication does not throw the coverage snapshot away, and one upload at a time computes the next.
-  const kept = read('supabase/migrations/20261226010000_coverage_snapshot_kept.sql');
+  const kept = text('supabase/migrations/20261226010000_coverage_snapshot_kept.sql');
   assert.match(kept, /SET outdated = true WHERE NOT c\.outdated;/);
   assert.match(kept, /IF NOT pg_try_advisory_xact_lock\([^;]+\) AND v_kept\.snapshot IS NOT NULL THEN/);
 }

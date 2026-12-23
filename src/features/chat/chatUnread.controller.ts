@@ -3,6 +3,7 @@ import { isLive, onSignal } from '../../lib/live';
 import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchCanStartChat, fetchUnreadChatCount } from './chat.service';
+import { readsWaiting } from './read';
 
 const POLL_LIVE_MS = [90_000, 150_000] as const;
 const POLL_ALONE_MS = [45_000, 60_000] as const;
@@ -18,9 +19,12 @@ export function announceUnreadChats(next: number): void {
   listeners.forEach((l) => l());
 }
 
-/** Runs when a push arrived for this device. */
-export function onPush(run: () => void): () => void {
-  const onWorker = (e: MessageEvent) => (e.data as { type?: string } | null)?.type === 'craftly-push' && run();
+/** Runs when a push arrived for this device; the address is the page it opens. */
+export function onPush(run: (url: string) => void): () => void {
+  const onWorker = (e: MessageEvent) => {
+    const data = e.data as { type?: string; url?: string } | null;
+    if (data?.type === 'craftly-push') run(data.url ?? '');
+  };
   navigator.serviceWorker?.addEventListener('message', onWorker);
   return () => navigator.serviceWorker?.removeEventListener('message', onWorker);
 }
@@ -39,7 +43,8 @@ function start(): () => void {
     async () => {
       if (listOpen) return;
       const n = Number(await fetchUnreadChatCount()) || 0;
-      if (live && !listOpen) announceUnreadChats(n);
+      // What was read here a moment ago the server may not have heard yet; then its number is too high.
+      if (live && !listOpen && !(readsWaiting() && n > count)) announceUnreadChats(n);
     },
     { every: () => (isLive() ? POLL_LIVE_MS : POLL_ALONE_MS) }
   );

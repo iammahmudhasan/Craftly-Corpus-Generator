@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, FileText, Link2, Play } from 'lucide-react';
-import { fetchUnitChatMessages } from '../chat.service';
+import { CHAT_PAGE, fetchUnitChatMessages } from '../chat.service';
 import { fileSize, listTime, textParts, toShown } from '../chat.model';
 import { useUnlocked } from '../chatKeys.controller';
 import { peek } from '../crypto/keyring';
@@ -33,7 +33,7 @@ export const SharedFiles: React.FC<{ chatKey: string; onBack: () => void }> = ({
     const next = await fetchUnitChatMessages(chatKey, first.current).catch(() => null);
     first.current = next?.[0]?.created_at ?? first.current;
     setRows((all) => [...(next ?? []).filter((r) => !all.some((a) => a.id === r.id)), ...all]);
-    setMore(next && next.length < 200 ? 'no' : 'yes');
+    setMore(next && next.length < CHAT_PAGE ? 'no' : 'yes');
   }, [chatKey]);
   useEffect(() => void load(), [load]);
   const unlocked = useUnlocked(rows);

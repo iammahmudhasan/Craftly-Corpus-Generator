@@ -40,6 +40,19 @@ export function clock(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
+/** Up to which message somebody has read a chat on this device; an empty `until` is everything. `toldAt`: when the server had heard of it. */
+export interface ReadHere {
+  until: string | null;
+  toldAt: number | null;
+}
+
+/** What of a chat is still new. A list that was asked for before the server heard what was read here still says the old number. */
+export function stillNew(chat: { at: string | null; unread: number; marked?: boolean }, read: ReadHere | undefined, askedAt: number): { unread: number; marked: boolean } {
+  if (!read || (read.toldAt !== null && read.toldAt < askedAt)) return { unread: chat.unread, marked: chat.marked === true };
+  const nothingSince = !chat.at || read.until === null || Date.parse(chat.at) <= Date.parse(read.until);
+  return { unread: nothingSince ? 0 : chat.unread, marked: false };
+}
+
 /** The time in the list: the hour today, then the day, then the date. */
 export function listTime(iso: string | null, now = new Date()): string {
   const d = new Date(iso ?? '');

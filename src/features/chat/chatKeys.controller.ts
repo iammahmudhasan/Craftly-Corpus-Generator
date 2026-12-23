@@ -4,6 +4,8 @@ import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { closedRows, helpWaiting, loadRing, onReadable, readableVersion, unlockRows, type LockedRow } from './crypto/keyring';
 import { meet } from './crypto/people';
+import { keepReading } from './read';
+import { keepChatsWarm } from './warm';
 import { securityNumber } from './crypto/primitives';
 import { currentMe, startKeys, stopKeys, useKeyState, useKeyVersion } from './crypto/session';
 
@@ -25,7 +27,11 @@ export function useChatKeys(userId: string | null): void {
   useEffect(() => {
     if (!userId || !isSupabaseConfigured) return;
     void startKeys(userId);
-    return stopKeys;
+    const stops = [keepReading(), keepChatsWarm()];
+    return () => {
+      stops.forEach((end) => end());
+      stopKeys();
+    };
   }, [userId]);
   useEffect(() => {
     if (!userId || !isSupabaseConfigured) return;

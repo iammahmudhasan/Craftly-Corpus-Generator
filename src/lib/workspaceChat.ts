@@ -57,6 +57,8 @@ export interface UnitChatMessage {
 }
 
 export const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';
+/** So many messages of a chat stay on the device, locked. The browser gives a site about five megabytes. */
+const CHAT_KEPT = 80;
 
 const LEAD_TITLES = /^(chairman|ceo|interim ceo|chief )/i;
 
@@ -131,12 +133,19 @@ export function readUnitChatCache(unitKey: string): UnitChatMessage[] {
 
 export function writeUnitChatCache(unitKey: string, messages: UnitChatMessage[]): void {
   if (typeof window === 'undefined' || !unitKey) return;
+  const name = `${CHAT_CACHE_PREFIX}${unitKey}`;
+  const text = JSON.stringify(messages.slice(-CHAT_KEPT));
   try {
-    window.localStorage.setItem(
-      `${CHAT_CACHE_PREFIX}${unitKey}`,
-      JSON.stringify(messages.slice(-150))
-    );
+    window.localStorage.setItem(name, text);
   } catch {
-    // Ignore quota errors
+    // Full: the messages of other chats make room. They are fetched again when somebody opens those.
+    try {
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith(CHAT_CACHE_PREFIX) && key.includes(':') && key !== name)
+        .forEach((key) => window.localStorage.removeItem(key));
+      window.localStorage.setItem(name, text);
+    } catch {
+      // Not kept: the chat is read from the server.
+    }
   }
 }

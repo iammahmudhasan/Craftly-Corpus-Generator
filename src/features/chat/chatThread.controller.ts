@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { applyUnitChatRealtimeEvent, readUnitChatCache, writeUnitChatCache, type UnitChatMessage } from '../../lib/workspaceChat';
 import { isLive, onSignal } from '../../lib/live';
 import { startPoll } from '../../lib/poll';
@@ -10,18 +10,16 @@ import type { MarkValue, MessageExtra } from './crypto/extra';
 import type { ReadyFile } from './files/prepare';
 import { useMarks } from './marks.controller';
 import { useOutbox } from './outbox.controller';
+import { noteRead } from './read';
 import { stoppedTyping } from './typing';
-import { bumpUnitChatMessage, deleteChatMessage, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, markUnitChatSeen, pinChatMessage, setChatOwn, subscribeRoom } from './chat.service';
+import { bumpUnitChatMessage, CHAT_PAGE, deleteChatMessage, fetchLatestMessages, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, pinChatMessage, setChatOwn, subscribeRoom } from './chat.service';
 import { onPush } from './chatUnread.controller';
 import type { ChatState, ShownMessage } from './chat.types';
 
 /** An open chat asks for changes this often: rarely with a live connection, quickly without one. */
 const POLL_LIVE_MS = [45_000, 60_000] as const;
 const POLL_ALONE_MS = [5_000, 8_000] as const;
-/** "Seen" is reported at most this often, however fast messages arrive. */
-const SEEN_EVERY_MS = 4_000;
 const SEEN_WATCH_MS = 600_000;
-const PAGE = 200;
 
 export interface ChatSelf {
   id: string;
@@ -29,6 +27,12 @@ export interface ChatSelf {
   title: string;
   avatarUrl: string | null;
 }
+
+const isVisible = () => document.visibilityState === 'visible';
+const onVisibility = (run: () => void) => {
+  document.addEventListener('visibilitychange', run);
+  return () => document.removeEventListener('visibilitychange', run);
+};
 
 const NONE: string[] = [];
 const NO_STATE: ChatState = { marker: '', seen: {} };
@@ -44,6 +48,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
   const [loading, setLoading] = useState(messages.length === 0);
   const [earlier, setEarlier] = useState<'none' | 'more' | 'loading'>('none');
   const [error, setError] = useState<string | null>(null);
+  const [fetched, setFetched] = useState(false);
   const userId = self.id;
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
@@ -95,17 +100,6 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     }
     let cancelled = false;
     let live = false;
-    let seenTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastSeenAt = 0;
-    const reportSeen = () => {
-      if (cancelled || seenTimer) return;
-      seenTimer = setTimeout(() => {
-        seenTimer = null;
-        if (document.visibilityState !== 'visible') return;
-        lastSeenAt = Date.now();
-        markUnitChatSeen(chatKey).then(() => changedRef.current(), () => undefined);
-      }, Math.max(0, lastSeenAt + SEEN_EVERY_MS - Date.now()));
-    };
     // Rows are opened before they are shown, and shown in the order they came.
     let line: Promise<void> = Promise.resolve();
     const inTurn = (rows: UnitChatMessage[], run: () => void) => {
@@ -122,8 +116,10 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
         setMessages((now) => mergeLatest(now, kept, arrived.current));
         setLoading(false);
       });
-    const load = async () => {
-      const rows = await fetchUnitChatMessages(chatKey).catch(() => null);
+    /** `withMarks`: also the reactions, changed texts and votes. */
+    const load = async (withMarks: boolean) => {
+      const marksToo = withMarks || first;
+      const rows = await fetchLatestMessages(chatKey, have.current.length ? have.current : kept).catch(() => null);
       if (cancelled) return;
       if (!rows) {
         setLoading(false);
@@ -132,17 +128,17 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       }
       setError(null);
       await inTurn(rows, () => {
-        if (first) setEarlier(rows.length === PAGE ? 'more' : 'none');
+        if (first) setEarlier(rows.length === CHAT_PAGE ? 'more' : 'none');
         const fresh = first;
         first = false;
         change((shown) => mergeLatest(fresh ? shown.filter((m) => arrived.current.has(m.id)) : shown, rows, arrived.current));
         setLoading(false);
       });
       if (cancelled) return;
-      reportSeen();
-      if (rows.length) void loadMarks(oldest.current && oldest.current < rows[0].created_at ? oldest.current : rows[0].created_at);
+      setFetched(true);
+      if (marksToo && rows.length) void loadMarks(oldest.current && oldest.current < rows[0].created_at ? oldest.current : rows[0].created_at);
     };
-    void load();
+    void load(true);
 
     // Messages sent while the phone slept, or while the live line was down, are found here.
     let marker: string | null = null;
@@ -154,7 +150,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
         const before = marker;
         marker = next.marker;
         const missed = !first && next.last && !have.current.some((m) => m.id === next.last);
-        if (missed || (before !== null && before !== marker)) void load();
+        if (missed || (before !== null && before !== marker)) void load(true);
         if (!live) void helpWaiting().catch(() => undefined);
         return true;
       },
@@ -167,10 +163,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
           if (isNew) arrived.current.add(row.id);
           change((m) => applyUnitChatRealtimeEvent(m, { eventType: 'UPDATE', newRow: row }, chatKey));
         });
-        if (isNew && row.sender_id !== userId) {
-          reportSeen();
-          stoppedTyping(chatKey, row.sender_id);
-        }
+        if (isNew && row.sender_id !== userId) stoppedTyping(chatKey, row.sender_id);
       },
       onGone: (ids) => void inTurn([], () => change((m) => m.filter((x) => !ids.includes(x.id)))),
       onMark: applyMark,
@@ -181,21 +174,32 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
         live = next;
       },
     });
-    const onVisible = () => document.visibilityState === 'visible' && void load();
+    // Back on the screen: what is new at once, and the marks when the question after it says that they changed.
+    const onVisible = () => document.visibilityState === 'visible' && void load(false);
     document.addEventListener('visibilitychange', onVisible);
     const stops = [
-      onPush(() => (live ? poll.soon(1_000) : void load())),
+      onPush(() => (live && document.visibilityState === 'visible' ? poll.soon(1_000) : void load(false))),
       onSignal('seen', ({ key }) => key === chatKey && poll.soon(200 + Math.random() * 500)),
     ];
     return () => {
       cancelled = true;
-      if (seenTimer) clearTimeout(seenTimer);
       document.removeEventListener('visibilitychange', onVisible);
       stops.forEach((end) => end());
       poll.stop();
       leave();
     };
   }, [chatKey, userId, change, loadMarks, applyMark, kept]);
+
+  // What is on the screen in front of somebody is read (read.ts).
+  const visible = useSyncExternalStore(onVisibility, isVisible);
+  const newest = [...messages].reverse().find((m) => m.is_event || m.sender_id !== userId);
+  const ownNewest = messages.length ? messages[messages.length - 1] : undefined;
+  useEffect(() => {
+    if (!visible || !isSupabaseConfigured) return;
+    if (newest) noteRead(chatKey, newest.created_at);
+    else if (fetched) noteRead(chatKey, null);
+    if (ownNewest && ownNewest !== newest) noteRead(chatKey, ownNewest.created_at, true);
+  }, [visible, fetched, chatKey, newest?.id, ownNewest?.id]);
 
   // Pins may be older than what is loaded.
   const missing = (state.pins ?? []).filter((id) => ![...messages, ...far].some((m) => m.id === id)).join();
@@ -217,7 +221,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       setMessages((m) => [...rows.filter((r) => !m.some((x) => x.id === r.id)), ...m]);
       void loadMarks(rows[0].created_at);
     }
-    const more = rows === null || rows.length === PAGE;
+    const more = rows === null || rows.length === CHAT_PAGE;
     setEarlier(more ? 'more' : 'none');
     reading.current = false;
     return rows !== null && rows.length > 0;

@@ -13,16 +13,38 @@ export async function fetchMyChatUnits(): Promise<ChatUnitRow[]> {
   return Array.isArray(data) ? (data as ChatUnitRow[]) : [];
 }
 
-/** The latest 200 messages of a chat, or the 200 before a time, oldest first. */
+/** Each message carries a signature of some kilobytes, so a page of them is not longer than what a phone shows in a few swipes. */
+export const CHAT_PAGE = 80;
+
+/** The latest messages of a chat, or those before a time, oldest first. */
 export async function fetchUnitChatMessages(unitKey: string, before?: string): Promise<UnitChatMessage[] | null> {
   let query = supabase.from('unit_chat_messages').select(CHAT_SELECT_FIELDS).eq('unit_key', unitKey);
   if (before) query = query.lt('created_at', before);
   const { data, error } = await query
     .order('created_at', { ascending: false })
-    .limit(200);
+    .limit(CHAT_PAGE);
 
   if (error || !Array.isArray(data)) return null;
   return (data as unknown as UnitChatMessage[]).reverse();
+}
+
+/** The latest messages, oldest first, when this device has some already: only what is new or changed is fetched. */
+export async function fetchLatestMessages(unitKey: string, have: ReadonlyArray<UnitChatMessage>): Promise<UnitChatMessage[] | null> {
+  const known = new Map(have.filter((m) => m.updated_at).map((m) => [m.id, m]));
+  if (!known.size) return fetchUnitChatMessages(unitKey);
+  const since = [...known.values()].reduce((max, m) => (m.updated_at > max ? m.updated_at : max), '');
+  const latest = (fields: string) => supabase.from('unit_chat_messages').select(fields).eq('unit_key', unitKey);
+  const [list, changed] = await Promise.all([
+    latest('id, updated_at').order('created_at', { ascending: false }).limit(CHAT_PAGE),
+    latest(CHAT_SELECT_FIELDS).gt('updated_at', since).order('created_at', { ascending: false }).limit(CHAT_PAGE),
+  ]);
+  if (list.error || changed.error) return null;
+  const wanted = list.data as unknown as { id: string; updated_at: string }[];
+  for (const row of changed.data as unknown as UnitChatMessage[]) known.set(row.id, row);
+  const missing = wanted.filter((w) => known.get(w.id)?.updated_at !== w.updated_at).map((w) => w.id);
+  if (missing.length > CHAT_PAGE / 2) return fetchUnitChatMessages(unitKey);
+  if (missing.length) for (const row of await fetchMessagesById(missing)) known.set(row.id, row);
+  return wanted.flatMap((w) => known.get(w.id) ?? []).reverse();
 }
 
 /** Whether a message changed, and how many people saw the caller's last ones. */
@@ -32,10 +54,8 @@ export async function fetchUnitChatState(unitKey: string): Promise<ChatState | n
   return data as ChatState;
 }
 
-/** Mark incoming messages in a unit thread as seen by the current user. */
-export async function markUnitChatSeen(unitKey: string): Promise<void> {
-  await supabase.rpc('mark_unit_chat_seen', { target_unit_key: unitKey });
-}
+/** Everything in a chat up to a time is read; without a time, everything there is. Throws when the server has not heard it. */
+export const markUnitChatSeen = (unitKey: string, until: string | null) => call<number>('mark_unit_chat_seen', { target_unit_key: unitKey, p_until: until });
 
 /** What happens in a chat while it is open: messages, marks on them, and that pins or ticks changed. */
 export function subscribeRoom(params: {

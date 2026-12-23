@@ -26,6 +26,6 @@ export function runManyMembersChecks() {
   for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /void supabase\s*\.(rpc|from)\(/, f);
 
   const chat = read('src/features/chat/chat.service.ts');
-  assert.match(chat, /ascending: false \}\)\s*\.limit\(200\)/, 'a long room opens with its newest messages');
+  assert.match(chat, /ascending: false \}\)\s*\.limit\(CHAT_PAGE\)/, 'a long room opens with its newest messages');
   assert.match(read('src/features/chat/chatThread.controller.ts'), /every: \(\) => \(live \? POLL_LIVE_MS : POLL_ALONE_MS\)/);
 }

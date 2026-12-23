@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { sayTyping } from './chat.service';
+import { loadRing } from './crypto/keyring';
 
 /** Said at most this often while somebody types, and believed a little longer. */
 const SAY_MS = 4_000;
@@ -50,7 +51,10 @@ export const useTyping = (key: string): string[] => useSyncExternalStore(subscri
 
 const said = new Map<string, number>();
 export function typed(key: string, people: number): void {
-  if (people > 32 || Date.now() - (said.get(key) ?? 0) < SAY_MS) return;
+  if (Date.now() - (said.get(key) ?? 0) < SAY_MS) return;
   said.set(key, Date.now());
+  // Who is in the chat is asked while they write, not when they press Send.
+  loadRing(key, SAY_MS - 500).catch(() => undefined);
+  if (people > 32) return;
   sayTyping(key).catch(() => undefined);
 }

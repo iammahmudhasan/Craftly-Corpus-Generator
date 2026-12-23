@@ -44,6 +44,6 @@ export async function runNotificationInboxChecks() {
   const page = read('src/features/workspace/sections/NotificationsSection.tsx');
   assert.match(page, /useNotificationInbox\(\)/);
   assert.doesNotMatch(page, /readIds|sys-corpus-host|Mark all read/, 'read or not is what the server says, not what one visit remembers');
-  assert.match(read('public/prompt-sw.js'), /postMessage\(\{ type: 'craftly-push' \}\)/);
+  assert.match(read('public/prompt-sw.js'), /postMessage\(\{ type: 'craftly-push', url: options\.data\.url \}\)/);
   assert.match(ctrl, /type === 'craftly-push'/);
 }
