@@ -1,13 +1,43 @@
 import type { DepartmentId } from '../../types/database';
-import { HANDBOOK_MAX_BYTES, ITEM_STATES } from './departments.constants';
-import type { DepartmentItem, DepartmentOverview, UnitKey, UnitMember } from './departments.types';
+import { unitLabel } from '../../lib/workspaceDepartments';
+import { DEPARTMENT_IDS, HANDBOOK_MAX_BYTES, ITEM_STATES, TEAM_ABOUT, TEAM_NAME, UNIT_ABOUT } from './departments.constants';
+import type { Decider, DepartmentItem, DepartmentOverview, JoinRequest, TeamKey, UnitKey, UnitMember } from './departments.types';
 
-export { unitLabel } from '../../lib/workspaceDepartments';
+export { unitLabel };
 
 /** What somebody sees first: a CEO all departments, a member their own, and anyone without one the choice. */
 export function firstView(overview: DepartmentOverview): 'all' | 'join' | UnitKey {
   if (overview.can_manage) return 'all';
   return overview.my_unit ?? 'join';
+}
+
+export interface JoinOption {
+  department: DepartmentId;
+  team: TeamKey | null;
+  label: string;
+  about: string;
+}
+
+/** What somebody can ask for: every department but their own, and the Security Team under Operations. */
+export function joinOptions(overview: Pick<DepartmentOverview, 'my_unit' | 'my_team' | 'led_unit'>, asIntern: boolean): JoinOption[] {
+  const own = asIntern ? overview.led_unit : overview.my_unit;
+  return DEPARTMENT_IDS.flatMap((department): JoinOption[] => {
+    const whole = department === own ? [] : [{ department, team: null, label: unitLabel(department), about: UNIT_ABOUT[department] }];
+    const team = department === 'operations' && overview.my_team !== 'security' && !(asIntern && own === department);
+    return team ? [...whole, { department, team: 'security', label: TEAM_NAME, about: TEAM_ABOUT }] : whole;
+  });
+}
+
+/** Whom a request is with, for a heading: the chief and the head, or the CEO while there is neither. */
+export function withWhom(deciders: Decider[]): string {
+  return deciders.length === 0 ? 'the CEO' : deciders.map((d) => d.name).join(' and ');
+}
+
+/** Where somebody wants to go. */
+export function requestLine(r: Pick<JoinRequest, 'to_department' | 'from_department' | 'team' | 'as_intern' | 'title'>): string {
+  const to = r.team ? `${unitLabel(r.to_department)}, ${TEAM_NAME}` : unitLabel(r.to_department);
+  if (r.as_intern) return `Internship in ${to}, next to ${r.title ?? 'the own position'}`;
+  return r.from_department && r.from_department !== r.to_department ? `${unitLabel(r.from_department)} to ${to}` : to;
 }
 
 /** Open items first, then the newest. */

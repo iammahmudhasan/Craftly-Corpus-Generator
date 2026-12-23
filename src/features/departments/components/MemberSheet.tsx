@@ -33,8 +33,8 @@ export const SheetClose: React.FC<{ onClose?: () => void }> = ({ onClose }) => (
   <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg text-zinc-600 hover:bg-zinc-100 hover:text-black"><X className="h-5 w-5" /></button>
 );
 
-/** A chief's look at one of their people, or a member's at themselves. Changing positions stays with the CEOs. */
-export const MemberSheet: React.FC<{ member: UnitMember; userId: string; onClose: () => void }> = ({ member, userId, onClose }) => {
+/** A chief's or head's look at one of their people, or a member's at themselves. */
+export const MemberSheet: React.FC<{ member: UnitMember; userId: string; onClose: () => void; children?: React.ReactNode }> = ({ member, userId, onClose, children }) => {
   const canMessage = useCanStartChat() && member.id !== userId;
   const [error, setError] = useState<string | null>(null);
   return (
@@ -47,8 +47,11 @@ export const MemberSheet: React.FC<{ member: UnitMember; userId: string; onClose
         </div>
         <SheetClose onClose={onClose} />
       </header>
-      {canMessage && <div className="space-y-3 px-5 pb-5"><MessageButton userId={member.id} name={member.name} onError={setError} />{error && <Banner banner={{ kind: 'err', text: error }} />}</div>}
-      {member.activity && <div className="px-5 pb-6"><ActivitySummary activity={member.activity} /></div>}
+      <div className="space-y-6 overflow-y-auto overscroll-contain px-5 pb-6">
+        {canMessage && <div className="space-y-3"><MessageButton userId={member.id} name={member.name} onError={setError} />{error && <Banner banner={{ kind: 'err', text: error }} />}</div>}
+        {member.activity && <ActivitySummary activity={member.activity} />}
+        {children}
+      </div>
     </Sheet>
   );
 };

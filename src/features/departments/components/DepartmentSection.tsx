@@ -1,11 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { MemberDialog, fetchOrgPerson, useOrgChart, type MemberRow, type PositionArea } from '../../people';
+import { MemberDialog, fetchOrgPerson, useOrgChart, type MemberRow, type OrgBranch, type PositionArea } from '../../people';
 import { Banner } from '../../../components/formControls';
 import { useDepartmentOverview } from '../departments.controller';
 import { firstView, unitLabel } from '../departments.model';
-import type { UnitKey, UnitMember } from '../departments.types';
+import type { JoinRequest, UnitKey, UnitMember } from '../departments.types';
 import { AddPeopleDialog } from './AddPeopleDialog';
 import { JoinDepartment } from './JoinDepartment';
+import { PlaceDialog, StaffPosition } from './LeadPosition';
 import { ActivitySummary, MemberSheet } from './MemberSheet';
 import { OverviewPane } from './OverviewPane';
 import { UnitPage } from './UnitPage';
@@ -14,6 +15,7 @@ interface OpenRecord {
   member: MemberRow;
   startArea?: PositionArea;
   startIntern?: boolean;
+  startBranch?: OrgBranch | null;
   shown?: UnitMember;
 }
 
@@ -25,10 +27,12 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
   const [adding, setAdding] = useState<{ area?: PositionArea } | null>(null);
   const [record, setRecord] = useState<OpenRecord | null>(null);
   const [sheet, setSheet] = useState<UnitMember | null>(null);
+  const [placing, setPlacing] = useState<JoinRequest | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const closeRecord = useCallback(() => setRecord(null), []);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const closePlacing = useCallback(() => setPlacing(null), []);
   const closeAdding = useCallback(() => setAdding(null), []);
 
   if (!overview) {
@@ -50,6 +54,11 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
     } catch (err) {
       setOpenError(err instanceof Error ? err.message : String(err));
     }
+  };
+  // A CEO works in the full record; a chief or head only gives a position of their department.
+  const place = (r: JoinRequest) => {
+    if (overview.can_manage) void openRecord(r.requester_id, { startArea: r.to_department, startIntern: r.as_intern, startBranch: r.branch });
+    else setPlacing(r);
   };
   const refresh = async () => {
     await Promise.all([reload(), reloadChart()]);
@@ -78,6 +87,7 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
           onBack={overview.can_manage ? () => go('all') : undefined}
           onAdd={() => setAdding({ area: unit.key })}
           onOpenMember={(m) => (overview.can_manage ? void openRecord(m.id, { shown: m }) : setSheet(m))}
+          onPlace={place}
           onMove={() => go('join')}
           onIntern={() => go('intern')}
           onChanged={() => void reload()}
@@ -86,7 +96,7 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
         <OverviewPane
           overview={overview}
           onOpen={go}
-          onPlace={(r) => void openRecord(r.requester_id, { startArea: r.to_department, startIntern: r.as_intern })}
+          onPlace={place}
           onAdd={() => setAdding({})}
           onOpenPeople={onOpenPeople}
           onChanged={() => void reload()}
@@ -96,7 +106,23 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
       )}
 
       {adding && <AddPeopleDialog area={adding.area} onClose={record ? undefined : closeAdding} onPick={(m) => setRecord({ member: m, startArea: adding.area })} version={version} />}
-      {sheet && <MemberSheet member={sheet} userId={userId} onClose={closeSheet} />}
+      {sheet && (
+        <MemberSheet member={sheet} userId={userId} onClose={closeSheet}>
+          {sheet.place && unit && chart && (
+            <StaffPosition
+              member={sheet}
+              place={sheet.place}
+              unit={unit.key}
+              chart={chart}
+              onChanged={async () => {
+                await refresh();
+                closeSheet();
+              }}
+            />
+          )}
+        </MemberSheet>
+      )}
+      {placing && chart && <PlaceDialog request={placing} chart={chart} onClose={closePlacing} onPlaced={refresh} />}
       {record && chart && (
         <MemberDialog
           key={record.member.id}
@@ -105,6 +131,7 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
           isSelf={record.member.id === userId}
           startArea={record.startArea}
           startIntern={record.startIntern}
+          startBranch={record.startBranch}
           summary={record.shown?.activity && <div className="px-5 pb-5 sm:px-6"><ActivitySummary activity={record.shown.activity} /></div>}
           onClose={closeRecord}
           onChanged={refresh}

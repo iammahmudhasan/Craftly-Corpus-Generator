@@ -21,7 +21,8 @@ follow from the position. Everyone signs a Code of Conduct and says who they are
   and side are single; a unique index enforces it.
 - **Interim CEO** is a seat of its own beside the CEO's, per side, so both can be held at once. The
   structure page and the position list show it separately; the female row appears once it is held.
-- **Who acts on positions.** The Chairman and the CEOs (interim included), with the second sign-in step. Nobody
+- **Who acts on positions.** The Chairman and the CEOs (interim included), with the second sign-in step; since 24 December 2026 also the
+  chief and the head for working positions of their department ([0044](0044-leads-give-positions.md)). Nobody
   changes their own position, so one of them always remains. The Chairman's seat is not changed
   from the website.
 - **Powers follow the seat.** Chairman and CEO get `role = 'admin'` and `is_ceo`; losing the seat

@@ -1,7 +1,7 @@
 import React from 'react';
-import { Building2, HeartHandshake, Megaphone, Newspaper, Radar, Wallet, type LucideIcon } from 'lucide-react';
+import { Building2, HeartHandshake, Megaphone, Newspaper, Radar, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
-import type { UnitKey, UnitLead } from '../departments.types';
+import type { TeamKey, UnitKey, UnitLead } from '../departments.types';
 
 const ICONS: Record<UnitKey, LucideIcon> = {
   operations: Building2,
@@ -12,8 +12,8 @@ const ICONS: Record<UnitKey, LucideIcon> = {
   intelligence: Radar,
 };
 
-export const UnitIcon: React.FC<{ unit: UnitKey }> = ({ unit }) => {
-  const Icon = ICONS[unit];
+export const UnitIcon: React.FC<{ unit: UnitKey; team?: TeamKey | null }> = ({ unit, team }) => {
+  const Icon = team ? ShieldCheck : ICONS[unit];
   return (
     <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-zinc-100 text-black">
       <Icon className="h-5 w-5" aria-hidden="true" />

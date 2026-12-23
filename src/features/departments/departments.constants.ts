@@ -13,6 +13,9 @@ export const UNIT_ABOUT: Record<UnitKey, string> = {
   intelligence: 'A small team outside the departments, with its own room.',
 };
 
+export const TEAM_NAME = 'Specialized Security Team';
+export const TEAM_ABOUT = 'Part of Operations. Tests, protects and watches over the models, apps and data.';
+
 export const DEPARTMENT_IDS: readonly DepartmentId[] = ['operations', 'marketing', 'human_resources', 'finance', 'public_relations'];
 
 /** The two states of an item: at work, and finished. */

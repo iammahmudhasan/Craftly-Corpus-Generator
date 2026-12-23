@@ -2,7 +2,8 @@ import { supabase } from '../../lib/supabase';
 import type { DepartmentId } from '../../types/database';
 import { HANDBOOK_BUCKET } from './departments.constants';
 import { handbookPath } from './departments.model';
-import type { DepartmentItem, DepartmentOverview, Handbook, ItemKind, UnitKey, UnitPeoplePage } from './departments.types';
+import type { PositionChoice } from '../people';
+import type { DepartmentItem, DepartmentOverview, Handbook, ItemKind, JoinWish, UnitKey, UnitPeoplePage } from './departments.types';
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -17,12 +18,19 @@ export const fetchOverview = () => call<DepartmentOverview>('department_overview
 export const fetchUnitPeople = (unit: UnitKey, search: string, offset: number) =>
   call<UnitPeoplePage>('department_people', { p_unit: unit, p_search: search, p_tz: timeZone(), p_offset: offset });
 
-export const requestDepartment = (department: DepartmentId, reason: string, asIntern: boolean) =>
-  call<null>('request_department', { p_department: department, p_reason: reason, p_as_intern: asIntern });
+export const requestDepartment = (wish: JoinWish) =>
+  call<null>('request_department', { p_department: wish.department, p_reason: wish.reason, p_as_intern: wish.asIntern, p_branch: wish.branch, p_team: wish.team });
 
 export const cancelRequest = () => call<null>('cancel_department_request');
 
 export const declineRequest = (id: string) => call<null>('decline_department_request', { p_id: id });
+
+/** A chief or head answers a request with a position. The CEOs place people through the people database. */
+export const placeApplicant = (requestId: string, choice: PositionChoice) =>
+  call<null>('place_applicant', { p_request: requestId, p_position_key: choice.positionKey, p_branch: choice.branch, p_intern: choice.intern === true });
+
+export const changeStaffPosition = (userId: string, choice: PositionChoice) =>
+  call<null>('change_staff_position', { p_user_id: userId, p_position_key: choice.positionKey, p_intern: choice.intern === true });
 
 const ITEM_FIELDS = 'id, resource_type, title, summary, status, owner_name, created_at, updated_at';
 

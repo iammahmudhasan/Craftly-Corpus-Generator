@@ -11,7 +11,8 @@ Date: 22 December 2026
 - **Specialized Intelligence Team**, outside every department, for a chosen few: a lead and members.
   It answers to the CEO, who approves its work and leave, and its room holds only the team and
   the CEO of the side.
-- Both follow the male and female sides, with one lead per side. Only the Chairman and the CEOs place people.
+- Both follow the male and female sides, with one lead per side. The Chairman and the CEOs place people; into the Security Team also the chief and the head of Operations
+  ([0044](0044-leads-give-positions.md)).
 - A unit is a position, and a member holds one position at a time.
 - `org_positions.unit` marks the unit. Intelligence positions have the level `member` (no department,
   no powers). `profiles.department` cannot be empty, so their Department page shows Operations, as it

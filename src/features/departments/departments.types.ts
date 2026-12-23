@@ -1,4 +1,5 @@
 import type { DepartmentId } from '../../types/database';
+import type { OrgBranch } from '../people';
 
 /** A department, or the Intelligence team, which stands outside all of them. */
 export type UnitKey = DepartmentId | 'intelligence';
@@ -18,6 +19,14 @@ export interface UnitOverview {
   stats: { people: number; present: number; waiting: number; blockers: number } | null;
 }
 
+/** A team inside a department that can be asked for by name. */
+export type TeamKey = 'security';
+
+export interface Decider {
+  name: string;
+  title: string;
+}
+
 export interface JoinRequest {
   id: string;
   requester_id: string;
@@ -30,6 +39,23 @@ export interface JoinRequest {
   signed: boolean;
   /** Wants an internship next to the own position, not to move. */
   as_intern: boolean;
+  /** Null when they were not asked for it (requests from before docs/decisions/0044). */
+  branch: OrgBranch | null;
+  team: TeamKey | null;
+  /** The present position of somebody who already has one. */
+  title: string | null;
+  /** False for the Head of Security Team, who only sees who asks for the team. */
+  can_decide: boolean;
+  /** The chief and the head it went to; empty means a CEO decides. */
+  decided_by: Decider[];
+}
+
+export interface JoinWish {
+  department: DepartmentId;
+  team: TeamKey | null;
+  branch: OrgBranch | null;
+  reason: string;
+  asIntern: boolean;
 }
 
 export interface DepartmentOverview {
@@ -39,7 +65,9 @@ export interface DepartmentOverview {
   intern_unit: UnitKey | null;
   can_intern: boolean;
   led_unit: UnitKey | null;
-  my_request: Pick<JoinRequest, 'to_department' | 'reason' | 'created_at' | 'as_intern'> | null;
+  my_branch: OrgBranch | null;
+  my_team: TeamKey | 'intelligence' | null;
+  my_request: Pick<JoinRequest, 'to_department' | 'reason' | 'created_at' | 'as_intern' | 'team' | 'decided_by'> | null;
   units: UnitOverview[];
   requests: JoinRequest[];
   /** Members without a position; null unless the caller manages people. */
@@ -60,6 +88,8 @@ export interface UnitMember extends UnitLead {
   unit: string | null;
   branch: 'male' | 'female' | null;
   activity: MemberActivity | null;
+  /** The own working position, for a chief or head who may change it. */
+  place: { key: string; intern: boolean } | null;
 }
 
 export interface UnitPeoplePage {

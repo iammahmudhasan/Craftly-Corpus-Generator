@@ -17,14 +17,19 @@ const TERMS = [
 interface PositionPickerProps {
   chart: OrgChart;
   area: PositionArea;
-  onAreaChange: (area: PositionArea) => void;
+  /** Left out for a chief or head: the department stays, and only its working positions are offered. */
+  onAreaChange?: (area: PositionArea) => void;
   choice: PositionChoice;
   onChange: (choice: PositionChoice) => void;
+  /** Already settled, so not asked: the side, or that it is an internship. */
+  sideKnown?: boolean;
+  asIntern?: boolean;
 }
 
 /** Department (or plain member), then position, side, and intern or permanent. */
-export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onAreaChange, choice, onChange }) => {
+export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onAreaChange, choice, onChange, sideKnown = false, asIntern = false }) => {
   const position = chart.positions.find((p) => p.key === choice.positionKey) ?? null;
+  const offered = onAreaChange ? chart.positions : chart.positions.filter((p) => p.level === 'staff' && (!asIntern || canIntern(p)));
   const pick = (value: string) => {
     const interim = value.endsWith(INTERIM);
     const key = interim ? value.slice(0, -INTERIM.length) : value;
@@ -33,7 +38,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
   };
   return (
     <div className="space-y-3">
-      <select
+      {onAreaChange && <select
         aria-label="Department"
         value={area}
         onChange={(e) => {
@@ -47,10 +52,10 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
         <option value="top">Board and CEO</option>
         <option value="intelligence">{INTELLIGENCE_NAME}</option>
         {CANONICAL_DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-      </select>
+      </select>}
       {area !== 'member' && <select aria-label="Position" value={`${choice.positionKey ?? ''}${choice.interim ? INTERIM : ''}`} onChange={(e) => pick(e.target.value)} className={selectClass}>
         <option value="">Choose a position</option>
-        {groupPositions(chart.positions, area).map((g) =>
+        {groupPositions(offered, area).map((g) =>
           g.team ? (
             <optgroup key={g.team} label={g.team}>
               {g.positions.map((p) => <option key={p.key} value={p.key}>{p.title}</option>)}
@@ -65,7 +70,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
           )
         )}
       </select>}
-      {needsBranch(position) && (
+      {needsBranch(position) && !sideKnown && (
         <div role="radiogroup" aria-label="Side" className="grid grid-cols-2 gap-2">
           {BRANCHES.map((b) => (
             <button
@@ -81,7 +86,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
           ))}
         </div>
       )}
-      {canIntern(position) && (
+      {canIntern(position) && !asIntern && (
         <div role="radiogroup" aria-label="Intern or permanent" className="grid grid-cols-2 gap-2">
           {TERMS.map((t) => (
             <button

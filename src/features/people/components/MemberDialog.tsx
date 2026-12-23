@@ -6,7 +6,7 @@ import { EVENT_LABELS, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
 import { areaOf, canIntern, choiceProblem, mayInternBeside } from '../people.model';
 import { fetchMemberHistory, setMemberPosition } from '../people.service';
-import type { MemberEvent, MemberRow, OrgChart, PositionArea, PositionChoice } from '../people.types';
+import type { MemberEvent, MemberRow, OrgBranch, OrgChart, PositionArea, PositionChoice } from '../people.types';
 import { MemberInternship } from './MemberInternship';
 import { MemberSignaturePanel } from './MemberSignaturePanel';
 import { PositionPicker } from './PositionPicker';
@@ -22,6 +22,8 @@ interface MemberDialogProps {
   startArea?: PositionArea;
   /** They asked for an internship next to their position, not to move. */
   startIntern?: boolean;
+  /** The side they gave when asking. */
+  startBranch?: OrgBranch | null;
   /** Shown under the name, before the position. */
   summary?: React.ReactNode;
   onClose: () => void;
@@ -36,14 +38,14 @@ const Block: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 );
 
 /** One member: place, move, take off the position, remove, and the signed record. */
-export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, startIntern = false, summary, onClose, onChanged }) => {
+export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSelf, recordFirst = false, startArea, startIntern = false, startBranch = null, summary, onClose, onChanged }) => {
   const current = chart.positions.find((p) => p.key === member.position_key) ?? null;
   const own = current ? areaOf(current) : 'member';
   const moving = startArea !== undefined && startArea !== own && !startIntern;
   const [area, setArea] = useState<PositionArea>(moving ? startArea : own);
   const [choice, setChoice] = useState<PositionChoice>({
     positionKey: moving ? null : member.position_key ?? PLAIN_MEMBER_KEY,
-    branch: member.branch,
+    branch: member.branch ?? startBranch,
     interim: !moving && member.interim,
     intern: canIntern(current) ? member.intern : null,
   });

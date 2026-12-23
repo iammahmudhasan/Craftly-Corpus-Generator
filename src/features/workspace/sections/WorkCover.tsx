@@ -9,7 +9,7 @@ import { WorkTodayCard } from './WorkTodayCard';
 /** The black top of Work: who came today for people who run something, the own two weeks for a member. */
 export const WorkCover: React.FC<{ ctrl: WorkSectionController; userId?: string | null; displayName: string; isAdmin: boolean }> = ({ ctrl, userId, displayName, isAdmin }) => {
   const { today } = useWorkspaceToday(userId, ctrl.isMarkedToday);
-  const team = today ? today.scope !== null : isAdmin;
+  const team = today ? today.scope === 'all' || (today.scope === 'unit' && (today.people ?? 0) > 0) : isAdmin;
   const active = new Set(ctrl.unified.attendanceHistoryEntries.map((e) => e.dateKey));
   const own = lastDays(ctrl.todayKey, 14).map((d) => active.has(d));
 

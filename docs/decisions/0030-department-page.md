@@ -18,7 +18,7 @@ Status: accepted, 22 December 2026. Builds on [0025](0025-company-structure.md) 
   Tapping a person opens the same record as in People: place, move, dismiss, history.
 - A member opens on their own department. A member without one chooses, and a placed member can ask to move
   (`request_department`, one waiting request each).
-- There is no separate approval. A CEO gives a position, and the trigger on `org_members` closes the
+- There is no separate approval. The chief, the head or a CEO gives a position ([0044](0044-leads-give-positions.md)), and the trigger on `org_members` closes the
   request: approved when it is the department they asked for, declined when it is another. A plain Member
   position without a department leaves it waiting.
 - Numbers about people (`department_overview`, `department_people`) go to the CEOs, and to a chief about the

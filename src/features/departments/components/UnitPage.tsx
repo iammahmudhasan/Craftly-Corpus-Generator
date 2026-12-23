@@ -3,9 +3,10 @@ import { ArrowLeft, BookOpen, FolderKanban, OctagonAlert, UserPlus, Users } from
 import { SMALL_DARK, SegmentTabs, TEXT_BUTTON } from '../../../components/formControls';
 import { UNIT_ABOUT } from '../departments.constants';
 import { unitLabel } from '../departments.model';
-import type { DepartmentOverview, UnitMember, UnitOverview } from '../departments.types';
+import type { DepartmentOverview, JoinRequest, UnitMember, UnitOverview } from '../departments.types';
 import { HandbookPane } from './HandbookPane';
 import { ItemsPane } from './ItemsPane';
+import { JoinRequests } from './JoinRequests';
 import { MembersPane } from './MembersPane';
 import { Leads, Stats, UnitIcon } from './unitUi';
 
@@ -20,12 +21,13 @@ interface UnitPageProps {
   onBack?: () => void;
   onAdd: () => void;
   onOpenMember: (member: UnitMember) => void;
+  onPlace: (request: JoinRequest) => void;
   onMove: () => void;
   onIntern: () => void;
   onChanged: () => void;
 }
 
-export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, version, onBack, onAdd, onOpenMember, onMove, onIntern, onChanged }) => {
+export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, version, onBack, onAdd, onOpenMember, onPlace, onMove, onIntern, onChanged }) => {
   const [tab, setTab] = useState<Tab>('members');
   const manages = overview.can_manage || overview.led_unit === unit.key;
   const key = unit.key;
@@ -57,8 +59,10 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
         </div>
       )}
 
+      <JoinRequests requests={overview.requests.filter((r) => r.to_department === key)} showDecider={overview.can_manage} onPlace={onPlace} onChanged={onChanged} />
+
       {key !== 'intelligence' && (
-        <div className="mt-5">
+        <div className="mt-6">
           <SegmentTabs<Tab>
             name="dept"
             label={unitLabel(key)}
@@ -81,7 +85,7 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
 
       {!overview.can_manage && overview.my_unit === key && (
         <p className="mt-8 border-t border-zinc-200 pt-4 text-[13px] text-zinc-600">
-          {overview.my_request ? `You asked ${overview.my_request.as_intern ? 'for an internship in' : 'to move to'} ${unitLabel(overview.my_request.to_department)}.` : 'Better suited to another department?'}{' '}
+          {overview.my_request ? `You asked ${overview.my_request.as_intern ? 'for an internship in' : 'to move to'} ${overview.my_request.team ? 'the Security Team' : unitLabel(overview.my_request.to_department)}.` : 'Better suited to another department?'}{' '}
           <button type="button" onClick={onMove} className={TEXT_BUTTON}>{overview.my_request ? 'See your request' : 'Ask to move'}</button>
           {overview.can_intern && !overview.my_request && <> or <button type="button" onClick={onIntern} className={TEXT_BUTTON}>ask for an internship next to your work</button></>}
         </p>
