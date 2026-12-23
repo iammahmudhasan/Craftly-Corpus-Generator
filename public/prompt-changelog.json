@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "hash": "f283eb00cf12",
+      "date": "2026-12-24",
+      "title": "Your AI now checks the ZIP before giving it to you",
+      "changes": [
+        "New last section O10: what the finished ZIP must hold, the mistakes that made uploads fail, and a program the AI runs until it prints PASS. Attach corpus_check.py (Training page, Checker) together with the prompt for the complete check.",
+        "Every number in every reply, also a subtotal in the middle, must be printed by a tool or said by the user first. From 27 December the upload refuses the rest.",
+        "From the audit of the last 116 archives: quote whole sentences, use more real pages, fill conflicts only when something really disagrees.",
+        "If the website refuses a ZIP, press Copy all problems for your AI and paste the list into the chat."
+      ],
+      "source": "commit",
+      "commit": "3d4b6b8"
+    },
+    {
       "hash": "9f5b8a2a5033",
       "date": "2026-12-23",
       "title": "Library files explained, field by field",
