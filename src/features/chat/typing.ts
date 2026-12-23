@@ -4,7 +4,10 @@ import { sayTyping } from './chat.service';
 /** Said at most this often while somebody types, and believed a little longer. */
 const SAY_MS = 4_000;
 const KEEP_MS = 6_500;
+/** A signal that comes this soon after the message was overtaken by it. */
+const LATE_MS = 1_500;
 
+const wrote = new Map<string, number>();
 const writing = new Map<string, Map<string, number>>();
 let shown: Record<string, string[]> = {};
 const listeners = new Set<() => void>();
@@ -24,6 +27,7 @@ function publish(): void {
 /** The live signal that somebody writes in a chat. */
 export function noteTyping(payload: Record<string, unknown>): void {
   if (typeof payload.key !== 'string' || typeof payload.by !== 'string') return;
+  if (Date.now() - (wrote.get(`${payload.key}|${payload.by}`) ?? 0) < LATE_MS) return;
   const people = writing.get(payload.key) ?? new Map<string, number>();
   people.set(payload.by, Date.now() + KEEP_MS);
   writing.set(payload.key, people);
@@ -33,6 +37,7 @@ export function noteTyping(payload: Record<string, unknown>): void {
 
 /** Their message has arrived. */
 export function stoppedTyping(key: string, id: string): void {
+  wrote.set(`${key}|${id}`, Date.now());
   if (writing.get(key)?.delete(id)) publish();
 }
 
