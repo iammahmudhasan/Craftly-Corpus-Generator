@@ -1,8 +1,9 @@
 import { lockNote } from '../crypto/keyring';
 import { DEVICE, sendNote } from './calls.service';
 import { now, run, show } from './callStore';
-import type { Signal } from './calls.types';
-import { mediaProblem, openCamera, openMicrophone } from './media';
+import type { Route, Signal } from './calls.types';
+import { mediaProblem, openCamera } from './media';
+import { moved, openFor } from './route';
 
 /** One locked note to one page in the call. */
 export async function send(to: string, signal: Signal): Promise<void> {
@@ -15,7 +16,7 @@ export async function send(to: string, signal: Signal): Promise<void> {
 export function watchTrack(track: MediaStreamTrack): void {
   // A phone call or another app took the microphone: take it back when it ends.
   track.onended = () => {
-    if (run && now?.local.getTracks().includes(track) && track.kind === 'audio') void openMicrophone().then((s) => swap('audio', s.getAudioTracks()[0]), () => show({ mic: false }));
+    if (run && now?.local.getTracks().includes(track) && track.kind === 'audio') void hearOn(now.route ?? 'quiet').then((ok) => ok || show({ mic: false }));
     else if (run && track.kind === 'video') void setCamera(false);
   };
 }
@@ -41,16 +42,46 @@ export async function addMicrophone(): Promise<void> {
   const mine = run;
   const asking = window.setTimeout(() => run === mine && show({ notice: 'Allow the microphone, so the others can hear you.' }), 700);
   try {
-    const track = (await openMicrophone()).getAudioTracks()[0];
+    const { track, ...heard } = await openFor(now?.video ? 'speaker' : 'quiet');
     if (run !== mine) return track.stop();
-    show({ mic: true, notice: null });
+    show({ mic: true, notice: null, ...heard });
     await swap('audio', track);
   } catch (err) {
     if (run === mine) show({ mic: false, notice: mediaProblem(err, 'microphone') });
   } finally {
     window.clearTimeout(asking);
+    if (run === mine) show({ audible: true });
   }
   if (run === mine) tell({ t: 'state', ...about() });
+}
+
+let turning: Promise<unknown> = Promise.resolve();
+/** Moves the call to the ear or the loudspeaker, by opening the microphone that belongs to it. */
+export function hearOn(route: Route): Promise<boolean> {
+  const next = turning.then(async () => {
+    const mine = run;
+    if (!mine) return false;
+    const before = now?.local.getAudioTracks() ?? [];
+    // Some browsers end the old microphone when a second one opens. That is not an interruption.
+    before.forEach((t) => (t.onended = null));
+    try {
+      const { track, ...heard } = await openFor(route);
+      if (run !== mine) return track.stop(), false;
+      show(heard);
+      await swap('audio', track);
+      return true;
+    } catch {
+      before.forEach(watchTrack);
+      return false;
+    }
+  });
+  turning = next;
+  return next;
+}
+/** A headset was plugged in or pulled out. */
+export async function devicesChanged(): Promise<void> {
+  await turning;
+  if (now?.route === 'quiet' && (await moved('quiet', now.local.getAudioTracks()[0])) && now?.route === 'quiet') await hearOn('quiet');
 }
 
 export function setMicrophone(on: boolean): void {
@@ -67,6 +98,8 @@ export async function setCamera(on: boolean, back = now?.back ?? false): Promise
     const track = on ? (await openCamera(back)).getVideoTracks()[0] : null;
     show({ cam: on, back, notice: now?.mic ? null : (now?.notice ?? null) });
     await swap('video', track);
+    // With a picture the phone is held in front of the face.
+    if (on && now?.ear) void hearOn('speaker');
   } catch (err) {
     show({ cam: false, notice: mediaProblem(err, 'camera') });
     await swap('video', null);

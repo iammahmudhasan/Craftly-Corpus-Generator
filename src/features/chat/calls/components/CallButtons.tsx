@@ -27,7 +27,7 @@ export const JoinCallBar: React.FC<{ unitKey: string }> = ({ unitKey }) => {
   const inside = call?.people.filter((p) => p.state === 'in') ?? [];
   if (!call || !inside.length || (mine && mine.stage !== 'ended') || !canCall()) return null;
   return (
-    <button type="button" onClick={() => void answerCall(call, call.video)} className="flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 bg-green-700 px-4 py-2 text-[14px] font-semibold text-white hover:bg-green-800">
+    <button type="button" onClick={() => void answerCall(call, call.video)} className="flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 bg-[#09090B] px-4 py-2 text-[14px] font-semibold text-white hover:bg-zinc-800">
       {call.video ? <Video className="h-4 w-4" aria-hidden="true" /> : <Phone className="h-4 w-4" aria-hidden="true" />}
       Join the call ({inside.length} in it)
     </button>

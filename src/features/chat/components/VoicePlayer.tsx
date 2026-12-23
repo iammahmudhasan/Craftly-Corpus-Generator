@@ -9,7 +9,7 @@ const SPEEDS = [1, 1.5, 2];
 /** Only one voice message is heard at a time. */
 let playing: HTMLAudioElement | null = null;
 
-export const VoicePlayer: React.FC<{ note: FileNote; sending: boolean }> = ({ note, sending }) => {
+export const VoicePlayer: React.FC<{ note: FileNote; own: boolean; sending: boolean }> = ({ note, own, sending }) => {
   const file = useChatFile(note, !sending);
   const audio = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false);
@@ -55,18 +55,18 @@ export const VoicePlayer: React.FC<{ note: FileNote; sending: boolean }> = ({ no
           setOn(false);
           setAt(0);
         }} />}
-        <button type="button" onClick={toggle} disabled={!file.url && !file.error} aria-label={label} className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-green-700 text-white hover:bg-green-800 disabled:cursor-default disabled:bg-zinc-400">
-          {file.error ? <RotateCw className="h-4 w-4" aria-hidden="true" /> : !file.url ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : on ? <Pause className="h-4 w-4 fill-white" aria-hidden="true" /> : <Play className="ml-0.5 h-4 w-4 fill-white" aria-hidden="true" />}
+        <button type="button" onClick={toggle} disabled={!file.url && !file.error} aria-label={label} className={`grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full disabled:cursor-default ${own ? 'bg-white text-black hover:bg-zinc-200 disabled:bg-zinc-500' : 'bg-[#09090B] text-white hover:bg-zinc-800 disabled:bg-zinc-400'}`}>
+          {file.error ? <RotateCw className="h-4 w-4" aria-hidden="true" /> : !file.url ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : on ? <Pause className="h-4 w-4 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />}
         </button>
         <span className="relative min-w-0 flex-1">
           <span className="flex h-8 items-center justify-between" aria-hidden="true">
-            {bars.map((h, i) => <span key={i} className={`w-[3px] rounded-full ${length && at / length > i / bars.length ? 'bg-green-700' : 'bg-zinc-400'}`} style={{ height: `${Math.max(12, h * 100)}%` }} />)}
+            {bars.map((h, i) => <span key={i} className={`w-[3px] rounded-full ${length && at / length > i / bars.length ? (own ? 'bg-white' : 'bg-[#09090B]') : own ? 'bg-zinc-600' : 'bg-zinc-300'}`} style={{ height: `${Math.max(12, h * 100)}%` }} />)}
           </span>
           <input type="range" min={0} max={length || 1} step={0.1} value={Math.min(at, length || 1)} disabled={!file.url} onChange={(e) => seek(Number(e.target.value))} aria-label="Position in the voice message" aria-valuetext={seconds(at)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
-        <button type="button" onClick={faster} aria-label={`Speed ${speed}`} className="h-7 w-10 shrink-0 cursor-pointer rounded-full bg-black/10 text-[12px] font-semibold tabular-nums text-zinc-800 hover:bg-black/15">{speed}×</button>
+        <button type="button" onClick={faster} aria-label={`Speed ${speed}`} className={`h-7 w-10 shrink-0 cursor-pointer rounded-full text-[12px] font-semibold tabular-nums ${own ? 'bg-zinc-800 hover:bg-zinc-700' : 'bg-zinc-100 text-black hover:bg-zinc-200'}`}>{speed}×</button>
       </div>
-      <p className="mt-0.5 pl-12 text-[11.5px] tabular-nums text-zinc-600">{broken ? 'This browser cannot play it.' : file.error ?? seconds(on || at ? at : length)}</p>
+      <p className={`mt-0.5 pl-12 text-[11.5px] tabular-nums ${own ? 'text-zinc-400' : 'text-zinc-600'}`}>{broken ? 'This browser cannot play it.' : file.error ?? seconds(on || at ? at : length)}</p>
     </div>
   );
 };

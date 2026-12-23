@@ -43,6 +43,9 @@ export async function runCallChecks(tempRoot) {
   assert.match(peer, /attach\(audio\.sender[^]*attach\(video\.sender[^]*this\.open\(audio\.receiver\)[^]*this\.open\(video\.receiver\)/, 'both directions, before the first frame');
   assert.match(peer, /export const canCall = [^\n]*scriptTransform\(\)\) \|\| oldStreams\(\)/);
   const session = read('src/features/chat/calls/callSession.ts');
+  const route = read('src/features/chat/calls/route.ts');
+  assert.ok(route.includes("'Speakerphone'") && route.includes("'Headset earpiece'"), 'a voice call starts at the ear by these names of Chrome');
+  assert.match(session, /openFor\(video \? 'speaker' : 'quiet'\)/);
   assert.match(read('src/features/chat/calls/callMedia.ts'), /await lockNote\(view\.unit_key, id, JSON\.stringify\(\[view\.id, DEVICE, to, signal\]\)\)/);
   assert.match(session, /id === state\.id && from === note\.from_device && to === DEVICE/);
 

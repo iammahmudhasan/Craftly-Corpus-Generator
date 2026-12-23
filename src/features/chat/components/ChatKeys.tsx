@@ -26,7 +26,7 @@ export const ChatKeysNotice: React.FC<{ onOpen: () => void }> = ({ onOpen }) => 
 export const KeysClosed: React.FC = () => {
   const { status } = useKeyState();
   return (
-    <p className="shrink-0 bg-[#F0F2F5] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">
+    <p className="shrink-0 border-t border-zinc-200 bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">
       {status === 'locked' ? 'Your chats are locked on this device. Go back to the list and press Unlock.' : status === 'failed' ? 'Your chat keys could not be opened. Trying again…' : 'Opening your chat keys…'}
     </p>
   );

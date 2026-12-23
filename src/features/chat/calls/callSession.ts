@@ -2,10 +2,11 @@ import { loadRing, openNote } from '../crypto/keyring';
 import { toBase64, fromBase64, randomBytes } from '../crypto/primitives';
 import { DEVICE, fetchIceServers, joinCall, leaveCall, leaveOnClose, readCall, reportCall, startCall } from './calls.service';
 import type { CallNote, CallNow, CallView, Nudge, Remote, Signal } from './calls.types';
-import { about, addMicrophone, send, setCamera, watchTrack } from './callMedia';
+import { about, addMicrophone, devicesChanged, send, setCamera, watchTrack } from './callMedia';
 import { inCall, now, run, setNow, setRun, show, type Running } from './callStore';
-import { mediaProblem, openMicrophone } from './media';
+import { mediaProblem } from './media';
 import { Peer } from './peer';
+import { openFor, soundWaits } from './route';
 
 const BUSY_MS = 1_500;
 const CALM_MS = 5_000;
@@ -178,6 +179,7 @@ function finish(notice: string | null): void {
     t.stop();
   });
   window.removeEventListener('pagehide', onClose);
+  navigator.mediaDevices.removeEventListener('devicechange', devicesChanged);
   document.removeEventListener('visibilitychange', stayAwake);
   show({ stage: 'ended', notice, remotes: [], local: new MediaStream() });
   const last = now;
@@ -206,21 +208,21 @@ async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: 
     wake: null,
   };
   setRun(mine);
-  setNow({ view: known, to, unitKey, video, stage: 'starting', since: null, mic: !known, cam: false, back: false, local: new MediaStream(), remotes: [], notice: null });
+  setNow({ route: null, ear: false, audible: !known || !soundWaits(), view: known, to, unitKey, video, stage: 'starting', since: null, mic: !known, cam: false, back: false, local: new MediaStream(), remotes: [], notice: null });
   mine.worker.postMessage({ key: { side: 'send', raw: mine.key.slice().buffer } });
   let entered: string | null = null;
   try {
     if (!known) {
       // Nobody is rung by somebody who cannot speak.
       const asking = window.setTimeout(() => run === mine && show({ notice: 'Allow the microphone to call.' }), 700);
-      const sound = await openMicrophone()
+      const { track, ...heard } = await openFor(video ? 'speaker' : 'quiet')
         .catch((err: unknown) => {
           throw new Error(mediaProblem(err, 'microphone'));
         })
         .finally(() => window.clearTimeout(asking));
-      if (run !== mine) return sound.getTracks().forEach((t) => t.stop());
-      sound.getAudioTracks().forEach(watchTrack);
-      show({ local: sound, notice: null });
+      if (run !== mine) return track.stop();
+      watchTrack(track);
+      show({ local: new MediaStream([track]), notice: null, ...heard });
     }
     // Whoever answers is connected at once; a question about the microphone must not hold that up.
     else void addMicrophone().then(() => (video && run === mine ? setCamera(true) : undefined));
@@ -231,6 +233,7 @@ async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: 
     mine.servers = takeEarly(view.id);
     show({ view, stage: 'waiting' });
     window.addEventListener('pagehide', onClose);
+    navigator.mediaDevices.addEventListener('devicechange', devicesChanged);
     document.addEventListener('visibilitychange', stayAwake);
     void stayAwake();
     await meetPeople(view);

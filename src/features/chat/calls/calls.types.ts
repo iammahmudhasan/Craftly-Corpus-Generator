@@ -62,7 +62,15 @@ export interface Remote {
   cam: boolean;
 }
 
+/** `quiet`: at the ear, or in a headset. */
+export type Route = 'quiet' | 'speaker';
+
 export interface CallNow {
+  route: Route | null;
+  /** Held to the ear, not a headset. */
+  ear: boolean;
+  /** The others may be heard now. */
+  audible: boolean;
   view: CallView | null;
   /** The chat it is made from, until the server has answered. */
   to: { name: string; title: string | null };

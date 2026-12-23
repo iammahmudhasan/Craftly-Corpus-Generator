@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Image, Paperclip, Play, X } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Camera, FileText, Image, Paperclip, Play, X } from 'lucide-react';
 import { fileSize } from '../chat.model';
 import { useChatFile } from '../files/fileStore';
 import type { ReadyFile } from '../files/prepare';
@@ -38,46 +38,29 @@ export const StagedStrip: React.FC<{ staged: StagedFiles }> = ({ staged }) => (
   </>
 );
 
-export const AttachMenu: React.FC<{ onFiles: (files: File[]) => void }> = ({ onFiles }) => {
-  const [open, setOpen] = useState(false);
-  const media = useRef<HTMLInputElement>(null);
+const TOOL = 'grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-zinc-700 hover:bg-zinc-200 hover:text-black';
+
+/** Files, photos and, on a phone, the camera: one tap each. */
+export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void }> = ({ onFiles }) => {
   const any = useRef<HTMLInputElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: Event) => (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) && setOpen(false);
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', away);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', away);
-    };
-  }, [open]);
-  const input = (ref: React.RefObject<HTMLInputElement | null>, label: string, accept?: string) => (
-    <input ref={ref} type="file" multiple accept={accept} aria-label={label} className="hidden" onChange={(e) => {
-      onFiles([...(e.target.files ?? [])]);
-      e.target.value = '';
-    }} />
-  );
-  const items = [
-    { label: 'Photos and videos', icon: Image, color: 'text-violet-700', field: media },
-    { label: 'File', icon: FileText, color: 'text-blue-700', field: any },
+  const media = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const tools = [
+    { label: 'Add files', field: 'Choose files', icon: Paperclip, ref: any },
+    { label: 'Add photos or videos', field: 'Choose photos and videos', icon: Image, ref: media, accept: 'image/*,video/*' },
+    ...(navigator.maxTouchPoints > 0 ? [{ label: 'Take a photo', field: 'Camera', icon: Camera, ref: camera, accept: 'image/*', capture: 'environment' as const }] : []),
   ];
   return (
-    <div ref={box} className="relative shrink-0">
-      {input(media, 'Choose photos and videos', 'image/*,video/*')}
-      {input(any, 'Choose files')}
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-label="Add photos or files" aria-haspopup="menu" aria-expanded={open} className="grid h-11 w-11 cursor-pointer place-items-center rounded-full text-zinc-700 hover:bg-white"><Paperclip className="h-5 w-5" aria-hidden="true" /></button>
-      {open && (
-        <div role="menu" className="absolute bottom-12 left-0 z-20 w-56 overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 shadow-lg">
-          {items.map(({ label, icon: Icon, color, field }) => (
-            <button key={label} type="button" role="menuitem" onClick={() => {
-              setOpen(false);
-              field.current?.click();
-            }} className="flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left text-[15px] text-black hover:bg-zinc-100"><Icon className={`h-5 w-5 ${color}`} aria-hidden="true" />{label}</button>
-          ))}
-        </div>
-      )}
-    </div>
+    <>
+      {tools.map(({ label, field, icon: Icon, ref, ...input }) => (
+        <React.Fragment key={label}>
+          <input ref={ref} type="file" multiple={!('capture' in input)} aria-label={field} className="hidden" {...input} onChange={(e) => {
+            onFiles([...(e.target.files ?? [])]);
+            e.target.value = '';
+          }} />
+          <button type="button" onClick={() => ref.current?.click()} aria-label={label} title={label} className={TOOL}><Icon className="h-5 w-5" aria-hidden="true" /></button>
+        </React.Fragment>
+      ))}
+    </>
   );
 };

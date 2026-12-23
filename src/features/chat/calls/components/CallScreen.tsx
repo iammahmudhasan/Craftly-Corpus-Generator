@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Lock, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff } from 'lucide-react';
-import { UserAvatar } from '../../../../components/UserAvatar';
+import { ChevronDown, LockKeyhole, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from 'lucide-react';
 import { seconds } from '../../chat.model';
 import type { CallNow, CallPerson, Remote } from '../calls.types';
-import { setCamera, setMicrophone } from '../callMedia';
+import { hearOn, setCamera, setMicrophone } from '../callMedia';
 import { hangUp } from '../callSession';
 import { ring } from '../tones';
+import { CallAvatar, Control } from './callUi';
 
 const Picture: React.FC<{ stream: MediaStream; mirror?: boolean; className: string }> = ({ stream, mirror, className }) => {
   const ref = useRef<HTMLVideoElement>(null);
@@ -50,13 +50,22 @@ function useSlow(on: boolean): boolean {
   return slow;
 }
 
-const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean }> = ({ remote, person, alone }) => {
+const Person: React.FC<{ name: string; title?: string | null; url?: string | null; status: React.ReactNode; waves?: boolean }> = ({ name, title, url, status, waves }) => (
+  <div className="flex h-full flex-col items-center justify-center pb-6 text-center">
+    <CallAvatar name={name || 'Member'} url={url} waves={waves} />
+    <p className="mt-11 text-[27px] font-bold leading-tight">{name}</p>
+    {title && <p className="mt-1.5 text-[15px] text-zinc-300">{title}</p>}
+    <p className="mt-5 flex items-center gap-2 text-[19px] font-semibold" role="status">{status}</p>
+  </div>
+);
+
+const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean; status: React.ReactNode }> = ({ remote, person, alone, status }) => {
   const name = person?.name ?? 'Member';
   const seen = remote.cam && remote.link !== 'connecting';
   return (
-    <div className={`relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden ${alone ? '' : 'rounded-2xl bg-[#1F2C34]'}`}>
+    <div className={`relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden ${alone ? '' : 'rounded-2xl bg-zinc-900'}`}>
       {seen ? <Picture stream={remote.stream} className={`h-full w-full ${alone ? 'object-contain' : 'object-cover'}`} /> : (
-        <span className="flex flex-col items-center gap-4"><UserAvatar name={name} avatarUrl={person?.avatar_url} size="xl" />{alone && <span className="text-center"><span className="block text-[24px] font-semibold">{name}</span><span className="mt-1 block text-[14px] text-zinc-300">{person?.title}</span></span>}</span>
+        alone ? <Person name={name} title={person?.title} url={person?.avatar_url} status={status} /> : <CallAvatar name={name} url={person?.avatar_url} />
       )}
       {(!alone || !remote.mic || remote.link === 'lost') && (
         <span className="absolute bottom-3 left-3 flex max-w-[90%] items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[13px]">
@@ -68,8 +77,29 @@ const Tile: React.FC<{ remote: Remote; person?: CallPerson; alone: boolean }> = 
   );
 };
 
-const Control: React.FC<{ label: string; pressed?: boolean; danger?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }> = ({ label, pressed, danger, disabled, onClick, children }) => (
-  <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-pressed={pressed} className={`grid h-14 w-14 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-50 ${danger ? 'bg-red-600 text-white hover:bg-red-700' : pressed ? 'bg-white text-black' : 'bg-white/15 text-white hover:bg-white/25'}`}>{children}</button>
+/** A page cannot feel the ear as a phone app does. After some quiet seconds the buttons go away, so a cheek cannot hang up. */
+function useAtEar(on: boolean): [boolean, () => void] {
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!on || covered) return on ? undefined : setCovered(false);
+    let timer: number;
+    const again = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setCovered(true), 8_000);
+    };
+    again();
+    window.addEventListener('pointerdown', again);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', again);
+    };
+  }, [on, covered]);
+  return [on && covered, () => setCovered(false)];
+}
+const EarCover: React.FC<{ status: React.ReactNode; title: string; onWake: () => void }> = ({ status, title, onWake }) => (
+  <button type="button" onDoubleClick={onWake} onKeyDown={(e) => e.key === 'Enter' && onWake()} aria-label="Show the call buttons" className="fixed inset-0 z-[80] flex cursor-pointer touch-manipulation select-none flex-col items-center justify-center gap-1 bg-black text-[15px] text-zinc-500">
+    <span>{title}</span><span className="flex gap-2">{status}</span><span className="mt-6 text-[13px]">Tap twice for the buttons</span>
+  </button>
 );
 
 function statusText(now: CallNow): string {
@@ -92,51 +122,57 @@ export const CallScreen: React.FC<{ now: CallNow; userId: string }> = ({ now, us
   const ringing = calling && now.view?.people.some((p) => p.rang && p.state === 'ringing') === true;
   const slow = useSlow(now.remotes.length > 0 && now.remotes.every((r) => r.link !== 'open'));
   useEffect(() => (ringing ? ring('outgoing') : undefined), [ringing]);
-  const sounds = now.remotes.map((r) => <Sound key={r.device} stream={r.stream} />);
+  const sounds = now.audible && now.remotes.map((r) => <Sound key={r.device} stream={r.stream} />);
   const status = now.stage === 'connected' && now.since ? <><Clock since={now.since} />{slow && <span>Weak connection</span>}</> : statusText(now);
+
+  const [atEar, wake] = useAtEar(now.ear && now.stage === 'connected' && !small && !now.cam && !now.remotes.some((r) => r.cam));
 
   if (small && !ended) {
     return (
       <>
         {sounds}
-        <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] mx-auto flex h-14 max-w-sm items-center gap-2 rounded-full bg-[#0B141A] pl-5 pr-2 text-white shadow-xl">
-          <button type="button" onClick={() => setSmall(false)} className="min-w-0 flex-1 cursor-pointer text-left"><span className="block truncate text-[14px] font-semibold">{title}</span><span className="block text-[12.5px] text-green-300">{status}. Back to the call</span></button>
+        <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[80] mx-auto flex h-14 max-w-sm items-center gap-2 rounded-full bg-[#09090B] pl-5 pr-2 text-white shadow-xl">
+          <button type="button" onClick={() => setSmall(false)} className="min-w-0 flex-1 cursor-pointer text-left"><span className="block truncate text-[14px] font-semibold">{title}</span><span className="block text-[12.5px] text-zinc-300">{status}. Back to the call</span></button>
           <button type="button" onClick={hangUp} aria-label="Hang up" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-red-600 hover:bg-red-700"><PhoneOff className="h-5 w-5" aria-hidden="true" /></button>
         </div>
       </>
     );
   }
   const alone = now.remotes.length === 1;
+  // With one face without a picture the name stands in the middle; otherwise it is on top.
+  const faces = now.remotes.length > 1 || now.remotes.some((r) => r.cam && r.link !== 'connecting');
+  if (atEar) return <>{sounds}<EarCover status={status} title={title} onWake={wake} /></>;
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Call with ${title}`} className="fixed inset-0 z-[80] flex flex-col bg-[#0B141A] text-white">
+    <div role="dialog" aria-modal="true" aria-label={`Call with ${title}`} className="fixed inset-0 z-[80] flex flex-col bg-[#09090B] text-white">
       {sounds}
       <header className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button type="button" onClick={() => setSmall(true)} disabled={ended} aria-label="Make the call small" className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-white/10"><ChevronDown className="h-6 w-6" aria-hidden="true" /></button>
-        <div className="min-w-0 flex-1 text-center"><p className="truncate text-[16px] font-semibold">{title}</p><p className="flex items-center justify-center gap-1.5 text-[13px] text-zinc-300" role="status"><Lock className="h-3 w-3" aria-label="End-to-end encrypted" />{status}</p></div>
+        <div className="min-w-0 flex-1 text-center">
+          {faces && <p className="truncate text-[16px] font-semibold">{title}</p>}
+          <p className="flex items-center justify-center gap-1.5 text-[12.5px] text-zinc-300"><LockKeyhole className="h-3 w-3" aria-hidden="true" />{faces ? <span role="status">{status}</span> : 'End-to-end encrypted'}</p>
+        </div>
         <span className="w-11 shrink-0" />
       </header>
       <div className="relative min-h-0 flex-1 px-3">
         {now.remotes.length ? (
           <div className={`grid h-full auto-rows-fr gap-2 ${COLUMNS[now.remotes.length] ?? 'grid-cols-2 lg:grid-cols-4'}`}>
-            {now.remotes.map((r) => <Tile key={r.device} remote={r} person={personOf(r.userId)} alone={alone} />)}
+            {now.remotes.map((r) => <Tile key={r.device} remote={r} person={personOf(r.userId)} alone={alone} status={status} />)}
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
-            <span className={calling ? 'animate-pulse motion-reduce:animate-none' : ''}><UserAvatar name={title || 'Member'} avatarUrl={now.view?.group_name ? null : people[0]?.avatar_url} size="xl" /></span>
-            <p><span className="block text-[24px] font-semibold">{title}</span>{!now.view?.group_name && <span className="mt-1 block text-[14px] text-zinc-300">{people[0]?.title ?? now.to.title}</span>}</p>
-          </div>
+          <Person name={title} title={now.view?.group_name ? null : (people[0]?.title ?? now.to.title)} url={now.view?.group_name ? null : people[0]?.avatar_url} status={status} waves={calling} />
         )}
         {now.cam && !ended && <Picture stream={now.local} mirror={!now.back} className="absolute bottom-3 right-3 aspect-[3/4] w-[104px] rounded-xl bg-black object-cover shadow-lg sm:aspect-video sm:w-56" />}
       </div>
       {!ended && now.notice && <p role="alert" className="mx-auto mt-3 max-w-md rounded-lg bg-white/10 px-4 py-2 text-center text-[13.5px]">{now.notice}</p>}
-      <footer className="flex shrink-0 items-center justify-center gap-4 px-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-5">
+      <footer className="shrink-0 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
         {!ended && (
-          <>
-            {now.cam && navigator.maxTouchPoints > 0 && <Control label="Other camera" onClick={() => void setCamera(true, !now.back)}><SwitchCamera className="h-6 w-6" aria-hidden="true" /></Control>}
-            <Control label={now.cam ? 'Turn the camera off' : 'Turn the camera on'} pressed={now.cam} onClick={() => void setCamera(!now.cam)}>{now.cam ? <Video className="h-6 w-6" aria-hidden="true" /> : <VideoOff className="h-6 w-6" aria-hidden="true" />}</Control>
-            <Control label={now.mic ? 'Mute' : 'Unmute'} pressed={!now.mic} onClick={() => setMicrophone(!now.mic)}>{now.mic ? <Mic className="h-6 w-6" aria-hidden="true" /> : <MicOff className="h-6 w-6" aria-hidden="true" />}</Control>
-            <Control label="Hang up" danger onClick={hangUp}><PhoneOff className="h-6 w-6" aria-hidden="true" /></Control>
-          </>
+          <div className="mx-auto flex max-w-md justify-around rounded-[28px] bg-zinc-900 px-1 pb-3 pt-4">
+            {now.route && <Control label={now.route === 'speaker' ? 'Turn the speaker off' : 'Turn the speaker on'} name="Speaker" look={now.route === 'speaker' ? 'on' : 'off'} pressed={now.route === 'speaker'} onClick={() => void hearOn(now.route === 'speaker' ? 'quiet' : 'speaker')}><Volume2 className="h-6 w-6" aria-hidden="true" /></Control>}
+            {now.cam && navigator.maxTouchPoints > 0 && <Control label="Other camera" name="Flip" onClick={() => void setCamera(true, !now.back)}><SwitchCamera className="h-6 w-6" aria-hidden="true" /></Control>}
+            <Control label={now.cam ? 'Turn the camera off' : 'Turn the camera on'} name="Camera" look={now.cam ? 'on' : 'off'} pressed={now.cam} onClick={() => void setCamera(!now.cam)}>{now.cam ? <Video className="h-6 w-6" aria-hidden="true" /> : <VideoOff className="h-6 w-6" aria-hidden="true" />}</Control>
+            <Control label={now.mic ? 'Mute' : 'Unmute'} look={now.mic ? 'off' : 'on'} pressed={!now.mic} onClick={() => setMicrophone(!now.mic)}>{now.mic ? <Mic className="h-6 w-6" aria-hidden="true" /> : <MicOff className="h-6 w-6" aria-hidden="true" />}</Control>
+            <Control label="Hang up" name="End" look="end" onClick={hangUp}><PhoneOff className="h-6 w-6" aria-hidden="true" /></Control>
+          </div>
         )}
       </footer>
     </div>

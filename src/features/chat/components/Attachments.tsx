@@ -57,13 +57,13 @@ const FileRow: React.FC<{ note: FileNote; own: boolean; progress: number | null;
   const moving = progress ?? file.progress;
   const kind = /\.([A-Za-z0-9]{1,5})$/.exec(note.name)?.[1].toUpperCase();
   return (
-    <button type="button" onClick={() => (progress !== null ? onStop?.() : void saveFile(note))} aria-label={progress !== null ? `Stop sending ${note.name}` : `Download ${note.name}`} className={`flex w-64 max-w-full cursor-pointer items-center gap-3 rounded-md px-2.5 py-2.5 text-left ${own ? 'bg-[#C8F2C0]' : 'bg-zinc-100'}`}>
-      <FileText className="h-8 w-8 shrink-0 text-zinc-600" strokeWidth={1.5} aria-hidden="true" />
+    <button type="button" onClick={() => (progress !== null ? onStop?.() : void saveFile(note))} aria-label={progress !== null ? `Stop sending ${note.name}` : `Download ${note.name}`} className={`flex w-64 max-w-full cursor-pointer items-center gap-3 rounded-md px-2.5 py-2.5 text-left ${own ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
+      <FileText className={`h-8 w-8 shrink-0 ${own ? 'text-zinc-300' : 'text-zinc-600'}`} strokeWidth={1.5} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-[14px] leading-snug text-black [overflow-wrap:anywhere]">{note.name}</span>
-        <span className={`block text-[12px] ${file.error ? 'text-red-700' : 'text-zinc-600'}`}>{file.error ?? [kind, fileSize(note.size)].filter(Boolean).join(' · ')}</span>
+        <span className="line-clamp-2 text-[14px] leading-snug [overflow-wrap:anywhere]">{note.name}</span>
+        <span className={`block text-[12px] ${file.error ? (own ? 'text-red-300' : 'text-red-700') : own ? 'text-zinc-300' : 'text-zinc-600'}`}>{file.error ?? [kind, fileSize(note.size)].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="relative grid h-9 w-9 shrink-0 place-items-center text-zinc-700">
+      <span className="relative grid h-9 w-9 shrink-0 place-items-center">
         {moving === null ? <Download className="h-5 w-5" aria-hidden="true" /> : moving === 0 ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : <><Ring part={moving} />{progress !== null && <X className="h-4 w-4" aria-hidden="true" />}</>}
       </span>
     </button>
@@ -81,17 +81,17 @@ export const Attachments: React.FC<{ files: FileNote[]; own: boolean; progress: 
   return (
     <div className={`-mx-1 space-y-1 ${caption ? 'mb-1' : 'mb-5'}`}>
       {media.length === 1 && (
-        <div className="relative"><MediaTile note={one} style={{ aspectRatio: ratio, width: `min(${Math.round(Math.min(330, 340 * ratio))}px, 66vw)` }} className="rounded-md" onOpen={open(one)} />{progress !== null && <Stop progress={progress} onStop={onStop} />}</div>
+        <div className="relative"><MediaTile note={one} style={{ aspectRatio: ratio, width: `min(${Math.round(Math.min(330, 340 * ratio))}px, 66vw)` }} className="rounded-xl" onOpen={open(one)} />{progress !== null && <Stop progress={progress} onStop={onStop} />}</div>
       )}
       {media.length > 1 && (
         <div className="relative grid w-[min(330px,66vw)] grid-cols-2 gap-1">
           {media.slice(0, 4).map((note, i) => (
-            <MediaTile key={note.id} note={note} className={`rounded-md ${media.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : 'aspect-square'}`} more={i === 3 && media.length > 4 ? media.length - 3 : undefined} onOpen={open(note)} />
+            <MediaTile key={note.id} note={note} className={`rounded-xl ${media.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : 'aspect-square'}`} more={i === 3 && media.length > 4 ? media.length - 3 : undefined} onOpen={open(note)} />
           ))}
           {progress !== null && <Stop progress={progress} onStop={onStop} />}
         </div>
       )}
-      {voice.map((note) => <VoicePlayer key={note.id} note={note} sending={progress !== null} />)}
+      {voice.map((note) => <VoicePlayer key={note.id} note={note} own={own} sending={progress !== null} />)}
       {others.map((note) => <FileRow key={note.id} note={note} own={own} progress={progress} onStop={onStop} />)}
     </div>
   );

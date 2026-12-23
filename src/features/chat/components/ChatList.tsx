@@ -15,7 +15,7 @@ const Row: React.FC<{ chat: ChatEntry; open: boolean; userId: string; onOpen: ()
       <span className="min-w-0 flex-1 border-b border-zinc-100 py-3.5">
         <span className="flex items-baseline justify-between gap-3">
           <span className="truncate text-[15px] font-semibold text-black">{chat.name}</span>
-          <span className={`shrink-0 text-[12px] tabular-nums ${chat.unread ? 'font-semibold text-green-700' : 'text-zinc-500'}`}>{listTime(chat.at)}</span>
+          <span className={`shrink-0 text-[12px] tabular-nums ${chat.unread ? 'font-semibold text-black' : 'text-zinc-500'}`}>{listTime(chat.at)}</span>
         </span>
         <span className="mt-0.5 flex items-center justify-between gap-3">
           <span className={`flex min-w-0 items-center gap-1 text-[13px] ${chat.unread ? 'font-medium text-zinc-900' : 'text-zinc-600'}`}>
@@ -23,7 +23,7 @@ const Row: React.FC<{ chat: ChatEntry; open: boolean; userId: string; onOpen: ()
             <span className={`truncate ${chat.last?.deleted ? 'italic' : ''}`}>{lastLine(chat, userId)}</span>
           </span>
           {chat.unread > 0 && (
-            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-green-700 px-1.5 text-[11.5px] font-bold tabular-nums text-white" aria-label={`${chat.unread} new`}>{chat.unread > 99 ? '99+' : chat.unread}</span>
+            <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[#09090B] px-1.5 text-[11.5px] font-bold tabular-nums text-white" aria-label={`${chat.unread} new`}>{chat.unread > 99 ? '99+' : chat.unread}</span>
           )}
         </span>
       </span>
@@ -68,7 +68,7 @@ export const ChatList: React.FC<{
         <SearchField value={search} onChange={setSearch} label="Search chats" />
         <div role="group" aria-label="Show" className="flex gap-2">
           {FILTERS.map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium ${filter === f ? 'bg-green-100 text-green-900' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{f}</button>
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium ${filter === f ? 'bg-[#09090B] text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{f}</button>
           ))}
         </div>
       </header>

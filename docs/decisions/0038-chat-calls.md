@@ -43,3 +43,21 @@ by themselves and a push still rings.
 - A person in the call can record it.
 
 Checks: `scripts/lib/chat-calls.checks.mjs`.
+
+## At the ear, and the loudspeaker (23 December 2026)
+
+A voice call starts at the ear, or in a headset; a Speaker button makes it loud. A video call starts loud, and so does
+a voice call from the moment its owner turns a camera on.
+
+- A page cannot name an output on a phone: `setSinkId` is not reliable there. Chrome on Android instead offers its
+  communication devices as microphones, and sound follows the microphone that is open. With none named it takes the
+  loudspeaker, which is why calls were loud. `calls/route.ts` picks the microphone by Chrome's fixed names
+  (`CommunicationDeviceSelector.java`), so a change of those names in Chrome would bring the loud call back, not break it.
+- The button is shown only where those names exist. On an iPhone and a computer the system decides.
+- On Android the other side's sound is held until the microphone question is answered: an output opened before that is
+  a media output and stays on the loudspeaker.
+- A page has no proximity sensor. After 8 seconds without a touch at the ear the buttons are replaced by a black page,
+  and two taps bring them back, so a cheek cannot hang up.
+- The browser tests can only imitate the devices. Where the sound really comes out has to be heard on a phone.
+
+The chat and the call screen are black, white and grey; violet marks only the lock, a quote and a message that was read.

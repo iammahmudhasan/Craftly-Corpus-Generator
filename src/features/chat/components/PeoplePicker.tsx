@@ -72,7 +72,7 @@ export const PeoplePicker: React.FC<{
                     <span className="block truncate text-[13px] text-zinc-600">{p.title}</span>
                   </span>
                   {picked && (
-                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${on ? 'border-green-700 bg-green-700 text-white' : 'border-zinc-300'}`} aria-hidden="true">{on && <Check className="h-4 w-4" />}</span>
+                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${on ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-zinc-300'}`} aria-hidden="true">{on && <Check className="h-4 w-4" />}</span>
                   )}
                 </button>
               </li>

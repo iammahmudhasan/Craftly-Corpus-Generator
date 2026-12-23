@@ -82,7 +82,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
             onChanged={() => void reload()}
           />
         ) : (
-          <div className="flex h-full flex-1 flex-col items-center justify-center bg-[#F0F2F5] px-8 text-center">
+          <div className="flex h-full flex-1 flex-col items-center justify-center bg-[#FAFAFA] px-8 text-center">
             <MessagesSquare className="h-8 w-8 text-zinc-500" aria-hidden="true" />
             <p className="mt-3 text-[15px] font-semibold text-black">{!openKey ? 'Choose a chat' : list.loading ? 'Opening the chat…' : 'This chat is not open to you'}</p>
             {openKey && !list.loading && <button type="button" onClick={close} className="mt-3 h-10 cursor-pointer rounded-lg border border-zinc-300 bg-white px-4 text-[13px] font-medium text-black hover:border-black">Back to the chats</button>}

@@ -8,7 +8,7 @@ export const ChatAvatar: React.FC<{ chat: Pick<ChatEntry, 'kind' | 'name' | 'ava
   if (chat.kind === 'direct') return <UserAvatar name={chat.name} avatarUrl={chat.avatar_url} size={large ? 'xl' : small ? 'md' : 'lg'} />;
   const size = large ? 'h-20 w-20' : small ? 'h-10 w-10' : 'h-12 w-12';
   return (
-    <span className={`grid shrink-0 place-items-center rounded-full ${size} ${chat.kind === 'room' ? 'bg-[#09090B] text-white' : 'bg-green-100 text-green-900'}`} aria-hidden="true">
+    <span className={`grid shrink-0 place-items-center rounded-full ${size} ${chat.kind === 'room' ? 'bg-[#09090B] text-white' : 'border border-zinc-300 bg-white text-black'}`} aria-hidden="true">
       <Users className={large ? 'h-9 w-9' : 'h-5 w-5'} strokeWidth={1.9} />
     </span>
   );

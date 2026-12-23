@@ -2,7 +2,8 @@
 export function ring(kind: 'incoming' | 'outgoing'): () => void {
   let sound: AudioContext;
   try {
-    sound = new AudioContext();
+    // Its own kind of output: on Android a call must not go on in the one that rang on the loudspeaker.
+    sound = new AudioContext({ latencyHint: 'playback' });
   } catch {
     return () => undefined;
   }

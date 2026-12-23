@@ -100,7 +100,7 @@ export const ChatInfo: React.FC<ChatInfoProps> = ({ chat, userId, canStart, onCl
           <>
             {admin && (
               <button type="button" onClick={() => setAdding([])} className={`${ACTION} text-black`}>
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-green-700 text-white"><UserPlus className="h-5 w-5" aria-hidden="true" /></span>Add people
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#09090B] text-white"><UserPlus className="h-5 w-5" aria-hidden="true" /></span>Add people
               </button>
             )}
             {!people && !error && <p className="px-5 py-3 text-[13px] text-zinc-600">Loading…</p>}
@@ -114,7 +114,7 @@ export const ChatInfo: React.FC<ChatInfoProps> = ({ chat, userId, canStart, onCl
                       <span className="block truncate text-[14.5px] font-semibold text-black">{p.id === userId ? 'You' : p.name}</span>
                       <span className="block truncate text-[13px] text-zinc-600">{p.title}</span>
                     </span>
-                    {p.admin && <span className="shrink-0 rounded-md bg-green-100 px-2 py-0.5 text-[12px] font-medium text-green-900">Admin</span>}
+                    {p.admin && <span className="shrink-0 rounded-md bg-zinc-100 px-2 py-0.5 text-[12px] font-medium text-black">Admin</span>}
                   </>
                 );
                 return (

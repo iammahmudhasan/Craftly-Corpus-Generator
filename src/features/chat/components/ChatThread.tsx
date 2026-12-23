@@ -29,7 +29,7 @@ interface ChatThreadProps {
 }
 
 const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="mx-auto my-3 w-fit max-w-[85%] rounded-lg bg-white/90 px-3 py-1 text-center text-[12.5px] text-zinc-700 shadow-[0_1px_0.5px_rgba(0,0,0,0.1)] [overflow-wrap:anywhere]">{children}</p>
+  <p className="mx-auto my-3 w-fit max-w-[85%] px-3 py-1 text-center text-[12.5px] font-medium text-zinc-600 [overflow-wrap:anywhere]">{children}</p>
 );
 
 export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
@@ -115,14 +115,14 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
       <JoinCallBar unitKey={chat.key} />
 
       <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
-        {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-green-700 bg-white/90 text-[15px] font-semibold text-green-900">Drop the files here</p>}
-        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#EFEAE2] pb-3 pt-1">
+        {staged.over && <p className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-black bg-white/90 text-[15px] font-semibold text-black">Drop the files here</p>}
+        <div ref={scroller} onScroll={onScroll} role="log" aria-label={`Messages with ${chat.name}`} className="h-full overflow-y-auto overscroll-contain bg-[#FAFAFA] pb-3 pt-1">
           {thread.earlier !== 'none' && (
-            <button type="button" disabled={thread.earlier === 'loading'} onClick={showEarlier} className="mx-auto mt-2 block h-9 cursor-pointer rounded-full bg-white px-4 text-[13px] font-medium text-black shadow-sm hover:bg-zinc-50 disabled:opacity-60">{thread.earlier === 'loading' ? 'Loading…' : 'Earlier messages'}</button>
+            <button type="button" disabled={thread.earlier === 'loading'} onClick={showEarlier} className="mx-auto mt-2 block h-9 cursor-pointer rounded-full border border-zinc-300 bg-white px-4 text-[13px] font-medium text-black hover:bg-zinc-50 disabled:opacity-60">{thread.earlier === 'loading' ? 'Loading…' : 'Earlier messages'}</button>
           )}
           {thread.earlier === 'none' && !thread.loading && (
-            <p className="mx-auto mt-3 w-fit max-w-[88%] rounded-lg bg-[#FFF3C4] px-3 py-1.5 text-center text-[12.5px] leading-relaxed text-zinc-800 shadow-[0_1px_0.5px_rgba(0,0,0,0.1)]">
-              <Lock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />
+            <p className="mx-auto mt-3 w-fit max-w-[88%] px-3 py-1.5 text-center text-[12.5px] leading-relaxed text-zinc-600">
+              <Lock className="mr-1.5 inline h-3 w-3 text-violet-700 align-[-1px]" aria-hidden="true" />
               {messages[0]?.before ? 'New messages are end-to-end encrypted.' : 'Messages are end-to-end encrypted.'} Only {named ? 'the people in this chat' : `you and ${chat.name}`} can read them.
             </p>
           )}
@@ -164,7 +164,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
 
       {thread.error && <p role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-[13px] text-red-700">{thread.error}</p>}
       {chat.gone ? (
-        <p className="shrink-0 bg-[#F0F2F5] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">{chat.name} is no longer in the company and gets no messages.</p>
+        <p className="shrink-0 border-t border-zinc-200 bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">{chat.name} is no longer in the company and gets no messages.</p>
       ) : !keysReady ? (
         <KeysClosed />
       ) : (
