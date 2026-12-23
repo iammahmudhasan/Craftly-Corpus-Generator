@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckerDownloadLink } from '../components/CheckerDownloadLink';
 import { PromptDownloadButton } from '../components/PromptDownloadButton';
 import { usePromptUpdateStatus } from '../promptVersion.controller';
 import { usePromptNotifyPermission } from '../promptNotify.controller';
@@ -71,7 +72,8 @@ export const TrainingSectionShell: React.FC<TrainingSectionShellProps> = ({
           )}
 
           {/* Phones download from the prompt notice below. */}
-          <div className="hidden sm:block">
+          <div className="hidden sm:flex sm:items-center sm:gap-2">
+            <CheckerDownloadLink />
             <PromptDownloadButton
               hasUpdate={promptUpdate.hasUpdate}
               statusKind={promptUpdate.statusKind}

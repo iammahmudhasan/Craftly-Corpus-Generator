@@ -3,6 +3,7 @@ import { Bell, ChevronDown, Download, FileText } from 'lucide-react';
 import { PROMPT_DOWNLOAD_FILENAME, PROMPT_DOWNLOAD_URL, PromptUpdateStatusKind } from '../promptVersion.model';
 import type { PromptReleaseHistory as History } from '../promptChangelog.controller';
 import type { PromptNotifyPermission } from '../promptNotify.service';
+import { CheckerDownloadLink } from './CheckerDownloadLink';
 import { PromptReleaseHistory, PromptUpdateSteps, formatReleaseDate } from './PromptReleaseDetails';
 
 export interface PromptUpdateNoticeProps {
@@ -65,7 +66,7 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {notifyPermission === 'default' && (
             <button
               type="button"
@@ -103,6 +104,7 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Download
           </a>
+          <CheckerDownloadLink className="h-8 sm:hidden" />
         </div>
       </div>
 

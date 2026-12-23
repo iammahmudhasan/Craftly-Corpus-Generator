@@ -1,5 +1,5 @@
 /**
- * The corpus generator prompt ends with an output spec whose section O9 is a complete example batch. It must pass what an
+ * The corpus generator prompt ends with an output spec whose section O9 is a complete example batch and whose O10 is the check before hand-over. The batch must pass what an
  * upload meets: the website validator, the server screen and the replay check, which refuses
  * uploads from R12_REPLAY_ENFORCE_FROM. static-suite/test_prompt_examples.py runs the Python
  * validator and the intake contract on the same ZIP, built by static-suite/prompt_examples.py.
@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -62,4 +63,25 @@ export async function runPromptExampleChecks(tempRoot) {
     assert.equal(r.error, null, `prompt example ${c.case_id} fails the replay check`);
   }
   assert.ok(cases.length >= 10, 'the example batch is a full archive');
+
+  // A refused ZIP names every broken case and every manifest problem at once, not only the first.
+  assert.ok(prompt.indexOf('### O10. ') > prompt.indexOf('### O9. '), 'the prompt ends with the check before hand-over');
+  const broken = cases.map((c) => (['ref-srq-02', 'ref-state-01', 'ref-json-01'].includes(c.case_id) ? { ...c, skill: 'search' } : c));
+  broken[0] = { ...broken[0], messages: 'none' };
+  const badFiles = { ...files, 'cases.jsonl': broken.map((c) => `${JSON.stringify(c)}\n`).join('') };
+  const manifest = JSON.parse(files['manifest.json']);
+  manifest.sha256['cases.jsonl'] = createHash('sha256').update(badFiles['cases.jsonl']).digest('hex');
+  delete manifest.licence;
+  badFiles['manifest.json'] = JSON.stringify({ ...manifest, authors: [] });
+  const list = path.join(tempRoot, 'prompt-broken.json');
+  const badZip = path.join(tempRoot, 'prompt-broken.zip');
+  fs.writeFileSync(list, JSON.stringify(badFiles));
+  execFileSync('python3', ['-I', '-c', 'import json,sys,zipfile\nz=zipfile.ZipFile(sys.argv[2],"w")\nfor p,t in json.load(open(sys.argv[1],encoding="utf-8")).items(): z.writestr(p,t)\nz.close()', list, badZip]);
+  const all = (await client.validateR12ArchiveBytes(new Uint8Array(fs.readFileSync(badZip)))).defects.join('\n');
+  for (const word of ['licence', 'authors', cases[0].case_id, 'ref-srq-02', 'ref-state-01', 'ref-json-01']) {
+    assert.ok(all.includes(word), `the website lists every problem at once (missing: ${word}): ${all}`);
+  }
+  const { problemsForAi } = await load(tempRoot, 'src/features/uploads/refusedProblems.model.ts', 'refusedProblems');
+  const text = problemsForAi('corpus.zip', ['a', 'b']);
+  assert.ok(text.includes('1. a') && text.includes('2. b') && text.includes('O10'), 'the copied list is numbered and names O10');
 }
