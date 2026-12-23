@@ -2,13 +2,22 @@ import React, { useRef } from 'react';
 import { BookOpen, FileText } from 'lucide-react';
 import { Banner, Empty, SMALL_DARK, SMALL_LIGHT } from '../../../components/formControls';
 import type { DepartmentId } from '../../../types/database';
+import { PositionHandbook } from '../../handbooks';
 import { useAction } from '../../people';
 import { useHandbook } from '../departments.controller';
 import { fileSize, handbookProblem, unitLabel } from '../departments.model';
 import { handbookLink, uploadHandbook } from '../departments.service';
 
-/** One PDF per department: how the work is done there. */
-export const HandbookPane: React.FC<{ department: DepartmentId; manages: boolean; userId: string }> = ({ department, manages, userId }) => {
+interface HandbookPaneProps {
+  department: DepartmentId;
+  manages: boolean;
+  userId: string;
+  seesAll: boolean;
+  leads: string | null;
+}
+
+/** The book of the reader's position (docs/decisions/0049), then one PDF for the whole department. */
+export const HandbookPane: React.FC<HandbookPaneProps> = ({ department, manages, userId, seesAll, leads }) => {
   const { data: book, error, reload } = useHandbook(department);
   const input = useRef<HTMLInputElement>(null);
   const action = useAction();
@@ -29,6 +38,8 @@ export const HandbookPane: React.FC<{ department: DepartmentId; manages: boolean
 
   return (
     <div className="space-y-3">
+      <PositionHandbook department={department} userId={userId} seesAll={seesAll} leads={leads} />
+      <h2 className="pt-4 text-[15px] font-semibold text-black">Department handbook</h2>
       <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="Handbook PDF" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       <Banner banner={action.error ?? error ? { kind: 'err', text: (action.error ?? error)! } : null} />
       {book ? (

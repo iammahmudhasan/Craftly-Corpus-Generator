@@ -80,7 +80,7 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
       <div id="dept-panel" role={isDepartment(key) ? 'tabpanel' : undefined} aria-labelledby={isDepartment(key) ? `dept-tab-${tab}` : undefined} className="mt-5">
         {tab === 'members' && <MembersPane key={version} unit={key} userId={userId} canOpenAll={overview.can_manage} onOpen={onOpenMember} />}
         {isDepartment(key) && (tab === 'projects' || tab === 'blockers') && <ItemsPane key={tab} department={key} kind={tab} manages={manages} onChanged={onChanged} />}
-        {isDepartment(key) && tab === 'handbook' && <HandbookPane department={key} manages={manages} userId={userId} />}
+        {isDepartment(key) && tab === 'handbook' && <HandbookPane department={key} manages={manages} userId={userId} seesAll={overview.can_manage} leads={overview.led_unit ?? null} />}
       </div>
 
       {!overview.can_manage && overview.my_unit === key && (

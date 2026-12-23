@@ -4981,6 +4981,8 @@ async function runTests() {
     await runLeadsPlaceChecks(tempRoot);
     const { runSpecialUnitChecks } = await import(pathToFileURL(path.resolve('scripts/lib/special-unit.checks.mjs')).href);
     await runSpecialUnitChecks(tempRoot);
+    const { runHandbookChecks } = await import(pathToFileURL(path.resolve('scripts/lib/handbooks.checks.mjs')).href);
+    await runHandbookChecks(tempRoot);
     const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
     const { runChatFileChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-files.checks.mjs')).href);
     await (await import(pathToFileURL(path.resolve('scripts/lib/chat-groups.checks.mjs')).href)).runChatGroupChecks(tempRoot);

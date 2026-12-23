@@ -1,0 +1,93 @@
+import { HANDBOOKS } from './handbooks.index';
+import type { Block, Handbook, HandbookEntry, HandbookPart, Inline, MyPosition } from './handbooks.types';
+
+/** Only web links open from a book; anything else stays plain text. */
+export const safeHref = (href: string): string | null => (/^https?:\/\/[^\s"'<>]+$/i.test(href) ? href : null);
+
+/** **bold**, `code` and [text](https://…) — the only marks a book uses. */
+export function parseInline(text: string): Inline[] {
+  const out: Inline[] = [];
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let at = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > at) out.push({ kind: 'text', text: text.slice(at, m.index) });
+    if (m[1] !== undefined) out.push({ kind: 'bold', text: m[1] });
+    else if (m[2] !== undefined) out.push({ kind: 'code', text: m[2] });
+    else {
+      const href = safeHref(m[4]);
+      out.push(href ? { kind: 'link', text: m[3], href } : { kind: 'text', text: m[3] });
+    }
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ kind: 'text', text: text.slice(at) });
+  return out;
+}
+
+const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => parseInline(c.trim()));
+
+/** The small part of Markdown the books are written in: headings, paragraphs, lists, tables, quotes. */
+export function parseBlocks(source: string): Block[] {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: Block[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (!line.trim()) {
+      i += 1;
+    } else if (heading) {
+      blocks.push({ kind: 'heading', level: heading[1].length as 1 | 2 | 3, text: heading[2].trim() });
+      i += 1;
+    } else if (line.trim().startsWith('|')) {
+      const rows: Inline[][][] = [];
+      for (; i < lines.length && lines[i].trim().startsWith('|'); i += 1) {
+        if (!/^\|?\s*:?-{3,}/.test(lines[i].trim())) rows.push(cells(lines[i]));
+      }
+      blocks.push({ kind: 'table', rows });
+    } else if (/^(\d+\.|-)\s+/.test(line)) {
+      const ordered = /^\d+\./.test(line);
+      const items: Inline[][] = [];
+      for (; i < lines.length && /^(\d+\.|-)\s+/.test(lines[i]); i += 1) items.push(parseInline(lines[i].replace(/^(\d+\.|-)\s+/, '')));
+      blocks.push({ kind: 'list', ordered, items });
+    } else if (line.startsWith('>')) {
+      const text: string[] = [];
+      for (; i < lines.length && lines[i].startsWith('>'); i += 1) text.push(lines[i].replace(/^>\s?/, ''));
+      blocks.push({ kind: 'quote', parts: parseInline(text.join(' ')) });
+    } else {
+      const text: string[] = [];
+      for (; i < lines.length && lines[i].trim() && !/^(#{1,3}\s|\||>|\d+\.\s|-\s)/.test(lines[i]); i += 1) text.push(lines[i].trim());
+      blocks.push({ kind: 'para', parts: parseInline(text.join(' ')) });
+    }
+  }
+  return blocks;
+}
+
+/** A book file: a small header (title, updated), then one part per level-one heading. */
+export function parseHandbook(source: string): Handbook {
+  const head = /^---\n([\s\S]*?)\n---\n/.exec(source.replace(/\r\n?/g, '\n'));
+  const meta = Object.fromEntries((head?.[1] ?? '').split('\n').map((l) => l.split(/:\s*/, 2) as [string, string]));
+  const parts: HandbookPart[] = [];
+  for (const block of parseBlocks(head ? source.replace(/\r\n?/g, '\n').slice(head[0].length) : source)) {
+    if (block.kind === 'heading' && block.level === 1) parts.push({ title: block.text, blocks: [] });
+    else if (parts.length) parts[parts.length - 1].blocks.push(block);
+  }
+  return { title: meta.title ?? '', updated: meta.updated ?? '', parts };
+}
+
+/**
+ * Which books someone may open. A member sees the published books of the positions they hold,
+ * a chief or head every published book of their department, the Chairman and CEOs every book.
+ */
+export function visibleHandbooks(input: { mine: MyPosition | null; seesAll: boolean; leads: string | null; department: string }): HandbookEntry[] {
+  const own = new Set([input.mine?.key, input.mine?.side_key].filter(Boolean));
+  return HANDBOOKS.filter((h) => {
+    if (h.department !== input.department) return false;
+    if (input.seesAll) return true;
+    if (!h.published) return false;
+    return own.has(h.key) || input.leads === h.department;
+  });
+}
+
+/** Opens on the reader's own book when there is one. */
+export const firstHandbook = (list: HandbookEntry[], mine: MyPosition | null): HandbookEntry | null =>
+  list.find((h) => h.key === mine?.key) ?? list.find((h) => h.key === mine?.side_key) ?? list[0] ?? null;

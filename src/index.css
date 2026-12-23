@@ -189,3 +189,38 @@
     display: none;
   }
 }
+
+/* A position's book for "Save as PDF" (docs/decisions/0049): only the book is printed, black on white in both themes. */
+.handbook-print {
+  display: none;
+}
+
+@media print {
+  body > :not(.handbook-print) {
+    display: none !important;
+  }
+  .handbook-print {
+    display: block;
+    padding: 0;
+    background: #fff;
+  }
+  .handbook-print,
+  .handbook-print * {
+    color: #000 !important;
+    background: transparent !important;
+    border-color: #bbb !important;
+  }
+  .handbook-print .handbook-table {
+    overflow: visible;
+  }
+  .handbook-print table {
+    min-width: 0;
+  }
+  .handbook-print-part {
+    break-before: page;
+  }
+  .handbook-print tr,
+  .handbook-print li {
+    break-inside: avoid;
+  }
+}
