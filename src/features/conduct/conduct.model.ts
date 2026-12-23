@@ -62,3 +62,9 @@ export function lastChanged(iso: string, now = new Date()): string {
 export function readingMinutes(body: string): number {
   return Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 200));
 }
+
+/** The lines of a new text that the published one does not have, for whoever decides on it. */
+export function changedLines(published: string, next: string): string[] {
+  const old = new Set(published.split('\n').map((l) => l.trim()));
+  return next.split('\n').map((l) => l.trim()).filter((l) => l && !old.has(l)).map((l) => l.replace(/^(-|##)\s+/, ''));
+}

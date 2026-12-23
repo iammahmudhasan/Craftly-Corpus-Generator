@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
 import type { DepartmentId } from '../../../types/database';
-import { BRANCHES, INTELLIGENCE_NAME, PLAIN_MEMBER_KEY } from '../people.constants';
+import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
 import { useAction } from '../people.controller';
-import { groupPositions, holdersOf, moreHolders, topRows } from '../people.model';
+import { groupPositions, holdersOf, moreHolders, specialAreas, topRows } from '../people.model';
 import { addOrgPosition } from '../people.service';
 import type { OrgBranch, OrgChart, OrgPerson } from '../people.types';
 
@@ -66,15 +66,15 @@ export const StructurePane: React.FC<{ chart: OrgChart; onChanged: () => void }>
         </ul>
       </section>
 
-      <section aria-label={INTELLIGENCE_NAME}>
-        <h2 className="text-[15px] font-semibold text-black">{INTELLIGENCE_NAME}</h2>
-        <p className="mb-3 mt-0.5 text-[13px] text-zinc-600">Outside the departments. Reports to the CEO.</p>
+      {specialAreas(chart.positions).map(({ area, name }) => <section key={area} aria-label={name}>
+        <h2 className="text-[15px] font-semibold text-black">{name}</h2>
+        <p className="mb-3 mt-0.5 text-[13px] text-zinc-600">Reports to the CEO. Only the Chairman, the CEOs and the team see this. Everyone else sees its people as Members.</p>
         <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
-          {groupPositions(chart.positions, 'intelligence').flatMap((g) => g.positions).flatMap((p) =>
+          {groupPositions(chart.positions, area).flatMap((g) => g.positions).flatMap((p) =>
             BRANCHES.map((b) => <Row key={`${p.key}-${b.id}`} title={`${p.title}, ${b.label.toLowerCase()}`} people={holdersOf(chart, p.key, b.id)} more={moreHolders(chart, p.key, b.id)} />)
           )}
         </ul>
-      </section>
+      </section>)}
 
       <section aria-label="Departments">
         <h2 className="mb-3 text-[15px] font-semibold text-black">Departments</h2>

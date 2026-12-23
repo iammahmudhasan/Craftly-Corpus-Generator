@@ -16,7 +16,7 @@ position want to learn another job next to it.
   heads and staff, on the side (male or female) of the own position. The title shows both:
   "Accountant + Intern HR Generalist".
 - Only working positions (`level = 'staff'`, no single seat) can be held as an intern: not the board, CEOs,
-  chiefs, heads, team leads or the Intelligence team. A chief is no intern in the department they lead.
+  chiefs, heads, team leads or the unit outside the departments. A chief is no intern in the department they lead.
 - `private.org_seats` lists both seats. Rooms, departments, the structure and the counts read it. A person with
   two departments counts in both, and once in the company.
 - **Chat.** Each department and side with an intern has a room `org:interns:<department>:<side>`: the interns,

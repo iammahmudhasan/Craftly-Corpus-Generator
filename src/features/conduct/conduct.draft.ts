@@ -1,5 +1,8 @@
+/** The published version this draft changes. Once a later one is out, the editor opens with what is published. */
+export const CONDUCT_DRAFT_OF = 2;
+
 /**
- * The text the editor opens with before anything is published. It binds nobody until the CEO publishes it.
+ * The text the editor opens with before the next version is published. It binds nobody until the CEO publishes it.
  * It follows the public Terms and Privacy pages of cloud.craftlyrobot.com: when those change, compare this too.
  */
 export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th floor, UTC Building, Panthapath, Dhaka-1215, Bangladesh. It sets the terms of your membership and how we treat each other, our data and our users. Read all of it. By signing at the end you accept every point.
@@ -81,7 +84,8 @@ export const CONDUCT_DRAFT = `This is an agreement between you and Craftly, 19th
 
 ## 13. What Craftly records about you
 - Craftly keeps your name, email, position, attendance, tasks, uploads, sign-ins and messages in the workspace, in order to run the organisation and keep it safe.
-- Workspace chat is for work. Messages are stored on Craftly's servers. Craftly may read them only to investigate a security problem, a serious report or a legal demand.
+- Workspace chat is for work. Chats, calls and meetings are end-to-end encrypted: Craftly keeps who wrote to whom and when, but it cannot read what was written or said.
+- To keep the organisation safe, Craftly monitors how its accounts, systems and data are used, and investigates reports that a rule was broken. This work is confidential. It does not reach into your private life or your personal accounts, and you are heard before a final decision about you.
 - When you sign, Craftly keeps your full name, your drawn signature and the date. Only the Chairman and the CEOs can open your signature, each opening is recorded, and it is never shown to other members.
 - Craftly does not sell your personal data.
 - You may ask what Craftly holds about you, and ask for it to be corrected or deleted, at hello@craftlyrobot.com. Craftly may keep what the law or an open dispute requires, and will tell you so.

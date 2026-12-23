@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowLeft, BookOpen, FolderKanban, OctagonAlert, UserPlus, Users } from 'lucide-react';
 import { SMALL_DARK, SegmentTabs, TEXT_BUTTON } from '../../../components/formControls';
-import { UNIT_ABOUT } from '../departments.constants';
-import { unitLabel } from '../departments.model';
+import { SPECIAL_UNIT_ABOUT, UNIT_ABOUT } from '../departments.constants';
+import { isDepartment, unitLabel } from '../departments.model';
 import type { DepartmentOverview, JoinRequest, UnitMember, UnitOverview } from '../departments.types';
 import { HandbookPane } from './HandbookPane';
 import { ItemsPane } from './ItemsPane';
@@ -44,7 +44,7 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
           <UnitIcon unit={key} />
           <div className="min-w-0">
             <h1 className="text-[22px] font-bold leading-tight tracking-tight text-black sm:text-[28px]">{unitLabel(key)}</h1>
-            <p className="mt-1 text-sm text-zinc-600">{UNIT_ABOUT[key]}</p>
+            <p className="mt-1 text-sm text-zinc-600">{isDepartment(key) ? UNIT_ABOUT[key] : SPECIAL_UNIT_ABOUT}</p>
             <div className="mt-2"><Leads leads={unit.leads} /></div>
           </div>
         </div>
@@ -61,7 +61,7 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
 
       <JoinRequests requests={overview.requests.filter((r) => r.to_department === key)} showDecider={overview.can_manage} onPlace={onPlace} onChanged={onChanged} />
 
-      {key !== 'intelligence' && (
+      {isDepartment(key) && (
         <div className="mt-6">
           <SegmentTabs<Tab>
             name="dept"
@@ -77,10 +77,10 @@ export const UnitPage: React.FC<UnitPageProps> = ({ unit, overview, userId, vers
           />
         </div>
       )}
-      <div id="dept-panel" role={key === 'intelligence' ? undefined : 'tabpanel'} aria-labelledby={key === 'intelligence' ? undefined : `dept-tab-${tab}`} className="mt-5">
+      <div id="dept-panel" role={isDepartment(key) ? 'tabpanel' : undefined} aria-labelledby={isDepartment(key) ? `dept-tab-${tab}` : undefined} className="mt-5">
         {tab === 'members' && <MembersPane key={version} unit={key} userId={userId} canOpenAll={overview.can_manage} onOpen={onOpenMember} />}
-        {key !== 'intelligence' && (tab === 'projects' || tab === 'blockers') && <ItemsPane key={tab} department={key} kind={tab} manages={manages} onChanged={onChanged} />}
-        {key !== 'intelligence' && tab === 'handbook' && <HandbookPane department={key} manages={manages} userId={userId} />}
+        {isDepartment(key) && (tab === 'projects' || tab === 'blockers') && <ItemsPane key={tab} department={key} kind={tab} manages={manages} onChanged={onChanged} />}
+        {isDepartment(key) && tab === 'handbook' && <HandbookPane department={key} manages={manages} userId={userId} />}
       </div>
 
       {!overview.can_manage && overview.my_unit === key && (

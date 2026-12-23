@@ -1,17 +1,17 @@
 import type { DepartmentId } from '../../types/database';
-import type { ItemKind, UnitKey } from './departments.types';
+import type { ItemKind } from './departments.types';
 
 export const HANDBOOK_BUCKET = 'department-playbooks';
 export const HANDBOOK_MAX_BYTES = 20 * 1024 * 1024;
 
-export const UNIT_ABOUT: Record<UnitKey, string> = {
+export const UNIT_ABOUT: Record<DepartmentId, string> = {
   operations: 'Builds and runs the models, data and products. The Security Team is here.',
   marketing: 'Brings Craftly to people: content, design, community.',
   human_resources: 'Hires people, helps them start and looks after them.',
   finance: 'Budgets, payments and grants.',
   public_relations: 'Press, partners, government and events.',
-  intelligence: 'A small team outside the departments, with its own room.',
 };
+export const SPECIAL_UNIT_ABOUT = 'Reports to the CEO. Only the Chairman, the CEOs and this team see it.';
 
 export const TEAM_NAME = 'Specialized Security Team';
 export const TEAM_ABOUT = 'Part of Operations. Tests, protects and watches over the models, apps and data.';

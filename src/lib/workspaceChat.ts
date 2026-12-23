@@ -1,4 +1,4 @@
-import { getDepartmentDefinition, normalizeDepartmentId } from './workspaceDepartments';
+import { getDepartmentDefinition, normalizeDepartmentId, unitLabel } from './workspaceDepartments';
 
 export const BOARD_UNIT_KEY = 'org:board';
 /** The shared room from before positions existed; members leave it when they are placed. */
@@ -87,9 +87,11 @@ export function mapChatUnits(rows: ReadonlyArray<ChatUnitRow>, userId?: string |
       return { ...base, label: `${name} interns`, title: `${name} interns`, subtitle: `The interns of ${name} and the people who guide them.`, commanderName: lead ?? `the ${name} chief` };
     }
     if (kind === 'unit') {
-      const intelligence = department === 'intelligence';
-      const name = intelligence ? 'Specialized Intelligence Team' : 'Specialized Security Team';
-      return { ...base, label: intelligence ? 'Intelligence' : 'Security', title: name, subtitle: intelligence ? 'The Intelligence Team and the CEO it reports to.' : 'The Security Team of Operations and its chief.', commanderName: lead ?? (intelligence ? 'the CEO' : 'the Operations chief') };
+      if (department !== 'security') {
+        const name = unitLabel(department);
+        return { ...base, label: name, title: name, subtitle: 'This team and the CEO it reports to.', commanderName: lead ?? 'the CEO' };
+      }
+      return { ...base, label: 'Security', title: 'Specialized Security Team', subtitle: 'The Security Team of Operations and its chief.', commanderName: lead ?? 'the Operations chief' };
     }
     if (kind === 'members') {
       return { ...base, label: 'Members', title: 'Members', subtitle: 'Members who are not in a department yet, with their CEO.', commanderName: lead ?? 'the CEO' };

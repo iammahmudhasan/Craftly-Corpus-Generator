@@ -20,7 +20,7 @@ Every request to join a department waited for a CEO, and in practice for one per
 - Answer a request with a working position of their own department, as an intern or permanent, or decline it.
 - Give their own staff another working position there, and make an intern permanent.
 - Nothing more. Chiefs, heads and CEOs are placed by the CEOs, who also decide when a chief, a head, the Head of Security Team or somebody of the
-  Intelligence team wants to move. Taking a position off, dismissing and the people database stay with them too.
+  unit outside the departments wants to move. Taking a position off, dismissing and the people database stay with them too.
 - When somebody moves, the chief and the head they leave are told. The history of the member names who gave the position.
 
 ## Security Team

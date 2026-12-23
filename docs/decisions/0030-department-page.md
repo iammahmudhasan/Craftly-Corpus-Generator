@@ -14,7 +14,7 @@ Status: accepted, 22 December 2026. Builds on [0025](0025-company-structure.md) 
 ## What it is now
 
 - Who is in a department comes from `org_members` and `org_positions`, never from `profiles.department`.
-- A CEO opens on all departments and the Intelligence team, with who wants to join and who has no place.
+- A CEO opens on all departments and the unit outside them, with who wants to join and who has no place.
   Tapping a person opens the same record as in People: place, move, dismiss, history.
 - A member opens on their own department. A member without one chooses, and a placed member can ask to move
   (`request_department`, one waiting request each).

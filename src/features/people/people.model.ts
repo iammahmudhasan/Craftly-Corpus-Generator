@@ -2,8 +2,15 @@ import { BRANCHES } from './people.constants';
 import type { MemberRow, OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
 
 export function areaOf(position: OrgPosition): PositionArea {
-  if (position.unit === 'intelligence') return 'intelligence';
+  if (position.unit && !position.department) return position.unit;
   return position.department ?? (position.level === 'member' ? 'member' : 'top');
+}
+
+/** Units outside every department, under the name the database gives them; it only sends them to people who may know of them (docs/decisions/0048). */
+export function specialAreas(positions: readonly OrgPosition[]): { area: PositionArea; name: string }[] {
+  const found = new Map<string, string>();
+  for (const p of positions) if (p.unit && !p.department && !found.has(p.unit)) found.set(p.unit, p.team ?? p.unit);
+  return [...found].map(([area, name]) => ({ area, name }));
 }
 
 /** Positions of one area, grouped by team in their own order. */

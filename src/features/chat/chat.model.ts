@@ -21,7 +21,7 @@ export function chatKeyFromHash(hash: string): string | null {
 /** The id behind the key of a private chat or a group. */
 export const chatIdOf = (key: string) => key.replace(/^chat:/, '');
 
-const ROOM_NAMES: Record<string, string> = { Board: 'Board', CEO: 'CEO and chiefs', Members: 'Members', Security: 'Security Team', Intelligence: 'Intelligence Team', Everyone: 'Everyone' };
+const ROOM_NAMES: Record<string, string> = { Board: 'Board', CEO: 'CEO and chiefs', Members: 'Members', Security: 'Security Team', Everyone: 'Everyone' };
 
 /** Names the rooms. A room the page does not know yet is left out until its people are read. */
 export function toChatEntries(rows: ReadonlyArray<ChatListRow>, units: ReadonlyArray<ChatUnitDefinition>): ChatEntry[] {

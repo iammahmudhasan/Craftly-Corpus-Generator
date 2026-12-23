@@ -1,8 +1,8 @@
 import type { DepartmentId } from '../../types/database';
 import type { OrgBranch } from '../people';
 
-/** A department, or the Intelligence team, which stands outside all of them. */
-export type UnitKey = DepartmentId | 'intelligence';
+/** A department, or a unit outside all of them (docs/decisions/0048). */
+export type UnitKey = DepartmentId | (string & {});
 
 export interface UnitLead {
   id: string;
@@ -66,7 +66,7 @@ export interface DepartmentOverview {
   can_intern: boolean;
   led_unit: UnitKey | null;
   my_branch: OrgBranch | null;
-  my_team: TeamKey | 'intelligence' | null;
+  my_team: string | null;
   my_request: Pick<JoinRequest, 'to_department' | 'reason' | 'created_at' | 'as_intern' | 'team' | 'decided_by'> | null;
   units: UnitOverview[];
   requests: JoinRequest[];

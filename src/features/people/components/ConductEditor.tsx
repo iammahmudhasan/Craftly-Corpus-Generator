@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { CONDUCT_DRAFT, CONDUCT_TITLE, ConductPreview, publishConduct } from '../../conduct';
+import { CONDUCT_DRAFT, CONDUCT_DRAFT_OF, CONDUCT_TITLE, changedLines, ConductPreview, publishConduct } from '../../conduct';
 import { useAction } from '../people.controller';
 import type { PublishedConduct } from '../people.types';
 
 /** The CEO writes and publishes the Code of Conduct. Whoever signed an earlier version is not asked again. */
 export const ConductEditor: React.FC<{ published: PublishedConduct | null; memberCount: number; onPublished: () => void }> = ({ published, memberCount, onPublished }) => {
   const [title, setTitle] = useState(published?.title ?? CONDUCT_TITLE);
-  const [body, setBody] = useState(published?.body ?? CONDUCT_DRAFT);
+  const [body, setBody] = useState(!published || published.version === CONDUCT_DRAFT_OF ? CONDUCT_DRAFT : published.body);
   const [preview, setPreview] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const closePreview = useCallback(() => setPreview(false), []);
   const action = useAction();
   const unchanged = published?.body === body.trim();
+  const changes = published && !unchanged ? changedLines(published.body, body) : [];
   return (
     <div>
       <p className="rounded-2xl border border-zinc-200 bg-white px-5 py-4 text-[13px] leading-relaxed text-zinc-700">
@@ -19,6 +20,13 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
           ? `Version ${published.version} was published on ${new Date(published.published_at).toLocaleDateString()}. ${published.signed} of ${memberCount} members have signed it.`
           : 'Nothing is published, so nobody is asked to sign. The text below is a draft: change it until it says what you want, then publish.'}
       </p>
+      {published && !unchanged && (
+        <section aria-label="Changes" className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-[13px] leading-relaxed text-black">
+          <h3 className="font-semibold">Draft, not published yet</h3>
+          {changes.length > 0 && <ul className="mt-2 list-disc space-y-1.5 pl-4">{changes.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul>}
+          <button type="button" onClick={() => setBody(published.body)} className="mt-2 min-h-8 cursor-pointer font-medium underline underline-offset-2">Go back to the published text</button>
+        </section>
+      )}
       <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} aria-label="Title" className="mt-4 h-12 w-full rounded-xl border border-zinc-300 px-4 text-[15px] font-semibold text-black focus:border-black focus:outline-none" />
       {preview && <ConductPreview title={title} body={body} onClose={closePreview} />}
       <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={60000} rows={22} aria-label="Text" className="mt-3 w-full rounded-xl border border-zinc-300 px-4 py-3 text-[14px] leading-relaxed text-black focus:border-black focus:outline-none" />
@@ -28,7 +36,7 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
         <div className="mt-4 rounded-2xl border border-black px-5 py-4">
           <p className="text-[14px] leading-relaxed text-black">
             {published
-              ? 'Members who have already signed are not asked again. Everyone else reads and signs this text.'
+              ? 'Members who have already signed are not asked again, but everyone gets a notification that the text has changed. Everyone else reads and signs this text.'
               : `All ${memberCount} members, you included, must read and sign this before they can use the workspace again.`}{' '}
             Published text cannot be edited, only replaced.
           </p>

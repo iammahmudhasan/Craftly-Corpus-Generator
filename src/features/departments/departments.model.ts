@@ -5,6 +5,8 @@ import type { Decider, DepartmentItem, DepartmentOverview, JoinRequest, TeamKey,
 
 export { unitLabel };
 
+export const isDepartment = (key: string): key is DepartmentId => (DEPARTMENT_IDS as readonly string[]).includes(key);
+
 /** What somebody sees first: a CEO all departments, a member their own, and anyone without one the choice. */
 export function firstView(overview: DepartmentOverview): 'all' | 'join' | UnitKey {
   if (overview.can_manage) return 'all';

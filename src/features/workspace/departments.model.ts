@@ -48,7 +48,7 @@ export function resolveDepartmentAccess(options: {
   };
 }
 
-/** The name of a department, or of the one team that stands beside them. */
+/** The name of a department, or of a unit beside them, made from its key (docs/decisions/0048). */
 export function unitLabel(key: string): string {
-  return CANONICAL_DEPARTMENTS.find((d) => d.id === key)?.label ?? 'Specialized Intelligence Team';
+  return CANONICAL_DEPARTMENTS.find((d) => d.id === key)?.label ?? `${key.charAt(0).toUpperCase()}${key.slice(1)} Team`;
 }
