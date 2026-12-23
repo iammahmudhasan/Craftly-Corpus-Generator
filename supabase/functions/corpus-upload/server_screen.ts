@@ -16,7 +16,8 @@ import { captureServerUploadFailure } from './upload_diagnostics.ts';
 export const SCREEN_MAX_BYTES = 6 * 1024 * 1024;
 /** Uploads committed from this release on are screened; older ones were grandfathered. */
 export const SCREEN_SINCE = '2026-12-19T15:00:00Z';
-export const SCREEN_BATCH = 5;
+/** A run has two seconds of processor time; the fourth archive of 0.5 MB went over it (23 December, status 546). */
+export const SCREEN_BATCH = 2;
 const SCREEN_BUDGET_MS = 60_000;
 
 export interface ScreenRow {
