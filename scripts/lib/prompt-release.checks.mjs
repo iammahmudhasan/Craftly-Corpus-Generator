@@ -121,6 +121,16 @@ export async function runPromptReleaseChecks(tempRoot) {
   assert.equal(parsed.length, changelog.entries.length);
   assert.equal(web.findReleaseNote(parsed, changelog.entries[0].hash).title, changelog.entries[0].title);
   assert.equal(web.findReleaseNote(parsed, 'ffffffffffff'), null);
-  assert.equal(web.releaseNotificationText(null).title, 'New prompt available');
+  // A phone shows whole sentences without code marks, the same from the server and the page.
+  const lib = { changes: ['O2: a table of every field `library/index.json` needs (version, three dates, author, source_url, licence). Most refused ZIPs of 22 and 23 December lacked one of them.'] };
+  const words = 'Use it for your next batch. What is new: A table of every field library/index.json needs (version, three dates, author, source_url, licence).';
+  assert.deepEqual([disp.buildPromptPayload('abcdefabcdef', lib).body, web.releaseNotificationText(lib).body], [words, words]);
+  for (const change of [lib.changes[0], 'R10 point 9: short.', `${'word '.repeat(60)}end`, ...changelog.entries.flatMap((e) => e.changes)]) {
+    assert.equal(disp.plainNote(change), web.plainNote(change));
+    assert.ok(disp.plainNote(change).length <= 140 && !disp.plainNote(change).includes('`'), change);
+  }
+  assert.equal(disp.plainNote('R10 point 9: short.'), 'Short.');
+  assert.match(disp.plainNote('word '.repeat(60)), /word…$/);
+  assert.equal(web.releaseNotificationText(null).title, 'New prompt to download');
   assert.deepEqual(web.parsePromptChangelog('nope'), []);
 }

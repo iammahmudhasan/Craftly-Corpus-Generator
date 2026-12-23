@@ -4,17 +4,54 @@ export interface Poll {
   /** More than one answer. */
   many: boolean;
 }
+/** The text is its title. Everybody answers with one of `EVENT_ANSWERS`. */
+export interface EventNote {
+  at: string;
+  place?: string;
+}
+export interface Place {
+  lat: number;
+  lng: number;
+  /** In metres, as the device said. */
+  accuracy?: number;
+}
+export interface Contact {
+  id: string;
+  name: string;
+  title: string;
+}
+export interface CatalogNote {
+  name: string;
+  about: string;
+  price: string;
+  link: string;
+}
 export interface MessageExtra {
   forwarded?: boolean;
   /** Who is called by name in the text. */
   mentions?: { id: string; name: string }[];
   /** The text is the question. */
   poll?: Poll;
+  event?: EventNote;
+  place?: Place;
+  contacts?: Contact[];
+  item?: CatalogNote;
 }
+
+export const EVENT_ANSWERS = ['Going', 'Maybe', 'Cannot come'];
+/** What people can choose under a message. */
+export const choicesOf = (extra?: MessageExtra): Poll | null => extra?.poll ?? (extra?.event ? { options: EVENT_ANSWERS, many: false } : null);
+/** Shown as a card: its text alone cannot be changed. */
+export const isCard = (extra?: MessageExtra): boolean => Boolean(extra && (extra.poll || extra.event || extra.place || extra.contacts || extra.item));
+export const MAX_CONTACTS = 10;
+export const safeLink = (link: string): string => (/^https:\/\/[^\s<>"]+$/.test(link) && link.length <= 500 ? link : '');
 
 export const MAX_OPTIONS = 12;
 export const MAX_OPTION_LETTERS = 100;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+const line = (value: unknown, most: number): string => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+const within = (value: unknown, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= most;
 
 /** As somebody else's page wrote it: only what has the right form is kept. */
 export function readExtra(value: unknown): MessageExtra | null {
@@ -31,6 +68,16 @@ export function readExtra(value: unknown): MessageExtra | null {
     const options = poll.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '').slice(0, MAX_OPTIONS).map((o) => o.slice(0, MAX_OPTION_LETTERS));
     if (options.length >= 2) extra.poll = { options, many: poll.many === true };
   }
+  const event = v.event as Record<string, unknown> | undefined;
+  if (event && typeof event.at === 'string' && Number.isFinite(Date.parse(event.at))) extra.event = { at: new Date(event.at).toISOString(), ...(line(event.place, 200) ? { place: line(event.place, 200) } : {}) };
+  const place = v.place as Record<string, unknown> | undefined;
+  if (place && within(place.lat, 90) && within(place.lng, 180)) extra.place = { lat: place.lat, lng: place.lng, ...(within(place.accuracy, 1e6) ? { accuracy: Math.abs(place.accuracy) } : {}) };
+  if (Array.isArray(v.contacts)) {
+    const contacts = v.contacts.slice(0, MAX_CONTACTS).flatMap((c: Record<string, unknown> | null) => (c && UUID.test(String(c.id)) && line(c.name, 120) ? [{ id: String(c.id), name: line(c.name, 120), title: line(c.title, 120) }] : []));
+    if (contacts.length) extra.contacts = contacts;
+  }
+  const item = v.item as Record<string, unknown> | undefined;
+  if (item && line(item.name, 120)) extra.item = { name: line(item.name, 120), about: line(item.about, 500), price: line(item.price, 60), link: safeLink(line(item.link, 500)) };
   return Object.keys(extra).length ? extra : null;
 }
 

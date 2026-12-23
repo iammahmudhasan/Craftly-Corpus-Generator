@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, CheckCheck } from 'lucide-react';
 import { SMALL_DARK } from '../../../components/formControls';
 import { fetchMessageInfo } from '../chat.service';
+import { choicesOf } from '../crypto/extra';
 import type { ChatPerson, ShownMessage } from '../chat.types';
 import { ChatDialog } from './chatUi';
 import { PersonLine, personOf } from './PersonLine';
@@ -29,7 +30,7 @@ export const ReactionsDialog: React.FC<{ message: ShownMessage; people: ChatPers
 export const VotesDialog: React.FC<{ message: ShownMessage; people: ChatPerson[]; userId: string; onClose: () => void }> = ({ message, people, userId, onClose }) => (
   <ChatDialog title={message.body} onClose={onClose}>
     <div className={BODY}>
-      {message.extra?.poll?.options.map((option, i) => {
+      {choicesOf(message.extra)?.options.map((option, i) => {
         const by = (message.votes ?? []).filter((v) => v.choices.includes(i));
         return (
           <section key={i} aria-label={option}>

@@ -79,14 +79,26 @@ export interface PushPayload {
   hash: string;
 }
 
+/* The same words are in src/features/workspace/promptChangelog.model.ts; prompt-release.checks.mjs compares them. */
+/** A release note as somebody reads it on a phone: without the section it is about and code marks, and only whole sentences. */
+export function plainNote(change: string, most = 140): string {
+  const text = change.replace(/`/g, '').replace(/^(?:New section )?[A-Z]\d+(?:\.\d+)?(?: point \d+)?:\s*/, '').replace(/\s+/g, ' ').trim();
+  const line = text.charAt(0).toUpperCase() + text.slice(1);
+  if (line.length <= most) return line;
+  const ends = [...line.matchAll(/[.!?](?= )/g)].map((m) => m.index + 1).filter((i) => i <= most);
+  if (ends.length) return line.slice(0, ends[ends.length - 1]);
+  const cut = line.slice(0, most - 1);
+  return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s,;:.]+$/, '')}…`;
+}
+
 /** Notification text for a prompt version; falls back to a generic message without notes. */
 export function buildPromptPayload(hash: string, entry: ChangelogEntry | null): PushPayload {
   const first = entry?.changes[0];
   return {
-    title: entry?.title || 'New prompt available',
+    title: 'New prompt to download',
     body: first
-      ? `${first.slice(0, 160)} Download the new prompt before your next batch.`
-      : 'A new training prompt is available. Download it before your next batch.',
+      ? `Use it for your next batch. What is new: ${plainNote(first)}`
+      : 'A new training prompt is ready. Use it for your next batch.',
     tag: `${PROMPT_TAG_PREFIX}${hash}`,
     url: '/',
     hash,

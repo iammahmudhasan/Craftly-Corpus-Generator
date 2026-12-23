@@ -12,7 +12,8 @@ export const FORWARD_AT_ONCE = 5;
 export async function forwardMessage(message: ShownMessage, keys: string[], self: ChatSelf): Promise<void> {
   const files: ReadyFile[] = [];
   for (const note of message.files ?? []) files.push({ note, blob: await openedFile(note) });
-  const extra = { forwarded: true, ...(message.extra?.poll ? { poll: message.extra.poll } : {}) };
+  // A name called here means nobody in another chat.
+  const extra = { ...message.extra, mentions: undefined, forwarded: true };
   for (const key of keys) {
     const id = crypto.randomUUID();
     const notes = files.length ? await sendFiles(key, files, () => undefined, new AbortController().signal) : [];

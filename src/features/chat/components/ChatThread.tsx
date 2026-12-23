@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, Lock } from 'lucide-react';
 import { callOf, meetingOf, threadItems } from '../chat.model';
 import { onGoal } from '../chat.navigation';
+import { startDirectChat } from '../chat.service';
+import { isCard } from '../crypto/extra';
 import { useStagedFiles } from '../files/staged.controller';
 import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
 import { usePeopleKeys } from '../chatKeys.controller';
@@ -218,6 +220,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
                 onReactions={() => setDialog({ kind: 'reactions', message: m })}
                 onVote={keysReady ? (choices) => void thread.mark(m, { kind: 'vote', choices }) : undefined}
                 onVotes={() => setDialog({ kind: 'votes', message: m })}
+                onMessage={canStart ? (id) => void startDirectChat(id).then(onOpenChat, () => undefined) : undefined}
               />
             );
           })}
@@ -239,7 +242,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
         <p className="shrink-0 border-t border-zinc-200 bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">Only admins write in this group.</p>
       ) : (
         <Composer draft={editing ? editText : draft} onDraft={editing ? setEditText : onDraft} replyTo={editing ? null : replyTo} onCancelReply={() => setReplyTo(null)} editing={editing} onCancelEdit={() => setEditing(null)}
-          staged={staged} people={others} onTyping={() => typed(chat.key, chat.people)} onPoll={() => setDialog({ kind: 'poll' })} onSend={send} />
+          staged={staged} people={others} onTyping={() => typed(chat.key, chat.people)} onTool={(kind) => setDialog({ kind })} onSend={send} />
       )}
 
       {media && <MediaViewer items={gallery} openId={media} onClose={() => setMedia(null)} />}
@@ -250,7 +253,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
           mine={chosen.reactions?.find((r) => r.by.includes(self.id))?.emoji}
           onReact={keysReady && !chat.gone ? (emoji) => void thread.react(chosen, emoji) : undefined}
           onReply={canWrite ? () => { setEditing(null); setReplyTo(chosen); } : undefined}
-          onEdit={canWrite && own && chosen.body && !chosen.extra?.poll && Date.now() - Date.parse(chosen.created_at) < EDIT_MS ? () => { setReplyTo(null); setEditText(chosen.body); setEditing(chosen); } : undefined}
+          onEdit={canWrite && own && chosen.body && !isCard(chosen.extra) && Date.now() - Date.parse(chosen.created_at) < EDIT_MS ? () => { setReplyTo(null); setEditText(chosen.body); setEditing(chosen); } : undefined}
           onCopy={chosen.body ? () => void navigator.clipboard?.writeText(chosen.body).catch(() => undefined) : undefined}
           onForward={keysReady ? () => setDialog({ kind: 'forward', message: chosen }) : undefined}
           pinned={thread.pins.some((p) => p.id === chosen.id)}
@@ -274,10 +277,11 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
           onPin={(id, days) => void thread.pin(id, days)}
           onDelete={(id) => void thread.remove(id)}
           onTakeBack={(m, emoji) => void thread.react(m, emoji)}
-          onPoll={(question, poll) => {
+          onCard={(text, extra) => {
             atEnd.current = true;
-            thread.send(question, null, [], { poll });
+            thread.send(text, null, [], extra);
           }}
+          onText={(text) => onDraft(draft.trim() ? `${draft.trimEnd()} ${text}` : text)}
         />
       )}
     </>

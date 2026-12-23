@@ -2,7 +2,7 @@ import type { ChatUnitDefinition, UnitChatMessage } from '../../lib/workspaceCha
 import { isLocked } from './crypto/primitives';
 import type { FileNote } from './crypto/files';
 import type { LockedRow, Reading } from './crypto/keyring';
-import { isMark, readMark, type MessageExtra } from './crypto/extra';
+import { choicesOf, isMark, readMark, type MessageExtra } from './crypto/extra';
 import type { ChatEntry, ChatListRow, ChatMark, ShownMessage } from './chat.types';
 
 const HASH = '#chat/';
@@ -75,6 +75,10 @@ export function fileSize(bytes: number): string {
 /** A message in one line: its text, or what came with it. */
 export function inShort(text: string, files: ReadonlyArray<FileNote> = [], extra?: MessageExtra): string {
   if (extra?.poll) return `Poll: ${text}`;
+  if (extra?.event) return `Event: ${text}`;
+  if (extra?.place) return 'Location';
+  if (extra?.contacts) return `Contact: ${text}`;
+  if (extra?.item) return `Catalog: ${text}`;
   if (text || !files.length) return text;
   const [first] = files;
   if (first.kind === 'voice') return `Voice message ${seconds(first.seconds ?? 0)}`;
@@ -101,11 +105,12 @@ function withMarks(message: ShownMessage, marks: OpenMarks | undefined): ShownMe
   if (!marks) return message;
   const shown = { ...message };
   const reactions = new Map<string, string[]>();
+  const choices = choicesOf(message.extra);
   for (const { by, value } of marks) {
     // Only the writer changes a text, whatever the server says.
     if (value.kind === 'edit' && by === message.sender_id) Object.assign(shown, { body: value.text, edited: true, extra: { ...message.extra, mentions: value.mentions } });
     if (value.kind === 'react') reactions.set(value.emoji, [...(reactions.get(value.emoji) ?? []), by]);
-    if (value.kind === 'vote' && message.extra?.poll) shown.votes = [...(shown.votes ?? []), { by, choices: value.choices.filter((c) => c < (message.extra?.poll?.options.length ?? 0)).slice(0, message.extra.poll.many ? undefined : 1) }];
+    if (value.kind === 'vote' && choices) shown.votes = [...(shown.votes ?? []), { by, choices: value.choices.filter((c) => c < choices.options.length).slice(0, choices.many ? undefined : 1) }];
   }
   if (reactions.size) shown.reactions = [...reactions].map(([emoji, by]) => ({ emoji, by })).sort((a, b) => b.by.length - a.by.length);
   return shown;

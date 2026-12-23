@@ -4,7 +4,7 @@
     {
       "hash": "9f5b8a2a5033",
       "date": "2026-12-23",
-      "title": "library/index.json spelled out",
+      "title": "Library files explained, field by field",
       "changes": [
         "O2: a table of every field `library/index.json` needs (version, three dates, author, source_url, licence). Most refused ZIPs of 22 and 23 December lacked one of them.",
         "O2: a page without a date is an ordinary exhibit, not a library file; dates are read, never guessed.",

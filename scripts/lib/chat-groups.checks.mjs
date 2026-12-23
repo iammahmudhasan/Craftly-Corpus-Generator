@@ -22,6 +22,14 @@ export async function runChatGroupChecks(tempRoot) {
   // What comes from another page is taken only in the right form.
   assert.equal(x.readExtra({ poll: { options: ['one'] }, mentions: [{ id: 'x', name: 'A' }], forwarded: 'yes' }), null);
   assert.deepEqual(x.readExtra({ poll: { options: ['a', 'b', 5, ''], many: 1 } }), { poll: { options: ['a', 'b'], many: false } });
+  // Cards from somebody else's page: only what is well formed, and a link only when it is https.
+  const sadia = { id: '7d0f3c1e-3b1a-4c55-9a53-0d7f3f1d2a11', name: 'Sadia', title: 'Engineer' };
+  assert.equal(x.readExtra({ place: { lat: 91, lng: 0 }, event: { at: 'soon' }, contacts: [null, { id: '1', name: 'A' }], item: { name: ' ' } }), null);
+  assert.deepEqual(x.readExtra({ place: { lat: 23.7, lng: 90.4, accuracy: 18, more: 1 } }), { place: { lat: 23.7, lng: 90.4, accuracy: 18 } });
+  assert.deepEqual(x.readExtra({ contacts: [{ ...sadia, avatar: 'x' }] }), { contacts: [sadia] });
+  assert.equal(x.readExtra({ item: { name: 'Review', link: 'javascript:alert(1)' } }).item.link, '');
+  assert.deepEqual(x.readExtra({ event: { at: '2026-12-24T10:00:00Z', place: 'Office' } }), { event: { at: '2026-12-24T10:00:00.000Z', place: 'Office' } });
+  assert.equal(x.choicesOf({ event: { at: '' } }).options.length, 3);
   // A mark belongs to one message and one kind, and a typed text is never a mark.
   const vote = x.writeMark('m1', { kind: 'vote', choices: [1, 1, 0] });
   assert.deepEqual(x.readMark(vote, 'm1', 'vote'), { kind: 'vote', choices: [1, 0] });

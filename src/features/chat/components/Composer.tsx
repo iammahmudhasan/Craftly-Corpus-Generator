@@ -7,10 +7,11 @@ import type { MessageExtra } from '../crypto/extra';
 import type { ReadyFile } from '../files/prepare';
 import type { StagedFiles } from '../files/staged.controller';
 import { canRecord } from '../files/recorder.controller';
+import { useAttach, type Tool } from './AttachSheet';
 import { EmojiPanel } from './EmojiPanel';
 import { MentionList } from './MentionList';
 import { SendIcon } from './SendIcon';
-import { AttachButtons, StagedStrip } from './StagedFiles';
+import { StagedStrip } from './StagedFiles';
 import { VoiceRecorder } from './VoiceRecorder';
 
 interface ComposerProps {
@@ -25,7 +26,7 @@ interface ComposerProps {
   /** Who can be called with an @: nobody in a private chat. */
   people: ChatPerson[];
   onTyping: () => void;
-  onPoll: () => void;
+  onTool: (tool: Tool) => void;
   /** `files` instead of the chosen ones: a voice message goes by itself. */
   onSend: (text: string, files?: ReadyFile[], mentions?: MessageExtra['mentions']) => void;
 }
@@ -33,9 +34,14 @@ interface ComposerProps {
 const ROUND = 'grid h-[52px] w-[52px] shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-white transition-transform duration-150 enabled:hover:bg-zinc-800 enabled:active:scale-90 disabled:cursor-default';
 
 /** Enter sends on a computer and starts a new line on a phone. */
-export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onCancelReply, editing, onCancelEdit, staged, people, onTyping, onPoll, onSend }) => {
+export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onCancelReply, editing, onCancelEdit, staged, people, onTyping, onTool, onSend }) => {
   const [recording, setRecording] = useState(false);
   const [emoji, setEmoji] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const attach = useAttach(attaching, (open) => {
+    setAttaching(open);
+    if (open) setEmoji(false);
+  }, staged.add, onTool);
   const field = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [chosen, setChosen] = useState(0);
@@ -79,7 +85,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
   };
   return (
     <form
-      className="shrink-0 border-t border-zinc-200 bg-white px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:pb-3"
+      className="relative shrink-0 border-t border-zinc-200 bg-white px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 lg:pb-3"
       onSubmit={(e) => {
         e.preventDefault();
         send();
@@ -116,7 +122,10 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
               )}
               {(staged.files.length > 0 || staged.busy || staged.error) && <div className="px-2 pt-2"><StagedStrip staged={staged} /></div>}
               <div className="flex items-end">
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setEmoji(!emoji)} aria-label="Emoji" aria-expanded={emoji} className={`grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full hover:text-black ${emoji ? 'text-black' : 'text-zinc-600'}`}><Smile className="h-[23px] w-[23px]" aria-hidden="true" /></button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+                  setAttaching(false);
+                  setEmoji(!emoji);
+                }} aria-label="Emoji" aria-expanded={emoji} className={`grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full hover:text-black ${emoji ? 'text-black' : 'text-zinc-600'}`}><Smile className="h-[23px] w-[23px]" aria-hidden="true" /></button>
                 <textarea
                   ref={field}
                   rows={1}
@@ -128,6 +137,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
                     setChosen(0);
                     if (e.target.value) onTyping();
                   }}
+                  onFocus={() => setAttaching(false)}
                   onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
                   onPaste={(e) => {
                     if (!e.clipboardData.files.length || e.clipboardData.types.includes('text/plain')) return;
@@ -151,7 +161,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
                   aria-label="Write a message"
                   className="block min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[17px] leading-6 text-black placeholder:text-zinc-500 focus:outline-none sm:text-[15px]"
                 />
-                {!editing && <AttachButtons onFiles={staged.add} onPoll={onPoll} />}
+                {!editing && attach.buttons}
               </div>
             </div>
             {!some && !editing && !staged.busy && canRecord() ? (
@@ -165,6 +175,7 @@ export const Composer: React.FC<ComposerProps> = ({ draft, onDraft, replyTo, onC
               </button>
             )}
           </div>
+          {!editing && attach.sheet}
         </>
       )}
     </form>

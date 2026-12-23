@@ -49,10 +49,19 @@ export function findReleaseNote(notes: readonly PromptReleaseNote[], hash: strin
   return notes.find((n) => n.hash === hash) ?? null;
 }
 
+/** A release note as somebody reads it on a phone: without the section it is about and code marks, and only whole sentences. */
+export function plainNote(change: string, most = 140): string {
+  const text = change.replace(/`/g, '').replace(/^(?:New section )?[A-Z]\d+(?:\.\d+)?(?: point \d+)?:\s*/, '').replace(/\s+/g, ' ').trim();
+  const line = text.charAt(0).toUpperCase() + text.slice(1);
+  if (line.length <= most) return line;
+  const ends = [...line.matchAll(/[.!?](?= )/g)].map((m) => m.index + 1).filter((i) => i <= most);
+  if (ends.length) return line.slice(0, ends[ends.length - 1]);
+  const cut = line.slice(0, most - 1);
+  return `${cut.slice(0, cut.lastIndexOf(' ')).replace(/[\s,;:.]+$/, '')}…`;
+}
+
 /** One-line notification text for a prompt version, with or without notes. */
 export function releaseNotificationText(note: PromptReleaseNote | null): { title: string; body: string } {
-  if (!note) {
-    return { title: 'New prompt available', body: 'A new training prompt is available. Download it before your next batch.' };
-  }
-  return { title: note.title, body: `${note.changes[0]} Download the new prompt before your next batch.` };
+  const body = note ? `Use it for your next batch. What is new: ${plainNote(note.changes[0])}` : 'A new training prompt is ready. Use it for your next batch.';
+  return { title: 'New prompt to download', body };
 }

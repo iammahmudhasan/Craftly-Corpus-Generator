@@ -2,10 +2,12 @@ import React from 'react';
 import { Ban, Check, CheckCheck, ChevronDown, Clock3, Forward, LockKeyhole, Pin, Star } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { clock, closedText, nameColor } from '../chat.model';
+import { isCard } from '../crypto/extra';
 import type { OutgoingMessage } from '../chat.types';
 import { useLongPress } from '../longPress';
 import { Attachments } from './Attachments';
 import { MessageText } from './MessageText';
+import { ExtraCard } from './ExtraCard';
 import { PollCard } from './PollCard';
 
 /** One tick: sent. Two: somebody saw it. Two violet ones: everybody did. */
@@ -43,9 +45,11 @@ interface MessageBubbleProps {
   onReactions?: () => void;
   onVote?: (choices: number[]) => void;
   onVotes?: () => void;
+  /** Opens the private chat with somebody on a contact card. */
+  onMessage?: (userId: string) => void;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, first, named, pending, seen, others, onMenu, onRetry, onDiscard, onQuote, onOpenMedia, userId, starred, pinned, marked, onReactions, onVote, onVotes }) => {
+export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, first, named, pending, seen, others, onMenu, onRetry, onDiscard, onQuote, onOpenMedia, userId, starred, pinned, marked, onReactions, onVote, onVotes, onMessage }) => {
   const deleted = Boolean(m.deleted_at);
   const files = !deleted && !m.state ? (m.files ?? []) : [];
   const voiceOnly = files.length === 1 && files[0].kind === 'voice' && !m.body;
@@ -75,6 +79,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
             <p className={`flex items-center gap-1.5 italic ${own ? 'text-zinc-300' : 'text-zinc-600'}`}><LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{closedText(m.state)}</p>
           ) : m.extra?.poll ? (
             <PollCard message={m} own={own} userId={userId} onVote={pending ? undefined : onVote} onVotes={() => onVotes?.()} />
+          ) : isCard(m.extra) ? (
+            <ExtraCard message={m} own={own} userId={userId} onAnswer={pending ? undefined : onVote} onAnswers={() => onVotes?.()} onMessage={onMessage} />
           ) : files.length > 0 && !m.body ? null : <MessageText body={m.body} mentions={m.extra?.mentions} own={own} userId={userId} />}
           <span className={`flex items-center justify-end gap-1 text-[11.5px] leading-4 tabular-nums ${voiceOnly ? 'pointer-events-none relative -mt-5' : 'mt-0.5'} ${own ? 'text-zinc-400' : 'text-zinc-500'}`}>
             {m.bump_count > 0 && <span className="font-medium">Bump {m.bump_count}</span>}

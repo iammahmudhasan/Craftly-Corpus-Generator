@@ -71,6 +71,18 @@ export interface ChatEntry extends Omit<ChatListRow, 'name' | 'people'> {
   members: ChatUnitMember[];
 }
 
+/** Something Craftly offers. */
+export interface CatalogItem {
+  id: string;
+  name: string;
+  about: string;
+  price: string;
+  link: string;
+}
+export interface Catalog {
+  can_edit: boolean;
+  items: CatalogItem[];
+}
 export interface ChatPerson {
   id: string;
   name: string;

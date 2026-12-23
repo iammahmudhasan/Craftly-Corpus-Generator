@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import type { ChatUnitRow, UnitChatMessage } from '../../lib/workspaceChat';
 import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
-import type { ChatListAnswer, ChatMark, ChatOption, ChatPerson, ChatPrefsChange, ChatState, GroupPerson } from './chat.types';
+import type { Catalog, CatalogItem, ChatListAnswer, ChatMark, ChatOption, ChatPerson, ChatPrefsChange, ChatState, GroupPerson } from './chat.types';
 
 const CHAT_SELECT_FIELDS =
   'id, unit_key, unit_title, sender_id, sender_name, sender_avatar_url, sender_role_title, body, reply_to_id, reply_preview, bump_count, bumped_by, bumped_at, created_at, updated_at, is_event, deleted_at, deleted_by, expires_at';
@@ -178,3 +178,7 @@ export function subscribeCalls(userId: string, onNudge: (payload: Record<string,
     if (channel) callsLeaving = supabase.removeChannel(channel).catch(() => undefined);
   };
 }
+
+export const fetchCatalog = () => call<Catalog>('chat_catalog');
+export const saveCatalogItem = (item: CatalogItem | Omit<CatalogItem, 'id'>, remove = false) =>
+  call<Catalog>('save_catalog_item', { p_id: 'id' in item ? item.id : null, p_name: item.name, p_about: item.about, p_price: item.price, p_link: item.link, p_remove: remove });

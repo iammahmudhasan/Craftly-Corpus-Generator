@@ -34,4 +34,15 @@ older one of the same person. Group names stay readable, as before.
 - "Typing…" and calls work in chats of up to 32 people: each signal goes to every person.
 - "Seen" says that somebody opened the chat after the message, not when.
 - Disappearing messages are deleted from the database with their files every ten minutes. Backups keep them until they expire.
-- Not built: stickers, location, status, channels.
+- Not built: stickers, live location, status, channels.
+
+## The attach sheet (24 December)
+
+The paperclip opens eight options (`AttachSheet.tsx`): document, gallery, catalog, quick reply, location, contact, poll, event.
+
+- Location, contact, event and catalog items are fields of the locked `MessageExtra`, like a poll. `readExtra` checks each one, since another page wrote it; a link must be https. Older pages show the text of the message.
+- Location: read once, only after a tap (`geolocation=(self)` in `vercel.json`). No map is loaded; Google learns the place only when somebody taps "Open in Google Maps".
+- An event is answered with the same locked vote mark as a poll.
+- Quick replies stay in the browser of the person, because the server must not see what is written in chats.
+- The catalog (`chat_catalog` migration) is a plain list of what the company offers. Everybody sends from it, `private.can_start_chat` may change it, and a removed item stays in the table with `removed_at`. Who sent what is locked.
+- `chat_find_people` is open to everybody in the company, for sending a contact. Who may write first has not changed.
