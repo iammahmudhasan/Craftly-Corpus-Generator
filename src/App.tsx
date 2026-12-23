@@ -31,6 +31,7 @@ import {
   TrainingSectionShell,
   WorkSection,
 } from './components/WorkspaceSections';
+import { useOwnLine } from './lib/live';
 import { useNoZoom } from './lib/noZoom';
 import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
 import {
@@ -81,7 +82,9 @@ export const App: React.FC = () => {
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
   // Only with the workspace open: signed in, second step done, conduct signed.
-  useChatKeys(user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null);
+  const insideId = user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null;
+  useOwnLine(insideId);
+  useChatKeys(insideId);
   const booting = loading || mfa.loading || conduct.loading;
   const bootPhase = useBootPhase(booting);
   if (booting || bootPhase === 'show') {

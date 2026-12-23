@@ -53,6 +53,8 @@ export interface ChatMark {
 
 export interface ChatState {
   marker: string;
+  /** The newest message there is. */
+  last?: string | null;
   seen: Record<string, number>;
   pins?: string[];
   starred?: string[];

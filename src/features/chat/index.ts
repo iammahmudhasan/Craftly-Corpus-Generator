@@ -8,7 +8,6 @@ export { useChatKeys } from './chatKeys.controller';
 export { busyElsewhere, inCall } from './calls/callStore';
 export { mediaProblem } from './calls/media';
 export { openFor } from './calls/route';
-export { onMeetSignal } from './chat.service';
 export type { ChatPerson } from './chat.types';
 export { ChatDialog } from './components/chatUi';
 export { PeoplePicker } from './components/PeoplePicker';

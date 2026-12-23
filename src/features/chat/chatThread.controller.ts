@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyUnitChatRealtimeEvent, readUnitChatCache, writeUnitChatCache, type UnitChatMessage } from '../../lib/workspaceChat';
-import { startChangePoller } from '../../lib/changePoller';
+import { isLive, onSignal } from '../../lib/live';
+import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { inShort, markRow, mergeLatest, seenByMessage, toShown } from './chat.model';
 import { useUnlocked } from './chatKeys.controller';
@@ -10,13 +11,13 @@ import type { ReadyFile } from './files/prepare';
 import { useMarks } from './marks.controller';
 import { useOutbox } from './outbox.controller';
 import { stoppedTyping } from './typing';
-import { bumpUnitChatMessage, deleteChatMessage, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, markUnitChatSeen, pinChatMessage, setChatOwn, subscribeUnitChatRealtime } from './chat.service';
-import { onChatSignal } from './chatUnread.controller';
+import { bumpUnitChatMessage, deleteChatMessage, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, markUnitChatSeen, pinChatMessage, setChatOwn, subscribeRoom } from './chat.service';
+import { onPush } from './chatUnread.controller';
 import type { ChatState, ShownMessage } from './chat.types';
 
 /** An open chat asks for changes this often: rarely with a live connection, quickly without one. */
-const POLL_LIVE_MS: [number, number] = [20_000, 30_000];
-const POLL_ALONE_MS: [number, number] = [5_000, 8_000];
+const POLL_LIVE_MS = [45_000, 60_000] as const;
+const POLL_ALONE_MS = [5_000, 8_000] as const;
 /** "Seen" is reported at most this often, however fast messages arrive. */
 const SEEN_EVERY_MS = 4_000;
 const SEEN_WATCH_MS = 600_000;
@@ -69,6 +70,8 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     const found = new Map([...toShown(far, peek, marks), ...shown].map((m) => [m.id, m]));
     return (state.pins ?? []).flatMap((id) => found.get(id) ?? []).filter((m) => !m.deleted_at);
   }, [far, shown, marks, state.pins, farOpen, unlockedMarks]);
+  const have = useRef(messages);
+  have.current = messages;
   const oldest = useRef<string | null>(null);
   oldest.current = messages[0]?.created_at ?? null;
   /** What came while this page is open; an older answer of the server does not take it away. */
@@ -141,43 +144,56 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     };
     void load();
 
-    const unsubscribe = subscribeUnitChatRealtime({
+    // Messages sent while the phone slept, or while the live line was down, are found here.
+    let marker: string | null = null;
+    const poll = startPoll(
+      async () => {
+        const next = await fetchUnitChatState(chatKey);
+        if (!next || cancelled) return next !== null;
+        setState(next);
+        const before = marker;
+        marker = next.marker;
+        const missed = !first && next.last && !have.current.some((m) => m.id === next.last);
+        if (missed || (before !== null && before !== marker)) void load();
+        if (!live) void helpWaiting().catch(() => undefined);
+        return true;
+      },
+      { every: () => (live ? POLL_LIVE_MS : POLL_ALONE_MS) }
+    );
+    const leave = subscribeRoom({
       unitKey: chatKey,
-      onDelta: (eventType, newRow, oldRow) => {
-        void inTurn(newRow && eventType !== 'DELETE' ? [newRow] : [], () => {
-          if (eventType === 'INSERT' && newRow) arrived.current.add(newRow.id);
-          change((m) => applyUnitChatRealtimeEvent(m, { eventType, newRow, oldRow }, chatKey));
+      onRow: (row, isNew) => {
+        void inTurn([row], () => {
+          if (isNew) arrived.current.add(row.id);
+          change((m) => applyUnitChatRealtimeEvent(m, { eventType: 'UPDATE', newRow: row }, chatKey));
         });
-        if (eventType === 'INSERT' && newRow && newRow.sender_id !== userId) {
+        if (isNew && row.sender_id !== userId) {
           reportSeen();
-          stoppedTyping(chatKey, newRow.sender_id);
+          stoppedTyping(chatKey, row.sender_id);
         }
       },
+      onGone: (ids) => void inTurn([], () => change((m) => m.filter((x) => !ids.includes(x.id)))),
       onMark: applyMark,
+      onState: () => poll.soon(100 + Math.random() * 700),
       onLive: (next) => {
+        // Something may have come between the first look and the line, or while it was down.
+        if (next !== live) poll.soon(next ? 200 : POLL_ALONE_MS[0]);
         live = next;
       },
     });
-    // Messages sent while the phone slept, or while the live connection was down, arrive here.
-    const stopPoller = startChangePoller({
-      readMarker: async () => {
-        const state = await fetchUnitChatState(chatKey);
-        if (state && !cancelled) setState(state);
-        void helpWaiting().catch(() => undefined);
-        return state?.marker ?? null;
-      },
-      onChange: () => void load(),
-      minIntervalMs: POLL_LIVE_MS[0],
-      maxIntervalMs: POLL_LIVE_MS[1],
-      delayRange: () => (live ? POLL_LIVE_MS : POLL_ALONE_MS),
-    });
-    const stopSignal = onChatSignal(() => void load());
+    const onVisible = () => document.visibilityState === 'visible' && void load();
+    document.addEventListener('visibilitychange', onVisible);
+    const stops = [
+      onPush(() => (live ? poll.soon(1_000) : void load())),
+      onSignal('seen', ({ key }) => key === chatKey && poll.soon(200 + Math.random() * 500)),
+    ];
     return () => {
       cancelled = true;
       if (seenTimer) clearTimeout(seenTimer);
-      stopPoller();
-      stopSignal();
-      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+      stops.forEach((end) => end());
+      poll.stop();
+      leave();
     };
   }, [chatKey, userId, change, loadMarks, applyMark, kept]);
 
@@ -247,20 +263,24 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
   const mark = (m: ShownMessage, value: MarkValue) => act(() => putMark(m, value.kind, value));
 
   const seen = useMemo(() => seenByMessage(messages.filter((m) => m.sender_id === userId && !m.is_event), state.seen), [messages, state.seen, userId]);
-  // Until somebody has seen the last own message, the ticks are asked for quickly, for ten minutes.
+  // The live line says when somebody has read it. Without the line the ticks are asked for quickly, for ten minutes.
   const lastOwn = messages.filter((m) => m.sender_id === userId && !m.is_event && !m.deleted_at).pop();
   const waitingSince = lastOwn && !seen[lastOwn.id] ? lastOwn.created_at : null;
   useEffect(() => {
     if (!waitingSince || !isSupabaseConfigured) return;
     let on = true;
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== 'visible' || Date.now() - Date.parse(waitingSince) > SEEN_WATCH_MS) return;
-      const state = await fetchUnitChatState(chatKey).catch(() => null);
-      if (state && on) setState(state);
-    }, 4_000);
+    const poll = startPoll(
+      async () => {
+        if (isLive() || Date.now() - Date.parse(waitingSince) > SEEN_WATCH_MS) return;
+        const next = await fetchUnitChatState(chatKey);
+        if (next && on) setState(next);
+        return next !== null;
+      },
+      { every: () => [4_000, 5_000], now: false }
+    );
     return () => {
       on = false;
-      clearInterval(timer);
+      poll.stop();
     };
   }, [waitingSince, chatKey]);
 

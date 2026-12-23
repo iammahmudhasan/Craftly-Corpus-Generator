@@ -1,14 +1,18 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { subscribeCalls } from '../chat.service';
-import { onChatSignal } from '../chatUnread.controller';
+import { isLive, onSignal } from '../../../lib/live';
+import { pollDelay } from '../../../lib/poll';
+import { onPush } from '../chatUnread.controller';
 import { noteTyping } from '../typing';
 import { useKeyState } from '../crypto/session';
 import { hangUp, prepareCall, takeNudge } from './callSession';
 import { fetchMyCalls } from './calls.service';
 import type { CallView, Nudge } from './calls.types';
 
-const POLL_MS = 20_000;
-const LIVE_MS = 4_000;
+/** The live line and a push say when somebody calls; asking is for when neither came through. */
+const POLL_LIVE_MS = [40_000, 60_000] as const;
+const POLL_ALONE_MS = [10_000, 16_000] as const;
+/** While a call goes on. */
+const CALL_MS = [4_000, 4_000] as const;
 
 /** Calls going on in this person's chats. */
 let calls: CallView[] = [];
@@ -35,31 +39,42 @@ export function useCallWatch(userId: string): void {
     let live = true;
     let timer: number | undefined;
     let turn = 0;
+    let failures = 0;
     /** A page in the background asks only when it was told to. */
     const read = async (told = false) => {
       const mine = ++turn;
+      const began = Date.now();
       window.clearTimeout(timer);
-      const found = told || document.visibilityState === 'visible' || calls.length ? await fetchMyCalls().catch(() => null) : null;
+      const ask = told || document.visibilityState === 'visible' || calls.length > 0;
+      const found = ask ? await fetchMyCalls().catch(() => null) : null;
       if (!live || mine !== turn) return;
+      failures = ask && !found ? failures + 1 : 0;
       if (found) {
         for (const c of found) if (c.rings && c.people.some((p) => p.user_id === userId && p.state === 'ringing')) prepareCall(c);
         publish(found);
       }
-      timer = window.setTimeout(() => void read(), calls.length ? LIVE_MS : POLL_MS + Math.random() * 8_000);
+      timer = window.setTimeout(() => void read(), pollDelay(calls.length ? CALL_MS : isLive() ? POLL_LIVE_MS : POLL_ALONE_MS, Date.now() - began, failures));
     };
     look = () => void read();
     void read();
-    const stopLive = subscribeCalls(userId, (payload) => {
+    const stopLive = onSignal('call', (payload) => {
       takeNudge(payload as Nudge);
       // A note is only for the call this page is in.
       if (!payload.note) void read(true);
-    }, noteTyping);
-    const stopSignal = onChatSignal(look);
+    });
+    const stopBack = onSignal('back', look);
+    const stopTyping = onSignal('typing', noteTyping);
+    const stopPush = onPush(look);
+    const onVisible = () => document.visibilityState === 'visible' && look();
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       live = false;
       window.clearTimeout(timer);
       stopLive();
-      stopSignal();
+      stopBack();
+      stopTyping();
+      stopPush();
+      document.removeEventListener('visibilitychange', onVisible);
       publish([]);
       hangUp();
     };

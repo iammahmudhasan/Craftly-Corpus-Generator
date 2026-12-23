@@ -47,13 +47,7 @@ export async function runLoadSafetyChecks(tempRoot) {
     assert.doesNotMatch(src, /table: params\.statsTable/, `${rel} does not subscribe to the stats table`);
     assert.match(src, /startChangePoller\(/, `${rel} polls the change marker`);
   }
-  const poller = await bundle(tempRoot, 'src/lib/changePoller.ts', 'change-poller');
-  for (let i = 0; i < 50; i++) {
-    const d = poller.nextPollDelay(30000, 45000);
-    assert.ok(d >= 30000 && d <= 45000, 'poll delay stays in its window');
-  }
-  assert.equal(poller.nextPollDelay(30000, 45000, () => 0), 30000);
-  assert.equal(poller.nextPollDelay(30000, 45000, () => 1), 45000);
+  assert.match(read('src/lib/changePoller.ts'), /startPoll\(/, 'the wait between questions is in lib/poll (quick-pages.checks.mjs)');
 
   // Browser backpressure.
   const bp = await bundle(tempRoot, 'src/features/uploads/uploadBackpressure.model.ts', 'backpressure-model');

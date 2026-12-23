@@ -29,4 +29,54 @@ export async function runQuickPagesChecks(tempRoot) {
   const frame = { w: 400, h: 800 };
   assert.deepEqual(z.held({ scale: 2, x: 999, y: 999 }, { w: 400, h: 300 }, frame), { scale: 2, x: 200, y: 0 }, 'it cannot be pushed off the screen');
   assert.equal(z.held({ scale: 0.4, x: 5, y: 5 }, frame, frame), z.WHOLE);
+
+  await pollChecks(await bundle(tempRoot, 'src/lib/poll.ts', 'poll'));
+  signalChecks();
+}
+
+/** A slow or failing server is asked less often, and never twice at once. */
+async function pollChecks({ pollDelay, startPoll, POLL_LONGEST_MS }) {
+  const range = [30_000, 45_000];
+  assert.equal(pollDelay(range, 100, 0, () => 0), 30_000);
+  assert.equal(pollDelay(range, 100, 0, () => 1), 45_000);
+  assert.equal(pollDelay(range, 9_000, 0, () => 0), 72_000, 'an answer after nine seconds');
+  assert.equal(pollDelay([4_000, 4_000], 500, 2), 16_000, 'the second failure');
+  assert.equal(pollDelay(range, 60_000, 9), POLL_LONGEST_MS);
+
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  let at = 0;
+  let most = 0;
+  let asked = 0;
+  const poll = startPoll(async () => {
+    asked++;
+    most = Math.max(most, ++at);
+    await rest(30);
+    at--;
+  }, { every: () => [60_000, 60_000] });
+  poll.soon();
+  poll.soon();
+  await rest(520);
+  assert.deepEqual([asked, most], [2, 1], 'signals during a question are one more question, after it');
+  poll.soon(10);
+  poll.soon(20);
+  await rest(80);
+  assert.equal(asked, 3, 'signals that come together are one question');
+  poll.stop();
+  poll.soon();
+  await rest(30);
+  assert.equal(asked, 3);
+}
+
+/** The database says what changed; no page follows a table any more. */
+function signalChecks() {
+  const files = fs.readdirSync(path.resolve('src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
+  for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /postgres_changes'/, `${f} follows a table`);
+  const sql = read('supabase/migrations/20261226000000_live_signals.sql');
+  const policy = sql.match(/CREATE POLICY "Listen to own chats"[\s\S]*?;/)[0];
+  assert.match(policy, /ANY \(\(SELECT private\.my_chat_unit_keys\(\)\)::TEXT\[\]\)/, 'only chats the person is in, looked up once');
+  // A message goes out as locked as it is stored, and a signal that fails stops nothing.
+  assert.match(sql, /to_jsonb\(NEW\) - '\{files,mentions,seen_by\}'/);
+  for (const name of ['tell_room', 'tell_people']) assert.match(sql, new RegExp(`FUNCTION private\\.${name}[\\s\\S]*?EXCEPTION WHEN OTHERS THEN\\s+NULL;`));
+  assert.match(sql, /private\.tell_room\(TEXT, TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
+  assert.match(sql, /private\.tell_people\(UUID\[\], TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
 }

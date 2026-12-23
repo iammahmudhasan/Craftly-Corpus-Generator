@@ -116,7 +116,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
           userId={self.id}
           canStart={list.canStart}
           onClose={closeDialog}
-          onChanged={reload}
+          onChanged={() => void reload()}
           onLeft={() => {
             setDialog(null);
             close();

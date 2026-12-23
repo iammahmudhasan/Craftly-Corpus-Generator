@@ -90,5 +90,5 @@ export async function runDbLoadChecks(tempRoot) {
   // Upload-list reloads come from change polling now (load-safety.checks.mjs), not realtime.
   const uploadsSvc = read('src/features/uploads/uploadsData.service.ts');
   assert.match(uploadsSvc, /UPLOADS_POLL_MIN_MS = 30000/, 'the upload list polls its change marker at most every 30 seconds');
-  assert.match(read('src/lib/changePoller.ts'), /document\.visibilityState === 'hidden'/, 'hidden tabs do not poll');
+  assert.match(read('src/lib/poll.ts'), /document\.visibilityState === 'hidden'/, 'hidden tabs do not poll');
 }

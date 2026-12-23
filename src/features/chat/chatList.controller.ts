@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_CACHE_PREFIX, mapChatUnits, readUnitChatCache, type ChatUnitRow } from '../../lib/workspaceChat';
+import { isLive, onSignal } from '../../lib/live';
+import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchChatList, fetchMyChatUnits } from './chat.service';
 import { useUnlocked } from './chatKeys.controller';
 import { openFirst, peek, type LockedRow } from './crypto/keyring';
-import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
+import { announceUnreadChats, countByList, onPush } from './chatUnread.controller';
 import { readMark } from './crypto/extra';
 import { closedText, inShort, toChatEntries } from './chat.model';
 import type { ChatListAnswer } from './chat.types';
 
-const POLL_MS = 9_000;
+const POLL_LIVE_MS = [40_000, 60_000] as const;
+const POLL_ALONE_MS = [9_000, 12_000] as const;
 const WARM_CHATS = 8;
 /** Cleared with the messages when somebody signs out (userScopedCaches). */
 const LIST_CACHE_KEY = `${CHAT_CACHE_PREFIX}list`;
@@ -40,18 +43,19 @@ export function useChatList(userId: string, openKey: string | null) {
   openRef.current = openKey;
   const turn = useRef(0);
 
-  const reload = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
+  /** False when the server did not answer. */
+  const reload = useCallback(async (): Promise<boolean> => {
+    if (!isSupabaseConfigured) return true;
     const mine = ++turn.current;
     try {
       const answer = await fetchChatList();
       const rooms = answer.chats.filter((c) => c.kind === 'room');
       // The people of the rooms change rarely; read them again only when a room is new.
       if (!unitsRef.current || rooms.some((r) => !unitsRef.current?.some((u) => u.unit_key === r.key))) unitsRef.current = await fetchMyChatUnits();
-      if (mine !== turn.current) return;
+      if (mine !== turn.current) return true;
       const next = { answer, units: unitsRef.current };
       await openFirst(lastRowsOf(answer));
-      if (mine !== turn.current) return;
+      if (mine !== turn.current) return true;
       setData(next);
       setFailed(false);
       const reading = document.visibilityState === 'visible' ? openRef.current : null;
@@ -61,19 +65,20 @@ export function useChatList(userId: string, openKey: string | null) {
       } catch {
         // Storage is full or closed: the list is read again next time.
       }
+      return true;
     } catch {
       if (mine === turn.current) setFailed(true);
+      return false;
     }
   }, []);
 
   useEffect(() => {
-    void reload();
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && void reload(), POLL_MS + Math.round(Math.random() * 3_000));
-    const stopSignal = onChatSignal(() => void reload());
+    const poll = startPoll(reload, { every: () => (isLive() ? POLL_LIVE_MS : POLL_ALONE_MS) });
+    const stops = [countByList(), onPush(() => poll.soon(200)), onSignal('chat', () => poll.soon(Math.random() * 400)), onSignal('back', () => poll.soon(Math.random() * 1_000))];
     return () => {
       turn.current++;
-      window.clearInterval(timer);
-      stopSignal();
+      poll.stop();
+      stops.forEach((end) => end());
     };
   }, [reload]);
 

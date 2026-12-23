@@ -1,4 +1,5 @@
-import { busyElsewhere, inCall, mediaProblem, onMeetSignal } from '../../chat';
+import { onSignal } from '../../../lib/live';
+import { busyElsewhere, inCall, mediaProblem } from '../../chat';
 import { asHost, beat, DEVICE, enterMeeting, leaveMeeting, leaveOnClose, mediaOf, readMeeting, type Media } from '../meetings.service';
 import type { MeetKey, MeetNote, MeetPerson, MeetSignal, MeetState } from '../meetings.types';
 import { indexOf, keyTurn, makeKey, openKey, openNote, safetyDigits, type OpenKey } from './meetKey';
@@ -286,7 +287,7 @@ export async function enter(c: Coming): Promise<void> {
   });
   busyElsewhere(leave);
   window.addEventListener('pagehide', onClose);
-  mine.stop.push(onMeetSignal((s) => takeSignal(s as MeetSignal)), () => window.removeEventListener('pagehide', onClose), stayAwake());
+  mine.stop.push(onSignal('meet', (s) => takeSignal(s as MeetSignal)), () => window.removeEventListener('pagehide', onClose), stayAwake());
   const watch = () => document.visibilityState === 'visible' && void read();
   document.addEventListener('visibilitychange', watch);
   window.addEventListener('online', watch);

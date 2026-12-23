@@ -1,6 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import type { ChatUnitRow, UnitChatMessage } from '../../lib/workspaceChat';
-import { uniqueRealtimeChannelName } from '../../lib/realtimeChannel';
+import { joinRoom } from '../../lib/live';
 import type { Catalog, CatalogItem, ChatListAnswer, ChatMark, ChatOption, ChatPerson, ChatPrefsChange, ChatState, GroupPerson } from './chat.types';
 
 const CHAT_SELECT_FIELDS =
@@ -37,44 +37,22 @@ export async function markUnitChatSeen(unitKey: string): Promise<void> {
   await supabase.rpc('mark_unit_chat_seen', { target_unit_key: unitKey });
 }
 
-/** Subscribe to Supabase Realtime events scoped to one unit key. */
-export function subscribeUnitChatRealtime(params: {
+/** What happens in a chat while it is open: messages, marks on them, and that pins or ticks changed. */
+export function subscribeRoom(params: {
   unitKey: string;
-  onDelta: (
-    eventType: 'INSERT' | 'UPDATE' | 'DELETE',
-    newRow: UnitChatMessage | null,
-    oldRow: { id?: string | null } | null
-  ) => void;
+  onRow: (row: UnitChatMessage, isNew: boolean) => void;
+  onGone: (ids: string[]) => void;
   onMark: (mark: ChatMark) => void;
+  onState: () => void;
   /** False while the live connection is down or was refused. */
   onLive: (live: boolean) => void;
 }): () => void {
-  const channel = supabase
-    .channel(uniqueRealtimeChannelName(`unit_chat_${params.unitKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`))
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'unit_chat_messages',
-        filter: `unit_key=eq.${params.unitKey}`,
-      },
-      (payload) => {
-        params.onDelta(
-          payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
-          (payload.new ?? null) as UnitChatMessage | null,
-          (payload.old ?? null) as { id?: string | null } | null
-        );
-      }
-    )
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_marks', filter: `unit_key=eq.${params.unitKey}` }, (payload) => {
-      if (payload.eventType !== 'DELETE') params.onMark(payload.new as ChatMark);
-    })
-    .subscribe((status) => params.onLive(status === 'SUBSCRIBED'));
-
-  return () => {
-    void supabase.removeChannel(channel);
-  };
+  return joinRoom(params.unitKey, {
+    message: ({ op, row, ids }) => (op === 'DELETE' ? params.onGone(Array.isArray(ids) ? (ids as string[]) : []) : row ? params.onRow(row as UnitChatMessage, op === 'INSERT') : undefined),
+    mark: ({ mark }) => mark && params.onMark(mark as ChatMark),
+    state: params.onState,
+    live: params.onLive,
+  });
 }
 
 /** Saves a message. Sent again with the same id after a lost answer, it is not written twice. */
@@ -150,33 +128,6 @@ export async function fetchMessagesById(ids: string[]): Promise<UnitChatMessage[
   const { data, error } = await supabase.from('unit_chat_messages').select(CHAT_SELECT_FIELDS).in('id', ids);
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as UnitChatMessage[];
-}
-
-let callsLeaving: Promise<unknown> = Promise.resolve();
-
-/** What a meeting says arrives on the same topic; `features/meetings` listens for it. */
-const MEET_EVENT = 'craftly-meet';
-export function onMeetSignal(run: (payload: Record<string, unknown>) => void): () => void {
-  const listen = (e: Event) => run((e as CustomEvent<Record<string, unknown>>).detail);
-  window.addEventListener(MEET_EVENT, listen);
-  return () => window.removeEventListener(MEET_EVENT, listen);
-}
-
-/** The person's own private topic (policy "Listen to own calls"). A message on it only says: look again. */
-export function subscribeCalls(userId: string, onNudge: (payload: Record<string, unknown>) => void, onTyping: (payload: Record<string, unknown>) => void): () => void {
-  let channel: ReturnType<typeof supabase.channel> | null = null;
-  let stopped = false;
-  // The same topic cannot be joined while the page is still leaving it.
-  void callsLeaving.then(() => {
-    if (stopped) return;
-    channel = supabase.channel(`calls:${userId}`, { config: { private: true } }).on('broadcast', { event: 'call' }, (message) => onNudge((message.payload ?? {}) as Record<string, unknown>))
-      .on('broadcast', { event: 'typing' }, (message) => onTyping((message.payload ?? {}) as Record<string, unknown>))
-      .on('broadcast', { event: 'meet' }, (message) => window.dispatchEvent(new CustomEvent(MEET_EVENT, { detail: message.payload ?? {} }))).subscribe();
-  });
-  return () => {
-    stopped = true;
-    if (channel) callsLeaving = supabase.removeChannel(channel).catch(() => undefined);
-  };
 }
 
 export const fetchCatalog = () => call<Catalog>('chat_catalog');

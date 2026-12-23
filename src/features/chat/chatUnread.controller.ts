@@ -1,8 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { isLive, onSignal } from '../../lib/live';
+import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchCanStartChat, fetchUnreadChatCount } from './chat.service';
 
-const POLL_MS = 45_000;
+const POLL_LIVE_MS = [90_000, 150_000] as const;
+const POLL_ALONE_MS = [45_000, 60_000] as const;
 
 /** One count for the phone bar and the sidebar, read once for both. */
 let count = 0;
@@ -15,32 +18,37 @@ export function announceUnreadChats(next: number): void {
   listeners.forEach((l) => l());
 }
 
-/** Runs when a push arrived or the page comes back to the front. */
-export function onChatSignal(run: () => void): () => void {
-  const onVisible = () => document.visibilityState === 'visible' && run();
+/** Runs when a push arrived for this device. */
+export function onPush(run: () => void): () => void {
   const onWorker = (e: MessageEvent) => (e.data as { type?: string } | null)?.type === 'craftly-push' && run();
-  document.addEventListener('visibilitychange', onVisible);
   navigator.serviceWorker?.addEventListener('message', onWorker);
-  return () => {
-    document.removeEventListener('visibilitychange', onVisible);
-    navigator.serviceWorker?.removeEventListener('message', onWorker);
-  };
+  return () => navigator.serviceWorker?.removeEventListener('message', onWorker);
+}
+
+/** The open list of chats counts for itself and says the number; then nobody else has to ask. */
+let listOpen = 0;
+export function countByList(): () => void {
+  listOpen++;
+  return () => void listOpen--;
 }
 
 function start(): () => void {
   if (!isSupabaseConfigured) return () => undefined;
   let live = true;
-  const refresh = () => {
-    if (document.visibilityState === 'visible') fetchUnreadChatCount().then((n) => live && announceUnreadChats(Number(n) || 0), () => undefined);
-  };
-  // Spread out, so pages opened together do not all ask in the same second.
-  const timer = window.setInterval(refresh, POLL_MS + Math.round(Math.random() * 15_000));
-  const stopSignal = onChatSignal(refresh);
-  refresh();
+  const poll = startPoll(
+    async () => {
+      if (listOpen) return;
+      const n = Number(await fetchUnreadChatCount()) || 0;
+      if (live && !listOpen) announceUnreadChats(n);
+    },
+    { every: () => (isLive() ? POLL_LIVE_MS : POLL_ALONE_MS) }
+  );
+  // Spread out: a message in a group reaches many pages in the same moment.
+  const stops = [onPush(() => poll.soon(300)), onSignal('chat', () => poll.soon(200 + Math.random() * 1_300)), onSignal('back', () => poll.soon(Math.random() * 3_000))];
   return () => {
     live = false;
-    window.clearInterval(timer);
-    stopSignal();
+    poll.stop();
+    stops.forEach((end) => end());
     count = 0;
   };
 }

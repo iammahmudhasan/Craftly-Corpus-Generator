@@ -10,3 +10,56 @@ and refuses Safari's own gesture while they are open. Every other page keeps the
 
 A photo and a screen shown in a meeting have their own zoom (`src/lib/pictureZoom.ts`): two fingers, a double tap or the mouse
 wheel, up to six times, moved with one finger. A swipe goes to the next photo only while the photo is whole.
+
+## Live signals instead of followed tables
+
+On 23 December the database was slow twice for about ten minutes, with every question taking 2 to 30 seconds. Two things kept it down:
+
+- Open pages followed four tables over `postgres_changes`. For that the live server reads the write-ahead log several times a second and
+  checks the row rules for every reader of every change. It was the largest single cost of the database, 28 % of its time, also when nobody wrote.
+- Pages asked on a fixed clock. When answers took longer than the clock, questions piled up faster than they were answered.
+
+Now the database says once what changed (`live_signals` migration), on private topics:
+
+| Topic | Who may join | Says |
+| --- | --- | --- |
+| `room:<unit_key>` | people in that chat (`private.my_chat_unit_keys`) | a message as locked as it is stored, a mark, "pins changed" |
+| `calls:<user>` | that person | a call, typing, a meeting, "look at the list / keys / bell / sign-ups again", "somebody read your messages" |
+
+- `src/lib/live.ts` is the only file with a live connection. One line and at most one room for each page.
+- Nobody can send on these topics from a page: there is no INSERT policy on `realtime.messages`.
+- A signal is never the only way. Every page also asks by itself through `src/lib/poll.ts`: seldom while the line is up, often while it is down,
+  one question at a time, not while hidden, and less often when the server is slow or failing.
+- A new message is announced to the lists of chats with up to 64 people. In larger ones the push notice and asking do it.
+- Upload diagnostics are asked for (`startChangePoller`), like the uploads.
+- `supabase_realtime` still contains the old tables, for pages that were open during the release. They cost nothing when nobody follows them.
+
+What a removed person can still learn: the right to a room is checked when a page joins and when its session is renewed, so for up to an hour
+a changed client could still receive locked messages of that chat. It cannot open them, because the next message has a new key (0036).
+
+Two scheduled jobs called an edge function every minute with nothing to do. They now look first, and run anyway every tenth minute.
+
+## A smaller first download
+
+The site was one file of 1.8 MB (520 KB packed), fetched again after each release.
+
+- `src/pages/` lists the parts of the workspace. Each is a download of its own, and the file there is imported by nothing else: a file that is
+  also imported directly would belong to the first download. `"sideEffects"` in `package.json` lets the bundler look past the `index.ts` files.
+- `lazyPage` shows a part at once when it is here. The first page is fetched while the account is checked, the others one after another while the
+  page is idle, but not with "save data" on or on a 2G line.
+- A part of an older release may be gone. The page then loads itself again, once a minute at most and never during a call, a meeting, an upload or
+  with an unsent message. If that does not help it says so and offers "Try again".
+- React, Supabase, the icons and the encryption are files of their own, so a release does not fetch them again. `/assets/*` is kept for a year;
+  the names change with the content.
+- The fonts come from our own site. Before, every start waited for Google's style sheet, and Google saw the address of everybody who opened it.
+- The code of conduct is asked for together with the second step instead of after it. It opens nothing: both answers are still needed.
+
+## Stricter page rules
+
+The Content-Security-Policy now starts with `default-src 'self'`. Styles, fonts, pictures, media, frames and the manifest are listed; anything
+else is refused. `'unsafe-inline'` is allowed for styles only (the start screen in `index.html`), never for scripts.
+
+## Do not measure on production
+
+One of the two slow spells was caused by our own measurements: the advisor and `pg_stat_statements` with query texts use as much of the small
+processor as a busy hour. Measure on `craftly-staging`, or read the logs.

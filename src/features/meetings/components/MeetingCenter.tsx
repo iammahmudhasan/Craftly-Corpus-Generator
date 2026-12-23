@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Video, X } from 'lucide-react';
-import { onMeetSignal, useKeyState } from '../../chat';
+import { onSignal } from '../../../lib/live';
+import { useKeyState } from '../../chat';
 import { openDoor, useDoorCode } from '../meetings.navigation';
 import { useRoom } from '../room/roomStore';
 import { leave } from '../room/session';
@@ -19,7 +20,7 @@ export const MeetingCenter: React.FC = () => {
   const { status } = useKeyState();
   const code = useDoorCode();
   const [begun, setBegun] = useState<Begun | null>(null);
-  useEffect(() => onMeetSignal((s) => s.begun && setBegun(s.begun as Begun)), []);
+  useEffect(() => onSignal('meet', (s) => s.begun && setBegun(s.begun as Begun)), []);
   useEffect(() => {
     if (!begun) return;
     const timer = window.setTimeout(() => setBegun(null), SHOWN_MS);

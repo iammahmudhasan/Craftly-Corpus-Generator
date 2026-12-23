@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarPlus, Check, Link2, Pencil, Repeat2, Trash2, Video } from 'lucide-react';
 import { Empty, FIELD, SMALL_DARK, SMALL_LIGHT } from '../../../components/formControls';
 import { UserAvatar } from '../../../components/UserAvatar';
+import { startPoll } from '../../../lib/poll';
 import { ChatDialog } from '../../chat';
 import { dayText, lengthText, REPEATS, sorted, timeText } from '../meetings.model';
 import { codeIn, linkOf, openDoor, useDoorCode, useGroupStart } from '../meetings.navigation';
@@ -56,12 +57,10 @@ export const MeetingsSection: React.FC<{ self: { name: string; avatarUrl: string
   const [form, setForm] = useState<FormStart | null>(null);
   const [cancel, setCancel] = useState<MeetingCard | null>(null);
   const [typed, setTyped] = useState('');
-  const load = useCallback(() => fetchMyMeetings().then((d) => (setData(d), setError(null)), (err: unknown) => setError(err instanceof Error ? err.message : String(err))), []);
+  const load = useCallback(() => fetchMyMeetings().then((d) => (setData(d), setError(null), true), (err: unknown) => (setError(err instanceof Error ? err.message : String(err)), false)), []);
   useEffect(() => {
     if (code) return;
-    void load();
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && void load(), LOOK_MS);
-    return () => window.clearInterval(timer);
+    return startPoll(load, { every: () => [LOOK_MS, LOOK_MS + 5_000] }).stop;
   }, [code, inIt, load]);
 
   if (code) return <Door key={code} code={code} self={self} />;

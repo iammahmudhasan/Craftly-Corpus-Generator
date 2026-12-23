@@ -3,6 +3,7 @@ import { ArrowLeft, LockKeyhole, Mic, MicOff, Video, VideoOff } from 'lucide-rea
 import { PRIMARY } from '../../../components/formControls';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { canCall } from '../../../lib/frameStreams';
+import { startPoll } from '../../../lib/poll';
 import { mediaProblem, openFor, useKeyState } from '../../chat';
 import { dayText, timeText } from '../meetings.model';
 import { openDoor } from '../meetings.navigation';
@@ -29,12 +30,20 @@ export const Door: React.FC<{ code: string; self: { name: string; avatarUrl: str
 
   useEffect(() => {
     let on = true;
-    const look = () => void findMeeting(code).then((d) => on && (setDoor(d), setError(null)), (err: unknown) => on && setError(err instanceof Error ? err.message : String(err)));
-    look();
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && look(), LOOK_MS);
+    const look = async () => {
+      try {
+        const found = await findMeeting(code);
+        if (on) (setDoor(found), setError(null));
+        return true;
+      } catch (err) {
+        if (on) setError(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    };
+    const poll = startPoll(look, { every: () => [LOOK_MS, LOOK_MS] });
     return () => {
       on = false;
-      window.clearInterval(timer);
+      poll.stop();
     };
   }, [code]);
 

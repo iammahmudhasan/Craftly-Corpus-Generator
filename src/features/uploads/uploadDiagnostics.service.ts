@@ -1,4 +1,5 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
+import { startChangePoller } from '../../lib/changePoller';
 import { computeClientDiagnosticFingerprint } from './uploadDiagnostics.model';
 import type {
   GroupedFailurePayload,
@@ -185,27 +186,20 @@ export async function resolveUploadDiagnosticsBatch(params: {
   return { error: error ? error.message : null };
 }
 
-/** Subscribe to realtime inserts/updates on `public.upload_diagnostics`. */
+/** Says when the open reports changed. Asked for now and then, like the uploads: each report was once pushed to every admin page. */
 export function subscribeToUploadDiagnostics(onChange: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const trigger = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      onChange();
-    }, 450);
-  };
-  const channel = supabase
-    .channel(`upload-diagnostics-${Math.random().toString(36).slice(2, 8)}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'upload_diagnostics' },
-      trigger
-    )
-    .subscribe();
-
-  return () => {
-    if (timer) clearTimeout(timer);
-    void supabase.removeChannel(channel);
-  };
+  return startChangePoller({
+    readMarker: async () => {
+      const { data, count, error } = await supabase
+        .from('upload_diagnostics')
+        .select('last_seen_at', { count: 'exact' })
+        .eq('status', 'open')
+        .order('last_seen_at', { ascending: false })
+        .limit(1);
+      return error ? null : `${count ?? 0}:${data?.[0]?.last_seen_at ?? ''}`;
+    },
+    onChange,
+    minIntervalMs: 25_000,
+    maxIntervalMs: 40_000,
+  });
 }

@@ -1,14 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { isLive, onSignal } from '../../lib/live';
+import { startPoll } from '../../lib/poll';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { onChatSignal } from './chatUnread.controller';
 import { closedRows, helpWaiting, loadRing, onReadable, readableVersion, unlockRows, type LockedRow } from './crypto/keyring';
 import { meet } from './crypto/people';
 import { securityNumber } from './crypto/primitives';
 import { currentMe, startKeys, stopKeys, useKeyState, useKeyVersion } from './crypto/session';
 
-const HELP_MS = 60_000;
+/** Somebody who waits for a key is announced on the live line; asking is for what that missed. */
+const HELP_LIVE_MS = [240_000, 300_000] as const;
+const HELP_ALONE_MS = [60_000, 80_000] as const;
 const WAITING_MS = 5_000;
-const MISSING_MS = 8_000;
+const MISSING_LIVE_MS = [40_000, 60_000] as const;
+const MISSING_ALONE_MS = [8_000, 10_000] as const;
 /** A changed security number is mentioned in the chat for this long. */
 const CHANGED_MS = 14 * 86_400_000;
 
@@ -30,15 +34,23 @@ export function useChatKeys(userId: string | null): void {
       return () => window.clearTimeout(again);
     }
     if (status !== 'ready') return;
-    const help = () => document.visibilityState === 'visible' && void helpWaiting().catch(() => undefined);
+    const poll = startPoll(() => helpWaiting(), { every: () => (isLive() ? HELP_LIVE_MS : HELP_ALONE_MS), now: false });
     // Spread out: of many open pages the first one hands the key over, the others find nothing to do.
-    const first = window.setTimeout(help, 1_500 + Math.random() * 8_000);
-    const timer = window.setInterval(help, HELP_MS + Math.random() * 20_000);
-    const stopSignal = onChatSignal(help);
+    poll.soon(1_500 + Math.random() * 8_000);
+    let asked: number | undefined;
+    const stops = [
+      onSignal('back', () => poll.soon(Math.random() * 8_000)),
+      onSignal('keys', ({ key }) => {
+        // The key of a chat has come, or somebody waits for one.
+        if (typeof key === 'string') return void loadRing(key, 0).catch(() => undefined);
+        window.clearTimeout(asked);
+        asked = window.setTimeout(() => void helpWaiting(0).catch(() => undefined), 200 + Math.random() * 3_000);
+      }),
+    ];
     return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-      stopSignal();
+      window.clearTimeout(asked);
+      poll.stop();
+      stops.forEach((end) => end());
     };
   }, [userId, status]);
 }
@@ -97,8 +109,12 @@ export function usePeopleKeys(unitKey: string, count: number): PeopleKeys | null
   const missing = status === 'ready' && found !== null && (found.ready.length < count || found.waiting);
   useEffect(() => {
     if (!missing) return;
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && void helpWaiting(MISSING_MS - 1_000).catch(() => undefined).then(() => setLook((n) => n + 1)), MISSING_MS);
-    return () => window.clearInterval(timer);
+    const poll = startPoll(() => helpWaiting(MISSING_ALONE_MS[0] - 1_000).then(() => setLook((n) => n + 1)), { every: () => (isLive() ? MISSING_LIVE_MS : MISSING_ALONE_MS), now: false });
+    const stop = onSignal('keys', () => poll.soon(1_000 + Math.random() * 3_000));
+    return () => {
+      poll.stop();
+      stop();
+    };
   }, [missing]);
   return found;
 }
