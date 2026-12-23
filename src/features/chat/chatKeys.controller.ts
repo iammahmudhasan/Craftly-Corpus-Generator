@@ -73,6 +73,8 @@ export interface PeopleKeys {
   changed: string[];
   /** Everyone who has keys; the others have not opened the workspace since chats are locked. */
   ready: string[];
+  /** Somebody has keys of their own but not yet the one of this chat. */
+  waiting: boolean;
 }
 
 /** What there is to say about the keys of the people in the open chat. */
@@ -80,23 +82,24 @@ export function usePeopleKeys(unitKey: string, count: number): PeopleKeys | null
   const { status } = useKeyState();
   const version = useKeyVersion();
   const [found, setFound] = useState<PeopleKeys | null>(null);
+  const [look, setLook] = useState(0);
   useEffect(() => {
     if (status !== 'ready') return;
     let live = true;
     void (async () => {
-      const { people } = (await loadRing(unitKey)).answer;
+      const { people, holders, last } = (await loadRing(unitKey)).answer;
       const met = people.length > 300 ? [] : await Promise.all(people.map((p) => meet(p.identity)));
-      if (live) setFound({ ready: people.map((p) => p.user_id), changed: met.filter((m) => m.person.changedAt && Date.now() - m.person.changedAt < CHANGED_MS).map((m) => m.identity.userId) });
+      if (live) setFound({ ready: people.map((p) => p.user_id), waiting: last !== null && people.some((p) => !holders.includes(p.identity)), changed: met.filter((m) => m.person.changedAt && Date.now() - m.person.changedAt < CHANGED_MS).map((m) => m.identity.userId) });
     })().catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [unitKey, status, version]);
-  // Somebody here has no keys yet: look more often, so what is written opens soon after they arrive.
-  const missing = status === 'ready' && found !== null && found.ready.length < count;
+  }, [unitKey, status, version, look]);
+  // Somebody here cannot read yet: look more often until the key is in their hands, not only until they are seen.
+  const missing = status === 'ready' && found !== null && (found.ready.length < count || found.waiting);
   useEffect(() => {
     if (!missing) return;
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && void helpWaiting(MISSING_MS - 1_000).catch(() => undefined), MISSING_MS);
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && void helpWaiting(MISSING_MS - 1_000).catch(() => undefined).then(() => setLook((n) => n + 1)), MISSING_MS);
     return () => window.clearInterval(timer);
   }, [missing]);
   return found;
