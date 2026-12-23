@@ -41,6 +41,11 @@ export async function runLeadsPlaceChecks(tempRoot) {
     assert.doesNotMatch(body(name), /org_begin_change/, name);
   }
   assert.match(body('public.place_applicant'), /org_members WHERE user_id = v_ask\.requester_id FOR UPDATE;[\s\S]*r\.id = p_request FOR UPDATE;[\s\S]*'pending'/, 'two answers at once: the second is told');
+  const women = fs.readFileSync('supabase/migrations/20261226050000_womens_requests.sql', 'utf8');
+  assert.ok(fs.readFileSync('supabase/schema.sql', 'utf8').includes(women));
+  assert.match(women, /p_branch = 'female' AND NOT EXISTS \(SELECT 1 FROM able w WHERE w\.level = 'chief' AND w\.branch = 'female'\)/, "men answer women's requests only while there is no female chief");
+  assert.match(women, /REVOKE ALL ON FUNCTION private\.join_request_leads/);
+
   // The way of the CEOs is unchanged, and what gives positions cannot be called from outside.
   for (const name of ['public.set_member_position', 'public.set_member_internship']) assert.match(body(name), /private\.org_begin_change\(p_user_id\)/, name);
   for (const name of ['place_member', 'place_intern', 'led_position', 'join_request_leads', 'names_of', 'my_security_side']) {

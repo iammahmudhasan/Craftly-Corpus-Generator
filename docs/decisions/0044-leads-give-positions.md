@@ -8,6 +8,8 @@ Every request to join a department waited for a CEO, and in practice for one per
 
 - **The chief and the head of that department and side.** Both are told, both see it on their Department page and on Home, and the first answer counts.
   Somebody without a position says their side (male or female) when asking. Requests from before have no side: both sides see them, and whoever answers chooses it.
+- **Women's requests while there is no female chief** go to the male chief and head of the department (and to the female head, if there is one), decided on
+  23 December 2026. A female chief who has signed the conduct and has the second step takes them over by herself. The person still gets a position on the female side.
 - **The CEOs see all of them and can answer any**, as before. They are told when the department has no chief on that side. Their Home counts only what nobody
   else can answer, and what has waited for three days.
 - A chief or head without the second sign-in step or without a signature on the Code of Conduct cannot answer, so they do not count as being there.
