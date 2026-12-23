@@ -40,6 +40,16 @@ export const useKeyState = (): KeyState => useSyncExternalStore(subscribe, () =>
 export const useKeyVersion = (): number => useSyncExternalStore(subscribe, () => version);
 export const onSessionReset = (run: () => void) => void resets.add(run);
 export const currentMe = (): Me | null => me;
+/** Until it is known whether this device can open the chats. */
+export const keysSettled = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (state.status !== 'starting') return resolve();
+    const stop = subscribe(() => {
+      if (state.status === 'starting') return;
+      stop();
+      resolve();
+    });
+  });
 
 /** Two tabs of one browser must not both make keys. */
 const alone = <T>(run: () => Promise<T>): Promise<T> => (navigator.locks ? (navigator.locks.request('craftly-chat-keys', run) as Promise<T>) : run());
@@ -63,14 +73,33 @@ async function makeKeys(userId: string, replaces: string | null, kept: Bytes | n
   const identity = crypto.randomUUID();
   const keys = await secretKeysFrom(seed);
   await registerIdentity(identity, keys.publicKeys, replaces);
-  await writeSeed(userId, { identity, seed });
+  await writeSeed(userId, { identity, seed, backup: false });
   remote = { id: identity, public_keys: keys.publicKeys, backup: null };
   await ready(userId, identity, seed, keys, false);
+}
+
+/** Opens what this device keeps, without asking the server. `start` compares it with the server right after. */
+async function openKept(userId: string): Promise<void> {
+  const kept = await readSeed(userId);
+  if (!kept?.identity || me) return;
+  await ready(userId, kept.identity, kept.seed, await secretKeysFrom(kept.seed), kept.backup ?? true);
 }
 
 async function start(userId: string): Promise<void> {
   const [found, kept] = await Promise.all([fetchMyIdentity(), readSeed(userId)]);
   if (account !== userId) return;
+  if (me) {
+    const same = found?.id === me.identity && found.public_keys === me.keys.publicKeys;
+    // The account got other keys on another device in the meantime.
+    if (!same) clear();
+    else {
+      remote = found;
+      const backup = Boolean(found.backup);
+      if (kept?.backup !== backup) await writeSeed(userId, { identity: found.id, seed: me.seed, backup });
+      if (state.backup !== backup) announceKeys({ backup });
+      return;
+    }
+  }
   remote = found;
   if (!found) {
     // Kept before it is registered: if the page closes in between, the next visit uses the same seed.
@@ -81,7 +110,7 @@ async function start(userId: string): Promise<void> {
   if (kept) {
     const keys = await secretKeysFrom(kept.seed);
     if (keys.publicKeys === found.public_keys) {
-      if (kept.identity !== found.id) await writeSeed(userId, { identity: found.id, seed: kept.seed });
+      await writeSeed(userId, { identity: found.id, seed: kept.seed, backup: Boolean(found.backup) });
       return ready(userId, found.id, kept.seed, keys, Boolean(found.backup));
     }
   }
@@ -97,6 +126,7 @@ export async function startKeys(userId: string): Promise<void> {
     announceKeys({ status: 'starting', backup: false });
   }
   try {
+    await openKept(userId).catch((err: unknown) => console.warn('Chat keys of this device:', err));
     await alone(() => start(userId));
   } catch (err) {
     console.warn('Chat keys:', err);
@@ -125,6 +155,7 @@ export { newRecoveryCode };
 export async function keepBackup(code: string): Promise<void> {
   if (!me) throw new Error('Your chats are not open on this device.');
   await saveBackup(me.identity, await sealBackup(me.seed, code, me.identity));
+  await writeSeed(me.userId, { identity: me.identity, seed: me.seed, backup: true });
   announceKeys({ backup: true });
 }
 
@@ -137,7 +168,7 @@ export async function unlockWithCode(code: string): Promise<void> {
   });
   const keys = await secretKeysFrom(seed);
   if (keys.publicKeys !== remote.public_keys) throw new Error('This code belongs to other keys.');
-  await writeSeed(userId, { identity: remote.id, seed });
+  await writeSeed(userId, { identity: remote.id, seed, backup: true });
   await ready(userId, remote.id, seed, keys, true);
 }
 

@@ -4,7 +4,7 @@ import { identityOf, loadIdentities, meet } from './people';
 import type { FileNote } from './files';
 import type { MessageExtra } from './extra';
 import { epochOf, epochProof, epochSigned, isLocked, messageKey, openEpochKey, openMessage, randomBytes, sealEpochKey, sealMessage, signEpoch, type Bytes } from './primitives';
-import { announceKeys, currentMe, onSessionReset, restartKeys, type Me } from './session';
+import { announceKeys, currentMe, keysSettled, onSessionReset, restartKeys, type Me } from './session';
 
 /** A conversation gets a new key after a week, unless very many people are in it. */
 const EPOCH_MS = 7 * 86_400_000;
@@ -21,12 +21,16 @@ interface Ring {
 
 const rings = new Map<string, Ring>();
 const loading = new Map<string, Promise<Ring>>();
+/** The opened keys of each conversation that this device keeps. */
+const held = new Map<string, Promise<Map<string, Bytes>>>();
 const messageKeys = new Map<string, Promise<CryptoKey>>();
 onSessionReset(() => {
   rings.clear();
   loading.clear();
+  held.clear();
   messageKeys.clear();
   readings.clear();
+  opening.clear();
 });
 
 function self(): Me {
@@ -35,8 +39,14 @@ function self(): Me {
   return me;
 }
 
+function heldKeys(me: Me, unitKey: string): Promise<Map<string, Bytes>> {
+  let keys = held.get(unitKey);
+  if (!keys) held.set(unitKey, (keys = readEpochKeys(me.identity, unitKey).catch(() => new Map<string, Bytes>())));
+  return keys;
+}
+
 async function readRing(me: Me, unitKey: string): Promise<Ring> {
-  const keys = rings.get(unitKey)?.keys ?? (await readEpochKeys(me.identity, unitKey));
+  const keys = await heldKeys(me, unitKey);
   const answer = await fetchKeyring(unitKey, [...keys.keys()]);
   if (answer.me !== me.identity) {
     void restartKeys();
@@ -155,13 +165,63 @@ export function peek(row: LockedRow): Reading | null {
   return found?.body === row.body ? found.reading : null;
 }
 
-export async function unlockRow(row: LockedRow): Promise<Reading> {
+/** Grows when more can be read. Many at once are told once. */
+let readable = 0;
+let telling: ReturnType<typeof setTimeout> | null = null;
+const readers = new Set<() => void>();
+export const readableVersion = () => readable;
+export const onReadable = (run: () => void) => {
+  readers.add(run);
+  return () => void readers.delete(run);
+};
+function keep(id: string, body: string, reading: Reading): Reading {
+  const before = readings.get(id);
+  readings.set(id, { body, reading });
+  if (before?.body !== body || before.reading.state !== reading.state)
+    telling ??= setTimeout(() => {
+      telling = null;
+      readable++;
+      readers.forEach((run) => run());
+    }, 0);
+  return reading;
+}
+
+const opening = new Map<string, Promise<Reading>>();
+export function unlockRow(row: LockedRow): Promise<Reading> {
   const done = peek(row);
-  if (done && done.state !== 'waiting') return done;
+  if (done && done.state !== 'waiting') return Promise.resolve(done);
+  const at = `${row.id}|${row.body}`;
+  let run = opening.get(at);
+  if (!run) opening.set(at, (run = openRow(row).finally(() => opening.delete(at))));
+  return run;
+}
+
+const isClosed = (row: LockedRow & { is_event?: boolean; deleted_at?: string | null }) => !row.is_event && !row.deleted_at && !['open', 'refused'].includes(peek(row)?.state ?? '');
+export const closedRows = <T extends LockedRow>(rows: ReadonlyArray<T>): T[] => rows.filter(isClosed);
+/** The newest first, in parts, so a long chat does not hold the page up. */
+export async function unlockRows(rows: ReadonlyArray<LockedRow>): Promise<PromiseSettledResult<Reading>[]> {
+  const out: PromiseSettledResult<Reading>[] = [];
+  for (let end = rows.length; end > 0; end -= 40) {
+    out.push(...(await Promise.allSettled(rows.slice(Math.max(0, end - 40), end).map(unlockRow))));
+    if (end > 40) await new Promise((go) => setTimeout(go, 0));
+  }
+  return out;
+}
+
+/** Before rows are shown: opens them, so nobody sees a locked one for a moment. A slow connection holds them up only so long. */
+export async function openFirst(rows: ReadonlyArray<LockedRow>, most = 2_000): Promise<void> {
+  const closed = closedRows(rows);
+  if (!closed.length) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([keysSettled().then(() => (currentMe() ? unlockRows(closed) : undefined)), new Promise((go) => (timer = setTimeout(go, most)))]);
+  clearTimeout(timer);
+}
+
+async function openRow(row: LockedRow): Promise<Reading> {
   const epochId = epochOf(row.body);
   if (!epochId) return { state: 'refused' };
-  const ring = await loadRing(row.unit_key, rings.get(row.unit_key)?.keys.has(epochId) ? Infinity : 4_000);
-  const raw = ring.keys.get(epochId);
+  // The server is asked only for a key this device does not have yet.
+  const raw = (await heldKeys(self(), row.unit_key)).get(epochId) ?? (await loadRing(row.unit_key, 4_000)).keys.get(epochId);
   let reading: Reading = { state: 'waiting' };
   if (raw) {
     let lost = false;
@@ -180,8 +240,7 @@ export async function unlockRow(row: LockedRow): Promise<Reading> {
       reading = { state: 'refused' };
     }
   }
-  readings.set(row.id, { body: row.body, reading });
-  return reading;
+  return keep(row.id, row.body, reading);
 }
 
 /** Locks a text for everyone in the conversation. `fresh` after the server refused the last key. */
@@ -190,7 +249,7 @@ export async function lockText(unitKey: string, messageId: string, text: string,
   const { epochId, key } = await sendingKey(unitKey, fresh);
   const at = { unitKey, epochId, messageId, senderId: me.userId };
   const body = await sealMessage(await keyOf(epochId, key), me.keys, at, { text, replyTo, files, extra, identity: me.identity });
-  readings.set(messageId, { body, reading: { state: 'open', text, replyTo, files, extra } });
+  keep(messageId, body, { state: 'open', text, replyTo, files, extra });
   return body;
 }
 

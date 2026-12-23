@@ -14,8 +14,11 @@ interface Locked {
 }
 
 export interface SeedRecord {
+  /** Empty until the server has the public keys. */
   identity: string;
   seed: Bytes;
+  /** Whether a copy for the recovery code was saved, as far as this device has heard. */
+  backup?: boolean;
 }
 
 /** The keys this device knows a person by. `changedAt` is set when they came back with others. */
@@ -84,10 +87,10 @@ async function hide(secret: Bytes): Promise<Locked> {
 const show = async (locked: Locked): Promise<Bytes> => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: locked.iv }, await wrapper(), locked.data));
 
 export async function readSeed(userId: string): Promise<SeedRecord | null> {
-  const found = await read<{ identity: string; seed: Locked }>('seeds', userId);
-  return found ? { identity: found.identity, seed: await show(found.seed) } : null;
+  const found = await read<{ identity: string; seed: Locked; backup?: boolean }>('seeds', userId);
+  return found ? { identity: found.identity, seed: await show(found.seed), backup: found.backup } : null;
 }
-export const writeSeed = async (userId: string, record: SeedRecord) => write('seeds', userId, { identity: record.identity, seed: await hide(record.seed) });
+export const writeSeed = async (userId: string, record: SeedRecord) => write('seeds', userId, { ...record, seed: await hide(record.seed) });
 
 /** Keys are kept for each identity, so two people on one browser never share them. */
 export async function readEpochKeys(identity: string, unitKey: string): Promise<Map<string, Bytes>> {
@@ -97,6 +100,22 @@ export async function readEpochKeys(identity: string, unitKey: string): Promise<
 export async function writeEpochKeys(identity: string, unitKey: string, keys: ReadonlyMap<string, Bytes>): Promise<void> {
   const entries = await Promise.all([...keys].map(async ([id, key]) => [id, await hide(key)] as const));
   await write('epochs', `${identity}|${unitKey}`, Object.fromEntries(entries));
+}
+
+/** Public keys as the server gave them. Those of an identity never change, so they are asked for once. */
+export interface KeptIdentity {
+  id: string;
+  user_id: string;
+  public_keys: string;
+}
+export async function readIdentities(ids: string[]): Promise<KeptIdentity[]> {
+  const store = (await open()).transaction('people').objectStore('people');
+  const found = await Promise.all(ids.map((id) => settle(store.get(`identity|${id}`) as IDBRequest<KeptIdentity | undefined>)));
+  return found.filter((f) => f !== undefined);
+}
+export async function writeIdentities(rows: ReadonlyArray<KeptIdentity>): Promise<void> {
+  const store = (await open()).transaction('people', 'readwrite').objectStore('people');
+  await Promise.all(rows.map(({ id, user_id, public_keys }) => settle(store.put({ id, user_id, public_keys }, `identity|${id}`))));
 }
 
 export const readPerson = async (me: string, userId: string) => (await read<KnownPerson>('people', `${me}|${userId}`)) ?? null;

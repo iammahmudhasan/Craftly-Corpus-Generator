@@ -61,7 +61,7 @@ export function dayLabel(iso: string, now = new Date()): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-const CLOSED = { opening: 'Encrypted message', waiting: 'Waiting for this message', refused: 'This message could not be checked' } as const;
+const CLOSED = { opening: '', waiting: 'Waiting for this message', refused: 'This message could not be checked' } as const;
 export const closedText = (state: keyof typeof CLOSED) => CLOSED[state];
 
 export const seconds = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
@@ -222,9 +222,11 @@ export function seenByMessage(own: ReadonlyArray<{ id: string }>, counts: Readon
 }
 
 /** Newest messages replace what is shown; earlier ones the reader loaded stay. */
-export function mergeLatest<M extends UnitChatMessage>(shown: ReadonlyArray<M>, latest: ReadonlyArray<M>): M[] {
-  if (!latest.length) return [];
-  return [...shown.filter((m) => m.created_at < latest[0].created_at), ...latest];
+export function mergeLatest<M extends UnitChatMessage>(shown: ReadonlyArray<M>, latest: ReadonlyArray<M>, arrived: ReadonlySet<string> = new Set()): M[] {
+  // Those that came live while the answer was on its way are newer than it.
+  const end = latest.length ? latest[latest.length - 1].created_at : '';
+  const newer = shown.filter((m) => arrived.has(m.id) && m.created_at > end);
+  return [...(latest.length ? shown.filter((m) => m.created_at < latest[0].created_at) : []), ...latest, ...newer];
 }
 
 export type TextPart = { text: string; href?: string };

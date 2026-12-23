@@ -73,6 +73,16 @@ async function unlock(key: CryptoKey, sealed: Bytes, context: Bytes): Promise<By
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.slice(0, IV), additionalData: context }, key, sealed.slice(IV)));
 }
 
+const edKeys = new Map<string, Promise<CryptoKey | null>>();
+/** Checks a signature with the browser's own Ed25519, some twenty times faster than ours; older browsers have none. */
+async function edSigned(signature: Bytes, text: Bytes, by: Bytes): Promise<boolean> {
+  const name = toBase64(by);
+  let key = edKeys.get(name);
+  if (!key) edKeys.set(name, (key = crypto.subtle.importKey('raw', by, 'Ed25519', false, ['verify']).catch(() => null)));
+  const native = await key;
+  return native ? crypto.subtle.verify('Ed25519', native, signature, text) : ed25519.verify(signature, text, by, { zip215: false });
+}
+
 // A person ----------------------------------------------------------------------------------------
 
 /** All keys of a person come from one 32-byte seed, which is all a device or a backup has to keep. */
@@ -178,7 +188,7 @@ export async function openMessage(key: CryptoKey, body: string, at: MessagePlace
   const [signature, signed] = JSON.parse(new TextDecoder().decode(await unlock(key, fromBase64(sealed), place(at)))) as [string, string];
   const [identity, replyTo, text, files, more] = JSON.parse(signed) as [string, string | null, string, unknown, unknown];
   const writer = await keysOf(identity);
-  if (writer?.userId !== at.senderId || !ed25519.verify(fromBase64(signature), join(place(at), utf8.encode(signed)), writer.keys.ed, { zip215: false })) throw new Error('Not from this person');
+  if (writer?.userId !== at.senderId || !(await edSigned(fromBase64(signature), join(place(at), utf8.encode(signed)), writer.keys.ed))) throw new Error('Not from this person');
   const notes = readNotes(files);
   const extra = readExtra(more);
   return { text, replyTo, identity, ...(notes.length ? { files: notes } : {}), ...(extra ? { extra } : {}) };

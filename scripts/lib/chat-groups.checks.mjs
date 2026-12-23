@@ -19,6 +19,18 @@ export async function runChatGroupChecks(tempRoot) {
   const c = await load('src/features/chat/crypto/primitives.ts', 'groupCrypto');
   const ann = '0b0d1a5e-0000-4000-8000-00000000000a';
 
+  // Rows are opened before they are shown, from what the device keeps (docs/decisions/0036).
+  const o = await load('src/features/chat/outbox.model.ts', 'groupOutbox');
+  assert.ok(o.isLost(new TypeError('Failed to fetch')) && o.isLost({ message: 'network timeout' }) && o.isLost({ code: '57014' }));
+  assert.ok(!o.isLost({ code: 'CH001', message: 'network' }) && !o.isLost({ code: '42501' }) && !o.isLost(new Error('You are not in this chat')));
+  const msg = (id, at) => ({ id, created_at: at });
+  const ids = (rows) => rows.map((r) => r.id).join('');
+  assert.equal(ids(m.mergeLatest([msg('a', '1'), msg('b', '2'), msg('d', '4')], [msg('b', '2'), msg('c', '3')], new Set(['d']))), 'abcd', 'a live one is newer than a late answer');
+  assert.equal(ids(m.mergeLatest([msg('d', '4')], [msg('c', '3')])), 'c', 'one the server does not have is gone');
+  const thread = read('src/features/chat/chatThread.controller.ts');
+  assert.match(thread, /const open = openFirst\(rows\)/);
+  assert.match(read('src/features/chat/crypto/keyring.ts'), /await heldKeys\(self\(\), row\.unit_key\)\)\.get\(epochId\) \?\? /);
+
   // What comes from another page is taken only in the right form.
   assert.equal(x.readExtra({ poll: { options: ['one'] }, mentions: [{ id: 'x', name: 'A' }], forwarded: 'yes' }), null);
   assert.deepEqual(x.readExtra({ poll: { options: ['a', 'b', 5, ''], many: 1 } }), { poll: { options: ['a', 'b'], many: false } });

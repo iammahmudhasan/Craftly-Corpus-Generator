@@ -39,6 +39,19 @@ the key of the conversation, while recorded text stays closed for good.
   a 60-digit security number in the contact page.
 - `script-src` and `connect-src` in `vercel.json` let the page run only our code and talk only to our services.
 
+## Opening is instant (24 December)
+
+Locked rows used to be drawn first and opened after four answers of the server, one after another: over 4 seconds on a slow phone.
+
+- The device opens the chats from what it keeps (seed, conversation keys, public keys of the writers) and only then compares its
+  identity with the server. Other keys on the account close the chats again.
+- The server is asked only for a conversation key or writer this device does not have. Writers are asked for together.
+- Rows are opened before they are shown (`openFirst`), for at most two seconds. Never draw a row first and open it afterwards.
+- `useUnlocked` hears of every opened row, whoever opened it (`onReadable`). Tied to one effect, a finished opening could be lost.
+- Ed25519 checks use the browser's own code where it has it, else noble, as before. The format is the same.
+- Outgoing messages (`outbox.controller.ts`) stay until the server has them, also when the chat is left, and are tried again for about
+  two minutes while the connection is missing. They are not kept over a reload.
+
 ## What it does not hide or stop
 
 - The server knows who writes to whom and when, about how long a message is, names of groups and lines such as "added Rafi".

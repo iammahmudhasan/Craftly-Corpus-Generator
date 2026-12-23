@@ -1,5 +1,5 @@
 import { fetchPublicKeys } from './keys.service';
-import { readPerson, writePerson, type KnownPerson } from './keyStore';
+import { readIdentities, readPerson, writeIdentities, writePerson, type KeptIdentity, type KnownPerson } from './keyStore';
 import { fingerprint, readPublicKeys, type PublicKeys } from './primitives';
 import { announceKeys, currentMe, onSessionReset } from './session';
 
@@ -17,13 +17,41 @@ onSessionReset(() => {
   known.clear();
 });
 
-export async function loadIdentities(ids: Iterable<string>): Promise<void> {
-  const wanted = [...new Set(ids)].filter((id) => !identities.has(id));
-  for (let i = 0; i < wanted.length; i += 200) {
-    for (const row of await fetchPublicKeys(wanted.slice(i, i + 200))) {
-      identities.set(row.id, { id: row.id, userId: row.user_id, text: row.public_keys, keys: readPublicKeys(row.public_keys) });
-    }
+const remember = (rows: ReadonlyArray<KeptIdentity>) => rows.forEach((row) => identities.set(row.id, { id: row.id, userId: row.user_id, text: row.public_keys, keys: readPublicKeys(row.public_keys) }));
+
+/** From this device, and the rest from the server. */
+async function read(ids: string[]): Promise<void> {
+  remember(await readIdentities(ids).catch(() => []));
+  const missing = ids.filter((id) => !identities.has(id));
+  for (let i = 0; i < missing.length; i += 200) {
+    const rows = await fetchPublicKeys(missing.slice(i, i + 200));
+    remember(rows);
+    void writeIdentities(rows).catch(() => undefined);
   }
+}
+
+const asked = new Map<string, Promise<void>>();
+let batch: { ids: string[]; run: Promise<void> } | null = null;
+/** Many messages ask for their writers at the same moment: that is one question. */
+function ask(id: string): Promise<void> {
+  const before = asked.get(id);
+  if (before) return before;
+  if (!batch) {
+    const ids: string[] = [];
+    const run = new Promise((go) => setTimeout(go, 2)).then(() => {
+      batch = null;
+      return read(ids);
+    });
+    batch = { ids, run };
+  }
+  batch.ids.push(id);
+  const answer = batch.run.finally(() => asked.delete(id));
+  asked.set(id, answer);
+  return answer;
+}
+
+export async function loadIdentities(ids: Iterable<string>): Promise<void> {
+  await Promise.all([...new Set(ids)].filter((id) => !identities.has(id)).map(ask));
 }
 
 export async function identityOf(id: string): Promise<Identity | null> {

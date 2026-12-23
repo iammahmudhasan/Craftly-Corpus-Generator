@@ -75,6 +75,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
           {files.length > 0 && <Attachments files={files} own={own} from={{ name: m.sender_name, avatar: m.sender_avatar_url }} progress={pending && !m.failed ? (m.progress ?? 0) : null} caption={Boolean(m.body)} onStop={onDiscard} onOpenMedia={onOpenMedia} />}
           {deleted ? (
             <p className={`flex items-center gap-1.5 italic ${own ? 'text-zinc-300' : 'text-zinc-600'}`}><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{m.deleted_by && m.deleted_by !== m.sender_id ? 'An admin deleted this message' : own ? 'You deleted this message' : 'This message was deleted'}</p>
+          ) : m.state === 'opening' ? (
+            <span role="status" aria-label="Opening" className={`my-1.5 block h-3 w-36 animate-pulse rounded-full motion-reduce:animate-none ${own ? 'bg-zinc-700' : 'bg-zinc-200'}`} />
           ) : m.state ? (
             <p className={`flex items-center gap-1.5 italic ${own ? 'text-zinc-300' : 'text-zinc-600'}`}><LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{closedText(m.state)}</p>
           ) : m.extra?.poll ? (

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { onChatSignal } from './chatUnread.controller';
-import { helpWaiting, loadRing, peek, unlockRow, type LockedRow } from './crypto/keyring';
+import { closedRows, helpWaiting, loadRing, onReadable, readableVersion, unlockRows, type LockedRow } from './crypto/keyring';
 import { meet } from './crypto/people';
 import { securityNumber } from './crypto/primitives';
 import { currentMe, startKeys, stopKeys, useKeyState, useKeyVersion } from './crypto/session';
@@ -43,29 +43,27 @@ export function useChatKeys(userId: string | null): void {
   }, [userId, status]);
 }
 
-/** Unlocks rows in the background. The number grows whenever more of them can be read. */
+/** Unlocks rows in the background. The number grows whenever more can be read. */
 export function useUnlocked(rows: ReadonlyArray<LockedRow & { is_event?: boolean; deleted_at?: string | null }>): number {
   const { status } = useKeyState();
   const version = useKeyVersion();
-  const [turn, setTurn] = useState(0);
   const [again, setAgain] = useState(0);
   useEffect(() => {
     if (status !== 'ready') return;
-    const closed = rows.filter((r) => !r.is_event && !r.deleted_at && !['open', 'refused'].includes(peek(r)?.state ?? ''));
+    const closed = closedRows(rows);
     if (!closed.length) return;
     let live = true;
     let retry: number | undefined;
-    void Promise.allSettled(closed.map(unlockRow)).then((results) => {
-      if (!live) return;
-      setTurn((n) => n + 1);
-      if (results.some((r) => r.status === 'rejected' || r.value.state === 'waiting')) retry = window.setTimeout(() => setAgain((n) => n + 1), WAITING_MS);
+    void unlockRows(closed).then((results) => {
+      if (live && results.some((r) => r.status === 'rejected' || r.value.state === 'waiting')) retry = window.setTimeout(() => setAgain((n) => n + 1), WAITING_MS);
     });
     return () => {
       live = false;
       window.clearTimeout(retry);
     };
   }, [rows, status, version, again]);
-  return turn;
+  // Not tied to the effect: whoever opened a row, every place that shows it hears of it.
+  return useSyncExternalStore(onReadable, readableVersion);
 }
 
 export interface PeopleKeys {

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CHAT_CACHE_PREFIX, mapChatUnits, type ChatUnitRow } from '../../lib/workspaceChat';
+import { CHAT_CACHE_PREFIX, mapChatUnits, readUnitChatCache, type ChatUnitRow } from '../../lib/workspaceChat';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { fetchChatList, fetchMyChatUnits } from './chat.service';
 import { useUnlocked } from './chatKeys.controller';
-import { peek } from './crypto/keyring';
+import { openFirst, peek, type LockedRow } from './crypto/keyring';
 import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
 import { readMark } from './crypto/extra';
 import { closedText, inShort, toChatEntries } from './chat.model';
 import type { ChatListAnswer } from './chat.types';
 
 const POLL_MS = 9_000;
+const WARM_CHATS = 8;
 /** Cleared with the messages when somebody signs out (userScopedCaches). */
 const LIST_CACHE_KEY = `${CHAT_CACHE_PREFIX}list`;
 
@@ -26,6 +27,9 @@ function readCache(): ListData | null {
     return null;
   }
 }
+
+const lastRowsOf = (answer?: ChatListAnswer): LockedRow[] =>
+  (answer?.chats ?? []).flatMap((c) => (c.last?.id && !c.last.event && !c.last.deleted ? [{ id: c.last.id, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.body }, ...(c.last.edit ? [{ id: c.last.edit.note, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.edit.body }] : [])] : []));
 
 /** All chats of this person, newest first, kept current while the Chat page is open. */
 export function useChatList(userId: string, openKey: string | null) {
@@ -46,6 +50,8 @@ export function useChatList(userId: string, openKey: string | null) {
       if (!unitsRef.current || rooms.some((r) => !unitsRef.current?.some((u) => u.unit_key === r.key))) unitsRef.current = await fetchMyChatUnits();
       if (mine !== turn.current) return;
       const next = { answer, units: unitsRef.current };
+      await openFirst(lastRowsOf(answer));
+      if (mine !== turn.current) return;
       setData(next);
       setFailed(false);
       const reading = document.visibilityState === 'visible' ? openRef.current : null;
@@ -71,10 +77,20 @@ export function useChatList(userId: string, openKey: string | null) {
     };
   }, [reload]);
 
-  const lastRows = useMemo(
-    () => (data?.answer.chats ?? []).flatMap((c) => (c.last?.id && !c.last.event && !c.last.deleted ? [{ id: c.last.id, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.body }, ...(c.last.edit ? [{ id: c.last.edit.note, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.edit.body }] : [])] : [])),
-    [data]
-  );
+  const lastRows = useMemo(() => lastRowsOf(data?.answer), [data]);
+  // The chats somebody will most likely open next are opened now, so they stand there at the first tap.
+  const ready = data !== null;
+  useEffect(() => {
+    if (!ready || !data) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      for (const c of data.answer.chats.slice(0, WARM_CHATS)) if (live) await openFirst(readUnitChatCache(c.key));
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [ready]);
   const unlocked = useUnlocked(lastRows);
   const chats = useMemo(() => {
     const entries = data ? toChatEntries(data.answer.chats, mapChatUnits(data.units, userId)) : [];

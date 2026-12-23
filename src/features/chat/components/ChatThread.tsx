@@ -186,7 +186,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
 {messages[0]?.before ? 'New messages: only' : 'Only'} {named ? 'the people in this chat' : 'you two'} can read {messages[0]?.before ? 'them' : 'this chat'}
             </p>
           )}
-          {thread.loading && all.length === 0 && <Chip>Loading…</Chip>}
+          {thread.loading && all.length === 0 && <div className="animate-[chatFade_200ms_ease-out_500ms_both]"><Chip>Loading…</Chip></div>}
           {!thread.loading && all.length === 0 && !thread.error && <Chip>No messages yet. Write the first one.</Chip>}
           {items.map((item) => {
             if (item.type === 'day') return <Chip key={item.id}>{item.label}</Chip>;

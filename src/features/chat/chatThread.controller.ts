@@ -4,23 +4,21 @@ import { startChangePoller } from '../../lib/changePoller';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { inShort, markRow, mergeLatest, seenByMessage, toShown } from './chat.model';
 import { useUnlocked } from './chatKeys.controller';
-import { helpWaiting, lockText, peek } from './crypto/keyring';
-import { withKey } from './crypto/withKey';
+import { closedRows, helpWaiting, openFirst, peek } from './crypto/keyring';
 import type { MarkValue, MessageExtra } from './crypto/extra';
-import { sendFiles, type ReadyFile } from './files/prepare';
+import type { ReadyFile } from './files/prepare';
 import { useMarks } from './marks.controller';
+import { useOutbox } from './outbox.controller';
 import { stoppedTyping } from './typing';
-import { bumpUnitChatMessage, deleteChatMessage, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, insertUnitChatMessage, markUnitChatSeen, pinChatMessage, setChatOwn, subscribeUnitChatRealtime } from './chat.service';
+import { bumpUnitChatMessage, deleteChatMessage, fetchMessagesById, fetchUnitChatMessages, fetchUnitChatState, markUnitChatSeen, pinChatMessage, setChatOwn, subscribeUnitChatRealtime } from './chat.service';
 import { onChatSignal } from './chatUnread.controller';
-import type { FileNote } from './crypto/files';
-import type { ChatState, OutgoingMessage, ShownMessage } from './chat.types';
+import type { ChatState, ShownMessage } from './chat.types';
 
 /** An open chat asks for changes this often: rarely with a live connection, quickly without one. */
 const POLL_LIVE_MS: [number, number] = [20_000, 30_000];
 const POLL_ALONE_MS: [number, number] = [5_000, 8_000];
 /** "Seen" is reported at most this often, however fast messages arrive. */
 const SEEN_EVERY_MS = 4_000;
-const IN_LINE_MS = 12_000;
 const SEEN_WATCH_MS = 600_000;
 const PAGE = 200;
 
@@ -36,10 +34,9 @@ const NO_STATE: ChatState = { marker: '', seen: {} };
 
 /** The open chat. The page gives it a `key` of the chat, so it starts fresh for each one. */
 export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => void) {
-  const [messages, setMessages] = useState<UnitChatMessage[]>(() => readUnitChatCache(chatKey));
-  const [outbox, setOutbox] = useState<OutgoingMessage[]>([]);
-  /** Files of messages that are still leaving; a second try does not send them again. */
-  const leaving = useRef(new Map<string, { files: ReadyFile[]; stop: AbortController; sent?: FileNote[] }>());
+  const [kept] = useState(() => readUnitChatCache(chatKey));
+  // Those that still have to be opened are shown a moment later, already open.
+  const [messages, setMessages] = useState<UnitChatMessage[]>(() => (closedRows(kept).length ? [] : kept));
   const [state, setState] = useState<ChatState>(NO_STATE);
   /** Pinned messages from before the ones that are loaded. */
   const [far, setFar] = useState<UnitChatMessage[]>([]);
@@ -74,7 +71,19 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
   }, [far, shown, marks, state.pins, farOpen, unlockedMarks]);
   const oldest = useRef<string | null>(null);
   oldest.current = messages[0]?.created_at ?? null;
-  const applyRow = useCallback((row: UnitChatMessage) => change((m) => applyUnitChatRealtimeEvent(m, { eventType: 'UPDATE', newRow: row }, chatKey)), [change, chatKey]);
+  /** What came while this page is open; an older answer of the server does not take it away. */
+  const arrived = useRef(new Set<string>());
+  const applyRow = useCallback(
+    (row: UnitChatMessage) => {
+      arrived.current.add(row.id);
+      change((m) => applyUnitChatRealtimeEvent(m, { eventType: 'UPDATE', newRow: row }, chatKey));
+    },
+    [change, chatKey]
+  );
+  const { outbox, put, retry, discard } = useOutbox(chatKey, (row) => {
+    applyRow(row);
+    changedRef.current();
+  });
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -94,19 +103,39 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
         markUnitChatSeen(chatKey).then(() => changedRef.current(), () => undefined);
       }, Math.max(0, lastSeenAt + SEEN_EVERY_MS - Date.now()));
     };
+    // Rows are opened before they are shown, and shown in the order they came.
+    let line: Promise<void> = Promise.resolve();
+    const inTurn = (rows: UnitChatMessage[], run: () => void) => {
+      const open = openFirst(rows);
+      line = line.then(() => open).then(() => {
+        if (!cancelled) run();
+      });
+      return line;
+    };
     let first = true;
+    if (closedRows(kept).length)
+      void openFirst(kept).then(() => {
+        if (cancelled || !first) return;
+        setMessages((now) => mergeLatest(now, kept, arrived.current));
+        setLoading(false);
+      });
     const load = async () => {
       const rows = await fetchUnitChatMessages(chatKey).catch(() => null);
       if (cancelled) return;
-      setLoading(false);
       if (!rows) {
+        setLoading(false);
         if (first) setError('The messages could not be loaded. Check your connection.');
         return;
       }
       setError(null);
-      if (first) setEarlier(rows.length === PAGE ? 'more' : 'none');
-      change((shown) => (first ? rows : mergeLatest(shown, rows)));
-      first = false;
+      await inTurn(rows, () => {
+        if (first) setEarlier(rows.length === PAGE ? 'more' : 'none');
+        const fresh = first;
+        first = false;
+        change((shown) => mergeLatest(fresh ? shown.filter((m) => arrived.current.has(m.id)) : shown, rows, arrived.current));
+        setLoading(false);
+      });
+      if (cancelled) return;
       reportSeen();
       if (rows.length) void loadMarks(oldest.current && oldest.current < rows[0].created_at ? oldest.current : rows[0].created_at);
     };
@@ -115,7 +144,10 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     const unsubscribe = subscribeUnitChatRealtime({
       unitKey: chatKey,
       onDelta: (eventType, newRow, oldRow) => {
-        change((m) => applyUnitChatRealtimeEvent(m, { eventType, newRow, oldRow }, chatKey));
+        void inTurn(newRow && eventType !== 'DELETE' ? [newRow] : [], () => {
+          if (eventType === 'INSERT' && newRow) arrived.current.add(newRow.id);
+          change((m) => applyUnitChatRealtimeEvent(m, { eventType, newRow, oldRow }, chatKey));
+        });
         if (eventType === 'INSERT' && newRow && newRow.sender_id !== userId) {
           reportSeen();
           stoppedTyping(chatKey, newRow.sender_id);
@@ -147,7 +179,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       stopSignal();
       unsubscribe();
     };
-  }, [chatKey, userId, change, loadMarks, applyMark]);
+  }, [chatKey, userId, change, loadMarks, applyMark, kept]);
 
   // Pins may be older than what is loaded.
   const missing = (state.pins ?? []).filter((id) => ![...messages, ...far].some((m) => m.id === id)).join();
@@ -164,6 +196,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     setEarlier('loading');
     const rows = await fetchUnitChatMessages(chatKey, before).catch(() => null);
     if (rows?.length) {
+      await openFirst(rows);
       oldest.current = rows[0].created_at;
       setMessages((m) => [...rows.filter((r) => !m.some((x) => x.id === r.id)), ...m]);
       void loadMarks(rows[0].created_at);
@@ -174,44 +207,10 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     return rows !== null && rows.length > 0;
   };
 
-  // On a slow network the second message must not overtake the first. One that hangs holds the others up only so long.
-  const line = useRef<Promise<unknown>>(Promise.resolve());
-  const inLine = <T,>(work: () => Promise<T>): Promise<T> => {
-    const before = line.current;
-    const turn = Promise.race([before.catch(() => undefined), new Promise((go) => setTimeout(go, IN_LINE_MS))]).then(work);
-    line.current = turn;
-    return turn;
-  };
-  const deliver = async (message: OutgoingMessage) => {
-    setOutbox((o) => [...o.filter((m) => m.id !== message.id), { ...message, failed: undefined }]);
-    const load = leaving.current.get(message.id);
-    try {
-      if (load && !load.sent) {
-        if (load.stop.signal.aborted) load.stop = new AbortController();
-        load.sent = await sendFiles(chatKey, load.files, (progress) => setOutbox((o) => o.map((m) => (m.id === message.id ? { ...m, progress } : m))), load.stop.signal);
-      }
-      const notes = load?.sent ?? [];
-      const mentions = message.extra?.mentions?.map((m) => m.id) ?? [];
-      const saved = await inLine(() => withKey(async (fresh) =>
-        insertUnitChatMessage({ ...message, body: await lockText(chatKey, message.id, message.body, message.reply_to_id, notes, fresh, message.extra) }, notes.map((n) => n.id), mentions)
-      ));
-      applyRow(saved);
-      leaving.current.delete(message.id);
-      setOutbox((o) => o.filter((m) => m.id !== message.id));
-      changedRef.current();
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (load && (err as { code?: string }).code === 'CH002') load.sent = undefined;
-      const failed = err instanceof Error ? err.message : 'Not sent';
-      setOutbox((o) => o.map((m) => (m.id === message.id ? { ...m, failed } : m)));
-    }
-  };
-
   const send = (text: string, replyTo: ShownMessage | null, files: ReadyFile[] = [], extra?: MessageExtra) => {
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
-    if (files.length) leaving.current.set(id, { files, stop: new AbortController() });
-    void deliver({
+    put({
       id,
       files: files.map((f) => f.note),
       extra,
@@ -229,7 +228,7 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       bumped_at: null,
       created_at: now,
       updated_at: now,
-    });
+    }, files);
   };
 
   /** Does something with a message, and says so when it did not work. */
@@ -274,12 +273,8 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     error,
     loadEarlier,
     send,
-    retry: (message: OutgoingMessage) => void deliver(message),
-    discard: (id: string) => {
-      leaving.current.get(id)?.stop.abort();
-      leaving.current.delete(id);
-      setOutbox((o) => o.filter((m) => m.id !== id));
-    },
+    retry,
+    discard,
     pins,
     starred: state.starred ?? NONE,
     bump: (id: string) => act(async () => applyRow(await bumpUnitChatMessage(id))),
