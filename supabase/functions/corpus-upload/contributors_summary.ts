@@ -1,45 +1,22 @@
-import { fetchAllRows } from './storage_inventory.ts';
-
 export async function listContributorsSummary(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any
 ) {
   const fetchStatsByUser = async () => {
     const statsByUser = new Map<string, { upload_count: number; total_size_bytes: number }>();
-    try {
-      const { data, error } = await supabaseAdmin.rpc('get_corpus_contributor_stats');
-      if (!error && Array.isArray(data)) {
-        for (const row of data as {
-          uploaded_by?: string | null;
-          upload_count?: number | string | null;
-          total_size_bytes?: number | string | null;
-        }[]) {
-          if (!row.uploaded_by) continue;
-          statsByUser.set(row.uploaded_by, {
-            upload_count: Number(row.upload_count || 0),
-            total_size_bytes: Number(row.total_size_bytes || 0),
-          });
-        }
-        return statsByUser;
-      }
-    } catch {
-      // Fallback to direct row scan if RPC is not yet deployed
-    }
-
-    const uploadRows = await fetchAllRows<{ uploaded_by: string | null; file_size_bytes: number | null }>(
-      (from, to) =>
-        supabaseAdmin
-          .from('corpus_uploads')
-          .select('uploaded_by, file_size_bytes')
-          .eq('is_trashed', false)
-          .range(from, to)
-    );
-    for (const row of uploadRows) {
+    // Counted by the database. When it is too slow to answer, reading every upload here would only make it slower.
+    const { data, error } = await supabaseAdmin.rpc('get_corpus_contributor_stats');
+    if (error || !Array.isArray(data)) throw new Error(error?.message || 'The upload counts are not available right now');
+    for (const row of data as {
+      uploaded_by?: string | null;
+      upload_count?: number | string | null;
+      total_size_bytes?: number | string | null;
+    }[]) {
       if (!row.uploaded_by) continue;
-      const prev = statsByUser.get(row.uploaded_by) ?? { upload_count: 0, total_size_bytes: 0 };
-      prev.upload_count += 1;
-      prev.total_size_bytes += Number(row.file_size_bytes || 0);
-      statsByUser.set(row.uploaded_by, prev);
+      statsByUser.set(row.uploaded_by, {
+        upload_count: Number(row.upload_count || 0),
+        total_size_bytes: Number(row.total_size_bytes || 0),
+      });
     }
     return statsByUser;
   };
@@ -177,7 +154,7 @@ export async function listPublicLeaderboardEntries(
     return tableRes.data;
   }
 
-  // Fallback path (before SQL migration is applied): aggregate all active uploaders without email PII
+  // Without the kept leaderboard: the counts of the database, without email addresses.
   const [profilesRes, statsRpcRes] = await Promise.all([
     supabaseAdmin.from('profiles').select('id, full_name, avatar_url, position_title, role'),
     supabaseAdmin.rpc('get_corpus_contributor_stats'),
@@ -231,68 +208,5 @@ export async function listPublicLeaderboardEntries(
       });
   }
 
-  const uploadRows = await fetchAllRows<{
-    uploaded_by: string | null;
-    file_size_bytes: number | null;
-    status: string | null;
-    training_status: string | null;
-    quality_status: string | null;
-    created_at: string | null;
-  }>((from, to) =>
-    supabaseAdmin
-      .from('corpus_uploads')
-      .select('uploaded_by, file_size_bytes, status, training_status, quality_status, created_at')
-      .eq('is_trashed', false)
-      .neq('status', 'failed')
-      .range(from, to)
-  );
-
-  const byUser = new Map<
-    string,
-    {
-      active_count: number;
-      training_count: number;
-      completed_count: number;
-      qc_passed_count: number;
-      total_size_bytes: number;
-      last_upload_at: string | null;
-    }
-  >();
-
-  for (const row of uploadRows) {
-    if (!row.uploaded_by) continue;
-    const prev = byUser.get(row.uploaded_by) ?? {
-      active_count: 0,
-      training_count: 0,
-      completed_count: 0,
-      qc_passed_count: 0,
-      total_size_bytes: 0,
-      last_upload_at: null,
-    };
-    prev.active_count += 1;
-    if (row.training_status === 'in_training') prev.training_count += 1;
-    if (row.training_status === 'completed' || row.status === 'completed') prev.completed_count += 1;
-    if (row.quality_status === 'quality_passed') prev.qc_passed_count += 1;
-    prev.total_size_bytes += Number(row.file_size_bytes || 0);
-    if (row.created_at && (!prev.last_upload_at || row.created_at > prev.last_upload_at)) {
-      prev.last_upload_at = row.created_at;
-    }
-    byUser.set(row.uploaded_by, prev);
-  }
-
-  return Array.from(byUser.entries())
-    .map(([uid, stats]) => {
-      const prof = profileById.get(uid);
-      const role = prof?.role === 'admin' ? 'admin' : 'contributor';
-      return {
-        user_id: uid,
-        display_name: prof?.full_name?.trim() || 'Contributor',
-        avatar_url: prof?.avatar_url ?? null,
-        position_title: prof?.position_title?.trim() || (role === 'admin' ? 'Admin' : 'Contributor'),
-        role,
-        ...stats,
-        updated_at: new Date().toISOString(),
-      };
-    })
-    .sort((a, b) => b.active_count - a.active_count || b.total_size_bytes - a.total_size_bytes);
+  throw new Error(statsRpcRes.error?.message || 'The leaderboard is not available right now');
 }

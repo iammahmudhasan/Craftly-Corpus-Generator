@@ -55,6 +55,13 @@ export async function runDbLoadChecks(tempRoot) {
   const reconcile = read('supabase/functions/corpus-upload/index_reconcile_slice.ts');
   const auditFn = reconcile.slice(reconcile.indexOf('export async function auditStorageAndIndexReadOnly'));
   assert.doesNotMatch(auditFn, /fetchAllRows|from\('corpus_uploads'\)/, 'no fallback loads every upload row');
+  // An audit that was cut off is not started again by the next upload, and opens no hash list.
+  const light = read('supabase/migrations/20261226030000_light_audit.sql');
+  assert.ok(read('supabase/schema.sql').includes(light.trim()), 'schema.sql holds the light_audit migration verbatim');
+  assert.match(light, /< \(CASE WHEN v_ready THEN 600 ELSE 60 END\) THEN[\s\S]{0,120}END IF;\s+PERFORM setval\('private\.corpus_audit_tried_at'/, 'a try counts also when it is cut off');
+  assert.match(light, /pg_try_advisory_xact_lock/, 'one audit at a time');
+  assert.match(light, /NOT EXISTS \(SELECT 1 FROM private\.corpus_uploads_with_hashes f WHERE f\.upload_id = u\.id\)/);
+  assert.doesNotMatch(read('supabase/functions/corpus-upload/contributors_summary.ts'), /from\('corpus_uploads'\)/, 'a slow count is not replaced by reading every upload');
   const inventory = read('supabase/functions/corpus-upload/storage_inventory.ts');
   assert.doesNotMatch(inventory, /from\('corpus_index_cases'\)/, 'no fallback reads the whole case index');
   assert.match(inventory, /coverage_unavailable: true/, 'a failed snapshot answers with an empty one');

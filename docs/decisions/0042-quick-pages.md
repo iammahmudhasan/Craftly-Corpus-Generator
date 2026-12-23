@@ -71,3 +71,17 @@ else is refused. `'unsafe-inline'` is allowed for styles only (the start screen 
 
 Two of the three slow spells of 23 December were caused by our own measurements: the advisor and `pg_stat_statements` with query texts use as much of the small
 processor as a busy hour. Measure on `craftly-staging`, or read the logs.
+
+## The slow spells of 23 December
+
+After midday the database stood still for two to twenty minutes at a time: questions of one millisecond took 20 to 50 seconds. It never had many of them.
+The free instance may use about a tenth of a processor core for long; what it saves in quiet minutes is spent in busy ones, and then everything waits.
+Three things spent it:
+
+- **Realtime looked for changed rows ten times a second**, six to nine milliseconds each, a quarter of all database time since 17 December. The site no
+  longer subscribes to tables (`live_signals`); it goes on only while somebody still has a page of the older version open.
+- **The storage audit** opened the hash list of each of 12,000 uploads to count 170 of them. It now asks the side table: 2.9 s became 0.14 s for that
+  number, also in the hourly health report. When it was cut off after eight seconds nothing was stored, so every upload began it again; three spells ended in the very second
+  in which one of them came through. Now a clean audit stands for an hour, and a try counts also when it is cut off (`light_audit` migration).
+- **A slow count was replaced by reading every upload** (contributor directory, leaderboard). It is an error now, and the page can ask again.
+

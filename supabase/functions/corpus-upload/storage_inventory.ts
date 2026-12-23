@@ -1,23 +1,5 @@
 import { buildCoverageSnapshot, type CoverageTargetRow } from './static_worker.ts';
 
-export async function fetchAllRows<T>(
-  // deno-lint-ignore no-explicit-any
-  queryFactory: (from: number, to: number) => any,
-  pageSize = 1000
-): Promise<T[]> {
-  const all: T[] = [];
-  let from = 0;
-  while (true) {
-    const { data, error } = await queryFactory(from, from + pageSize - 1);
-    if (error) throw new Error(error.message || 'Database pagination failed');
-    const batch = (data ?? []) as T[];
-    all.push(...batch);
-    if (batch.length < pageSize) break;
-    from += pageSize;
-  }
-  return all;
-}
-
 export async function loadCoverageContext(
   // deno-lint-ignore no-explicit-any
   supabaseAdmin: any,
