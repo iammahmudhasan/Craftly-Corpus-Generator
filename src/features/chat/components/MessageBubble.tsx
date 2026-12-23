@@ -69,10 +69,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
               )}
             </p>
           )}
-          <span className={`flex items-center justify-end gap-1 text-[11.5px] leading-4 tabular-nums ${voiceOnly ? 'pointer-events-none relative -mt-4' : 'mt-0.5'} ${own ? 'text-zinc-400' : 'text-zinc-500'}`}>
+          <span className={`flex items-center justify-end gap-1 text-[11.5px] leading-4 tabular-nums ${voiceOnly ? 'pointer-events-none relative -mt-5' : 'mt-0.5'} ${own ? 'text-zinc-400' : 'text-zinc-500'}`}>
             {m.bump_count > 0 && <span className="font-medium">Bump {m.bump_count}</span>}
             {clock(m.created_at)}
-            {own && !deleted && (pending ? <Clock3 className="h-4 w-4 p-0.5" aria-label="Sending" /> : <Ticks seen={seen} others={others} />)}
+            {own && !deleted && !m.failed && (pending ? <Clock3 className="h-4 w-4 p-0.5" aria-label="Sending" /> : <Ticks seen={seen} others={others} />)}
           </span>
           {menu && (
             <button

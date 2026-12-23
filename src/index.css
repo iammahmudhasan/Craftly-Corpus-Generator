@@ -95,6 +95,13 @@
 }
 
 /* Monochrome bulk upload animations */
+@keyframes chatRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @keyframes chatFade {
   from {
     opacity: 0;

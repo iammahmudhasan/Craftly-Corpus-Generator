@@ -2,13 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { voiceFile, type ReadyFile } from './prepare';
 
 const MAX_SECONDS = 900;
-const STEP_MS = 100;
+export const STEP_MS = 80;
 const BARS = 40;
 const LEVELS = '0123456789abcdefghijklmnopqrstuv';
 /** AAC plays on every phone; Opus where a browser cannot record that. */
 const TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4'];
 
 export const canRecord = () => typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+
+/** 0 to 1 as an ear hears it: a quiet room is flat, a normal voice fills half and more. */
+export const loudness = (rms: number) => Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) + 50) / 38));
+
+export interface Sample {
+  at: number;
+  level: number;
+}
 
 /** Forty bars from however many samples there were, as one letter each. */
 export function barsOf(levels: ReadonlyArray<number>): string {
@@ -33,7 +41,8 @@ export function microphoneProblem(err: unknown): string {
 /** Records from the moment it is shown. */
 export function useRecorder() {
   const [seconds, setSeconds] = useState(0);
-  const [recent, setRecent] = useState<number[]>([]);
+  /** Read by the drawing on every frame, so it is not state. */
+  const samples = useRef<Sample[]>([]);
   const [status, setStatus] = useState<'asking' | 'recording' | 'done' | 'failed'>('asking');
   const [error, setError] = useState<string | null>(null);
   const finish = useRef<() => Promise<ReadyFile | null>>(async () => null);
@@ -62,15 +71,13 @@ export function useRecorder() {
       analyser.fftSize = 1024;
       sound.createMediaStreamSource(stream).connect(analyser);
       const wave = new Float32Array(analyser.fftSize);
-      const levels: number[] = [];
       const begun = performance.now();
       let ended = 0;
       const timer = window.setInterval(() => {
         analyser.getFloatTimeDomainData(wave);
-        levels.push(Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length));
+        samples.current.push({ at: performance.now(), level: loudness(Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length)) });
         const now = (performance.now() - begun) / 1000;
-        setSeconds(now);
-        setRecent(levels.slice(-BARS));
+        setSeconds(Math.floor(now));
         if (now >= MAX_SECONDS) halt();
       }, STEP_MS);
       const stopped = new Promise<void>((done) => {
@@ -91,7 +98,7 @@ export function useRecorder() {
         await stopped;
         const length = (ended - begun) / 1000;
         if (length < 0.6 || !chunks.length) return null;
-        return voiceFile(new Blob(chunks, { type: (recorder.mimeType || 'audio/webm').split(';')[0] }), length, barsOf(levels));
+        return voiceFile(new Blob(chunks, { type: (recorder.mimeType || 'audio/webm').split(';')[0] }), length, barsOf(samples.current.map((s) => s.level)));
       };
       // Another app or a phone call takes the microphone: what was said until then is kept.
       stream.getAudioTracks()[0].onended = halt;
@@ -103,5 +110,5 @@ export function useRecorder() {
       stopAll();
     };
   }, []);
-  return { seconds, recent, status, error, finish: () => finish.current() };
+  return { seconds, samples, status, error, finish: () => finish.current() };
 }
