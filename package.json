@@ -17,11 +17,11 @@
     "maintain:corpus": "node scripts/maintain-corpus.mjs"
   },
   "dependencies": {
-    "@noble/curves": "2.5.0",
-    "@noble/post-quantum": "0.8.0",
+    "@noble/curves": "2.5.2",
+    "@noble/post-quantum": "0.8.1",
     "@simplewebauthn/browser": "^14.2.0",
     "@supabase/supabase-js": "^2.121.0",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

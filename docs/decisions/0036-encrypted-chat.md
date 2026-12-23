@@ -19,7 +19,7 @@ What Cloudflare and Signal use, and what NIST has standardised:
 | Messages | AES-256-GCM, signed with Ed25519 |
 | Deriving keys | HKDF-SHA-256; the recovery code PBKDF2-SHA-512, 600,000 rounds |
 
-AES, HKDF and PBKDF2 are the browser's own. The rest is `@noble/post-quantum` 0.8.0 and `@noble/curves` 2.5.0, pinned.
+AES, HKDF and PBKDF2 are the browser's own. The rest is `@noble/post-quantum` 0.8.1 and `@noble/curves` 2.5.2, pinned.
 A message has only the small classical signature: forging it needs a quantum computer at the moment of writing and
 the key of the conversation, while recorded text stays closed for good.
 
