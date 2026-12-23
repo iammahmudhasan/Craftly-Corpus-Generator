@@ -4910,7 +4910,7 @@ async function runTests() {
     }
     assert.equal(sidebarSrc.includes('WORKSPACE'), true);
     assert.equal(appUpdatedSrc.includes('WorkspaceSidebar'), true);
-    assert.equal(appUpdatedSrc.includes('TrainingSectionShell'), true);
+    assert.equal(fs.readFileSync(path.resolve('src/components/TrainingPage.tsx'), 'utf8').includes('TrainingSectionShell'), true);
     assert.equal(appUpdatedSrc.includes('min-w-0'), true);
 
     // -------------------------------------------------------------------------
@@ -5450,11 +5450,12 @@ async function runTests() {
     const uploadsTableSyncSrc = readUploadsModuleBundle();
     assert.equal(uploadsTableSyncSrc.includes('emitContributorsLeaderboardSync'), true);
 
-    const appTrainingSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const appTrainingSrc = fs.readFileSync(path.resolve('src/components/TrainingPage.tsx'), 'utf8');
     const leaderboardMountIdx = appTrainingSrc.indexOf('<CorpusLeaderboardCard');
     assert.equal(leaderboardMountIdx > 0, true);
     // CLI keys live on their own API & CLI page, not inside Training.
-    assert.match(appTrainingSrc, /\{activeSection === 'developer' && \(\s*<CliAccessSection isAdmin=\{isAdmin\}>\s*<CliAccessCard \/>/);
+    assert.match(fs.readFileSync(path.resolve('src/App.tsx'), 'utf8'), /\{activeSection === 'developer' && \(\s*<Page\.DeveloperPage isAdmin=\{isAdmin\} \/>/);
+    assert.match(fs.readFileSync(path.resolve('src/components/DeveloperPage.tsx'), 'utf8'), /<CliAccessSection isAdmin=\{isAdmin\}>\s*<CliAccessCard \/>/);
     assert.equal(appTrainingSrc.slice(appTrainingSrc.indexOf('<TrainingSectionShell'), appTrainingSrc.indexOf('</TrainingSectionShell>')).includes('<CliAccessCard'), false);
 
     const edgeFnLeaderboardSrc = readCorpusUploadSource();

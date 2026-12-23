@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 
 /** Shortest time the boot screen stays up (from navigation start), so a fast load still shows it. */
-export const BOOT_MIN_MS = 1100;
-export const BOOT_FADE_MS = 380;
+export const BOOT_MIN_MS = 450;
+export const BOOT_FADE_MS = 260;
 
 /** Full-screen loader; same markup as the one index.html shows before the app loads (styles live there). */
 export const BootScreen: React.FC<{ label?: string; leaving?: boolean }> = ({ label = 'Loading workspace', leaving = false }) => (

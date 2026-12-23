@@ -1,9 +1,10 @@
 @import "tailwindcss";
 @import "./theme.css";
+@import "./fonts.css";
 @config "../tailwind.config.js";
 
 :root {
-  --font-geometric-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-geometric-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-code-mono: 'JetBrains Mono', 'Fira Code', monospace;
 }
 

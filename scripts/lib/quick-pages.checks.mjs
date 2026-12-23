@@ -32,6 +32,31 @@ export async function runQuickPagesChecks(tempRoot) {
 
   await pollChecks(await bundle(tempRoot, 'src/lib/poll.ts', 'poll'));
   signalChecks();
+  downloadChecks();
+}
+
+/** The parts of the workspace stay out of the first download, and what the page may load is listed. */
+function downloadChecks() {
+  const app = read('src/App.tsx');
+  assert.doesNotMatch(app, /from '\.\/features\/(chat|meetings|people|departments|review|feedback|cli)'/, 'pages come from src/pages');
+  const parts = fs.readdirSync(path.resolve('src/pages')).filter((f) => f !== 'index.ts').map((f) => f.replace(/\.ts$/, ''));
+  const list = read('src/pages/index.ts');
+  for (const part of parts) assert.ok(list.includes(`import('./${part}')`), part);
+  const files = fs.readdirSync(path.resolve('src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
+  for (const f of files) assert.doesNotMatch(read(path.join('src', f)), /from '[./]*\/pages\/\w+'/, `${f} would pull a part into the first download`);
+  assert.deepEqual(JSON.parse(read('package.json')).sideEffects, ['./src/main.tsx', '**/*.css']);
+  assert.match(read('src/lib/lazyPage.tsx'), /isAppReloadHeld\(\) \|\| !navigator\.onLine/, 'no reload over a call or an upload');
+  assert.match(read('src/components/LiveCenter.tsx'), /holdAppReload\(true\)/, 'a release does not end a call');
+  assert.doesNotMatch(read('index.html') + read('src/index.css'), /googleapis|gstatic/, 'no other server sees who opens the site');
+
+  const headers = JSON.parse(read('vercel.json')).headers;
+  const of = (source, key) => headers.find((h) => h.source === source)?.headers.find((h) => h.key === key)?.value;
+  assert.match(of('/assets/(.*)', 'Cache-Control'), /max-age=31536000, immutable/);
+  const csp = Object.fromEntries(of('/(.*)', 'Content-Security-Policy').split(';').map((d) => d.trim().split(/ (.*)/s)));
+  assert.equal(csp['default-src'], "'self'");
+  assert.equal(csp['script-src'], "'self' https://challenges.cloudflare.com");
+  assert.equal(csp['object-src'], "'none'");
+  for (const [name, value] of Object.entries(csp)) assert.doesNotMatch(value, /(^| )(https?:|\*)( |$)|unsafe-eval/, `${name} names its servers`);
 }
 
 /** A slow or failing server is asked less often, and never twice at once. */

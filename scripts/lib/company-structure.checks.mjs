@@ -77,7 +77,7 @@ export async function runCompanyStructureChecks(tempRoot) {
   assert.match(fnBody(heads, 'private.led_member_ids'), /m\.user_id <> c\.user_id[\s\S]*mp\.level = 'staff' OR \(mp\.level = 'head' AND cp\.level = 'chief'\)[\s\S]*'aal2'/, 'a head leads the staff, never the chief or themself');
 
   const app = read('src/App.tsx');
-  assert.ok(app.indexOf('<MfaGateScreen') < app.indexOf('<ConductScreen'), 'the code comes before the signature');
+  assert.ok(app.indexOf('<Page.MfaGateScreen') > 0 && app.indexOf('<Page.MfaGateScreen') < app.indexOf('<Page.ConductScreen'), 'the code comes before the signature');
   assert.match(app, /conduct\.failed/, 'an unreadable state keeps the workspace closed');
 
   const people = await load(tempRoot, 'src/features/people/people.model.ts', 'peopleModel');

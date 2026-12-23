@@ -3,6 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "sideEffects": [
+    "./src/main.tsx",
+    "**/*.css"
+  ],
   "engines": {
     "node": ">=26.0.0"
   },
@@ -17,6 +21,9 @@
     "maintain:corpus": "node scripts/maintain-corpus.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/pacifico": "^5.3.1",
     "@noble/curves": "2.5.2",
     "@noble/post-quantum": "0.8.1",
     "@simplewebauthn/browser": "^14.2.0",

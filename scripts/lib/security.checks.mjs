@@ -97,7 +97,7 @@ export async function runSecurityChecks(tempRoot) {
   assert.match(app, /useMfaGate\(user\?\.id \?\? null, isPasswordRecovery, !isResolvingProfile\)/);
   assert.match(app, /if \(mfa\.failed\) \{\s+return <MfaRetry/, 'an unread state keeps the workspace closed');
   assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /if \(hasAuthenticator && sessionAssuranceLevel\(token\) !== 'aal2'\)/);
-  assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <MfaGateScreen/);
+  assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <Page\.MfaGateScreen/);
 
   // Passkeys and recovery codes (docs/decisions/0020).
   assert.equal(mfa.formatRecoveryCode(' A1B2C3D4 e5f6A7B8zz'), 'a1b2c3d4-e5f6a7b8');

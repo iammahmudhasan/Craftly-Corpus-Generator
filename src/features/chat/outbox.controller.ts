@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { UnitChatMessage } from '../../lib/workspaceChat';
+import { holdAppReload } from '../appUpdate';
 import { insertUnitChatMessage } from './chat.service';
 import type { OutgoingMessage } from './chat.types';
 import type { FileNote } from './crypto/files';
@@ -24,14 +25,21 @@ const listeners = new Set<() => void>();
 const saved = new Set<(row: UnitChatMessage) => void>();
 const NONE: OutgoingMessage[] = [];
 
+/** A new release does not reload the page over a message that has not left. */
+let holding = false;
+const tell = () => {
+  const waiting = [...boxes.values()].some((box) => box.length > 0);
+  if (waiting !== holding) holdAppReload((holding = waiting));
+  listeners.forEach((l) => l());
+};
 const change = (key: string, update: (box: OutgoingMessage[]) => OutgoingMessage[]) => {
   boxes.set(key, update(boxes.get(key) ?? NONE));
-  listeners.forEach((l) => l());
+  tell();
 };
 onSessionReset(() => {
   loads.forEach((l) => l.stop.abort());
   [boxes, loads, lines].forEach((m) => m.clear());
-  listeners.forEach((l) => l());
+  tell();
 });
 
 /** Until the time is over, or the connection is back. */
@@ -85,7 +93,7 @@ async function deliver(message: OutgoingMessage): Promise<void> {
         withKey(async (fresh) => insertUnitChatMessage({ ...message, body: await lockText(key, message.id, message.body, message.reply_to_id, notes, fresh, message.extra) }, notes.map((n) => n.id), mentions))
       )
     );
-    saved.forEach((tell) => tell(row));
+    saved.forEach((onSaved) => onSaved(row));
     loads.delete(message.id);
     change(key, (box) => box.filter((m) => m.id !== message.id));
   } catch (err) {

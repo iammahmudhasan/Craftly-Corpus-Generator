@@ -40,6 +40,7 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 export const useCallNow = (): CallNow | null => useSyncExternalStore(subscribe, () => now);
+export const useInCall = (): boolean => useCallNow() !== null;
 export const inCall = () => run !== null;
 /** A meeting has the microphone: how to leave it before a call begins. */
 let leaveOther: (() => void) | null = null;

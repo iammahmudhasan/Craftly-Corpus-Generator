@@ -47,6 +47,21 @@ export default defineConfig({
       },
     },
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries change seldom, the workspace often: kept apart, a release does not download them again.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 2 },
+            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 2 },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 2 },
+            { name: 'locks', test: /node_modules[\\/]@noble[\\/]/, priority: 2 },
+          ],
+        },
+      },
+    },
+  },
   define: {
     __PROMPT_VERSION_HASH__: JSON.stringify(computePromptVersionHash()),
     __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),

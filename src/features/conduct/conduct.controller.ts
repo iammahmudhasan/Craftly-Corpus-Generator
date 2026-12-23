@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { missingForSignature } from './conduct.model';
 import { fetchMyConduct, signConduct } from './conduct.service';
 import type { ConductStatus } from './conduct.types';
@@ -18,9 +18,24 @@ export function useConductGate(userId: string | null, enabled: boolean) {
     }
   }, [userId]);
 
+  // Asked together with the second step, not after it: one answer less to wait for. It opens nothing by itself.
+  const early = useRef<Promise<ConductStatus | null> | null>(null);
   useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, refresh]);
+    early.current = userId ? fetchMyConduct().catch(() => null) : null;
+  }, [userId]);
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    let on = true;
+    void Promise.resolve(early.current).then((found) => {
+      early.current = null;
+      if (!on) return;
+      if (found) setLoaded({ userId, status: found });
+      else void refresh();
+    });
+    return () => {
+      on = false;
+    };
+  }, [enabled, userId, refresh]);
 
   const status = loaded && loaded.userId === userId ? loaded.status : null;
   const active = Boolean(userId) && enabled;

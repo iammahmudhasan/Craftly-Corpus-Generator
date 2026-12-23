@@ -50,5 +50,6 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 export const useRoom = (): RoomNow | null => useSyncExternalStore(subscribe, () => room);
+export const useInMeeting = (): boolean => useRoom() !== null;
 
 export const inside = (people: MeetPerson[]) => people.filter((p) => p.state === 'in');

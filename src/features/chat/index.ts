@@ -5,7 +5,7 @@ export { useCanStartChat, useUnreadChatCount } from './chatUnread.controller';
 export { useChatKeys } from './chatKeys.controller';
 
 // For meetings, which use the same keys, people and microphone.
-export { busyElsewhere, inCall } from './calls/callStore';
+export { busyElsewhere, inCall, useInCall } from './calls/callStore';
 export { mediaProblem } from './calls/media';
 export { openFor } from './calls/route';
 export type { ChatPerson } from './chat.types';

@@ -20,14 +20,13 @@
     <meta property="og:url" content="https://workspace.craftlyrobot.com/" />
     <meta property="og:image" content="https://workspace.craftlyrobot.com/craftly-logo.png" />
     <meta name="twitter:card" content="summary" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin />
     <link rel="preload" as="image" href="/craftly-logo.png" />
     <style>
       /* Boot screen: shown by index.html before the app loads and by BootScreen.tsx while the session starts. */
-      .cl-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #fff; z-index: 100; font-family: 'Inter', system-ui, -apple-system, sans-serif; animation: cl-in .25s ease-out both; }
-      .cl-boot--out { animation: cl-out .38s ease-in forwards; pointer-events: none; }
+      .cl-boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #fff; z-index: 100; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; animation: cl-in .25s ease-out both; }
+      .cl-boot--out { animation: cl-out .26s ease-in forwards; pointer-events: none; }
       .cl-boot__mark { position: relative; width: 76px; height: 76px; display: grid; place-items: center; }
       .cl-boot__ring { position: absolute; inset: 0; border-radius: 26px; padding: 1.5px; background: conic-gradient(from var(--cl-a, 0deg), transparent 0deg, rgba(9,9,11,.06) 120deg, #09090b 300deg, transparent 360deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: cl-spin 1.6s linear infinite; }
       .cl-boot__halo { position: absolute; inset: -18px; border-radius: 40px; background: radial-gradient(closest-side, rgba(9,9,11,.07), transparent); animation: cl-breathe 2.4s ease-in-out infinite; }

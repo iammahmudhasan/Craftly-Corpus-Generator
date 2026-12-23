@@ -1,36 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { BootScreen, useBootPhase } from './components/BootScreen';
-import { Navbar } from './components/Navbar';
-import { AuthScreen } from './components/AuthScreen';
-import { AccountRecoveryNotice, MfaGateScreen, MfaRetry, useMfaGate } from './features/mfa';
-import { UploadZone } from './components/UploadZone';
-import { UploadsTable } from './components/UploadsTable';
-import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
-import { R12MixCard } from './components/R12MixCard';
-import { CliAccessCard } from './components/CliAccessCard';
-import { MeetingCenter, MeetingsSection } from './features/meetings';
-import { CallCenter, ChatSection, useChatKeys } from './features/chat';
-import { CliAccessSection } from './features/cli';
-import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
-import { FeedbackSection } from './features/feedback';
-import { DepartmentSection } from './features/departments';
-import { PeopleSection, WaitingForPosition } from './features/people';
+import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
+import { useConductGate } from './features/conduct';
 import { useWaitingSignups } from './features/signups';
-import { UploadDiagnosticsCard } from './features/uploads';
-import { MyCodingTasksCard } from './features/tasks';
-import { ProfileModal } from './components/ProfileModal';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
-import { ExemplarLibraryCard, MyReviewFeedbackCard, ReviewSection, UploadFeedbackNotice } from './features/review';
 import { AppUpdateBanner } from './features/appUpdate';
-import { AccountProfileSection } from './components/AccountProfileSection';
-import {
-  AgentSection,
-  HomeSection,
-  NotificationsSection,
-  SupportSection,
-  TrainingSectionShell,
-  WorkSection,
-} from './components/WorkspaceSections';
+import { preloadLater } from './lib/lazyPage';
 import { useOwnLine } from './lib/live';
 import { useNoZoom } from './lib/noZoom';
 import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
@@ -42,6 +17,7 @@ import {
   useWorkspaceAppController,
   type WorkNavTabId,
 } from './features/workspace';
+import * as Page from './pages';
 
 export const App: React.FC = () => {
   const {
@@ -84,8 +60,11 @@ export const App: React.FC = () => {
   // Only with the workspace open: signed in, second step done, conduct signed.
   const insideId = user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null;
   useOwnLine(insideId);
-  useChatKeys(insideId);
-  const booting = loading || mfa.loading || conduct.loading;
+  const inside = insideId !== null;
+  useEffect(() => (inside ? preloadLater(Page.LATER) : undefined), [inside]);
+  const [partHere, setPartHere] = useState(false);
+  useEffect(() => void Page.firstPart.finally(() => setPartHere(true)), []);
+  const booting = loading || mfa.loading || conduct.loading || !partHere;
   const bootPhase = useBootPhase(booting);
   if (booting || bootPhase === 'show') {
     return <BootScreen />;
@@ -94,14 +73,14 @@ export const App: React.FC = () => {
     return <MfaRetry message={mfa.failed} onRetry={() => void mfa.refresh()} onSignOut={signOut} />;
   }
   if (mfa.gate !== 'none') {
-    return <MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} email={user?.email ?? null} onDone={mfa.refresh} onSignOut={signOut} />;
+    return <Page.MfaGateScreen gate={mfa.gate} factorId={mfa.factorId} email={user?.email ?? null} onDone={mfa.refresh} onSignOut={signOut} />;
   }
 
   if (conduct.failed) {
     return <MfaRetry message={conduct.failed} onRetry={() => void conduct.refresh()} onSignOut={signOut} />;
   }
   if (user && conduct.mustSign && conduct.status) {
-    return <ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onLeave={signOut} />;
+    return <Page.ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onLeave={signOut} />;
   }
 
   const isAuthView = !user || isPasswordRecovery;
@@ -114,16 +93,7 @@ export const App: React.FC = () => {
     >
       {bootPhase === 'leaving' && <BootScreen leaving />}
       {!user || isPasswordRecovery ? (
-        <>
-          <Navbar
-            adminViewMode={adminViewMode}
-            onAdminViewModeChange={setAdminViewMode}
-            onOpenProfileModal={() => setShowProfileModal(true)}
-          />
-          <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 min-h-0 flex items-center justify-center overflow-hidden">
-            <AuthScreen />
-          </main>
-        </>
+        <Page.SignedOut adminViewMode={adminViewMode} onAdminViewModeChange={setAdminViewMode} onOpenProfileModal={() => setShowProfileModal(true)} />
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-w-0">
           <PromptUpdateWatcher />
@@ -156,96 +126,54 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <WaitingForPosition onChoose={() => handleSelectSection('department')} />}
-              {activeSection === 'home' && <HomeSection {...sharedSectionProps} waitingSignups={signups.count} onOpen={openSection} />}
+              {activeSection === 'home' && !isResolvingProfile && hasNoPosition(profile?.position_title) && <Page.WaitingForPosition onChoose={() => handleSelectSection('department')} />}
+              {activeSection === 'home' && <Page.HomePage {...sharedSectionProps} waitingSignups={signups.count} onOpen={openSection} />}
 
-              {activeSection === 'work' && <WorkSection {...sharedSectionProps} firstTab={workTab} />}
+              {activeSection === 'work' && <Page.WorkPage {...sharedSectionProps} firstTab={workTab} />}
 
               {activeSection === 'notifications' && (
-                <NotificationsSection {...sharedSectionProps} />
+                <Page.NotificationsPage {...sharedSectionProps} />
               )}
 
-              {activeSection === 'chat' && <ChatSection self={{ id: user.id, name: displayName, title: roleTitle, avatarUrl: displayAvatarUrl ?? null }} />}
+              {activeSection === 'chat' && <Page.ChatPage self={{ id: user.id, name: displayName, title: roleTitle, avatarUrl: displayAvatarUrl ?? null }} />}
 
-              {activeSection === 'meetings' && <MeetingsSection self={{ name: displayName, avatarUrl: displayAvatarUrl ?? null }} />}
+              {activeSection === 'meetings' && <Page.MeetingsPage self={{ name: displayName, avatarUrl: displayAvatarUrl ?? null }} />}
 
-              {activeSection === 'department' && <DepartmentSection userId={user.id} onOpenPeople={() => handleSelectSection('people')} />}
+              {activeSection === 'department' && <Page.DepartmentPage userId={user.id} onOpenPeople={() => handleSelectSection('people')} />}
 
-              {activeSection === 'people' && <PeopleSection userId={user.id} signups={signups} />}
+              {activeSection === 'people' && <Page.PeoplePage userId={user.id} signups={signups} />}
 
               {activeSection === 'support' && (
-                <SupportSection onNavigateSection={handleSelectSection} />
+                <Page.SupportPage onNavigateSection={handleSelectSection} />
               )}
 
               {activeSection === 'training' && (
-                <TrainingSectionShell
+                <Page.TrainingPage
                   isAdmin={isAdmin}
                   isResolvingProfile={isResolvingProfile}
                   adminViewMode={adminViewMode}
                   onAdminViewModeChange={setAdminViewMode}
-                >
-                  <UploadFeedbackNotice />
-
-                  <section aria-label="Upload Corpus Archive">
-                    <UploadZone onUploadSuccess={handleUploadSuccess} />
-                  </section>
-
-                  <section aria-label="Corpus Upload History">
-                    <UploadsTable
-                      adminFilterMineOnly={adminViewMode === 'mine'}
-                      refreshTrigger={refreshKey}
-                    />
-                  </section>
-
-                  <section aria-label="Live Corpus Leaderboard">
-                    <CorpusLeaderboardCard
-                      isAdmin={isAdmin}
-                      currentUserId={user?.id ?? null}
-                      currentUserName={displayName}
-                      refreshTrigger={refreshKey}
-                    />
-                  </section>
-
-                  <MyReviewFeedbackCard />
-
-                  <MyCodingTasksCard />
-
-                  <ExemplarLibraryCard />
-
-                  {isAdmin && adminViewMode !== 'mine' && (
-                    <section aria-label="Live Upload Failure Diagnostics">
-                      <UploadDiagnosticsCard
-                        isAdmin={isAdmin}
-                        userId={user?.id ?? null}
-                        refreshTrigger={refreshKey}
-                      />
-                    </section>
-                  )}
-
-                  {isAdmin && (
-                    <section aria-label="Next 5000 r12.1 Mix Progress">
-                      <R12MixCard refreshTrigger={refreshKey} />
-                    </section>
-                  )}
-                </TrainingSectionShell>
+                  refreshKey={refreshKey}
+                  onUploadSuccess={handleUploadSuccess}
+                  userId={user.id}
+                  displayName={displayName}
+                />
               )}
 
-              {activeSection === 'review' && <ReviewSection isAdmin={isAdmin} />}
+              {activeSection === 'review' && <Page.ReviewPage isAdmin={isAdmin} />}
 
               {activeSection === 'agent' && (
-                <AgentSection isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
+                <Page.AgentPage isAdmin={isAdmin} onNavigateSection={handleSelectSection} />
               )}
 
               {activeSection === 'developer' && (
-                <CliAccessSection isAdmin={isAdmin}>
-                  <CliAccessCard />
-                </CliAccessSection>
+                <Page.DeveloperPage isAdmin={isAdmin} />
               )}
 
-              {activeSection === 'feedback' && <FeedbackSection userId={user.id} canDecide={isAdmin} />}
+              {activeSection === 'feedback' && <Page.FeedbackPage userId={user.id} canDecide={isAdmin} />}
 
               {activeSection === 'account' && (
-                <AccountProfileSection
+                <Page.AccountPage
                   displayName={displayName}
                   roleTitle={roleTitle}
                   avatarUrl={displayAvatarUrl}
@@ -262,11 +190,9 @@ export const App: React.FC = () => {
                   onOpenDepartment={() => handleSelectSection('department')}
                 />
               )}
-              {activeSection === 'account' && <ConductCard />}
             </div>
           </main>
-          <CallCenter userId={user.id} />
-          <MeetingCenter />
+          <Page.LiveCenter userId={user.id} />
           <MobileTabBar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}
@@ -278,7 +204,7 @@ export const App: React.FC = () => {
 
       {/* Profile Settings Modal */}
       {user && !isPasswordRecovery && (
-        <ProfileModal
+        <Page.ProfileModal
           isOpen={showProfileModal}
           onClose={() => setShowProfileModal(false)}
           onProfileSaved={() => setRefreshKey((prev) => prev + 1)}
