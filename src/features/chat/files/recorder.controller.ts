@@ -14,6 +14,7 @@ export const canRecord = () => typeof MediaRecorder !== 'undefined' && Boolean(n
 export const loudness = (rms: number) => Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) + 50) / 38));
 
 export interface Sample {
+  /** Milliseconds of recording before it; pauses do not count. */
   at: number;
   level: number;
 }
@@ -43,7 +44,9 @@ export function useRecorder() {
   const [seconds, setSeconds] = useState(0);
   /** Read by the drawing on every frame, so it is not state. */
   const samples = useRef<Sample[]>([]);
-  const [status, setStatus] = useState<'asking' | 'recording' | 'done' | 'failed'>('asking');
+  const [status, setStatus] = useState<'asking' | 'recording' | 'paused' | 'done' | 'failed'>('asking');
+  const clock = useRef<() => number>(() => 0);
+  const hold = useRef<(on: boolean) => void>(() => undefined);
   const [error, setError] = useState<string | null>(null);
   const finish = useRef<() => Promise<ReadyFile | null>>(async () => null);
 
@@ -71,12 +74,17 @@ export function useRecorder() {
       analyser.fftSize = 1024;
       sound.createMediaStreamSource(stream).connect(analyser);
       const wave = new Float32Array(analyser.fftSize);
-      const begun = performance.now();
-      let ended = 0;
+      let since = performance.now();
+      let before = 0;
+      let paused = false;
+      let ended = false;
+      const recorded = () => before + (paused || ended ? 0 : performance.now() - since);
+      clock.current = recorded;
       const timer = window.setInterval(() => {
+        if (paused) return;
         analyser.getFloatTimeDomainData(wave);
-        samples.current.push({ at: performance.now(), level: loudness(Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length)) });
-        const now = (performance.now() - begun) / 1000;
+        samples.current.push({ at: recorded(), level: loudness(Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length)) });
+        const now = recorded() / 1000;
         setSeconds(Math.floor(now));
         if (now >= MAX_SECONDS) halt();
       }, STEP_MS);
@@ -85,7 +93,8 @@ export function useRecorder() {
       });
       const halt = () => {
         if (ended) return;
-        ended = performance.now();
+        before = recorded();
+        ended = true;
         window.clearInterval(timer);
         if (recorder.state !== 'inactive') recorder.stop();
         stream.getTracks().forEach((t) => t.stop());
@@ -93,10 +102,24 @@ export function useRecorder() {
         if (live) setStatus('done');
       };
       stopAll = halt;
+      hold.current = (on) => {
+        if (ended || on === paused) return;
+        if (on) {
+          before = recorded();
+          recorder.pause();
+        } else {
+          since = performance.now();
+          recorder.resume();
+        }
+        paused = on;
+        // A muted track: nothing is listened to during a pause.
+        stream.getAudioTracks().forEach((t) => (t.enabled = !on));
+        setStatus(on ? 'paused' : 'recording');
+      };
       finish.current = async () => {
         halt();
         await stopped;
-        const length = (ended - begun) / 1000;
+        const length = before / 1000;
         if (length < 0.6 || !chunks.length) return null;
         return voiceFile(new Blob(chunks, { type: (recorder.mimeType || 'audio/webm').split(';')[0] }), length, barsOf(samples.current.map((s) => s.level)));
       };
@@ -110,5 +133,5 @@ export function useRecorder() {
       stopAll();
     };
   }, []);
-  return { seconds, samples, status, error, finish: () => finish.current() };
+  return { seconds, samples, clock, status, error, pause: (on: boolean) => hold.current(on), finish: () => finish.current() };
 }

@@ -57,7 +57,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message: m, own, f
               <span className="line-clamp-2 break-words">{m.reply_preview}</span>
             </button>
           )}
-          {files.length > 0 && <Attachments files={files} own={own} progress={pending && !m.failed ? (m.progress ?? 0) : null} caption={Boolean(m.body)} onStop={onDiscard} onOpenMedia={onOpenMedia} />}
+          {files.length > 0 && <Attachments files={files} own={own} from={{ name: m.sender_name, avatar: m.sender_avatar_url }} progress={pending && !m.failed ? (m.progress ?? 0) : null} caption={Boolean(m.body)} onStop={onDiscard} onOpenMedia={onOpenMedia} />}
           {deleted ? (
             <p className={`flex items-center gap-1.5 italic ${own ? 'text-zinc-300' : 'text-zinc-600'}`}><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{own ? 'You deleted this message' : 'This message was deleted'}</p>
           ) : m.state ? (

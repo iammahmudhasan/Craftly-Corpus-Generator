@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Camera, FileText, Image, Paperclip, Play, X } from 'lucide-react';
 import { fileSize } from '../chat.model';
 import { useChatFile } from '../files/fileStore';
@@ -38,29 +38,53 @@ export const StagedStrip: React.FC<{ staged: StagedFiles }> = ({ staged }) => (
   </>
 );
 
-const TOOL = 'grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-zinc-700 hover:bg-zinc-200 hover:text-black';
+const TOOL = 'grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-600 hover:text-black';
 
-/** Files, photos and, on a phone, the camera: one tap each. */
+/** In the message field at the right: a paperclip, and the camera of a phone or the pictures of a computer. */
 export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void }> = ({ onFiles }) => {
   const any = useRef<HTMLInputElement>(null);
   const media = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
-  const tools = [
-    { label: 'Add files', field: 'Choose files', icon: Paperclip, ref: any },
-    { label: 'Add photos or videos', field: 'Choose photos and videos', icon: Image, ref: media, accept: 'image/*,video/*' },
-    ...(navigator.maxTouchPoints > 0 ? [{ label: 'Take a photo', field: 'Camera', icon: Camera, ref: camera, accept: 'image/*', capture: 'environment' as const }] : []),
-  ];
+  const [open, setOpen] = useState(false);
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  const field = (label: string, ref: React.RefObject<HTMLInputElement | null>, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <input ref={ref} type="file" multiple={!more.capture} aria-label={label} className="hidden" {...more} onChange={(e) => {
+      onFiles([...(e.target.files ?? [])]);
+      e.target.value = '';
+    }} />
+  );
+  const choose = (ref: React.RefObject<HTMLInputElement | null>) => {
+    setOpen(false);
+    ref.current?.click();
+  };
+  const files = { label: 'Add files', icon: FileText, ref: any };
+  const pictures = { label: 'Add photos or videos', icon: Image, ref: media };
   return (
-    <>
-      {tools.map(({ label, field, icon: Icon, ref, ...input }) => (
-        <React.Fragment key={label}>
-          <input ref={ref} type="file" multiple={!('capture' in input)} aria-label={field} className="hidden" {...input} onChange={(e) => {
-            onFiles([...(e.target.files ?? [])]);
-            e.target.value = '';
-          }} />
-          <button type="button" onClick={() => ref.current?.click()} aria-label={label} title={label} className={TOOL}><Icon className="h-5 w-5" aria-hidden="true" /></button>
-        </React.Fragment>
-      ))}
-    </>
+    <span className="relative flex">
+      {field('Choose files', any)}
+      {field('Choose photos and videos', media, { accept: 'image/*,video/*' })}
+      {phone && field('Camera', camera, { accept: 'image/*', capture: 'environment' })}
+      {phone ? (
+        <>
+          <button type="button" onClick={() => setOpen(!open)} aria-label="Attach" aria-haspopup="menu" aria-expanded={open} className={TOOL}><Paperclip className="h-[22px] w-[22px]" aria-hidden="true" /></button>
+          <button type="button" onClick={() => choose(camera)} aria-label="Take a photo" className={TOOL}><Camera className="h-[22px] w-[22px]" aria-hidden="true" /></button>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={() => choose(any)} aria-label={files.label} title={files.label} className={TOOL}><Paperclip className="h-[21px] w-[21px]" aria-hidden="true" /></button>
+          <button type="button" onClick={() => choose(media)} aria-label={pictures.label} title={pictures.label} className={TOOL}><Image className="h-[21px] w-[21px]" aria-hidden="true" /></button>
+        </>
+      )}
+      {open && (
+        <>
+          <span className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <span role="menu" aria-label="Attach" className="absolute bottom-[52px] right-0 z-20 w-60 animate-[chatRise_160ms_ease-out] overflow-hidden rounded-2xl border border-zinc-200 bg-white py-1.5 shadow-lg motion-reduce:animate-none">
+            {[pictures, files].map(({ label, icon: Icon, ref }) => (
+              <button key={label} type="button" role="menuitem" onClick={() => choose(ref)} className="flex h-12 w-full cursor-pointer items-center gap-3.5 px-4 text-left text-[15px] text-black hover:bg-zinc-100"><Icon className="h-5 w-5 text-zinc-600" aria-hidden="true" />{label.replace('Add p', 'P').replace('Add f', 'F')}</button>
+            ))}
+          </span>
+        </>
+      )}
+    </span>
   );
 };

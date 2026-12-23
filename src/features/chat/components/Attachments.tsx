@@ -3,7 +3,7 @@ import { Download, FileText, LoaderCircle, Play, RotateCw, X } from 'lucide-reac
 import { fileSize, seconds } from '../chat.model';
 import type { FileNote } from '../crypto/files';
 import { loadFile, saveFile, useChatFile } from '../files/fileStore';
-import { VoicePlayer } from './VoicePlayer';
+import { VoicePlayer, type VoiceFrom } from './VoicePlayer';
 
 /** True from the moment the place is nearly on the screen. */
 function useNear(): [React.RefObject<HTMLDivElement | null>, boolean] {
@@ -71,7 +71,7 @@ const FileRow: React.FC<{ note: FileNote; own: boolean; progress: number | null;
 };
 
 /** What came with a message: pictures and videos together, then voice, then files. */
-export const Attachments: React.FC<{ files: FileNote[]; own: boolean; progress: number | null; caption: boolean; onStop?: () => void; onOpenMedia: (id: string) => void }> = ({ files, own, progress, caption, onStop, onOpenMedia }) => {
+export const Attachments: React.FC<{ files: FileNote[]; own: boolean; from: VoiceFrom; progress: number | null; caption: boolean; onStop?: () => void; onOpenMedia: (id: string) => void }> = ({ files, own, from, progress, caption, onStop, onOpenMedia }) => {
   const media = files.filter((f) => f.kind === 'image' || f.kind === 'video');
   const others = files.filter((f) => f.kind === 'file');
   const voice = files.filter((f) => f.kind === 'voice');
@@ -91,7 +91,7 @@ export const Attachments: React.FC<{ files: FileNote[]; own: boolean; progress: 
           {progress !== null && <Stop progress={progress} onStop={onStop} />}
         </div>
       )}
-      {voice.map((note) => <VoicePlayer key={note.id} note={note} own={own} sending={progress !== null} />)}
+      {voice.map((note) => <VoicePlayer key={note.id} note={note} own={own} sending={progress !== null} from={from} />)}
       {others.map((note) => <FileRow key={note.id} note={note} own={own} progress={progress} onStop={onStop} />)}
     </div>
   );
