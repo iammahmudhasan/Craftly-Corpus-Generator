@@ -107,4 +107,8 @@ function signalChecks() {
   for (const name of ['tell_room', 'tell_people']) assert.match(sql, new RegExp(`FUNCTION private\\.${name}[\\s\\S]*?EXCEPTION WHEN OTHERS THEN\\s+NULL;`));
   assert.match(sql, /private\.tell_room\(TEXT, TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
   assert.match(sql, /private\.tell_people\(UUID\[\], TEXT, JSONB\) FROM PUBLIC, anon, authenticated/);
+  // A publication does not throw the coverage snapshot away, and one upload at a time computes the next.
+  const kept = read('supabase/migrations/20261226010000_coverage_snapshot_kept.sql');
+  assert.match(kept, /SET outdated = true WHERE NOT c\.outdated;/);
+  assert.match(kept, /IF NOT pg_try_advisory_xact_lock\([^;]+\) AND v_kept\.snapshot IS NOT NULL THEN/);
 }

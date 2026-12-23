@@ -41,6 +41,12 @@ Two scheduled jobs called an edge function every minute with nothing to do. They
 
 A key for somebody who has just joined is announced too. If handing it over fails on the way, the next try comes within seconds.
 
+## A coverage snapshot that may be some minutes old
+
+Every upload shows the coverage snapshot, and every publication threw it away, so with many people uploading nearly each upload computed it
+again, several at the same time. A publication now marks it as outdated (`coverage_snapshot_kept` migration). An outdated one is used for up to
+three minutes, and while somebody else computes the next. It is advice in the answer to an upload, not a gate.
+
 ## A smaller first download
 
 The site was one file of 1.8 MB (520 KB packed), fetched again after each release.
