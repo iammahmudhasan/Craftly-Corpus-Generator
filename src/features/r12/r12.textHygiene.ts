@@ -55,6 +55,40 @@ export function textHygieneProblem(text: string): string | null {
   return null;
 }
 
+/** Good text with its form repaired: NFC, and none of the invisible characters that are refused. No word changes. */
+export function repairTextHygiene(text: string): string {
+  let out = text;
+  if (SUSPECT_RE.test(out)) {
+    const cps = Array.from(out);
+    const code = cps.map((ch) => ch.codePointAt(0) as number);
+    out = cps
+      .filter((_, i) => {
+        if (BANNED[code[i]]) return false;
+        if (code[i] !== 0x200c && code[i] !== 0x200d) return true;
+        return (isBangla(code[i - 1]) && isBangla(code[i + 1])) || (code[i] === 0x200d && isEmojiPart(code[i - 1]) && isEmojiPart(code[i + 1]));
+      })
+      .join('');
+  }
+  return out.normalize('NFC');
+}
+
+/** The same for every string inside a parsed record; true when something changed. */
+export function repairHygieneInPlace(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  let changed = false;
+  const box = value as Record<string, unknown>;
+  for (const [k, v] of Object.entries(box)) {
+    if (typeof v === 'string') {
+      const next = repairTextHygiene(v);
+      if (next !== v) {
+        box[k] = next;
+        changed = true;
+      }
+    } else if (repairHygieneInPlace(v)) changed = true;
+  }
+  return changed;
+}
+
 function walk(value: unknown, where: string, out: { err: string | null }): void {
   if (out.err) return;
   if (typeof value === 'string') {

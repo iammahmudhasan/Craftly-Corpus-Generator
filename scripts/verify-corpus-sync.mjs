@@ -6248,12 +6248,12 @@ async function runTests() {
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(badQuoteZip)).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(badQuoteZip, 5_242_880));
 
-    // Reject non-NFC Bangla (e.g. composition-excluded \u09df instead of NFC \u09af\u09bc)
+    // Non-NFC Bangla (composition-excluded \u09df instead of \u09af\u09bc): the browser check names it, the upload repairs it
     const nonNfcZip = buildR12Fixture({
       w1Text: 'বাংলা\u09df হালনাগাদ: ১ নভেম্বর ২০২৬। শনিবার: সকাল ১০টা থেকে বিকেল ৪টা।',
     });
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(nonNfcZip)).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(nonNfcZip, 5_242_880));
+    assert.ok((await r12WorkerMod.screenR12Archive(nonNfcZip, 5_242_880)).repaired_bytes);
 
     // Reject manifest sha256 mismatch
     const badShaZip = buildR12Fixture({ badSha: true });
@@ -7560,6 +7560,24 @@ async function runTests() {
     const noLibIdxZip = packPhase2Zip(null, null, true);
     assert.equal((await r12ClientMod.validateR12ArchiveBytes(noLibIdxZip, { requireCourseCorrection: true })).valid, false);
     await assert.rejects(() => r12WorkerMod.screenR12Archive(noLibIdxZip, 5_242_880, { requireCourseCorrection: true }));
+
+    // 23 Dec diagnostics: form alone is repaired at upload (stale library hash, NFC, stray joiners); facts are not.
+    for (const [src, edge] of [['libraryIndex', 'r12_library_index'], ['textHygiene', 'r12_text_hygiene']]) {
+      assert.equal(fs.readFileSync(`src/features/r12/r12.${src}.ts`, 'utf8'), fs.readFileSync(`supabase/functions/corpus-upload/${edge}.ts`, 'utf8'));
+    }
+    const formZip = packPhase2Zip((cs) => { cs[1].messages[0].content += ' \u09DF ab\u200Ccd'; }, (docs) => { docs[0].sha256 = '0'.repeat(64); });
+    assert.equal((await r12ClientMod.validateR12ArchiveBytes(formZip, { requireCourseCorrection: true })).valid, false);
+    const formFixed = await r12ClientMod.sanitizeR12AttributionArchiveBytes(formZip);
+    const formRes = await r12ClientMod.validateR12ArchiveBytes(formFixed, { requireCourseCorrection: true });
+    assert.equal(formRes.valid, true, formRes.defects.join('; '));
+    assert.equal((await r12WorkerMod.screenR12Archive(formZip, 5_242_880, { requireCourseCorrection: true })).case_count, 10);
+    assert.equal(await r12ClientMod.sanitizeR12AttributionArchiveBytes(formFixed), null, 'a repaired archive needs nothing more');
+    for (const gone of ['licence', 'version', 'issued_at']) {
+      const lacking = packPhase2Zip(null, (docs) => { delete docs[0][gone]; });
+      const kept = (await r12ClientMod.sanitizeR12AttributionArchiveBytes(lacking)) ?? lacking;
+      assert.equal((await r12ClientMod.validateR12ArchiveBytes(kept, { requireCourseCorrection: true })).valid, false, `${gone} is never invented`);
+      await assert.rejects(() => r12WorkerMod.screenR12Archive(lacking, 5_242_880, { requireCourseCorrection: true }));
+    }
 
     // Verify Dec-13 course-correction hard gates across client + server parity
     const missingRightsZip = buildR12Fixture({ rightsStatus: 'pending review' });

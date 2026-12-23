@@ -1,4 +1,6 @@
 import { sha256Hex } from './static_worker.ts';
+import { repairHygieneInPlace } from './r12_text_hygiene.ts';
+import { repairLibraryIndex } from './r12_library_index.ts';
 import {
   collectCaseExhibitTexts,
   normalizeCaseSchemaInPlace,
@@ -273,7 +275,9 @@ function sanitizeJsonlText(
       return;
     }
     try {
-      const res = sanitizeJsonValue(JSON.parse(line));
+      const parsed = JSON.parse(line);
+      if (repairHygieneInPlace(parsed)) lineDirty[i] = true;
+      const res = sanitizeJsonValue(parsed);
       const nextVal = res.value;
       if (res.changed) lineDirty[i] = true;
       if (nextVal && typeof nextVal === 'object' && !Array.isArray(nextVal)) {
@@ -388,6 +392,12 @@ export async function sanitizeR12AttributionMembers(
       rawHashMap[entryPath] = await sha256Hex(nextBytes);
       changed = true;
     }
+  }
+  const index = await repairLibraryIndex(members, sha256Hex);
+  if (index) {
+    members.set(index.path, index.bytes);
+    rawHashMap[index.path] = await sha256Hex(index.bytes);
+    changed = true;
   }
   const casesBytes = members.get('cases.jsonl');
   if (casesBytes) {

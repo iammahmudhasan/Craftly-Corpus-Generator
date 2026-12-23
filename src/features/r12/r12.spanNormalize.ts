@@ -1,16 +1,18 @@
 import { collectDeliverableExhibitIds } from './r12.selfCitation';
 import { findCodepointSpan, sliceCodepoints } from './r12.spanLookup';
 import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
+import { repairTextHygiene } from './r12.textHygiene';
 import { normalizeExhibitVisibility } from './r12.visibility';
 
 const SURROGATE_PAIR_RE = /[\uD800-\uDFFF]/;
 const PROMOTE_SLIDE_LABEL_RE = /(?:Slide|স্লাইড)\s*[-#:.]?\s*[\d০-৯]+/i;
 
-/** Normalizes UTF-8 BOM and CRLF/CR line endings losslessly. */
+/** Losslessly repairs the form of a text: BOM, line endings, NFC and stray invisible characters. */
 export function normalizeTextEncoding(raw: string): { text: string; changed: boolean } {
   let out = raw;
   if (out.startsWith('\uFEFF')) out = out.slice(1);
   if (out.includes('\r')) out = out.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  out = repairTextHygiene(out);
   return { text: out, changed: out !== raw };
 }
 

@@ -2799,6 +2799,20 @@ corpus.zip
 - The ZIP is 200–800 KB (R9), written with normal ZIP compression.
 - Files sit at the root of the ZIP, not inside a folder.
 - `library/` with `library/index.json` is welcome (R9): an exhibit read from it carries `doc_id` and a `path` under `library/`. Nothing else goes in: no `programs/`, no `review-sheet.csv` (it stays beside the ZIPs, section O8), no `.pdf`, `.docx` or `.xlsx`.
+- **`library/index.json`, when the ZIP has a `library/` folder.** It is `{"documents": [ ... ]}`: a list, one object per file, and every object has all of these:
+
+  | Field | Value |
+  |---|---|
+  | `doc_id` | Letters, digits, `.`, `_`, `-`; unique in the index. |
+  | `version` | A string. For a page without one, the date it was read: `"2026-12-23"`. |
+  | `path` | The file, such as `"library/bnwiki_padma_bridge.txt"`. |
+  | `sha256` | SHA-256 of that file's final bytes. Compute it after the last edit, or leave the field out. |
+  | `issued_at`, `first_public_at`, `effective_from` | Three dates, each `"YYYY-MM-DD"` in English digits. For a web page: the date the page itself gives, read from the page and never guessed. A page that gives no date does not go into `library/`; use it as an ordinary exhibit. |
+  | `effective_to`, `supersedes`, `scope` | `null` when there is none. |
+  | `author` | The person or organisation that published it, such as `"Bangla Wikipedia contributors"`. |
+  | `source_url`, `licence` | The real address and its real licence, such as `"CC-BY-SA-4.0"`. |
+
+  Take personal email addresses out of library files as well: in an RFC, cut the "Authors' Addresses" section.
 - Every text is UTF-8 in NFC form, with no BOM, soft hyphen, zero-width space, word joiner or direction marks. ZWJ and ZWNJ are allowed only inside a Bangla word that needs them. Clean real page text with `clean_page` (R10) before you save it.
 
 ### O3. `manifest.json`

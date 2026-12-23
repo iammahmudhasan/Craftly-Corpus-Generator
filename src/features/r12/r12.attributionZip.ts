@@ -11,6 +11,8 @@ import {
   normalizeCaseSchemaInPlace,
   normalizeTextEncoding,
 } from './r12.normalize';
+import { repairHygieneInPlace } from './r12.textHygiene';
+import { repairLibraryIndex } from './r12.libraryIndex';
 import { isLikelyTextPath, sha256HexBytes } from './r12.textModel';
 import { unwrapR12ArchiveMembers } from './r12.toolModel';
 
@@ -90,6 +92,7 @@ function sanitizeJsonlEntry(
     }
     try {
       const parsed = JSON.parse(line);
+      if (repairHygieneInPlace(parsed)) lineDirty[i] = true;
       const res = sanitizeAttributionJsonValue(parsed);
       const nextObj = res.value;
       if (res.changed) lineDirty[i] = true;
@@ -198,6 +201,13 @@ export async function sanitizeR12AttributionArchiveBytes(
     } else {
       updatedMembers.set(entryPath, data);
     }
+  }
+
+  const index = await repairLibraryIndex(updatedMembers, sha256HexBytes);
+  if (index) {
+    hashMap[index.path] = await sha256HexBytes(index.bytes);
+    updatedMembers.set(index.path, index.bytes);
+    changed = true;
   }
 
   const casesData = members.get('cases.jsonl');
