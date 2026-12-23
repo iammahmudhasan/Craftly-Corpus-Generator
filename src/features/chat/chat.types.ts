@@ -1,3 +1,4 @@
+import type { MessageExtra } from './crypto/extra';
 import type { FileNote } from './crypto/files';
 import type { ChatUnitMember, UnitChatMessage } from '../../lib/workspaceChat';
 
@@ -17,7 +18,45 @@ export interface ChatListRow {
   admin: boolean;
   people: number | null;
   at: string | null;
-  last: { id?: string; body: string; sender_id: string; sender_name: string; event: boolean; deleted: boolean } | null;
+  last: { id?: string; body: string; sender_id: string; sender_name: string; event: boolean; deleted: boolean; edit?: { note: string; body: string } | null } | null;
+  /** The note of the group's picture; the picture itself is read once (about.controller). */
+  photo?: string | null;
+  /** The group with everybody: nobody leaves it. */
+  everyone?: boolean;
+  admins_send?: boolean;
+  members_edit?: boolean;
+  members_add?: boolean;
+  vanish_days?: number | null;
+  muted?: boolean;
+  pinned_at?: string | null;
+  archived?: boolean;
+  /** Marked as unread by hand. */
+  marked?: boolean;
+  /** Somebody called this person by name in what is unread. */
+  mentioned?: boolean;
+}
+
+export type ChatPrefsChange = Partial<{ mute_hours: number; pinned: boolean; archived: boolean; unread: boolean }>;
+export type ChatOption = 'admins_send' | 'members_edit' | 'members_add' | 'vanish_days';
+
+/** A locked reaction, changed text or vote (crypto/extra.ts). Without a body it was taken back. */
+export interface ChatMark {
+  message_id: string;
+  user_id: string;
+  kind: 'react' | 'edit' | 'vote';
+  unit_key: string;
+  message_at: string;
+  note_id: string;
+  body: string | null;
+  updated_at: string;
+}
+
+export interface ChatState {
+  marker: string;
+  seen: Record<string, number>;
+  pins?: string[];
+  starred?: string[];
+  hidden?: string[];
 }
 
 export interface ChatListAnswer {
@@ -48,6 +87,11 @@ export interface ShownMessage extends UnitChatMessage {
   /** Without a state the text can be read. */
   state?: 'opening' | 'waiting' | 'refused';
   files?: FileNote[];
+  extra?: MessageExtra;
+  edited?: boolean;
+  /** Emoji and who gave it, the most given first. */
+  reactions?: { emoji: string; by: string[] }[];
+  votes?: { by: string; choices: number[] }[];
   /** Was written before messages were locked. */
   before?: boolean;
 }

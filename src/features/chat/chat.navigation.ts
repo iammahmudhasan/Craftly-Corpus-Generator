@@ -13,6 +13,25 @@ export function openChat(key: string): void {
   window.location.hash = chatHash(key).slice(1);
 }
 
+/** A message to go to, taken once by its chat, also when that chat has still to open. */
+let goal: { key: string; id: string } | null = null;
+const GOAL = 'craftly-chat-goal';
+export function openChatAt(key: string, id: string): void {
+  goal = { key, id };
+  openChat(key);
+  window.dispatchEvent(new Event(GOAL));
+}
+export function onGoal(key: string, go: (id: string) => void): () => void {
+  const take = () => {
+    if (goal?.key !== key) return;
+    go(goal.id);
+    goal = null;
+  };
+  take();
+  window.addEventListener(GOAL, take);
+  return () => window.removeEventListener(GOAL, take);
+}
+
 function closeChat(): void {
   if (openedFromList) window.history.back();
   else window.location.replace('#chat');

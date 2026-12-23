@@ -2,6 +2,7 @@ import { fetchKeyring, fetchKeysWanted, giveEpochKeys, startEpoch, type Keyring 
 import { readEpochKeys, writeEpochKeys } from './keyStore';
 import { identityOf, loadIdentities, meet } from './people';
 import type { FileNote } from './files';
+import type { MessageExtra } from './extra';
 import { epochOf, epochProof, epochSigned, isLocked, messageKey, openEpochKey, openMessage, randomBytes, sealEpochKey, sealMessage, signEpoch, type Bytes } from './primitives';
 import { announceKeys, currentMe, onSessionReset, restartKeys, type Me } from './session';
 
@@ -139,7 +140,7 @@ export interface LockedRow {
 }
 
 export type Reading =
-  | { state: 'open'; text: string; replyTo: string | null; files?: FileNote[] }
+  | { state: 'open'; text: string; replyTo: string | null; files?: FileNote[]; extra?: MessageExtra }
   /** The key has not reached this device yet. */
   | { state: 'waiting' }
   /** Changed on the way, or not from the person it names. */
@@ -172,7 +173,7 @@ export async function unlockRow(row: LockedRow): Promise<Reading> {
     try {
       const at = { unitKey: row.unit_key, epochId, messageId: row.id, senderId: row.sender_id };
       const content = await openMessage(await keyOf(epochId, raw), row.body, at, writer);
-      reading = { state: 'open', text: content.text, replyTo: content.replyTo, files: content.files };
+      reading = { state: 'open', text: content.text, replyTo: content.replyTo, files: content.files, extra: content.extra };
     } catch (err) {
       // A lost connection is not a broken message.
       if (lost) throw err;
@@ -184,12 +185,12 @@ export async function unlockRow(row: LockedRow): Promise<Reading> {
 }
 
 /** Locks a text for everyone in the conversation. `fresh` after the server refused the last key. */
-export async function lockText(unitKey: string, messageId: string, text: string, replyTo: string | null, files: FileNote[] = [], fresh = false): Promise<string> {
+export async function lockText(unitKey: string, messageId: string, text: string, replyTo: string | null, files: FileNote[] = [], fresh = false, extra?: MessageExtra): Promise<string> {
   const me = self();
   const { epochId, key } = await sendingKey(unitKey, fresh);
   const at = { unitKey, epochId, messageId, senderId: me.userId };
-  const body = await sealMessage(await keyOf(epochId, key), me.keys, at, { text, replyTo, files, identity: me.identity });
-  readings.set(messageId, { body, reading: { state: 'open', text, replyTo, files } });
+  const body = await sealMessage(await keyOf(epochId, key), me.keys, at, { text, replyTo, files, extra, identity: me.identity });
+  readings.set(messageId, { body, reading: { state: 'open', text, replyTo, files, extra } });
   return body;
 }
 

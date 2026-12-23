@@ -18,6 +18,7 @@ export interface FileState {
 }
 interface Entry extends FileState {
   users: number;
+  file?: Blob;
 }
 
 const NOTHING: FileState = { url: null, progress: null, error: null };
@@ -49,7 +50,7 @@ export async function keepSealed(id: string, sealed: Blob): Promise<void> {
 }
 
 /** The file just sent from this page needs no download. */
-export const putOpened = (id: string, file: Blob) => set(id, { url: URL.createObjectURL(file), progress: null, error: null });
+export const putOpened = (id: string, file: Blob) => set(id, { url: URL.createObjectURL(file), file, progress: null, error: null });
 
 /** Only these are ever given to the browser as what they are; everything else is saved as plain data. */
 const SHOWN = /^(image\/(jpeg|png|webp|gif)|video\/[\w.+-]+|audio\/[\w.+-]+)(;|$)/;
@@ -78,7 +79,7 @@ export async function loadFile(note: FileNote): Promise<void> {
     const later = forLater ? new Response(forLater).blob() : null;
     later?.catch(() => undefined);
     const file = await openFile(forUs, note, typeOf(note), (progress) => set(note.id, { progress }));
-    set(note.id, { url: URL.createObjectURL(file), progress: null });
+    set(note.id, { url: URL.createObjectURL(file), file, progress: null });
     if (later) void later.then((sealed) => keepSealed(note.id, sealed), () => undefined);
   } catch (err) {
     // A damaged copy must not stay.
@@ -117,6 +118,14 @@ export function useChatFile(note: FileNote, wanted: boolean): FileState {
     if (wanted) void loadFile(note);
   }, [note, wanted]);
   return state;
+}
+
+/** The unlocked file itself, to lock it again for another chat. */
+export async function openedFile(note: FileNote): Promise<Blob> {
+  await loadFile(note);
+  const entry = entries.get(note.id);
+  if (!entry?.file) throw new Error(entry?.error ?? 'The file is still loading. Try again in a moment.');
+  return entry.file;
 }
 
 export async function saveFile(note: FileNote): Promise<void> {

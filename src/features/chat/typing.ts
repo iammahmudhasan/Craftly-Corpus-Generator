@@ -1,0 +1,51 @@
+import { useSyncExternalStore } from 'react';
+import { sayTyping } from './chat.service';
+
+/** Said at most this often while somebody types, and believed a little longer. */
+const SAY_MS = 4_000;
+const KEEP_MS = 6_500;
+
+const writing = new Map<string, Map<string, number>>();
+let shown: Record<string, string[]> = {};
+const listeners = new Set<() => void>();
+
+function publish(): void {
+  const now = Date.now();
+  const next: Record<string, string[]> = {};
+  for (const [key, people] of writing) {
+    for (const [id, until] of people) if (until <= now) people.delete(id);
+    if (people.size) next[key] = [...people.keys()];
+    else writing.delete(key);
+  }
+  shown = next;
+  listeners.forEach((l) => l());
+}
+
+/** The live signal that somebody writes in a chat. */
+export function noteTyping(payload: Record<string, unknown>): void {
+  if (typeof payload.key !== 'string' || typeof payload.by !== 'string') return;
+  const people = writing.get(payload.key) ?? new Map<string, number>();
+  people.set(payload.by, Date.now() + KEEP_MS);
+  writing.set(payload.key, people);
+  publish();
+  window.setTimeout(publish, KEEP_MS + 50);
+}
+
+/** Their message has arrived. */
+export function stoppedTyping(key: string, id: string): void {
+  if (writing.get(key)?.delete(id)) publish();
+}
+
+const NOBODY: string[] = [];
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+export const useTyping = (key: string): string[] => useSyncExternalStore(subscribe, () => shown[key] ?? NOBODY);
+
+const said = new Map<string, number>();
+export function typed(key: string, people: number): void {
+  if (people > 32 || Date.now() - (said.get(key) ?? 0) < SAY_MS) return;
+  said.set(key, Date.now());
+  sayTyping(key).catch(() => undefined);
+}

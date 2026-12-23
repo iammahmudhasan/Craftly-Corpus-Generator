@@ -4979,6 +4979,7 @@ async function runTests() {
     await runInternChecks(tempRoot);
     const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
     const { runChatFileChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-files.checks.mjs')).href);
+    await (await import(pathToFileURL(path.resolve('scripts/lib/chat-groups.checks.mjs')).href)).runChatGroupChecks(tempRoot);
     const { runCallChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-calls.checks.mjs')).href);
     await runChatChecks(tempRoot);
     await runChatFileChecks(tempRoot);

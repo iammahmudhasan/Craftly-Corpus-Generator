@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { subscribeCalls } from '../chat.service';
 import { onChatSignal } from '../chatUnread.controller';
+import { noteTyping } from '../typing';
 import { useKeyState } from '../crypto/session';
 import { hangUp, prepareCall, takeNudge } from './callSession';
 import { fetchMyCalls } from './calls.service';
@@ -52,7 +53,7 @@ export function useCallWatch(userId: string): void {
       takeNudge(payload as Nudge);
       // A note is only for the call this page is in.
       if (!payload.note) void read(true);
-    });
+    }, noteTyping);
     const stopSignal = onChatSignal(look);
     return () => {
       live = false;

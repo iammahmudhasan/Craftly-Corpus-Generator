@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, FileText, Image, Paperclip, Play, X } from 'lucide-react';
+import { Camera, ChartBarBig, FileText, Image, Paperclip, Play, X } from 'lucide-react';
 import { fileSize } from '../chat.model';
 import { useChatFile } from '../files/fileStore';
 import type { ReadyFile } from '../files/prepare';
@@ -41,7 +41,7 @@ export const StagedStrip: React.FC<{ staged: StagedFiles }> = ({ staged }) => (
 const TOOL = 'grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-600 hover:text-black';
 
 /** In the message field at the right: a paperclip, and the camera of a phone or the pictures of a computer. */
-export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void }> = ({ onFiles }) => {
+export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void; onPoll: () => void }> = ({ onFiles, onPoll }) => {
   const any = useRef<HTMLInputElement>(null);
   const media = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
@@ -73,6 +73,7 @@ export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void }> = ({ 
         <>
           <button type="button" onClick={() => choose(any)} aria-label={files.label} title={files.label} className={TOOL}><Paperclip className="h-[21px] w-[21px]" aria-hidden="true" /></button>
           <button type="button" onClick={() => choose(media)} aria-label={pictures.label} title={pictures.label} className={TOOL}><Image className="h-[21px] w-[21px]" aria-hidden="true" /></button>
+          <button type="button" onClick={onPoll} aria-label="New poll" title="New poll" className={`${TOOL} max-sm:hidden`}><ChartBarBig className="h-[21px] w-[21px]" aria-hidden="true" /></button>
         </>
       )}
       {open && (
@@ -82,6 +83,7 @@ export const AttachButtons: React.FC<{ onFiles: (files: File[]) => void }> = ({ 
             {[pictures, files].map(({ label, icon: Icon, ref }) => (
               <button key={label} type="button" role="menuitem" onClick={() => choose(ref)} className="flex h-12 w-full cursor-pointer items-center gap-3.5 px-4 text-left text-[15px] text-black hover:bg-zinc-100"><Icon className="h-5 w-5 text-zinc-600" aria-hidden="true" />{label.replace('Add p', 'P').replace('Add f', 'F')}</button>
             ))}
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onPoll(); }} className="flex h-12 w-full cursor-pointer items-center gap-3.5 px-4 text-left text-[15px] text-black hover:bg-zinc-100"><ChartBarBig className="h-5 w-5 text-zinc-600" aria-hidden="true" />Poll</button>
           </span>
         </>
       )}

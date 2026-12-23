@@ -5,6 +5,7 @@ import { fetchChatList, fetchMyChatUnits } from './chat.service';
 import { useUnlocked } from './chatKeys.controller';
 import { peek } from './crypto/keyring';
 import { announceUnreadChats, onChatSignal } from './chatUnread.controller';
+import { readMark } from './crypto/extra';
 import { closedText, inShort, toChatEntries } from './chat.model';
 import type { ChatListAnswer } from './chat.types';
 
@@ -48,7 +49,7 @@ export function useChatList(userId: string, openKey: string | null) {
       setData(next);
       setFailed(false);
       const reading = document.visibilityState === 'visible' ? openRef.current : null;
-      announceUnreadChats(answer.chats.filter((c) => c.unread > 0 && c.key !== reading).length);
+      announceUnreadChats(answer.chats.filter((c) => (c.unread > 0 || c.marked) && !c.archived && c.key !== reading).length);
       try {
         window.localStorage.setItem(LIST_CACHE_KEY, JSON.stringify(next));
       } catch {
@@ -71,20 +72,22 @@ export function useChatList(userId: string, openKey: string | null) {
   }, [reload]);
 
   const lastRows = useMemo(
-    () => (data?.answer.chats ?? []).flatMap((c) => (c.last?.id && !c.last.event && !c.last.deleted ? [{ id: c.last.id, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.body }] : [])),
+    () => (data?.answer.chats ?? []).flatMap((c) => (c.last?.id && !c.last.event && !c.last.deleted ? [{ id: c.last.id, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.body }, ...(c.last.edit ? [{ id: c.last.edit.note, unit_key: c.key, sender_id: c.last.sender_id, body: c.last.edit.body }] : [])] : [])),
     [data]
   );
   const unlocked = useUnlocked(lastRows);
   const chats = useMemo(() => {
     const entries = data ? toChatEntries(data.answer.chats, mapChatUnits(data.units, userId)) : [];
-    const lines = new Map(lastRows.map((row) => [row.unit_key, peek(row)]));
+    const lines = new Map(lastRows.map((row) => [row.id, peek(row)]));
     for (const c of entries) {
-      if (!c.last || !lines.has(c.key)) continue;
-      const reading = lines.get(c.key);
-      c.last = { ...c.last, body: reading?.state === 'open' ? inShort(reading.text, reading.files).slice(0, 160) : closedText(reading?.state ?? 'opening') };
+      if (!c.last?.id || !lines.has(c.last.id)) continue;
+      const reading = lines.get(c.last.id);
+      const edit = c.last.edit && lines.get(c.last.edit.note);
+      const changed = edit?.state === 'open' ? readMark(edit.text, c.last.id, 'edit') : null;
+      c.last = { ...c.last, body: reading?.state === 'open' ? inShort(changed?.kind === 'edit' ? changed.text : reading.text, reading.files, reading.extra).slice(0, 160) : closedText(reading?.state ?? 'opening') };
     }
     // What is on the screen is read, also before the server has heard of it.
-    return entries.map((c) => (c.key === openKey ? { ...c, unread: 0 } : c));
+    return entries.map((c) => (c.key === openKey ? { ...c, unread: 0, marked: false } : c));
   }, [data, userId, openKey, lastRows, unlocked]);
 
   return { chats, canStart: data?.answer.can_start ?? false, loading: !data && !failed, failed: !data && failed, reload };

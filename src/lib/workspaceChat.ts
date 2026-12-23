@@ -50,6 +50,10 @@ export interface UnitChatMessage {
   /** A line of a group written by the database: "added Rafi". */
   is_event?: boolean;
   deleted_at?: string | null;
+  /** An admin of the group took it away. */
+  deleted_by?: string | null;
+  /** Disappears then. */
+  expires_at?: string | null;
 }
 
 export const CHAT_CACHE_PREFIX = 'craftly_unit_chat_v1_';

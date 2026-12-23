@@ -1,8 +1,9 @@
 import type { ChatUnitDefinition, UnitChatMessage } from '../../lib/workspaceChat';
 import { isLocked } from './crypto/primitives';
 import type { FileNote } from './crypto/files';
-import type { Reading } from './crypto/keyring';
-import type { ChatEntry, ChatListRow, ShownMessage } from './chat.types';
+import type { LockedRow, Reading } from './crypto/keyring';
+import { isMark, readMark, type MessageExtra } from './crypto/extra';
+import type { ChatEntry, ChatListRow, ChatMark, ShownMessage } from './chat.types';
 
 const HASH = '#chat/';
 
@@ -72,7 +73,8 @@ export function fileSize(bytes: number): string {
 }
 
 /** A message in one line: its text, or what came with it. */
-export function inShort(text: string, files: ReadonlyArray<FileNote> = []): string {
+export function inShort(text: string, files: ReadonlyArray<FileNote> = [], extra?: MessageExtra): string {
+  if (extra?.poll) return `Poll: ${text}`;
   if (text || !files.length) return text;
   const [first] = files;
   if (first.kind === 'voice') return `Voice message ${seconds(first.seconds ?? 0)}`;
@@ -81,20 +83,50 @@ export function inShort(text: string, files: ReadonlyArray<FileNote> = []): stri
   return files.length > 1 ? `${name} and ${files.length - 1} more` : name;
 }
 
+/** A mark is locked like a message of the person who made it. */
+export const markRow = (m: Pick<ChatMark, 'note_id' | 'unit_key' | 'user_id' | 'body'>): LockedRow => ({ id: m.note_id, unit_key: m.unit_key, sender_id: m.user_id, body: m.body ?? '' });
+
+type OpenMarks = { by: string; value: NonNullable<ReturnType<typeof readMark>> }[];
+function groupMarks(marks: ReadonlyArray<ChatMark>, peek: (row: LockedRow) => Reading | null): Map<string, OpenMarks> {
+  const found = new Map<string, OpenMarks>();
+  for (const m of marks) {
+    const reading = m.body ? peek(markRow(m)) : null;
+    const value = reading?.state === 'open' ? readMark(reading.text, m.message_id, m.kind) : null;
+    if (value) found.set(m.message_id, [...(found.get(m.message_id) ?? []), { by: m.user_id, value }]);
+  }
+  return found;
+}
+
+function withMarks(message: ShownMessage, marks: OpenMarks | undefined): ShownMessage {
+  if (!marks) return message;
+  const shown = { ...message };
+  const reactions = new Map<string, string[]>();
+  for (const { by, value } of marks) {
+    // Only the writer changes a text, whatever the server says.
+    if (value.kind === 'edit' && by === message.sender_id) Object.assign(shown, { body: value.text, edited: true, extra: { ...message.extra, mentions: value.mentions } });
+    if (value.kind === 'react') reactions.set(value.emoji, [...(reactions.get(value.emoji) ?? []), by]);
+    if (value.kind === 'vote' && message.extra?.poll) shown.votes = [...(shown.votes ?? []), { by, choices: value.choices.filter((c) => c < (message.extra?.poll?.options.length ?? 0)).slice(0, message.extra.poll.many ? undefined : 1) }];
+  }
+  if (reactions.size) shown.reactions = [...reactions].map(([emoji, by]) => ({ emoji, by })).sort((a, b) => b.by.length - a.by.length);
+  return shown;
+}
+
 /** The rows with their text, as far as this device has unlocked them. A quote is taken from the message it answers. */
-export function toShown(rows: ReadonlyArray<UnitChatMessage>, peek: (row: UnitChatMessage) => Reading | null): ShownMessage[] {
+export function toShown(rows: ReadonlyArray<UnitChatMessage>, peek: (row: LockedRow) => Reading | null, marks: ReadonlyArray<ChatMark> = []): ShownMessage[] {
+  const marksOf = groupMarks(marks, peek);
   const shown = rows.map((row): ShownMessage => {
     if (row.is_event || row.deleted_at) return row;
     if (!isLocked(row.body)) return { ...row, before: true };
     const reading = peek(row);
     if (reading?.state !== 'open') return { ...row, body: '', state: reading?.state ?? 'opening', reply_preview: null };
-    return { ...row, body: reading.text, reply_to_id: reading.replyTo, files: reading.files };
+    if (isMark(reading.text)) return { ...row, body: '', state: 'refused', reply_preview: null };
+    return withMarks({ ...row, body: reading.text, reply_to_id: reading.replyTo, files: reading.files, extra: reading.extra }, marksOf.get(row.id));
   });
   const byId = new Map(shown.map((m) => [m.id, m]));
   return shown.map((m) => {
     if (m.before || m.state || m.deleted_at || !m.reply_to_id) return m;
     const answered = byId.get(m.reply_to_id);
-    const quote = answered?.deleted_at ? 'Deleted message' : answered && !answered.state ? inShort(answered.body, answered.files).slice(0, 140) : (m.reply_preview ?? 'Earlier message');
+    const quote = answered?.deleted_at ? 'Deleted message' : answered && !answered.state ? inShort(answered.body, answered.files, answered.extra).slice(0, 140) : (m.reply_preview ?? 'Earlier message');
     return { ...m, reply_preview: quote };
   });
 }

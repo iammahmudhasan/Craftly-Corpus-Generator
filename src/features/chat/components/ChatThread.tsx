@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, Lock } from 'lucide-react';
+import { ArrowDown, Lock } from 'lucide-react';
 import { callOf, threadItems } from '../chat.model';
+import { onGoal } from '../chat.navigation';
 import { useStagedFiles } from '../files/staged.controller';
 import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
 import { usePeopleKeys } from '../chatKeys.controller';
@@ -9,18 +10,26 @@ import { useKeyState } from '../crypto/session';
 import { KeysClosed } from './ChatKeys';
 import { beginCall } from '../calls/callSession';
 import { CallCard } from '../calls/components/CallCard';
-import { CallButtons, JoinCallBar } from '../calls/components/CallButtons';
-import { ChatAvatar } from './chatUi';
+import { JoinCallBar } from '../calls/components/CallButtons';
+import { useChatPeople } from '../people.controller';
+import { typed } from '../typing';
 import { Composer } from './Composer';
 import { MediaViewer } from './MediaViewer';
 import { useThreadMotion } from '../thread.motion';
 import { MessageBubble } from './MessageBubble';
 import { MessageMenu } from './MessageMenu';
+import { ThreadDialogs, type ThreadDialog } from './ThreadDialogs';
+import { PinnedBar, ThreadHeader, ThreadSearch } from './ThreadTop';
 
 const NEAR_END_PX = 120;
+/** As the database allows. */
+const EDIT_MS = 15 * 60_000;
 
 interface ChatThreadProps {
   chat: ChatEntry;
+  /** Where a message can be forwarded to. */
+  chats: ChatEntry[];
+  onOpenChat: (key: string) => void;
   self: ChatSelf;
   draft: string;
   onDraft: (text: string) => void;
@@ -33,11 +42,20 @@ const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="mx-auto my-3 w-fit max-w-[85%] px-3 py-1 text-center text-[12.5px] font-semibold text-zinc-600 [overflow-wrap:anywhere]">{children}</p>
 );
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
   const thread = useChatThread(chat.key, self, onChanged);
   const { messages, outbox } = thread;
   const [replyTo, setReplyTo] = useState<ShownMessage | null>(null);
   const [menu, setMenu] = useState<{ message: ShownMessage; at: DOMRect } | null>(null);
+  const [editing, setEditing] = useState<ShownMessage | null>(null);
+  const [editText, setEditText] = useState('');
+  const [dialog, setDialog] = useState<ThreadDialog | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [found, setFound] = useState<string | null>(null);
+  const [marked, setMarked] = useState<string | null>(null);
+  const [goal, setGoal] = useState<string | null>(null);
+  const people = useChatPeople(chat, self);
+  const others = useMemo(() => (chat.kind === 'direct' ? [] : people.filter((p) => p.id !== self.id)), [chat.kind, people, self.id]);
   const [media, setMedia] = useState<string | null>(null);
   const staged = useStagedFiles();
   const [away, setAway] = useState(false);
@@ -92,34 +110,61 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
     if (el && all[0]) topBefore.current = { id: all[0].id, fromEnd: el.scrollHeight - el.scrollTop };
     void thread.loadEarlier();
   };
+  // Goes to a message, also when it has to be loaded first.
+  useEffect(() => {
+    if (!goal || thread.loading) return;
+    const node = document.getElementById(`message-${goal}`);
+    if (!node) {
+      if (thread.earlier === 'none') setGoal(null);
+      else if (thread.earlier === 'more') void thread.loadEarlier();
+      return;
+    }
+    atEnd.current = false;
+    node.scrollIntoView({ block: 'center' });
+    setMarked(goal);
+    setGoal(null);
+  }, [goal, messages, thread.earlier, thread.loading]);
+  useEffect(() => {
+    if (found) setGoal(found);
+  }, [found]);
+  useEffect(() => {
+    if (!marked) return;
+    const timer = window.setTimeout(() => setMarked(null), 1_600);
+    return () => window.clearTimeout(timer);
+  }, [marked]);
+  // A starred message opens its chat with the place in it.
+  useEffect(() => onGoal(chat.key, setGoal), [chat.key]);
   const keysReady = useKeyState().status === 'ready';
-  const send = (text: string, files = staged.files) => {
+  const send: React.ComponentProps<typeof Composer>['onSend'] = (text, files = staged.files, mentions) => {
+    if (editing) {
+      if (text !== editing.body) void thread.mark(editing, { kind: 'edit', text, mentions });
+      setEditing(null);
+      return;
+    }
     atEnd.current = true;
-    thread.send(text, replyTo, files);
+    thread.send(text, replyTo, files, mentions ? { mentions } : undefined);
     staged.clear();
     if (text) onDraft('');
     setReplyTo(null);
   };
   const gallery = useMemo(() => messages.flatMap((m) => (m.files ?? []).filter((f) => f.kind === 'image' || f.kind === 'video').map((note) => ({ note, by: m.sender_name, at: m.created_at }))), [messages]);
-  const canWrite = !chat.gone && keysReady;
+  const chosen = menu ? (messages.find((m) => m.id === menu.message.id) ?? null) : null;
+  const own = chosen?.sender_id === self.id;
+  const canWrite = !chat.gone && keysReady && (!chat.admins_send || chat.admin);
   const named = chat.kind !== 'direct';
   const keys = usePeopleKeys(chat.key, chat.people);
-  const nameOf = (id: string) => (id === chat.other_id ? chat.name : (chat.members.find((m) => m.id === id)?.name ?? messages.find((m) => m.sender_id === id)?.sender_name));
+  const nameOf = (id: string) => (id === chat.other_id ? chat.name : (chat.members.find((m) => m.id === id)?.name ?? people.find((p) => p.id === id)?.name ?? messages.find((m) => m.sender_id === id)?.sender_name));
   const changed = keys?.changed.filter((id) => id !== self.id).map(nameOf).filter(Boolean) ?? [];
 
   return (
     <>
-      <header className="flex h-16 shrink-0 items-center gap-1 border-b border-zinc-200 bg-white px-1 lg:px-3">
-        <button type="button" onClick={onClose} aria-label="Back to the chats" className="grid h-11 w-10 shrink-0 cursor-pointer place-items-center rounded-full text-black active:bg-zinc-100 lg:hidden"><ArrowLeft className="h-[22px] w-[22px]" aria-hidden="true" /></button>
-        <button type="button" onClick={onInfo} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-left hover:bg-zinc-50">
-          <ChatAvatar chat={chat} small />
-          <span className="min-w-0">
-            <span className="block truncate text-[16px] font-semibold leading-tight text-black">{chat.name}</span>
-            <span className="block truncate text-[13px] text-zinc-600">{named ? `${chat.people} people` : chat.gone ? 'No longer in the company' : chat.title}</span>
-          </span>
-        </button>
-        {chat.kind !== 'room' && canWrite && <CallButtons unitKey={chat.key} name={chat.name} title={chat.kind === 'direct' ? chat.title : null} ready={named || !keys || keys.ready.includes(chat.other_id ?? '')} />}
-      </header>
+      {searching ? (
+        <ThreadSearch messages={messages} more={thread.earlier !== 'none'} loadEarlier={thread.loadEarlier} onFound={setFound} onClose={() => setSearching(false)} />
+      ) : (
+        <ThreadHeader chat={chat} nameOf={nameOf} onClose={onClose} onInfo={onInfo} onSearch={() => setSearching(true)}
+          callReady={chat.kind !== 'room' && chat.people <= 32 && canWrite ? named || !keys || keys.ready.includes(chat.other_id ?? '') : null} />
+      )}
+      <PinnedBar pins={thread.pins} onGo={setGoal} />
       <JoinCallBar unitKey={chat.key} />
 
       <div className="relative min-h-0 flex-1" {...(canWrite ? staged.dropTarget : {})}>
@@ -144,7 +189,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
             const m = item.message;
             const own = m.sender_id === self.id;
             const call = item.type === 'event' ? callOf(m.body) : null;
-            if (call) return <CallCard key={item.id} id={m.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
+            if (call) return <CallCard key={item.id} id={m.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && chat.people <= 32 && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
             if (item.type === 'event') return <Chip key={item.id}>{own ? 'You' : m.sender_name} {m.body}</Chip>;
             return (
               <MessageBubble
@@ -160,7 +205,14 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
                 onRetry={() => thread.retry(m)}
                 onDiscard={() => thread.discard(m.id)}
                 onOpenMedia={setMedia}
-                onQuote={() => m.reply_to_id && document.getElementById(`message-${m.reply_to_id}`)?.scrollIntoView({ block: 'center' })}
+                onQuote={() => setGoal(m.reply_to_id)}
+                userId={self.id}
+                starred={thread.starred.includes(m.id)}
+                pinned={thread.pins.some((p) => p.id === m.id)}
+                marked={marked === m.id || found === m.id}
+                onReactions={() => setDialog({ kind: 'reactions', message: m })}
+                onVote={keysReady ? (choices) => void thread.mark(m, { kind: 'vote', choices }) : undefined}
+                onVotes={() => setDialog({ kind: 'votes', message: m })}
               />
             );
           })}
@@ -178,19 +230,49 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, self, draft, onDra
         <p className="shrink-0 border-t border-zinc-200 bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">{chat.name} is no longer in the company and gets no messages.</p>
       ) : !keysReady ? (
         <KeysClosed />
+      ) : !canWrite ? (
+        <p className="shrink-0 border-t border-zinc-200 bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center text-[13px] text-zinc-700">Only admins write in this group.</p>
       ) : (
-        <Composer draft={draft} onDraft={onDraft} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} staged={staged} onSend={send} />
+        <Composer draft={editing ? editText : draft} onDraft={editing ? setEditText : onDraft} replyTo={editing ? null : replyTo} onCancelReply={() => setReplyTo(null)} editing={editing} onCancelEdit={() => setEditing(null)}
+          staged={staged} people={others} onTyping={() => typed(chat.key, chat.people)} onPoll={() => setDialog({ kind: 'poll' })} onSend={send} />
       )}
 
       {media && <MediaViewer items={gallery} openId={media} onClose={() => setMedia(null)} />}
-      {menu && (
+      {menu && chosen && (
         <MessageMenu
           at={menu.at}
           onClose={closeMenu}
-          onReply={chat.gone ? undefined : () => setReplyTo(menu.message)}
-          onCopy={!menu.message.body ? undefined : () => void navigator.clipboard?.writeText(menu.message.body).catch(() => undefined)}
-          onBump={chat.kind === 'room' ? () => void thread.bump(menu.message.id) : undefined}
-          onDelete={menu.message.sender_id === self.id ? () => void thread.remove(menu.message.id) : undefined}
+          mine={chosen.reactions?.find((r) => r.by.includes(self.id))?.emoji}
+          onReact={keysReady && !chat.gone ? (emoji) => void thread.react(chosen, emoji) : undefined}
+          onReply={canWrite ? () => { setEditing(null); setReplyTo(chosen); } : undefined}
+          onEdit={canWrite && own && chosen.body && !chosen.extra?.poll && Date.now() - Date.parse(chosen.created_at) < EDIT_MS ? () => { setReplyTo(null); setEditText(chosen.body); setEditing(chosen); } : undefined}
+          onCopy={chosen.body ? () => void navigator.clipboard?.writeText(chosen.body).catch(() => undefined) : undefined}
+          onForward={keysReady ? () => setDialog({ kind: 'forward', message: chosen }) : undefined}
+          pinned={thread.pins.some((p) => p.id === chosen.id)}
+          onPin={chat.kind !== 'group' || chat.admin || chat.members_edit ? () => (thread.pins.some((p) => p.id === chosen.id) ? void thread.pin(chosen.id, 0) : setDialog({ kind: 'pin', message: chosen })) : undefined}
+          starred={thread.starred.includes(chosen.id)}
+          onStar={() => void thread.star(chosen.id, !thread.starred.includes(chosen.id))}
+          onInfo={own ? () => setDialog({ kind: 'info', message: chosen }) : undefined}
+          onBump={chat.kind === 'room' ? () => void thread.bump(chosen.id) : undefined}
+          onHide={() => void thread.hide(chosen.id)}
+          onDelete={own || (chat.kind === 'group' && chat.admin) ? () => setDialog({ kind: 'delete', message: chosen }) : undefined}
+        />
+      )}
+      {dialog && (
+        <ThreadDialogs
+          dialog={dialog}
+          people={people}
+          self={self}
+          chats={chats}
+          onClose={() => setDialog(null)}
+          onOpenChat={onOpenChat}
+          onPin={(id, days) => void thread.pin(id, days)}
+          onDelete={(id) => void thread.remove(id)}
+          onTakeBack={(m, emoji) => void thread.react(m, emoji)}
+          onPoll={(question, poll) => {
+            atEnd.current = true;
+            thread.send(question, null, [], { poll });
+          }}
         />
       )}
     </>

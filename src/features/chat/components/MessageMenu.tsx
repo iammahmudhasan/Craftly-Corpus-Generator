@@ -1,35 +1,56 @@
-import React, { useEffect, useRef } from 'react';
-import { ArrowBigUp, Copy, Reply, Trash2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowBigUp, Copy, EyeOff, Forward, Info, Pencil, Pin, PinOff, Plus, Reply, Star, StarOff, Trash2 } from 'lucide-react';
+import { EMOJI, QUICK } from '../emoji';
+import { PopMenu, type MenuItem } from './PopMenu';
 
-const WIDTH = 208;
-const HEIGHT = 200;
+export interface MessageActions {
+  onReact?: (emoji: string) => void;
+  onReply?: () => void;
+  onEdit?: () => void;
+  onCopy?: () => void;
+  onForward?: () => void;
+  onPin?: () => void;
+  pinned?: boolean;
+  onStar?: () => void;
+  starred?: boolean;
+  onInfo?: () => void;
+  onBump?: () => void;
+  onHide?: () => void;
+  onDelete?: () => void;
+  /** The emoji this person has given. */
+  mine?: string | null;
+}
 
-/** Reply, copy, bump and delete, next to the message and always inside the screen. */
-export const MessageMenu: React.FC<{ at: DOMRect; onClose: () => void; onReply?: () => void; onCopy?: () => void; onBump?: () => void; onDelete?: () => void }> = ({ at, onClose, onReply, onCopy, onBump, onDelete }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector('button')?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  const items = [
-    { label: 'Reply', icon: Reply, run: onReply },
-    { label: 'Copy', icon: Copy, run: onCopy },
-    { label: 'Bump', icon: ArrowBigUp, run: onBump },
-    { label: 'Delete for everyone', icon: Trash2, run: onDelete },
+/** Reactions, and what can be done with a message, next to it. */
+export const MessageMenu: React.FC<MessageActions & { at: DOMRect; onClose: () => void }> = ({ at, onClose, mine, pinned, starred, ...on }) => {
+  const [all, setAll] = useState(false);
+  const items: MenuItem[] = [
+    { label: 'Reply', icon: Reply, run: on.onReply },
+    { label: 'Edit', icon: Pencil, run: on.onEdit },
+    { label: 'Copy', icon: Copy, run: on.onCopy },
+    { label: 'Forward', icon: Forward, run: on.onForward },
+    { label: pinned ? 'Unpin' : 'Pin', icon: pinned ? PinOff : Pin, run: on.onPin },
+    { label: starred ? 'Remove star' : 'Star', icon: starred ? StarOff : Star, run: on.onStar },
+    { label: 'Info', icon: Info, run: on.onInfo },
+    { label: 'Bump', icon: ArrowBigUp, run: on.onBump },
+    { label: 'Delete for me', icon: EyeOff, run: on.onHide },
+    { label: 'Delete for everyone', icon: Trash2, run: on.onDelete, danger: true },
   ];
-  const left = Math.max(8, Math.min(at.right - WIDTH, window.innerWidth - WIDTH - 8));
-  const top = at.bottom + HEIGHT > window.innerHeight ? Math.max(8, at.top - HEIGHT) : at.bottom + 4;
+  const button = (e: string) => (
+    <button key={e} type="button" aria-label={`React ${e}`} aria-pressed={mine === e} onClick={() => on.onReact?.(e)} className={`grid h-9 w-full cursor-pointer place-items-center rounded-lg text-[21px] leading-none hover:bg-zinc-100 ${mine === e ? 'bg-zinc-200' : ''}`}>{e}</button>
+  );
   return (
-    <div className="fixed inset-0 z-[60]" onClick={onClose}>
-      <div ref={ref} role="menu" aria-label="Message options" style={{ left, top, width: WIDTH }} className="fixed overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 shadow-lg">
-        {items.map(({ label, icon: Icon, run }) => run && (
-          <button key={label} type="button" role="menuitem" onClick={run} className={`flex h-11 w-full cursor-pointer items-center gap-3 px-4 text-left text-[14px] hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none ${label.startsWith('Delete') ? 'text-red-700' : 'text-black'}`}>
-            <Icon className="h-[18px] w-[18px]" aria-hidden="true" />{label}
-          </button>
-        ))}
-      </div>
-    </div>
+    <PopMenu
+      at={at}
+      label="Message options"
+      onClose={onClose}
+      items={all ? [] : items}
+      top={on.onReact && (
+        <div role="group" aria-label="React" onClick={(e) => all && e.target === e.currentTarget && e.stopPropagation()} className={`grid p-1.5 ${all ? 'max-h-72 grid-cols-6 overflow-y-auto overscroll-contain' : 'grid-cols-7 border-b border-zinc-100'}`}>
+          {(all ? EMOJI.flatMap((g) => g.list) : QUICK).map(button)}
+          {!all && <button type="button" aria-label="More emoji" onClick={(e) => { e.stopPropagation(); setAll(true); }} className="grid h-9 w-full cursor-pointer place-items-center rounded-lg text-zinc-600 hover:bg-zinc-100"><Plus className="h-5 w-5" aria-hidden="true" /></button>}
+        </div>
+      )}
+    />
   );
 };
