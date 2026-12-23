@@ -20,6 +20,7 @@ const POLL_LIVE_MS: [number, number] = [20_000, 30_000];
 const POLL_ALONE_MS: [number, number] = [5_000, 8_000];
 /** "Seen" is reported at most this often, however fast messages arrive. */
 const SEEN_EVERY_MS = 4_000;
+const IN_LINE_MS = 12_000;
 const SEEN_WATCH_MS = 600_000;
 const PAGE = 200;
 
@@ -173,6 +174,14 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
     return rows !== null && rows.length > 0;
   };
 
+  // On a slow network the second message must not overtake the first. One that hangs holds the others up only so long.
+  const line = useRef<Promise<unknown>>(Promise.resolve());
+  const inLine = <T,>(work: () => Promise<T>): Promise<T> => {
+    const before = line.current;
+    const turn = Promise.race([before.catch(() => undefined), new Promise((go) => setTimeout(go, IN_LINE_MS))]).then(work);
+    line.current = turn;
+    return turn;
+  };
   const deliver = async (message: OutgoingMessage) => {
     setOutbox((o) => [...o.filter((m) => m.id !== message.id), { ...message, failed: undefined }]);
     const load = leaving.current.get(message.id);
@@ -183,9 +192,9 @@ export function useChatThread(chatKey: string, self: ChatSelf, onChanged: () => 
       }
       const notes = load?.sent ?? [];
       const mentions = message.extra?.mentions?.map((m) => m.id) ?? [];
-      const saved = await withKey(async (fresh) =>
+      const saved = await inLine(() => withKey(async (fresh) =>
         insertUnitChatMessage({ ...message, body: await lockText(chatKey, message.id, message.body, message.reply_to_id, notes, fresh, message.extra) }, notes.map((n) => n.id), mentions)
-      );
+      ));
       applyRow(saved);
       leaving.current.delete(message.id);
       setOutbox((o) => o.filter((m) => m.id !== message.id));
