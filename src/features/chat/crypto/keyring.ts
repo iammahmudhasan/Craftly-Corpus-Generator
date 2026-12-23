@@ -271,10 +271,7 @@ export async function openNote(row: LockedRow): Promise<string> {
 
 let lastHelp = 0;
 
-/** Gives the keys this device has to people who came later, or who opened the workspace for the first time. */
-export async function helpWaiting(minGapMs = 15_000): Promise<void> {
-  if (!currentMe() || Date.now() - lastHelp < minGapMs) return;
-  lastHelp = Date.now();
+async function giveKeys(): Promise<void> {
   const wanted = await fetchKeysWanted();
   const byEpoch = new Map<string, typeof wanted>();
   for (const w of wanted) byEpoch.set(w.epoch, [...(byEpoch.get(w.epoch) ?? []), w]);
@@ -292,5 +289,18 @@ export async function helpWaiting(minGapMs = 15_000): Promise<void> {
     if (!ids.length) continue;
     await giveEpochKeys(epoch, await seal(key, unitKey, epoch, ids));
     await loadRing(unitKey, 0);
+  }
+}
+
+/** Gives the keys this device has to people who came later, or who opened the workspace for the first time. */
+export async function helpWaiting(minGapMs = 15_000): Promise<void> {
+  if (!currentMe() || Date.now() - lastHelp < minGapMs) return;
+  lastHelp = Date.now();
+  try {
+    await giveKeys();
+  } catch (err) {
+    // A try that got lost does not count: the next one may come at once.
+    lastHelp = 0;
+    throw err;
   }
 }

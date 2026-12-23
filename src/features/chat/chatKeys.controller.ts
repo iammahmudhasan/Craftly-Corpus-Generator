@@ -44,7 +44,7 @@ export function useChatKeys(userId: string | null): void {
         // The key of a chat has come, or somebody waits for one.
         if (typeof key === 'string') return void loadRing(key, 0).catch(() => undefined);
         window.clearTimeout(asked);
-        asked = window.setTimeout(() => void helpWaiting(0).catch(() => undefined), 200 + Math.random() * 3_000);
+        asked = window.setTimeout(() => void helpWaiting(0).catch(() => poll.soon(3_000 + Math.random() * 4_000)), 200 + Math.random() * 3_000);
       }),
     ];
     return () => {

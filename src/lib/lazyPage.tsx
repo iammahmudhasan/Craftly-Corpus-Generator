@@ -24,6 +24,19 @@ function reloadOnce(): boolean {
   return true;
 }
 
+/**
+ * "Not found" is kept by the browser as long as the file itself would be: a year. The files that failed are
+ * asked for again past that memory, so a second try, or a new start, sees what the server has now.
+ */
+async function forgetFailures(err: unknown): Promise<void> {
+  const failed = new Set(
+    (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => r.responseStatus >= 400 && /\/assets\/[^/]+\.js$/.test(r.name)).map((r) => r.name)
+  );
+  const named = /https?:\/\/\S+?\.js/.exec(String(err))?.[0];
+  if (named) failed.add(named);
+  await Promise.all([...failed].slice(0, 12).map((url) => fetch(url, { cache: 'reload' }).catch(() => undefined)));
+}
+
 const Opening: React.FC = () => {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -58,7 +71,7 @@ export function lazyPage<P extends object>(load: () => Promise<React.ComponentTy
   let here: React.ComponentType<P> | null = null;
   let running: Promise<unknown> | null = null;
   const preload = () =>
-    (running ??= load().then(
+    (running ??= load().catch((err: unknown) => forgetFailures(err).then(load)).then(
       (part) => {
         here = part;
       },

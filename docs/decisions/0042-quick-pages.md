@@ -13,7 +13,7 @@ wheel, up to six times, moved with one finger. A swipe goes to the next photo on
 
 ## Live signals instead of followed tables
 
-On 23 December the database was slow twice for about ten minutes, with every question taking 2 to 30 seconds. Two things kept it down:
+On 23 December the database was slow three times, for eight to twenty-four minutes, with every question taking 2 to 30 seconds. Two things kept it down:
 
 - Open pages followed four tables over `postgres_changes`. For that the live server reads the write-ahead log several times a second and
   checks the row rules for every reader of every change. It was the largest single cost of the database, 28 % of its time, also when nobody wrote.
@@ -39,6 +39,8 @@ a changed client could still receive locked messages of that chat. It cannot ope
 
 Two scheduled jobs called an edge function every minute with nothing to do. They now look first, and run anyway every tenth minute.
 
+A key for somebody who has just joined is announced too. If handing it over fails on the way, the next try comes within seconds.
+
 ## A smaller first download
 
 The site was one file of 1.8 MB (520 KB packed), fetched again after each release.
@@ -61,5 +63,5 @@ else is refused. `'unsafe-inline'` is allowed for styles only (the start screen 
 
 ## Do not measure on production
 
-One of the two slow spells was caused by our own measurements: the advisor and `pg_stat_statements` with query texts use as much of the small
+Two of the three slow spells of 23 December were caused by our own measurements: the advisor and `pg_stat_statements` with query texts use as much of the small
 processor as a busy hour. Measure on `craftly-staging`, or read the logs.

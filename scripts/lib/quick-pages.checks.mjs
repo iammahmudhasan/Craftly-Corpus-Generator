@@ -65,7 +65,10 @@ async function pollChecks({ pollDelay, startPoll, POLL_LONGEST_MS }) {
   assert.equal(pollDelay(range, 100, 0, () => 0), 30_000);
   assert.equal(pollDelay(range, 100, 0, () => 1), 45_000);
   assert.equal(pollDelay(range, 9_000, 0, () => 0), 72_000, 'an answer after nine seconds');
-  assert.equal(pollDelay([4_000, 4_000], 500, 2), 16_000, 'the second failure');
+  assert.equal(pollDelay([4_000, 4_000], 500, 2), 8_000, 'the second failure');
+  assert.equal(pollDelay(range, 100, 1, () => 0), 6_000, 'lost on the way: asked again within seconds');
+  assert.equal(pollDelay(range, 9_000, 1, () => 0), 72_000, 'a failure of a slow server');
+  assert.ok(pollDelay(range, 100, 5, () => 0) > 90_000, 'a server that keeps failing');
   assert.equal(pollDelay(range, 60_000, 9), POLL_LONGEST_MS);
 
   const rest = (ms) => new Promise((r) => setTimeout(r, ms));

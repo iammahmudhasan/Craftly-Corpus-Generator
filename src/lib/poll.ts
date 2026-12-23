@@ -2,7 +2,7 @@
  * Asks again and again, one question at a time, and only while the page is in front.
  *
  * A slow or failing server is asked less often: the wait grows with the time the last answer took and
- * doubles with every failure. Pages that kept their fixed rhythm once held a busy database down for
+ * doubles with every failure. A question that was only lost on the way is asked again within seconds. Pages that kept their fixed rhythm once held a busy database down for
  * minutes, because new questions arrived faster than old ones were answered (docs/decisions/0042).
  */
 export interface PollOptions {
@@ -19,6 +19,8 @@ export interface Poll {
 }
 
 const SLOW_TIMES = 8;
+/** The wait after a first failure, also where the usual rhythm is much slower. */
+const RETRY_MS = 6_000;
 export const POLL_LONGEST_MS = 300_000;
 
 /** The wait before the next question. */
@@ -26,7 +28,8 @@ export function pollDelay(range: readonly [number, number], tookMs: number, fail
   const [from, to] = range;
   const usual = from + Math.max(0, to - from) * random();
   const slow = tookMs > 1_000 ? tookMs * SLOW_TIMES : 0;
-  return Math.round(Math.min(Math.max(POLL_LONGEST_MS, usual), Math.max(usual, slow, failures ? usual * 2 ** Math.min(failures, 5) : 0)));
+  const wanted = failures ? Math.min(usual, RETRY_MS * (1 + random() / 2)) * 2 ** Math.min(failures - 1, 6) : usual;
+  return Math.round(Math.min(Math.max(POLL_LONGEST_MS, usual), Math.max(wanted, slow)));
 }
 
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
