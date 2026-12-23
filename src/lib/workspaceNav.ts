@@ -3,6 +3,7 @@ export type WorkspacePrimaryNavSection =
   | 'work'
   | 'notifications'
   | 'chat'
+  | 'meetings'
   | 'department'
   | 'people'
   | 'support'
@@ -36,6 +37,7 @@ export const WORKSPACE_NAV_ITEMS: readonly WorkspaceNavItem[] = [
   { id: 'work', label: 'Work', description: 'Daily cadence, tasks, and review queue' },
   { id: 'notifications', label: 'Notifications', description: 'Recent workspace and pipeline updates' },
   { id: 'chat', label: 'Chat', description: 'Team channels and operational threads' },
+  { id: 'meetings', label: 'Meetings', description: 'Video meetings, now or planned' },
   { id: 'department', label: 'Department', description: 'Team structure and department resources' },
   { id: 'people', label: 'People', description: 'Company structure, positions and members' },
   { id: 'support', label: 'Support', description: 'Documentation, Prompt V22, and troubleshooting' },
@@ -82,6 +84,10 @@ export function resolveWorkspaceSectionFromHash(hash: string | null | undefined)
   // An open chat is part of the address: #chat/<key>.
   if (normalized.startsWith('chat/')) {
     return 'chat';
+  }
+  // So is a meeting: #meetings/<code>.
+  if (normalized.startsWith('meetings/')) {
+    return 'meetings';
   }
   if (normalized === 'menu') {
     return 'menu';

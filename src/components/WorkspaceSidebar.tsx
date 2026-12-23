@@ -8,6 +8,7 @@ import {
   Send,
   Settings,
   Users,
+  Video,
 } from 'lucide-react';
 import {
   visibleNavItems,
@@ -49,6 +50,7 @@ const SECTION_ICONS: Record<WorkspacePrimaryNavSection, SidebarIcon> = {
   work: WorkTabIcon,
   notifications: lucide(Bell),
   chat: ChatTabIcon,
+  meetings: lucide(Video),
   department: DepartmentTabIcon,
   people: lucide(Users),
   support: lucide(Headphones),

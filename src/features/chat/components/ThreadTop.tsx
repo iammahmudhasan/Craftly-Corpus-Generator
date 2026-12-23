@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Pin, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Pin, Presentation, Search, X } from 'lucide-react';
 import { inShort } from '../chat.model';
 import type { ChatEntry, ShownMessage } from '../chat.types';
 import { CallButtons } from '../calls/components/CallButtons';
@@ -13,13 +13,15 @@ interface ThreadHeaderProps {
   nameOf: (id: string) => string | undefined;
   /** Null hides the call buttons. */
   callReady: boolean | null;
+  /** May start a meeting of this group. */
+  maySummon: boolean;
   onClose: () => void;
   onInfo: () => void;
   onSearch: () => void;
 }
 
 /** Who one is talking to, who is writing, and the buttons for search and calls. */
-export const ThreadHeader: React.FC<ThreadHeaderProps> = ({ chat, nameOf, callReady, onClose, onInfo, onSearch }) => {
+export const ThreadHeader: React.FC<ThreadHeaderProps> = ({ chat, nameOf, callReady, maySummon, onClose, onInfo, onSearch }) => {
   const typing = useTyping(chat.key);
   const named = chat.kind !== 'direct';
   const writes = typing.length === 0 ? null : !named ? 'typing…' : typing.length === 1 ? `${nameOf(typing[0])?.split(' ')[0] ?? 'Somebody'} is typing…` : `${typing.length} people are typing…`;
@@ -34,6 +36,7 @@ export const ThreadHeader: React.FC<ThreadHeaderProps> = ({ chat, nameOf, callRe
         </span>
       </button>
       <button type="button" onClick={onSearch} aria-label="Search in this chat" title="Search" className={ROUND}><Search className="h-5 w-5" aria-hidden="true" /></button>
+      {maySummon && <button type="button" onClick={() => (window.location.hash = `meetings/new/${chat.key}`)} aria-label="Start a meeting" title="Start a meeting of this group" className={ROUND}><Presentation className="h-5 w-5" aria-hidden="true" /></button>}
       {callReady !== null && <CallButtons unitKey={chat.key} name={chat.name} title={chat.kind === 'direct' ? chat.title : null} ready={callReady} />}
     </header>
   );

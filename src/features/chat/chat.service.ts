@@ -154,6 +154,14 @@ export async function fetchMessagesById(ids: string[]): Promise<UnitChatMessage[
 
 let callsLeaving: Promise<unknown> = Promise.resolve();
 
+/** What a meeting says arrives on the same topic; `features/meetings` listens for it. */
+const MEET_EVENT = 'craftly-meet';
+export function onMeetSignal(run: (payload: Record<string, unknown>) => void): () => void {
+  const listen = (e: Event) => run((e as CustomEvent<Record<string, unknown>>).detail);
+  window.addEventListener(MEET_EVENT, listen);
+  return () => window.removeEventListener(MEET_EVENT, listen);
+}
+
 /** The person's own private topic (policy "Listen to own calls"). A message on it only says: look again. */
 export function subscribeCalls(userId: string, onNudge: (payload: Record<string, unknown>) => void, onTyping: (payload: Record<string, unknown>) => void): () => void {
   let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -162,7 +170,8 @@ export function subscribeCalls(userId: string, onNudge: (payload: Record<string,
   void callsLeaving.then(() => {
     if (stopped) return;
     channel = supabase.channel(`calls:${userId}`, { config: { private: true } }).on('broadcast', { event: 'call' }, (message) => onNudge((message.payload ?? {}) as Record<string, unknown>))
-      .on('broadcast', { event: 'typing' }, (message) => onTyping((message.payload ?? {}) as Record<string, unknown>)).subscribe();
+      .on('broadcast', { event: 'typing' }, (message) => onTyping((message.payload ?? {}) as Record<string, unknown>))
+      .on('broadcast', { event: 'meet' }, (message) => window.dispatchEvent(new CustomEvent(MEET_EVENT, { detail: message.payload ?? {} }))).subscribe();
   });
   return () => {
     stopped = true;

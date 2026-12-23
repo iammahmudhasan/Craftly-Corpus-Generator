@@ -1,7 +1,7 @@
 import React from 'react';
 import { Phone, PhoneMissed, Video, VideoOff } from 'lucide-react';
 import { clock, type PastCall } from '../../chat.model';
-import { canCall } from '../peer';
+import { canCall } from '../../../../lib/frameStreams';
 
 /** A call that is over, on the side of whoever made it. One that nobody answered is red. A missed one can be tapped to call back. */
 export const CallCard: React.FC<{ id: string; call: PastCall; own: boolean; by: string | null; at: string; onCall?: () => void }> = ({ id, call, own, by, at, onCall }) => {

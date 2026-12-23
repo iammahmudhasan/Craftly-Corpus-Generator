@@ -8,6 +8,7 @@ import { UploadsTable } from './components/UploadsTable';
 import { CorpusLeaderboardCard } from './components/CorpusLeaderboardCard';
 import { R12MixCard } from './components/R12MixCard';
 import { CliAccessCard } from './components/CliAccessCard';
+import { MeetingCenter, MeetingsSection } from './features/meetings';
 import { CallCenter, ChatSection, useChatKeys } from './features/chat';
 import { CliAccessSection } from './features/cli';
 import { ConductCard, ConductScreen, useConductGate } from './features/conduct';
@@ -161,6 +162,8 @@ export const App: React.FC = () => {
 
               {activeSection === 'chat' && <ChatSection self={{ id: user.id, name: displayName, title: roleTitle, avatarUrl: displayAvatarUrl ?? null }} />}
 
+              {activeSection === 'meetings' && <MeetingsSection self={{ name: displayName, avatarUrl: displayAvatarUrl ?? null }} />}
+
               {activeSection === 'department' && <DepartmentSection userId={user.id} onOpenPeople={() => handleSelectSection('people')} />}
 
               {activeSection === 'people' && <PeopleSection userId={user.id} signups={signups} />}
@@ -258,6 +261,7 @@ export const App: React.FC = () => {
             </div>
           </main>
           <CallCenter userId={user.id} />
+          <MeetingCenter />
           <MobileTabBar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

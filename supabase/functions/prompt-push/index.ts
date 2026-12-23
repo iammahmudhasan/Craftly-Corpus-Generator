@@ -10,6 +10,7 @@ import { sendPushToAll, type VapidConfig } from './push.ts';
 import { applyOutcomes, loadSubscriptions, type Admin } from './subscriptions.ts';
 import { recordInbox } from './inbox.ts';
 import { handleHealth } from './health_handler.ts';
+import { handleMeetingNotice } from './meeting_notice.ts';
 import { handleCallNotice, handleCallRang } from './call_notice.ts';
 import { handleChatNotice } from './chat_notice.ts';
 import { handleSignupNotice } from './signup_notice.ts';
@@ -28,6 +29,7 @@ import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
  *   POST ?action=chat_notice  database (x-dispatch-secret): new messages of private chats and groups, to the people in them
  *   POST ?action=call_rang&token=  a phone that got the push of a call: it rings
  *   POST ?action=call_notice  database (x-dispatch-secret, {call, kind}): rings, or says that a call was missed
+ *   POST ?action=meeting_notice  database (x-dispatch-secret, {meeting, kind, users}): an invitation, or that a meeting begins
  */
 const PROMPT_FILE = 'Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md';
 const CHANGELOG_FILE = 'prompt-changelog.json';
@@ -168,7 +170,7 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
   }
 
   try {
-    if ((action === 'test_user' || action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice' || action === 'chat_notice' || action === 'call_notice') && req.method === 'POST') {
+    if ((action === 'test_user' || action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice' || action === 'chat_notice' || action === 'call_notice' || action === 'meeting_notice') && req.method === 'POST') {
       const secret = req.headers.get('x-dispatch-secret') ?? '';
       const { data: valid } = await admin.rpc('verify_prompt_push_dispatch_secret', { p_secret: secret });
       if (valid !== true) return json({ error: 'Forbidden' }, 403);
@@ -179,6 +181,7 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
         return await sendTestTo(admin, vapid, body.user_id, String(body?.label ?? '').slice(0, 20));
       }
       if (action === 'call_notice') return json(await handleCallNotice(admin, vapid, await req.json().catch(() => ({}))));
+      if (action === 'meeting_notice') return json(await handleMeetingNotice(admin, vapid, await req.json().catch(() => ({}))));
       if (action === 'chat_notice') return json(await handleChatNotice(admin, vapid));
       if (action === 'signup_notice') return json(await handleSignupNotice(admin, vapid));
       return json(action === 'health' ? await handleHealth(admin, vapid) : await handleReviewReport(admin, vapid));

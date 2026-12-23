@@ -3,7 +3,7 @@ import { Phone, Video } from 'lucide-react';
 import { useMyCalls } from '../calls.controller';
 import { answerCall, beginCall } from '../callSession';
 import { useCallNow } from '../callStore';
-import { canCall } from '../peer';
+import { canCall } from '../../../../lib/frameStreams';
 
 /** Voice and video call, at the top of a private chat or a group. */
 export const CallButtons: React.FC<{ unitKey: string; name: string; title: string | null; ready: boolean }> = ({ unitKey, name, title, ready }) => {

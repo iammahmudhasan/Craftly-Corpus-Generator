@@ -21,3 +21,6 @@ verify_jwt = false
 
 [functions.chat-calls]
 verify_jwt = false
+
+[functions.meetings]
+verify_jwt = false

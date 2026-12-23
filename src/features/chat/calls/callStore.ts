@@ -41,3 +41,9 @@ const subscribe = (l: () => void) => {
 };
 export const useCallNow = (): CallNow | null => useSyncExternalStore(subscribe, () => now);
 export const inCall = () => run !== null;
+/** A meeting has the microphone: how to leave it before a call begins. */
+let leaveOther: (() => void) | null = null;
+export const busyElsewhere = (leave: (() => void) | null) => {
+  leaveOther = leave;
+};
+export const freeMicrophone = () => leaveOther?.();

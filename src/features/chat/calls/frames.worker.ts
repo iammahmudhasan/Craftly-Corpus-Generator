@@ -1,4 +1,4 @@
-import { frameKey, frameLocker, frameOpener, type Frame } from './frames';
+import { frameKey, frameLocker, frameOpener, type Frame } from '../../../lib/frames';
 
 /** `side` is "send", or the device whose sound and picture arrive. */
 interface Options {

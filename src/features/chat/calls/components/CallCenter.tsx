@@ -5,7 +5,7 @@ import { lookForCalls, useCallWatch, useMyCalls } from '../calls.controller';
 import { answerCall, hangUp } from '../callSession';
 import { useCallNow } from '../callStore';
 import type { CallView } from '../calls.types';
-import { canCall } from '../peer';
+import { canCall } from '../../../../lib/frameStreams';
 import { ring } from '../tones';
 import { CallAvatar, Control } from './callUi';
 import { CallScreen } from './CallScreen';

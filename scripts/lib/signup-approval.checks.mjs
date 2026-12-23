@@ -52,7 +52,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   // Push to admin devices, behind the dispatch secret, without names.
   assert.match(sql, /'signup-approval-notice',\s+'2-59\/5 \* \* \* \*'/);
   const push = read('supabase/functions/prompt-push/index.ts');
-  assert.match(push, /action === 'review_report' \|\| action === 'signup_notice' \|\| action === 'chat_notice' \|\| action === 'call_notice'\) && req\.method === 'POST'\) \{\s+const secret = req\.headers\.get\('x-dispatch-secret'\)/);
+  assert.match(push, /action === 'review_report' \|\| action === 'signup_notice' \|\| action === 'chat_notice' \|\| action === 'call_notice' \|\| action === 'meeting_notice'\) && req\.method === 'POST'\) \{\s+const secret = req\.headers\.get\('x-dispatch-secret'\)/);
   const notice = read('supabase/functions/prompt-push/signup_notice.ts');
   assert.match(notice, /rpc\('list_ops_alert_user_ids'\)/, 'only admin devices are told');
   assert.doesNotMatch(notice, /full_name|email/, 'the push carries no names or addresses');

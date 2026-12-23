@@ -9,7 +9,7 @@ const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
 export async function runCallChecks(tempRoot) {
   const outfile = path.join(tempRoot, 'callFrames.mjs');
-  await build({ entryPoints: [path.resolve('src/features/chat/calls/frames.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
+  await build({ entryPoints: [path.resolve('src/lib/frames.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
   const f = await import(pathToFileURL(outfile).href);
 
   const key = await f.frameKey(crypto.getRandomValues(new Uint8Array(32)));
@@ -41,7 +41,7 @@ export async function runCallChecks(tempRoot) {
 
   const peer = read('src/features/chat/calls/peer.ts');
   assert.match(peer, /attach\(audio\.sender[^]*attach\(video\.sender[^]*this\.open\(audio\.receiver\)[^]*this\.open\(video\.receiver\)/, 'both directions, before the first frame');
-  assert.match(peer, /export const canCall = [^\n]*scriptTransform\(\)\) \|\| oldStreams\(\)/);
+  assert.match(read('src/lib/frameStreams.ts'), /export const canCall = [^\n]*scriptTransform\(\)\) \|\| oldStreams\(\)/);
   const session = read('src/features/chat/calls/callSession.ts');
   const route = read('src/features/chat/calls/route.ts');
   assert.ok(route.includes("'Speakerphone'") && route.includes("'Headset earpiece'"), 'a voice call starts at the ear by these names of Chrome');

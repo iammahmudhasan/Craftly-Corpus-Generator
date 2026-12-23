@@ -146,12 +146,20 @@ export function callText({ video, length }: PastCall, own: boolean): string {
   return `${video ? 'Video call' : 'Voice call'}, ${length ?? 'no answer'}`;
 }
 
+/** A meeting that was started for this chat. */
+export function meetingOf(body: string): { title: string; code: string } | null {
+  const [, title, code] = /^started the meeting "(.+)" \(([a-z]{3}-[a-z]{4}-[a-z]{3})\)$/.exec(body) ?? [];
+  return code ? { title, code } : null;
+}
+
 export function lastLine(chat: Pick<ChatEntry, 'last' | 'kind'>, userId: string): string {
   const { last, kind } = chat;
   if (!last) return kind === 'direct' ? 'Write the first message' : 'No messages yet';
   const own = last.sender_id === userId;
   const call = last.event ? callOf(last.body) : null;
   if (call) return callText(call, own);
+  const meeting = last.event ? meetingOf(last.body) : null;
+  if (meeting) return `Meeting: ${meeting.title}`;
   if (last.event) return `${own ? 'You' : last.sender_name} ${last.body}`;
   const text = last.deleted ? 'Deleted message' : last.body;
   if (own) return `You: ${text}`;

@@ -87,6 +87,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
             key={chat.key}
             chat={chat}
             chats={list.chats}
+            canStart={list.canStart}
             onOpenChat={go}
             self={self}
             draft={drafts.current.get(chat.key) ?? ''}

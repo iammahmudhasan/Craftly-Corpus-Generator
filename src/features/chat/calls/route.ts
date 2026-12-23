@@ -28,11 +28,12 @@ async function deviceFor(route: Route): Promise<{ id: string; ear: boolean } | n
 }
 
 /** Opens the microphone so that the call is heard in the wanted place. */
-export async function openFor(route: Route): Promise<Heard & { track: MediaStreamTrack }> {
+export async function openFor(route: Route, wished?: string): Promise<Heard & { track: MediaStreamTrack }> {
   const open = async (id?: string) => (await openMicrophone(id)).getAudioTracks()[0];
   let device = await deviceFor(route);
   if (!device) {
-    const track = await open();
+    // A computer: the microphone its owner chose, if it is still there.
+    const track = await open(wished).catch((err: unknown) => (wished ? open() : Promise.reject(err)));
     device = await deviceFor(route);
     if (!device) return { track, route: null, ear: false };
     track.stop();

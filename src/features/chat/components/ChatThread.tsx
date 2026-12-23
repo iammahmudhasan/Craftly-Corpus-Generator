@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Lock } from 'lucide-react';
-import { callOf, threadItems } from '../chat.model';
+import { callOf, meetingOf, threadItems } from '../chat.model';
 import { onGoal } from '../chat.navigation';
 import { useStagedFiles } from '../files/staged.controller';
 import type { ChatEntry, OutgoingMessage, ShownMessage } from '../chat.types';
@@ -10,6 +10,7 @@ import { useKeyState } from '../crypto/session';
 import { KeysClosed } from './ChatKeys';
 import { beginCall } from '../calls/callSession';
 import { CallCard } from '../calls/components/CallCard';
+import { MeetingLine } from './MeetingLine';
 import { JoinCallBar } from '../calls/components/CallButtons';
 import { useChatPeople } from '../people.controller';
 import { typed } from '../typing';
@@ -29,6 +30,7 @@ interface ChatThreadProps {
   chat: ChatEntry;
   /** Where a message can be forwarded to. */
   chats: ChatEntry[];
+  canStart: boolean;
   onOpenChat: (key: string) => void;
   self: ChatSelf;
   draft: string;
@@ -42,7 +44,7 @@ const Chip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="mx-auto my-3 w-fit max-w-[85%] px-3 py-1 text-center text-[12.5px] font-semibold text-zinc-600 [overflow-wrap:anywhere]">{children}</p>
 );
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat, self, draft, onDraft, onClose, onInfo, onChanged }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat, canStart, self, draft, onDraft, onClose, onInfo, onChanged }) => {
   const thread = useChatThread(chat.key, self, onChanged);
   const { messages, outbox } = thread;
   const [replyTo, setReplyTo] = useState<ShownMessage | null>(null);
@@ -162,6 +164,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
         <ThreadSearch messages={messages} more={thread.earlier !== 'none'} loadEarlier={thread.loadEarlier} onFound={setFound} onClose={() => setSearching(false)} />
       ) : (
         <ThreadHeader chat={chat} nameOf={nameOf} onClose={onClose} onInfo={onInfo} onSearch={() => setSearching(true)}
+          maySummon={canStart && canWrite && chat.kind === 'group'}
           callReady={chat.kind !== 'room' && chat.people <= 32 && canWrite ? named || !keys || keys.ready.includes(chat.other_id ?? '') : null} />
       )}
       <PinnedBar pins={thread.pins} onGo={setGoal} />
@@ -190,6 +193,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ chat, chats, onOpenChat,
             const own = m.sender_id === self.id;
             const call = item.type === 'event' ? callOf(m.body) : null;
             if (call) return <CallCard key={item.id} id={m.id} call={call} own={own} by={named && !own ? m.sender_name : null} at={m.created_at} onCall={chat.kind !== 'room' && chat.people <= 32 && canWrite ? () => void beginCall(chat.key, { name: chat.name, title: chat.kind === 'direct' ? chat.title : null }, call.video) : undefined} />;
+            const meeting = item.type === 'event' ? meetingOf(m.body) : null;
+            if (meeting) return <MeetingLine key={item.id} id={m.id} meeting={meeting} by={own ? 'You' : m.sender_name} />;
             if (item.type === 'event') return <Chip key={item.id}>{own ? 'You' : m.sender_name} {m.body}</Chip>;
             return (
               <MessageBubble

@@ -3,7 +3,7 @@ import { toBase64, fromBase64, randomBytes } from '../crypto/primitives';
 import { DEVICE, fetchIceServers, joinCall, leaveCall, leaveOnClose, readCall, reportCall, startCall } from './calls.service';
 import type { CallNote, CallNow, CallView, Nudge, Remote, Signal } from './calls.types';
 import { about, addMicrophone, devicesChanged, send, setCamera, watchTrack } from './callMedia';
-import { inCall, now, run, setNow, setRun, show, type Running } from './callStore';
+import { freeMicrophone, inCall, now, run, setNow, setRun, show, type Running } from './callStore';
 import { mediaProblem } from './media';
 import { Peer } from './peer';
 import { openFor, soundWaits } from './route';
@@ -194,6 +194,7 @@ const takeEarly = (id: string) => (early?.id === id ? early.servers : fetchIceSe
 
 async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: CallView | null, open: () => Promise<CallView>): Promise<void> {
   if (inCall()) return;
+  freeMicrophone();
   const mine: Running = {
     key: randomBytes(32),
     worker: new Worker(new URL('./frames.worker.ts', import.meta.url), { type: 'module' }),

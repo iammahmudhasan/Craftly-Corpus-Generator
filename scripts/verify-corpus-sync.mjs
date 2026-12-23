@@ -4807,12 +4807,12 @@ async function runTests() {
     const workspaceNavMod = await import(pathToFileURL(workspaceNavBundle).href);
     assert.deepEqual(
       workspaceNavMod.WORKSPACE_NAV_ITEMS.map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Meetings', 'Department', 'People', 'Support', 'Training', 'Review', 'Agent', 'API & CLI', 'Feedback']
     );
     // Review is admin-only: contributors never see it in the navigation.
     assert.deepEqual(
       workspaceNavMod.visibleNavItems(false).map((i) => i.label),
-      ['Home', 'Work', 'Notifications', 'Chat', 'Department', 'People', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
+      ['Home', 'Work', 'Notifications', 'Chat', 'Meetings', 'Department', 'People', 'Support', 'Training', 'Agent', 'API & CLI', 'Feedback']
     );
     assert.equal(workspaceNavMod.visibleNavItems(true).some((i) => i.id === 'review'), true);
     // Sign-ups are on People; the old address still leads there.
@@ -4980,6 +4980,7 @@ async function runTests() {
     const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
     const { runChatFileChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-files.checks.mjs')).href);
     await (await import(pathToFileURL(path.resolve('scripts/lib/chat-groups.checks.mjs')).href)).runChatGroupChecks(tempRoot);
+    await (await import(pathToFileURL(path.resolve('scripts/lib/meetings.checks.mjs')).href)).runMeetingChecks(tempRoot);
     const { runCallChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-calls.checks.mjs')).href);
     await runChatChecks(tempRoot);
     await runChatFileChecks(tempRoot);
