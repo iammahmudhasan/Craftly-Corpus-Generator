@@ -102,7 +102,11 @@ async function openNotes(state: CallView, notes: CallNote[]): Promise<void> {
       const text = await openNote({ id: note.note_id, unit_key: state.unit_key, sender_id: note.from_user, body: note.body });
       const [id, from, to, signal] = JSON.parse(text) as [string, string, string, Signal];
       // Written for this call and this device, not brought here from another one.
-      if (id === state.id && from === note.from_device && to === DEVICE) void peer.handle(signal);
+      if (id !== state.id || from !== note.from_device || to !== DEVICE) continue;
+      // What was on earlier, arriving late.
+      if (signal.t === 'state' && note.id < (run?.told.get(from) ?? 0)) continue;
+      if (signal.t === 'state') run?.told.set(from, note.id);
+      void peer.handle(signal);
     } catch (err) {
       console.warn('Call note refused:', err);
     }
@@ -202,6 +206,7 @@ async function enter(unitKey: string, to: CallNow['to'], video: boolean, known: 
     servers: Promise.resolve([]),
     after: 0,
     done: new Set(),
+    told: new Map(),
     timer: undefined,
     begun: null,
     reading: false,

@@ -12,6 +12,8 @@ export interface Running {
   after: number;
   /** Notes that came live, so they are not read twice. */
   done: Set<number>;
+  /** The newest note of each device that said what is on. */
+  told: Map<string, number>;
   timer: number | undefined;
   /** When the first connection was begun; null once it was reported. */
   begun: number | null;

@@ -52,7 +52,9 @@ export async function runCallChecks(tempRoot) {
   assert.ok(route.includes("'Speakerphone'") && route.includes("'Headset earpiece'"), 'a voice call starts at the ear by these names of Chrome');
   assert.match(session, /openFor\(video \? 'speaker' : 'quiet'\)/);
   assert.match(read('src/features/chat/calls/callMedia.ts'), /await lockNote\(view\.unit_key, id, JSON\.stringify\(\[view\.id, DEVICE, to, signal\]\)\)/);
-  assert.match(session, /id === state\.id && from === note\.from_device && to === DEVICE/);
+  assert.match(session, /id !== state\.id \|\| from !== note\.from_device \|\| to !== DEVICE\) continue/);
+  assert.match(session, /note\.id < \(run\?\.told/, 'an old "camera off" does not hide a screen');
+  assert.match(media, /telling = telling\.then/);
 
   const sql = read('supabase/migrations/20261223120000_chat_calls.sql');
   assert.ok(read('supabase/schema.sql').includes(sql));

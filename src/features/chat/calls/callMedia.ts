@@ -38,9 +38,12 @@ async function swap(kind: 'audio' | 'video', track: MediaStreamTrack | null): Pr
 /** How large the own picture goes out. */
 export const fit = () => run?.peers.forEach((p, _, all) => void p.limit(all.size, now?.screen ?? false));
 
-/** Tells everybody in the call. */
-export const tell = (signal: Signal) => run?.peers.forEach((_, device) => void send(device, signal));
 export const about = () => ({ mic: Boolean(now?.mic && now.local.getAudioTracks().length), cam: Boolean(now?.cam || now?.screen), screen: now?.screen ?? false });
+let telling: Promise<unknown> = Promise.resolve();
+/** Tells everybody what is on now. One note after the other: "camera off" must not overtake the "screen on" that followed it. */
+function tell(): void {
+  telling = telling.then(() => Promise.all([...(run?.peers.keys() ?? [])].map((device) => send(device, { t: 'state', ...about() }).catch(() => undefined))));
+}
 
 /** Opens the microphone into a call that may already go on. Until then the others are heard. */
 export async function addMicrophone(): Promise<void> {
@@ -57,7 +60,7 @@ export async function addMicrophone(): Promise<void> {
     window.clearTimeout(asking);
     if (run === mine) show({ audible: true });
   }
-  if (run === mine) tell({ t: 'state', ...about() });
+  if (run === mine) tell();
 }
 
 let turning: Promise<unknown> = Promise.resolve();
@@ -93,7 +96,7 @@ export function setMicrophone(on: boolean): void {
   if (on && now && !now.local.getAudioTracks().length) return void addMicrophone();
   now?.local.getAudioTracks().forEach((t) => (t.enabled = on));
   show({ mic: on });
-  tell({ t: 'state', ...about() });
+  tell();
 }
 
 export async function setCamera(on: boolean, back = now?.back ?? false): Promise<void> {
@@ -109,7 +112,7 @@ export async function setCamera(on: boolean, back = now?.back ?? false): Promise
     show({ cam: false, screen: false, notice: mediaProblem(err, 'camera') });
     await swap('video', null);
   }
-  tell({ t: 'state', ...about() });
+  tell();
 }
 
 /** The camera was on before the screen took its place. */
@@ -125,7 +128,7 @@ export async function shareScreen(): Promise<void> {
     faceBefore = now?.cam ?? false;
     show({ screen: true, cam: false, notice: now?.mic ? null : (now?.notice ?? null) });
     await swap('video', stream.getVideoTracks()[0]);
-    tell({ t: 'state', ...about() });
+    tell();
   } catch (err) {
     if (run === mine) show({ notice: err instanceof Error ? err.message : String(err) });
   }
