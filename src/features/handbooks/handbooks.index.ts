@@ -15,4 +15,9 @@ export const HANDBOOKS: HandbookEntry[] = [
   { key: 'operations_inference_serving_engineer', title: 'Inference & Serving Engineer', team: 'Model', department: 'operations', published: true },
   { key: 'operations_rl_engineer', title: 'RL Engineer', team: 'Model', department: 'operations', published: true },
   { key: 'operations_model_optimization_engineer', title: 'Model Optimization Engineer', team: 'Model', department: 'operations', published: true },
+  { key: 'operations_research_scientist', title: 'Research Scientist', team: 'Research Lab', department: 'operations', published: false },
+  { key: 'operations_rl_researcher', title: 'RL Researcher', team: 'Research Lab', department: 'operations', published: false },
+  { key: 'operations_algorithms_optimization_researcher', title: 'Algorithms & Optimization Researcher', team: 'Research Lab', department: 'operations', published: false },
+  { key: 'operations_distributed_computing_researcher', title: 'Distributed Computing Researcher', team: 'Research Lab', department: 'operations', published: false },
+  { key: 'operations_benchmark_evaluation_researcher', title: 'Benchmark & Evaluation Researcher', team: 'Research Lab', department: 'operations', published: false },
 ];
