@@ -3205,6 +3205,14 @@ Print every step you will mention (`print(fee, months, fee*months)`), then copy 
 - For the same reason leave `{"name": "human", "purpose": "reviewed"}` out of `tools_used` when no person has read the case.
 - If the chat is about to run out of room, save `work/` and go on in the next message by yourself; the file is still the only thing to hand over.
 
+**The subject of the batch.** When the person's message has a line that starts with `Subject:`, that is the field they write about:
+
+- At least three quarters of the cases take their sources, people and problems from that field. The rest may come from anywhere.
+- The subject decides what the cases are about, not which skills they train: the mix of tasks, languages, difficulty and real pages stays as this prompt sets it. Where `choose_r12_focus()` names a setting from another field, keep its task and approach and move it into the subject.
+- Go wide inside the field. Two cases on the same page ask for different things, and one narrow topic does not fill the batch.
+- If the person attached pages or PDFs, build cases on those first. Quote them exactly, and record where each came from and its licence as for any real page; a file whose origin or licence you cannot find out is not a source.
+- Without a `Subject:` line, work as before. Do not ask for one.
+
 **How to finish the batch.**
 
 1. Put everything in a folder `work/` with the layout of the ZIP: `manifest.json`, `cases.jsonl`, `exhibits/`, and `library/` if you use one.

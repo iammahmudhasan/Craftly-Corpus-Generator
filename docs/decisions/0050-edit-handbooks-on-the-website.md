@@ -12,5 +12,5 @@ Date: 24 December 2026
   reader's own position and internship, for a chief's or head's department, and for the Chairman and the CEOs. The table itself is
   closed to everybody.
 - Two people at once: a save names the version it started from and is refused when a newer one exists.
-- While a text is unsaved the page does not reload itself for a new version of the website.
+- Writing goes into a draft first; members read it only after **Publish** (0051).
 - Bangla and English are separate texts. Changing one does not change the other.

@@ -26,6 +26,16 @@ export async function runHandbookChecks(tempRoot) {
   assert.doesNotMatch(versions, /\b(UPDATE|DELETE FROM) public\.handbook_versions/, 'a version is never changed or deleted');
   assert.match(versions, /save_handbook[\s\S]*?IF NOT \(SELECT private\.is_current_user_ceo\(\)\)/, 'only the Chairman and the CEOs write');
 
+  const draftSql = read('supabase/migrations/20261229010000_text_drafts.sql');
+  assert.ok(read('supabase/schema.sql').includes(draftSql.trim()), 'schema.sql must contain the text_drafts migration verbatim');
+  assert.match(draftSql, /REVOKE ALL ON public\.text_drafts FROM PUBLIC, anon, authenticated/);
+  for (const name of ['text_draft', 'text_draft_docs', 'save_text_draft']) {
+    const from = draftSql.indexOf(`FUNCTION public.${name}(`);
+    assert.match(draftSql.slice(from, draftSql.indexOf('$$;', from)), /private\.is_current_user_ceo\(\)/, `${name}: only the Chairman and the CEOs`);
+  }
+  for (const table of ['handbook_versions', 'conduct_versions']) assert.match(draftSql, new RegExp(`AFTER INSERT ON public\\.${table} `), 'publishing empties the draft');
+  assert.match(read('src/features/people/components/ConductEditor.tsx'), /useTextDraft\('conduct'\)/, 'the Code of Conduct keeps a draft');
+
   const model = await load(tempRoot, 'src/features/handbooks/handbooks.model.ts', 'handbooksModel');
   const { HANDBOOKS } = await load(tempRoot, 'src/features/handbooks/handbooks.index.ts', 'handbooksIndex');
   const dir = 'src/features/handbooks/content';
@@ -53,8 +63,13 @@ export async function runHandbookChecks(tempRoot) {
       assert.deepEqual([is.title, is.updated], [was.title, was.updated]);
     }
   }
-  assert.equal(model.partProblem('# Title\nlong enough text here'), 'heading');
-  assert.equal(model.partProblem('## Title\nlong enough text here'), null);
+  const some = read(path.join(dir, 'ceo.en.md'));
+  const typed = model.replacePart(some, 0, model.asPart('# One\n## Two\nlong enough text here'));
+  assert.equal(model.partText(typed, 0), '## One\n## Two\nlong enough text here', 'a single # cannot start a third part');
+  assert.deepEqual(model.changedParts(some, typed), [0]);
+  assert.equal(model.tooShort(typed), false);
+  assert.equal(model.tooShort(model.replacePart(some, 1, '')), true);
+  assert.equal(model.draftDoc('ceo', 'bn'), 'handbook:ceo:bn');
   assert.deepEqual(model.currentSource('file', { id: 7, body: null, saved_at: 'x' }), { text: 'file', seen: 7, savedAt: null });
   assert.deepEqual([...files], [], 'every content file belongs to a listed position');
 

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Banner, FIELD, SMALL_DARK, SMALL_LIGHT } from '../../../components/formControls';
+import { Banner, FIELD, SMALL_DARK, SMALL_LIGHT, TEXT_BUTTON } from '../../../components/formControls';
 import { EDITOR_WORDS } from '../handbooks.constants';
 import { useHandbookEditor } from '../handbooks.controller';
-import { parseBlocks, partProblem } from '../handbooks.model';
+import { asPart, parseBlocks } from '../handbooks.model';
 import type { HandbookLang, HandbookSource } from '../handbooks.types';
 import { HandbookText } from './HandbookText';
 
@@ -10,20 +10,23 @@ interface Props {
   bookKey: string;
   lang: HandbookLang;
   part: number;
+  /** The names of the parts, to say which ones the draft changes. */
+  parts: string[];
   source: HandbookSource;
-  onSaved: (next: HandbookSource) => void;
+  onPublished: (next: HandbookSource) => void;
   onClose: () => void;
 }
 
 const day = (at: string) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** The Chairman and the CEOs write in one part of a book. Every save is a new version (docs/decisions/0050). */
-export const HandbookEditor: React.FC<Props> = ({ bookKey, lang, part, source, onSaved, onClose }) => {
-  const editor = useHandbookEditor(bookKey, lang, part, source, onSaved);
+/** The Chairman and the CEOs write a draft of a book and publish it when it is ready (docs/decisions/0050, 0051). */
+export const HandbookEditor: React.FC<Props> = ({ bookKey, lang, part, parts, source, onPublished, onClose }) => {
+  const editor = useHandbookEditor(bookKey, lang, part, source, onPublished);
   const [looking, setLooking] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [asking, setAsking] = useState<'publish' | 'discard' | null>(null);
   const words = EDITOR_WORDS[lang];
-  const problem = partProblem(editor.text);
+  if (!editor.ready) return <div className="pt-4">{editor.error ? <Banner banner={{ kind: 'err', text: editor.error }} /> : <p className="text-[13px] text-zinc-600">…</p>}</div>;
+  const changed = editor.changed.length > 0;
 
   return (
     <div className="pt-4">
@@ -44,18 +47,35 @@ export const HandbookEditor: React.FC<Props> = ({ bookKey, lang, part, source, o
         )}
       </div>
       {looking ? (
-        <div className="mt-3 rounded-xl border border-zinc-200 p-4"><HandbookText blocks={parseBlocks(editor.text)} /></div>
+        <div className="mt-3 rounded-xl border border-zinc-200 p-4"><HandbookText blocks={parseBlocks(asPart(editor.text))} /></div>
       ) : (
         <>
-          <textarea aria-label={words.text} value={editor.text} onChange={(e) => { editor.setText(e.target.value); setLeaving(false); }} className={`${FIELD} mt-3 h-[60vh] resize-y py-3 leading-relaxed`} />
+          <textarea aria-label={words.text} value={editor.text} disabled={editor.busy} onChange={(e) => { editor.change(e.target.value); setAsking(null); }} className={`${FIELD} mt-3 h-[60vh] resize-y py-3 leading-relaxed`} />
           <p className="mt-2 text-[12px] leading-relaxed text-zinc-600">{words.help}</p>
         </>
       )}
-      {(editor.error || (problem && editor.dirty)) && <div className="mt-3"><Banner banner={{ kind: 'err', text: editor.error ?? words[problem!] }} /></div>}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" disabled={editor.busy || !editor.dirty || !!problem} onClick={() => void editor.save()} className={SMALL_DARK}>{editor.busy ? words.saving : words.save}</button>
-        <button type="button" disabled={editor.busy} onClick={() => (editor.dirty && !leaving ? setLeaving(true) : onClose())} className={SMALL_LIGHT}>{leaving ? words.discard : words.cancel}</button>
-      </div>
+      <p role="status" className="mt-3 text-[13px] text-zinc-700">{editor.state === 'same' && changed ? words.saved : words[editor.state]}</p>
+      {changed && <p className="mt-1 text-[13px] text-zinc-700">{words.changed} {editor.changed.map((i) => parts[i]).join(', ')}</p>}
+      {(editor.error || (editor.short && changed)) && <div className="mt-3"><Banner banner={{ kind: 'err', text: editor.error ?? words.short }} /></div>}
+      {asking === 'publish' ? (
+        <div className="mt-4 rounded-xl border border-black p-4">
+          <p className="text-[14px] leading-relaxed text-black">{words.publishAsk}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={editor.busy} onClick={() => void editor.publish()} className={SMALL_DARK}>{words.publish}</button>
+            <button type="button" disabled={editor.busy} onClick={() => setAsking(null)} className={SMALL_LIGHT}>{words.notYet}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button type="button" disabled={editor.busy || !changed || editor.short} onClick={() => setAsking('publish')} className={SMALL_DARK}>{words.publish}…</button>
+          <button type="button" disabled={editor.busy} onClick={() => void editor.close().then((saved) => saved && onClose())} className={SMALL_LIGHT}>{words.close}</button>
+          {changed && (
+            <button type="button" disabled={editor.busy} onClick={() => (asking === 'discard' ? void editor.throwAway().then((done) => done && onClose()) : setAsking('discard'))} className={`${TEXT_BUTTON} ml-auto`}>
+              {asking === 'discard' ? words.discardAsk : words.discard}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

@@ -92,11 +92,16 @@ export function replacePart(source: string, index: number, text: string): string
   return `${pieces.join('').trimEnd()}\n`;
 }
 
-/** What stops a text from being saved, in the words of the editor. */
-export function partProblem(text: string): 'short' | 'heading' | null {
-  if (text.trim().length < 20) return 'short';
-  return /^#\s/m.test(text) ? 'heading' : null;
-}
+export const draftDoc = (key: string, lang: string): string => `handbook:${key}:${lang}`;
+
+/** Which parts of a book differ between two texts. */
+export const changedParts = (was: string, is: string): number[] => [0, 1].filter((i) => partText(was, i) !== partText(is, i));
+
+/** A single # starts a new part of the book, so inside a part it becomes a normal heading. */
+export const asPart = (text: string): string => text.replace(/^#(?=\s)/gm, '##');
+
+/** A book with an almost empty part is not published. */
+export const tooShort = (source: string): boolean => [0, 1].some((i) => partText(source, i).length < 20);
 
 /**
  * Which books someone may open. A member sees the published books of the positions they hold,

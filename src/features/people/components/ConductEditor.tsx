@@ -1,12 +1,38 @@
 import React, { useCallback, useState } from 'react';
+import { Banner } from '../../../components/formControls';
 import { CONDUCT_DRAFT, CONDUCT_DRAFT_OF, CONDUCT_TITLE, changedLines, ConductPreview, publishConduct } from '../../conduct';
+import { useTextDraft } from '../../drafts';
 import { useAction } from '../people.controller';
 import type { PublishedConduct } from '../people.types';
 
+interface Props {
+  published: PublishedConduct | null;
+  memberCount: number;
+  onPublished: () => void;
+}
+
+const STATE = {
+  same: 'The draft saves itself while you write. Nobody else sees it until you publish.',
+  saving: 'Saving the draft…',
+  saved: 'Draft saved. You can leave and go on later, on any device.',
+  failed: 'The draft is not saved.',
+};
+
 /** The CEO writes and publishes the Code of Conduct. Whoever signed an earlier version is not asked again. */
-export const ConductEditor: React.FC<{ published: PublishedConduct | null; memberCount: number; onPublished: () => void }> = ({ published, memberCount, onPublished }) => {
-  const [title, setTitle] = useState(published?.title ?? CONDUCT_TITLE);
-  const [body, setBody] = useState(!published || published.version === CONDUCT_DRAFT_OF ? CONDUCT_DRAFT : published.body);
+export const ConductEditor: React.FC<Props> = (props) => {
+  const saved = useTextDraft('conduct');
+  if (!saved.draft) return saved.error ? <Banner banner={{ kind: 'err', text: saved.error }} /> : <p className="text-[13px] text-zinc-600">Loading…</p>;
+  return <ConductForm {...props} saved={saved} />;
+};
+
+const ConductForm: React.FC<Props & { saved: ReturnType<typeof useTextDraft> }> = ({ published, memberCount, onPublished, saved }) => {
+  const [title, setTitle] = useState(saved.draft?.title ?? published?.title ?? CONDUCT_TITLE);
+  const [body, setBody] = useState(saved.draft?.body ?? (!published || published.version === CONDUCT_DRAFT_OF ? CONDUCT_DRAFT : published.body));
+  const write = (nextTitle: string, nextBody: string) => {
+    setTitle(nextTitle);
+    setBody(nextBody);
+    saved.write(nextBody, nextTitle);
+  };
   const [preview, setPreview] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const closePreview = useCallback(() => setPreview(false), []);
@@ -24,13 +50,15 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
         <section aria-label="Changes" className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-[13px] leading-relaxed text-black">
           <h3 className="font-semibold">Draft, not published yet</h3>
           {changes.length > 0 && <ul className="mt-2 list-disc space-y-1.5 pl-4">{changes.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul>}
-          <button type="button" onClick={() => setBody(published.body)} className="mt-2 min-h-8 cursor-pointer font-medium underline underline-offset-2">Go back to the published text</button>
+          <button type="button" onClick={() => { setTitle(published.title); setBody(published.body); void saved.discard(); }} className="mt-2 min-h-8 cursor-pointer font-medium underline underline-offset-2">Go back to the published text</button>
         </section>
       )}
-      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} aria-label="Title" className="mt-4 h-12 w-full rounded-xl border border-zinc-300 px-4 text-[15px] font-semibold text-black focus:border-black focus:outline-none" />
+      <input value={title} onChange={(e) => write(e.target.value, body)} maxLength={160} aria-label="Title" className="mt-4 h-12 w-full rounded-xl border border-zinc-300 px-4 text-[15px] font-semibold text-black focus:border-black focus:outline-none" />
       {preview && <ConductPreview title={title} body={body} onClose={closePreview} />}
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={60000} rows={22} aria-label="Text" className="mt-3 w-full rounded-xl border border-zinc-300 px-4 py-3 text-[14px] leading-relaxed text-black focus:border-black focus:outline-none" />
+      <textarea value={body} onChange={(e) => write(title, e.target.value)} maxLength={60000} rows={22} aria-label="Text" className="mt-3 w-full rounded-xl border border-zinc-300 px-4 py-3 text-[14px] leading-relaxed text-black focus:border-black focus:outline-none" />
       <p className="mt-2 text-[12px] text-zinc-600">Start a line with ## for a heading and with - for a point.</p>
+      <p role="status" className="mt-1 text-[12px] text-zinc-600">{STATE[saved.state]}</p>
+      {saved.error && <div className="mt-3"><Banner banner={{ kind: 'err', text: saved.error }} /></div>}
       {action.error && <p role="alert" className="mt-3 text-[13px] text-red-600">{action.error}</p>}
       {confirming ? (
         <div className="mt-4 rounded-2xl border border-black px-5 py-4">
@@ -42,7 +70,7 @@ export const ConductEditor: React.FC<{ published: PublishedConduct | null; membe
           </p>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setConfirming(false)} className="h-11 cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black">Not yet</button>
-            <button type="button" disabled={action.busy} onClick={() => void action.run(() => publishConduct(title, body)).then((ok) => ok && onPublished())} className="h-11 cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">Publish now</button>
+            <button type="button" disabled={action.busy} onClick={() => void action.run(async () => { if (!(await saved.flush())) throw new Error('The draft is not saved, so nothing was published.'); await publishConduct(title, body); }).then((ok) => ok && onPublished())} className="h-11 cursor-pointer rounded-xl bg-black text-[14px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">Publish now</button>
           </div>
         </div>
       ) : (

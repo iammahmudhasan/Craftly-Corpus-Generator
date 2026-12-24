@@ -4983,6 +4983,8 @@ async function runTests() {
     await runSpecialUnitChecks(tempRoot);
     const { runHandbookChecks } = await import(pathToFileURL(path.resolve('scripts/lib/handbooks.checks.mjs')).href);
     await runHandbookChecks(tempRoot);
+    const { runSubjectChecks } = await import(pathToFileURL(path.resolve('scripts/lib/subjects.checks.mjs')).href);
+    await runSubjectChecks(tempRoot);
     const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
     const { runChatFileChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-files.checks.mjs')).href);
     await (await import(pathToFileURL(path.resolve('scripts/lib/chat-groups.checks.mjs')).href)).runChatGroupChecks(tempRoot);

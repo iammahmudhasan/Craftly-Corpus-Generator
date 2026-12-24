@@ -1,5 +1,6 @@
 import React from 'react';
 import { ExemplarLibraryCard, MyReviewFeedbackCard, UploadFeedbackNotice } from '../features/review';
+import { SubjectsCard } from '../features/subjects';
 import { MyCodingTasksCard } from '../features/tasks';
 import { UploadDiagnosticsCard } from '../features/uploads';
 import { CorpusLeaderboardCard } from './CorpusLeaderboardCard';
@@ -21,6 +22,8 @@ export const TrainingPage: React.FC<TrainingPageProps> = ({ refreshKey, onUpload
   return (
     <TrainingSectionShell {...shell}>
       <UploadFeedbackNotice />
+
+      <SubjectsCard />
 
       <section aria-label="Upload Corpus Archive">
         <UploadZone onUploadSuccess={onUploadSuccess} />

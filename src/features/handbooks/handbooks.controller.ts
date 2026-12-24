@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { keepSeen, lastSeen } from '../../lib/lastSeen';
-import { holdAppReload } from '../appUpdate';
+import { fetchDraftDocs, useTextDraft } from '../drafts';
 import { LANG_KEY } from './handbooks.constants';
-import { parseHandbook, partText, replacePart } from './handbooks.model';
+import { asPart, changedParts, draftDoc, parseHandbook, partText, replacePart, tooShort } from './handbooks.model';
 import { fetchHandbookHistory, fetchMyPosition, loadHandbook, originalHandbook, saveHandbook } from './handbooks.service';
 import type { Handbook, HandbookLang, HandbookSource, HandbookVersion, MyPosition } from './handbooks.types';
 
@@ -52,49 +52,91 @@ export function useHandbook(key: string | null, lang: HandbookLang) {
   return { book: now?.book ?? null, source: now?.source ?? null, error, take };
 }
 
-/** Writing in one part of a book: the text, the older versions and saving. */
-export function useHandbookEditor(key: string, lang: HandbookLang, part: number, source: HandbookSource, onSaved: (next: HandbookSource) => void) {
-  const [start] = useState(() => partText(source.text, part));
-  const [text, setText] = useState(start);
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Which books have a draft waiting ("key.lang"); only the Chairman and the CEOs get any. */
+export function useHandbookDrafts(seesAll: boolean) {
+  const [drafts, setDrafts] = useState<ReadonlySet<string>>(new Set());
+  const refresh = useCallback(() => {
+    if (!seesAll) return;
+    fetchDraftDocs().then((docs) => setDrafts(new Set(docs.filter((d) => d.startsWith('handbook:')))), () => undefined);
+  }, [seesAll]);
+  useEffect(() => refresh(), [refresh]);
+  /** Published: gone at once, without waiting for the answer. */
+  const published = (doc: string) => setDrafts((now) => new Set([...now].filter((d) => d !== doc)));
+  return { drafts, refresh, published };
+}
+
+/**
+ * Writing in a book. The draft holds the whole book and is saved by itself; members keep reading the
+ * published text until `publish` (docs/decisions/0050 and 0051).
+ */
+export function useHandbookEditor(key: string, lang: HandbookLang, part: number, source: HandbookSource, onPublished: (next: HandbookSource) => void) {
+  const { draft, state, error: draftError, write, flush, discard } = useTextDraft(draftDoc(key, lang));
+  const [whole, setWhole] = useState<string | null>(null);
   const [versions, setVersions] = useState<HandbookVersion[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dirty = text !== start;
+  const [text, setText] = useState('');
+  const now = whole ?? draft?.body ?? source.text;
+  const ready = draft !== null;
+  // The box follows the book when it opens, when the part changes and when an older text is brought back.
+  const [shown, setShown] = useState('');
+  if (ready && shown !== String(part)) {
+    setShown(String(part));
+    setText(partText(now, part));
+  }
   useEffect(() => {
     let live = true;
-    fetchHandbookHistory(key, lang).then((list) => live && setVersions(list), (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)));
+    fetchHandbookHistory(key, lang).then((list) => live && setVersions(list), (err: unknown) => live && setError(message(err)));
     return () => {
       live = false;
     };
   }, [key, lang]);
-  // A new version of the website must not reload the page over an unsaved text.
-  useEffect(() => {
-    if (!dirty) return;
-    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
-    holdAppReload(true);
-    window.addEventListener('beforeunload', stay);
-    return () => {
-      holdAppReload(false);
-      window.removeEventListener('beforeunload', stay);
-    };
-  }, [dirty]);
+  const change = (next: string) => {
+    setText(next);
+    const book = replacePart(now, part, asPart(next));
+    setWhole(book);
+    write(book);
+  };
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
       await work();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(message(err));
     } finally {
       setBusy(false);
     }
   };
-  /** Puts this part of an older version into the box; it counts only once it is saved. */
+  /** Puts this part of an older version into the draft. */
   const bringBack = (id: number) =>
+    run(async () => change(partText(versions.find((v) => v.id === id)?.body ?? (await originalHandbook(key, lang)), part)));
+  const publish = () =>
     run(async () => {
-      const body = versions.find((v) => v.id === id)?.body ?? (await originalHandbook(key, lang));
-      setText(partText(body, part));
+      if (await flush()) onPublished(await saveHandbook(key, lang, now, source.seen));
     });
-  const save = () => run(async () => onSaved(await saveHandbook(key, lang, replacePart(source.text, part, text), source.seen)));
-  return { text, setText, dirty, versions, busy, error, bringBack, save };
+  const throwAway = async (): Promise<boolean> => {
+    setBusy(true);
+    const done = await discard();
+    setBusy(false);
+    return done;
+  };
+  return {
+    ready,
+    text,
+    change,
+    versions,
+    busy,
+    state,
+    error: error ?? draftError,
+    bringBack,
+    publish,
+    throwAway,
+    close: flush,
+    /** Parts that differ from what members read. */
+    changed: ready ? changedParts(source.text, now) : [],
+    short: tooShort(now),
+  };
 }
