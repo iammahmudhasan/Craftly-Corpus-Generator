@@ -21,8 +21,8 @@ export function runBootChecks() {
   const phone = JSON.parse(read('public/manifest.webmanifest'));
   const desk = JSON.parse(read('public/manifest-desktop.webmanifest'));
   assert.deepEqual({ ...phone, icons: 0 }, { ...desk, icons: 0 }, 'the two manifests differ only in the icons');
-  assert.equal(phone.background_color, '#ffffff');
-  for (const i of [...phone.icons, ...desk.icons]) {
+  assert.equal(phone.background_color, '#fefefe');
+  for (const i of [...phone.icons, ...desk.icons].filter((i) => i.src !== '/craftly-blank.png')) {
     const png = fs.readFileSync(`public${i.src}`);
     assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, i.sizes);
   }
@@ -35,8 +35,8 @@ export function runBootChecks() {
     return null;
   };
   for (let density = 1; density <= 5; density += 0.0625) {
-    assert.equal(chosen(Math.round(128 * density), () => Math.round(16 * density)), '/craftly-white-82.png', `Android's screen at ${density}: white`);
-    assert.equal(chosen(Math.round(83 * density), (purpose) => (purpose === 'maskable' ? 83 : 0)), '/craftly-icon-full.png', `home screen at ${density}: the logo`);
+    assert.equal(chosen(Math.round(128 * density), () => Math.round(16 * density)), '/craftly-blank.png', `Android's screen at ${density}: white`);
+    assert.equal(chosen(Math.round(83 * density), (purpose) => (purpose === 'maskable' ? 83 : 0)), '/craftly-app.png', `home screen at ${density}: the logo`);
   }
   assert.ok(html.indexOf('rel="manifest"') < html.indexOf('/theme.js'), 'theme.js finds the manifest link');
 }

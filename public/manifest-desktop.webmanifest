@@ -5,7 +5,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#fefefe",
   "theme_color": "#09090b",
   "icons": [
     { "src": "/craftly-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

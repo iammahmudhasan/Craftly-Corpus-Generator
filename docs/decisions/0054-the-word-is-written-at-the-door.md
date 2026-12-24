@@ -14,7 +14,13 @@ Date: 24 December 2026
 - Android draws its own screen before ours, from an icon and `background_color`; it cannot be animated or left out, so it is plain white.
   For that screen Chrome takes a `maskable` icon from 16dp up (`ShortcutInfo::UpdateBestSplashIcon`). For the home screen it takes a
   `maskable` icon only from 83 px up, else an `any` icon (`InstallableIconFetcher`). So the only `maskable` icon in
-  `manifest.webmanifest` is white and 82 px, on every phone whatever its density. Never add a larger one there.
+  `manifest.webmanifest` is blank and called 82 px, on every phone whatever its density. Never add a larger one there.
+  The file is really 864 px: Chrome chooses by the size in the manifest, and the server that builds the app gets a picture of a normal size.
+  It must not be transparent, because Android paints black behind an adaptive icon.
 - A first try with a large white icon between two logos failed on a Redmi 12: that screen asks for 128dp, not 192dp, and got the logo.
 - Computers may prefer `maskable` for the app icon, so `theme.js` gives them `manifest-desktop.webmanifest`.
-- Phones that already have the app keep the old picture until Chrome renews the app; adding it again is quicker.
+- The picture is inside the installed app (a package built by Google), so our site cannot change it there. Chrome builds the package again
+  when the manifest differs, but a new opening picture alone is not a difference (`WebApkUpdateManager.generateUpdateReasons`). A new
+  `background_color` is, and so is a new file for the home screen icon that looks the same. Both were changed with the picture.
+  Chrome looks once a day when the app is opened, and renews it later while the phone is charging on Wi-Fi and the app is closed.
+  `chrome://webapks` shows what is inside the installed app, and has a button that asks for the renewal at once.
