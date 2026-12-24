@@ -8,7 +8,8 @@ import { HandbookPrint } from './HandbookPrint';
 import { HandbookText } from './HandbookText';
 
 interface Props {
-  department: string;
+  /** null: the reader has no department; then nothing is shown unless they have a book. */
+  department: string | null;
   userId: string;
   /** The Chairman and the CEOs: every book, drafts too. */
   seesAll: boolean;
@@ -30,6 +31,7 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
   const { book, error } = useHandbook(entry?.key ?? null, lang);
   const words = WORDS[lang];
 
+  if (!department && !entry) return null;
   if (mine === undefined) return <p className="text-[13px] text-zinc-600">Loading…</p>;
   if (!entry) {
     return positionError ? <Banner banner={{ kind: 'err', text: positionError }} /> : <Empty icon={GraduationCap} title={words.none} text={words.noneText} />;

@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { MemberDialog, fetchOrgPerson, useOrgChart, type MemberRow, type OrgBranch, type PositionArea } from '../../people';
 import { Banner } from '../../../components/formControls';
+import { PositionHandbook } from '../../handbooks';
 import { useDepartmentOverview } from '../departments.controller';
 import { firstView, unitLabel } from '../departments.model';
 import type { JoinRequest, UnitKey, UnitMember } from '../departments.types';
@@ -102,7 +103,10 @@ export const DepartmentSection: React.FC<{ userId: string; onOpenPeople: () => v
           onChanged={() => void reload()}
         />
       ) : (
-        <JoinDepartment overview={overview} asIntern={view === 'intern'} onBack={overview.my_unit ? () => go(overview.my_unit) : undefined} onChanged={reload} />
+        <>
+          <JoinDepartment overview={overview} asIntern={view === 'intern'} onBack={overview.my_unit ? () => go(overview.my_unit) : undefined} onChanged={reload} />
+          {!overview.my_unit && <div className="mt-10"><PositionHandbook department={null} userId={userId} seesAll={false} leads={null} /></div>}
+        </>
       )}
 
       {adding && <AddPeopleDialog area={adding.area} onClose={record ? undefined : closeAdding} onPick={(m) => setRecord({ member: m, startArea: adding.area })} version={version} />}

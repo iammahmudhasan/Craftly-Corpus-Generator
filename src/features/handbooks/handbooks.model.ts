@@ -77,17 +77,18 @@ export function parseHandbook(source: string): Handbook {
 /**
  * Which books someone may open. A member sees the published books of the positions they hold,
  * a chief or head every published book of their department, the Chairman and CEOs every book.
+ * A book without a department is offered next to every department, and alone when there is none.
  */
-export function visibleHandbooks(input: { mine: MyPosition | null; seesAll: boolean; leads: string | null; department: string }): HandbookEntry[] {
+export function visibleHandbooks(input: { mine: MyPosition | null; seesAll: boolean; leads: string | null; department: string | null }): HandbookEntry[] {
   const own = new Set([input.mine?.key, input.mine?.side_key].filter(Boolean));
   return HANDBOOKS.filter((h) => {
-    if (h.department !== input.department) return false;
+    if (h.department !== null && h.department !== input.department) return false;
     if (input.seesAll) return true;
     if (!h.published) return false;
-    return own.has(h.key) || input.leads === h.department;
+    return own.has(h.key) || (h.department !== null && input.leads === h.department);
   });
 }
 
-/** Opens on the reader's own book when there is one. */
+/** Opens on the reader's own book when there is one; a CEO looking at a department opens on that department. */
 export const firstHandbook = (list: HandbookEntry[], mine: MyPosition | null): HandbookEntry | null =>
-  list.find((h) => h.key === mine?.key) ?? list.find((h) => h.key === mine?.side_key) ?? list[0] ?? null;
+  list.find((h) => h.key === mine?.key && (h.department !== null || list.length === 1)) ?? list.find((h) => h.key === mine?.side_key) ?? list[0] ?? null;

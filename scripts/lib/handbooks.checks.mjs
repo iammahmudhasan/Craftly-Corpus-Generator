@@ -50,10 +50,16 @@ export async function runHandbookChecks(tempRoot) {
   const mine = { key, title: '', department: 'operations', intern: false, side_key: null };
   const seen = (over) => model.visibleHandbooks({ mine: null, seesAll: false, leads: null, department: 'operations', ...over }).map((h) => h.key);
   const drafts = HANDBOOKS.filter((h) => !h.published).map((h) => h.key);
-  assert.deepEqual(seen({ seesAll: true }), HANDBOOKS.filter((h) => h.department === 'operations').map((h) => h.key));
+  assert.deepEqual(seen({ seesAll: true }), HANDBOOKS.filter((h) => h.department === 'operations' || h.department === null).map((h) => h.key));
   for (const k of drafts) {
     assert.ok(!seen({ mine: { ...mine, key: k } }).includes(k), 'a member does not see a draft');
     assert.ok(!seen({ leads: 'operations' }).includes(k), 'a chief does not see a draft');
   }
+  // Board books and the plain Member's belong to no department: never to a chief, and to a member only as their own.
+  const board = HANDBOOKS.filter((h) => h.department === null).map((h) => h.key);
+  assert.deepEqual([...board].sort(), ['board_director', 'ceo', 'chairman', 'member', 'vice_chairman']);
+  for (const k of board) assert.ok(!seen({ leads: 'operations' }).includes(k) && !seen({ leads: null, department: null }).includes(k));
+  const all = model.visibleHandbooks({ mine: null, seesAll: true, leads: null, department: 'finance' });
+  assert.equal(model.firstHandbook(all, { ...mine, key: 'ceo' }).department, 'finance', 'a CEO opens on the department');
   assert.deepEqual(seen({ department: 'finance', seesAll: true }).filter((k) => k.startsWith('operations_')), []);
 }

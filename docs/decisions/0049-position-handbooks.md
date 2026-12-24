@@ -13,6 +13,9 @@ Date: 24 December 2026
 - A member sees the published books of the position they hold and of an internship next to it (`my_position` now also
   answers with `intern` and `side_key`, migration `my_position_side`). A chief or head sees every published book of their
   department. The book sits in the Handbook tab of the department page, above the department PDF.
+- The Chairman, the Vice Chairman, a Board Director, the CEO and a plain Member belong to no department
+  (`department: null`). The Chairman and the CEOs find those books at the end of every department's list; anybody else
+  finds their own on the Department page, under the choice of a department.
 - The website reads a small part of Markdown (headings, paragraphs, lists, tables, bold, code, links) into React
   elements, never into HTML. Only `http` and `https` links open.
 - "Download PDF" prints the whole book through the browser ("Save as PDF"); nothing is sent to a server, so it works the
