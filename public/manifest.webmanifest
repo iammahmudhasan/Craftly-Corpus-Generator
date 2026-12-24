@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Craftly Workspace",
   "short_name": "Craftly",
   "start_url": "/",
@@ -7,9 +8,7 @@
   "background_color": "#ffffff",
   "theme_color": "#09090b",
   "icons": [
-    { "src": "/craftly-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/craftly-icon-full-380.png", "sizes": "380x380", "type": "image/png", "purpose": "maskable" },
-    { "src": "/craftly-opening.png", "sizes": "864x864", "type": "image/png", "purpose": "maskable" },
-    { "src": "/craftly-icon-full-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "maskable" }
+    { "src": "/craftly-icon-full.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/craftly-white-82.png", "sizes": "82x82", "type": "image/png", "purpose": "maskable" }
   ]
 }

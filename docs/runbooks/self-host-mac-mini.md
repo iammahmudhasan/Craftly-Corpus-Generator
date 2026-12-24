@@ -366,7 +366,7 @@ rm -rf /opt/craftly/site && cp -R dist /opt/craftly/site
 :8080 {
     root * /opt/craftly/site
     encode gzip zstd
-    @sw path /prompt-sw.js /manifest.webmanifest /prompt-changelog.json
+    @sw path /prompt-sw.js /manifest.webmanifest /manifest-desktop.webmanifest /prompt-changelog.json
     header @sw Cache-Control "no-cache"
     try_files {path} /index.html
     file_server

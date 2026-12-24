@@ -18,19 +18,25 @@ export function runBootChecks() {
     assert.equal(read(f).split('data-wordmark').length, 2, `${f} says where the word goes`);
   }
   assert.match(read('src/index.css'), /\.font-pacifico \{\s+font-feature-settings: 'calt' 0;/, 'the y of the logo on the page too');
-  const { icons, background_color } = JSON.parse(read('public/manifest.webmanifest'));
-  assert.equal(background_color, '#ffffff');
-  // Chrome's choice (blink::ManifestIconSelector): the smallest icon that is large enough, else the largest.
-  const chosen = (ideal) => {
-    const all = icons.filter((i) => i.purpose === 'maskable').map((i) => ({ src: i.src, px: parseInt(i.sizes, 10) })).sort((a, b) => a.px - b.px);
-    return (all.find((i) => i.px >= ideal) ?? all.at(-1)).src;
-  };
-  for (const density of [2, 2.25, 2.5, 2.625, 2.75, 3, 3.5, 4, 4.5]) {
-    assert.match(chosen(Math.round(83 * density)), /icon-full/, `home screen at ${density}: the logo`);
-    assert.equal(chosen(Math.round(192 * density)), '/craftly-opening.png', `Android's screen at ${density}: white`);
-  }
-  for (const i of icons) {
+  const phone = JSON.parse(read('public/manifest.webmanifest'));
+  const desk = JSON.parse(read('public/manifest-desktop.webmanifest'));
+  assert.deepEqual({ ...phone, icons: 0 }, { ...desk, icons: 0 }, 'the two manifests differ only in the icons');
+  assert.equal(phone.background_color, '#ffffff');
+  for (const i of [...phone.icons, ...desk.icons]) {
     const png = fs.readFileSync(`public${i.src}`);
     assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, i.sizes);
   }
+  // Chrome on Android: the smallest icon that is large enough, else the largest; `maskable` first, then `any`.
+  const chosen = (ideal, min) => {
+    for (const purpose of ['maskable', 'any']) {
+      const fit = phone.icons.filter((i) => i.purpose === purpose).map((i) => ({ src: i.src, px: parseInt(i.sizes, 10) })).filter((i) => i.px >= min(purpose)).sort((a, b) => a.px - b.px);
+      if (fit.length) return (fit.find((i) => i.px >= ideal) ?? fit.at(-1)).src;
+    }
+    return null;
+  };
+  for (let density = 1; density <= 5; density += 0.0625) {
+    assert.equal(chosen(Math.round(128 * density), () => Math.round(16 * density)), '/craftly-white-82.png', `Android's screen at ${density}: white`);
+    assert.equal(chosen(Math.round(83 * density), (purpose) => (purpose === 'maskable' ? 83 : 0)), '/craftly-icon-full.png', `home screen at ${density}: the logo`);
+  }
+  assert.ok(html.indexOf('rel="manifest"') < html.indexOf('/theme.js'), 'theme.js finds the manifest link');
 }

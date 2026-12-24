@@ -12,7 +12,9 @@ Date: 24 December 2026
 - It is written to the end when the page opens and when somebody has signed in. Waits between two sign-in steps end at once, and
   changing pages inside never shows it. On a slow network the finished word breathes. With "reduce motion" on, the word just stands there.
 - Android draws its own screen before ours, from an icon and `background_color`; it cannot be animated or left out, so it is plain white.
-  Chrome takes the smallest `maskable` icon that is not under the size it wants: 83dp for the home screen, 192dp for that screen
-  (`ShortcutInfo::UpdateBestSplashIcon` in Chromium). The manifest therefore has the logo at 380 px, a white picture
-  (`craftly-opening.png`) at 864 px, and the logo again at 1024 px for browsers that take the largest. Do not add a size between 380 and 864.
-- Phones that already have the app get the new pictures when Chrome renews it by itself; adding it again is quicker.
+  For that screen Chrome takes a `maskable` icon from 16dp up (`ShortcutInfo::UpdateBestSplashIcon`). For the home screen it takes a
+  `maskable` icon only from 83 px up, else an `any` icon (`InstallableIconFetcher`). So the only `maskable` icon in
+  `manifest.webmanifest` is white and 82 px, on every phone whatever its density. Never add a larger one there.
+- A first try with a large white icon between two logos failed on a Redmi 12: that screen asks for 128dp, not 192dp, and got the logo.
+- Computers may prefer `maskable` for the app icon, so `theme.js` gives them `manifest-desktop.webmanifest`.
+- Phones that already have the app keep the old picture until Chrome renews the app; adding it again is quicker.
