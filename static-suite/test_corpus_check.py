@@ -1,11 +1,13 @@
 """Section O10 of the prompt: the checker it carries, the downloadable copy, and what they catch."""
 
+import io
 import json
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import build_corpus_check
@@ -96,13 +98,24 @@ class Checks(unittest.TestCase):
         raw = finished(edit_files=lambda f: f.update({"exhibits/gone-01/w1.txt": "old page\n"}))
         self.assertEqual(problems(raw), [])
 
+    def test_finish_writes_an_honest_review_and_keeps_a_persons(self):
+        def change(c):
+            c["ref-srq-01"].pop("review")
+            c["ref-srq-02"]["review"] = {"reviewer": "reader-7", "date": "2026-12-24", "verdict": "approved"}
+        raw = finished(change)
+        self.assertEqual(problems(raw), [])
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            who = {c["case_id"]: c["review"]["reviewer"] for c in map(json.loads, z.read("cases.jsonl").decode().splitlines())}
+        self.assertEqual(who.pop("ref-srq-02"), "reader-7")
+        self.assertEqual(set(who.values()), {"craftly-auto-check"})
+
     def test_every_problem_is_listed_at_once(self):
         def change(c):
             c["ref-srq-01"]["passages"] = "p1"
             c["ref-srq-02"]["facts"][0]["status"] = "supported"
             c["ref-hold-01"]["rights_status"] = ""
             c["ref-hold-02"].pop("approach_why")
-            c["ref-state-01"].pop("review")
+            c["ref-state-01"]["review"] = {"reviewer": "reader-7", "date": "2026-12-24", "verdict": "needs_fix"}
             c["ref-ask-01"]["fork"]["extra"] = 1
             c["ref-resume-01"]["obligations"] = []
             c["ref-explain-02"]["check"] = {"type": "numeric", "value": 1}

@@ -21,6 +21,10 @@ conversations were fine; the form was not: a field written as a string in one of
   validator imports; `test_corpus_check.py` fails when a copy is out of date.
 - The website validator collects the problems of the manifest, the library and all cases (up to 300). **Copy all problems for your AI**
   on a refused file gives them in one paste. The server still stops at the first one: it only guards.
+- The AI hands over the ZIP without asking (24 December). O10 first told it to wait until a person had read every case; members got
+  a list of 60 cases and a question instead of a file. `finish` now writes `review` itself, with the reviewer `craftly-auto-check`,
+  where there is none or only the name of the prompt's examples. The record says what is true: a program checked the case. A person
+  reviews in the workspace (`case_reviews`), which is what the training selection reads; the archive's field never counted there.
 - `BETTER` lines are advice from the audit of archives 11876 to 11991 and never block.
 - Saved real pages are no longer refused for their own tables, repeated lines or a vendor name in the library, nor for mailing-list
   addresses (`python-dev@python.org`) and the reserved `example.com` domains.

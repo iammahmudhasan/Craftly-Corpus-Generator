@@ -64,7 +64,7 @@ const REVIEW_EXAMPLE = '"review": {"reviewer": "<who checked it>", "date": "YYYY
 /** One message per review defect, worded like static-suite/r12_grounding.py, so the contributor knows which field to fix. */
 function reviewRecordError(cid: string, raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return `Case ${cid}: human review object is missing; after a person checks the case, add ${REVIEW_EXAMPLE}`;
+    return `Case ${cid}: human review object is missing; run corpus_check.py finish, which writes it, or after a person checks the case add ${REVIEW_EXAMPLE}`;
   }
   const rev = raw as Record<string, unknown>;
   if (typeof rev.reviewer !== 'string' || !rev.reviewer.trim()) {

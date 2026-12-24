@@ -4,6 +4,7 @@
   python3 corpus_check.py corpus.zip                check a finished ZIP
 
 It lists every problem it finds, not only the first. Hand the ZIP over only when it prints PASS.
+A case without a review gets one that says this program checked it; a person reviews later, in Craftly Workspace.
 BETTER lines are advice on quality; they do not stop an upload.
 """
 import datetime as dt, hashlib, io, json, os, re, subprocess, sys, unicodedata, zipfile, zlib
@@ -28,6 +29,7 @@ SKILL = {"research.web": "research", "abstain": "abstain", "reasoning.math": "ma
          "documents.read": "math_python", "output.structured": "structured_output", "conversation.multiturn": "multiturn"}
 KIND_STATUS = {"conflict": "conflict", "empty_return": "none", "tool_error": "error", "timeout": "timeout",
                "relation_missing": None, "entity_missing": None, "superseded": None}
+AUTO_CHECK = "craftly-auto-check"  # says honestly that a program looked at the case and no person has yet
 KEYS = {"claim": "restated_at_turn confirmed_at_turn statement givens asked units scope assumptions confirmed",
         "fork": "asked_at_turn answered_at_turn readings separator chosen",
         "resume": "resumed_at_turn gap_hours carried changed outcome",
@@ -200,7 +202,7 @@ def check_case(c, files, library, bad):
         bad("rights_status must be filled")
     rev = c.get("review")
     if not isinstance(rev, dict) or not filled(rev.get("reviewer")) or not DAY.fullmatch(str(rev.get("date"))) or rev.get("verdict") != "approved":
-        bad('review must be {"reviewer", "date": "YYYY-MM-DD", "verdict": "approved"}, added after a person has read the case')
+        bad('review must be {"reviewer", "date": "YYYY-MM-DD", "verdict": "approved"}; leave the field out and "finish" writes it')
     if not rows(c.get("tools_used")) or any(not filled(t.get("name")) or not filled(t.get("purpose")) for t in rows(c.get("tools_used"))):
         bad('tools_used must be a list of {"name", "purpose"}')
     for name in ("exhibits", "passages", "citations", "facts", "claims", "conflicts", "hypotheses", "noise", "obligations"):
@@ -688,7 +690,7 @@ def advice(raw):
 
 
 def finish(folder, target):
-    """Fills in what a program can compute exactly and writes the ZIP. It never writes wording, sources, dates or reviews."""
+    """Fills in what a program can compute exactly and writes the ZIP. It never writes wording, sources or dates of pages."""
     files = {}
     for root, _, names in os.walk(folder):
         for n in names:
@@ -713,6 +715,10 @@ def finish(folder, target):
         for k in ("exhibits", "passages", "citations", "facts", "claims", "conflicts", "hypotheses", "noise"):
             c.setdefault(k, [])
         c.setdefault("variant_of", None)
+        rev = c.get("review")
+        # craftly-qa-01 is the name in the prompt's examples; copied from there, no person stands behind it
+        if not isinstance(rev, dict) or not filled(rev.get("reviewer")) or (rev["reviewer"] == "craftly-qa-01" and rev.get("verdict") == "approved"):
+            c["review"] = {"reviewer": AUTO_CHECK, "date": dt.date.today().isoformat(), "verdict": "approved"}
         used |= {e.get("path") for e in rows(c["exhibits"])}
         page = {e.get("exhibit_id"): files.get(e.get("path") or where.get(e.get("doc_id")), b"").decode("utf-8") for e in rows(c["exhibits"])}
         for q in rows(c["passages"]) + rows(c["citations"]):

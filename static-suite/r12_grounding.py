@@ -388,7 +388,7 @@ def validate_case_course_metadata(
 
     rev = case.get("review")
     if not isinstance(rev, dict):
-        raise ValueError(f"Case {cid}: human review object is missing; after a person checks the case, add {REVIEW_EXAMPLE}")
+        raise ValueError(f"Case {cid}: human review object is missing; run corpus_check.py finish, which writes it, or after a person checks the case add {REVIEW_EXAMPLE}")
     if allow_unreviewed_legacy and str(rev.get("verdict") or "").strip() == UNREVIEWED_LEGACY_VERDICT:
         pass
     elif not str(rev.get("reviewer") or "").strip():
