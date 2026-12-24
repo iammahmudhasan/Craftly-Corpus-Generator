@@ -313,6 +313,7 @@ npm run test:sync
 - `static-suite/corpus_check.py` — the check an AI runs before it hands a ZIP over (section O10 of the prompt, `docs/decisions/0047`). After changing it, or a `static-suite/r12_*.py` module the validator imports, run `python3 -I static-suite/build_corpus_check.py`: it updates both prompt copies and `public/corpus_check.py`. A new upload rule goes there too.
 - The checker marks the ZIP it checked (`manifest.json`, `checker`); the website, the API and upload diagnostics show the state and never block on it (`docs/decisions/0053`, `r12.checkerStamp.ts`). Checks in `scripts/lib/checker-stamp.checks.mjs`.
 - `src/features/boot/` with the markup in `index.html` — the opening screen that writes "Craftly" (`docs/decisions/0054`). A new place that shows the word gets `data-wordmark`. Checks in `scripts/lib/boot.checks.mjs`.
+- `src/features/install/` — "Install app" in the profile on Android, and the second check that makes Chrome forget a failed one (`docs/decisions/0055`).
 - **Everything will move to our own Mac minis** (`docs/decisions/0046`): new work must be able to move too. Outside services are reached in one place and set by the environment; no outside AI reads meetings or chats.
 - `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
 - `.github/workflows/ci.yml` — CI (six checks)

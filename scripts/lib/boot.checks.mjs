@@ -39,4 +39,7 @@ export function runBootChecks() {
     assert.equal(chosen(Math.round(83 * density), (purpose) => (purpose === 'maskable' ? 83 : 0)), '/craftly-app.png', `home screen at ${density}: the logo`);
   }
   assert.ok(html.indexOf('rel="manifest"') < html.indexOf('/theme.js'), 'theme.js finds the manifest link');
+  // docs/decisions/0055: Chrome says once, early, that the page can be installed; the icon is one file.
+  assert.match(read('src/main.tsx'), /watchInstall\(\);[\s\S]*createRoot/);
+  assert.ok(html.includes('rel="icon" type="image/png" sizes="512x512" href="/craftly-app.png"'));
 }
