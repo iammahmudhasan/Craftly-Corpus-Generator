@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { BookOpen, Download, GraduationCap } from 'lucide-react';
+import { BookOpen, Download, GraduationCap, Pencil } from 'lucide-react';
 import { Banner, Empty, SMALL_LIGHT } from '../../../components/formControls';
 import { LANGS, WORDS } from '../handbooks.constants';
 import { useHandbook, useHandbookLang, useMyPosition } from '../handbooks.controller';
 import { firstHandbook, visibleHandbooks } from '../handbooks.model';
+import { HandbookEditor } from './HandbookEditor';
 import { HandbookPrint } from './HandbookPrint';
 import { HandbookText } from './HandbookText';
 
@@ -24,11 +25,12 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
   const [picked, setPicked] = useState<string | null>(null);
   const [part, setPart] = useState(0);
   const [printing, setPrinting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const stopPrinting = useCallback(() => setPrinting(false), []);
 
   const list = mine === undefined ? [] : visibleHandbooks({ mine, seesAll, leads, department });
   const entry = list.find((h) => h.key === picked) ?? firstHandbook(list, mine ?? null);
-  const { book, error } = useHandbook(entry?.key ?? null, lang);
+  const { book, source, error, take } = useHandbook(entry?.key ?? null, lang);
   const words = WORDS[lang];
 
   if (!department && !entry) return null;
@@ -37,6 +39,8 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
     return positionError ? <Banner banner={{ kind: 'err', text: positionError }} /> : <Empty icon={GraduationCap} title={words.none} text={words.noneText} />;
   }
 
+  const writing = editing && seesAll;
+  const updated = source?.savedAt ? new Date(source.savedAt).toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : book?.updated;
   const shown = book?.parts[Math.min(part, book.parts.length - 1)];
   return (
     <section aria-label={entry.title} className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6">
@@ -46,7 +50,7 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
           {list.length > 1 ? (
             <label className="mt-1 block">
               <span className="sr-only">{words.pick}</span>
-              <select value={entry.key} onChange={(e) => { setPicked(e.target.value); setPart(0); }} className="h-10 max-w-full cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 text-[15px] font-semibold text-black">
+              <select value={entry.key} disabled={writing} onChange={(e) => { setPicked(e.target.value); setPart(0); }} className="h-10 max-w-full cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 text-[15px] font-semibold text-black disabled:opacity-50">
                 {[...new Set(list.map((h) => h.team))].map((team) => (
                   <optgroup key={team} label={team}>
                     {list.filter((h) => h.team === team).map((h) => <option key={h.key} value={h.key}>{h.title}{h.published ? '' : ' (draft)'}</option>)}
@@ -61,12 +65,17 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Language" className="flex rounded-lg bg-zinc-100 p-1">
             {LANGS.map((l) => (
-              <button key={l.id} type="button" aria-pressed={lang === l.id} onClick={() => setLang(l.id)} className={`h-8 cursor-pointer rounded-md px-3 text-[13px] font-medium ${lang === l.id ? 'bg-ink text-white' : 'text-zinc-700 hover:text-black'}`}>
+              <button key={l.id} type="button" aria-pressed={lang === l.id} disabled={writing} onClick={() => setLang(l.id)} className={`h-8 cursor-pointer rounded-md px-3 text-[13px] font-medium ${lang === l.id ? 'bg-ink text-white' : 'text-zinc-700 hover:text-black'}`}>
                 {l.label}
               </button>
             ))}
           </div>
-          <button type="button" disabled={!book} onClick={() => setPrinting(true)} className={SMALL_LIGHT}>
+          {seesAll && !writing && (
+            <button type="button" disabled={!book} onClick={() => setEditing(true)} className={SMALL_LIGHT}>
+              <Pencil className="h-4 w-4" aria-hidden="true" /> {words.edit}
+            </button>
+          )}
+          <button type="button" disabled={!book || writing} onClick={() => setPrinting(true)} className={SMALL_LIGHT}>
             <Download className="h-4 w-4" aria-hidden="true" /> {words.download}
           </button>
         </div>
@@ -82,15 +91,26 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
               const on = shown === p;
               const Icon = i === 0 ? BookOpen : GraduationCap;
               return (
-                <button key={p.title} type="button" role="tab" aria-selected={on} onClick={() => setPart(i)} className={`-mb-px flex h-11 cursor-pointer items-center gap-2 border-b-2 px-3 text-[14px] font-medium ${on ? 'border-black text-black' : 'border-transparent text-zinc-600 hover:text-black'}`}>
+                <button key={p.title} type="button" role="tab" aria-selected={on} disabled={writing} onClick={() => setPart(i)} className={`-mb-px flex h-11 cursor-pointer items-center gap-2 border-b-2 px-3 text-[14px] font-medium ${on ? 'border-black text-black' : 'border-transparent text-zinc-600 hover:text-black'}`}>
                   <Icon className="h-4 w-4" aria-hidden="true" /> {p.title}
                 </button>
               );
             })}
           </div>
-          {shown && <div role="tabpanel" className="pt-4"><HandbookText blocks={shown.blocks} /></div>}
-          <p className="mt-6 text-[12px] text-zinc-500">{words.updated} {book.updated}</p>
-          {printing && <HandbookPrint book={book} position={entry.title} onDone={stopPrinting} />}
+          {writing && source && (
+            <HandbookEditor
+              key={`${entry.key}.${lang}.${part}`}
+              bookKey={entry.key}
+              lang={lang}
+              part={Math.min(part, book.parts.length - 1)}
+              source={source}
+              onSaved={(next) => { take(next); setEditing(false); }}
+              onClose={() => setEditing(false)}
+            />
+          )}
+          {shown && !writing && <div role="tabpanel" className="pt-4"><HandbookText blocks={shown.blocks} /></div>}
+          <p className="mt-6 text-[12px] text-zinc-500">{words.updated} {updated}</p>
+          {printing && <HandbookPrint book={{ ...book, updated: updated ?? book.updated }} position={entry.title} onDone={stopPrinting} />}
         </>
       )}
     </section>

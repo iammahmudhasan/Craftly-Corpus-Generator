@@ -20,6 +20,12 @@ export async function runHandbookChecks(tempRoot) {
   assert.match(sql, /'side_key', m\.side_position_key/);
   assert.match(sql, /WHERE m\.user_id = \(SELECT auth\.uid\(\)\)/, 'only the caller’s own row');
 
+  const versions = read('supabase/migrations/20261229000000_handbook_versions.sql');
+  assert.ok(read('supabase/schema.sql').includes(versions.trim()), 'schema.sql must contain the handbook_versions migration verbatim');
+  assert.match(versions, /REVOKE ALL ON public\.handbook_versions FROM PUBLIC, anon, authenticated/);
+  assert.doesNotMatch(versions, /\b(UPDATE|DELETE FROM) public\.handbook_versions/, 'a version is never changed or deleted');
+  assert.match(versions, /save_handbook[\s\S]*?IF NOT \(SELECT private\.is_current_user_ceo\(\)\)/, 'only the Chairman and the CEOs write');
+
   const model = await load(tempRoot, 'src/features/handbooks/handbooks.model.ts', 'handbooksModel');
   const { HANDBOOKS } = await load(tempRoot, 'src/features/handbooks/handbooks.index.ts', 'handbooksIndex');
   const dir = 'src/features/handbooks/content';
@@ -36,6 +42,20 @@ export async function runHandbookChecks(tempRoot) {
       for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) assert.ok(model.safeHref(href), `${name}: link ${href}`);
     }
   }
+  // Editing one part leaves the rest of the file as it was.
+  for (const h of HANDBOOKS) {
+    const text = read(path.join(dir, `${h.key}.bn.md`));
+    for (const i of [0, 1]) {
+      const edited = model.replacePart(text, i, `${model.partText(text, i)}\n\nনতুন লাইন`);
+      const [was, is] = [model.parseHandbook(text), model.parseHandbook(edited)];
+      assert.deepEqual(is.parts[1 - i], was.parts[1 - i], `${h.key}: the other part stays`);
+      assert.equal(is.parts[i].blocks.length, was.parts[i].blocks.length + 1);
+      assert.deepEqual([is.title, is.updated], [was.title, was.updated]);
+    }
+  }
+  assert.equal(model.partProblem('# Title\nlong enough text here'), 'heading');
+  assert.equal(model.partProblem('## Title\nlong enough text here'), null);
+  assert.deepEqual(model.currentSource('file', { id: 7, body: null, saved_at: 'x' }), { text: 'file', seen: 7, savedAt: null });
   assert.deepEqual([...files], [], 'every content file belongs to a listed position');
 
   // Parsing builds elements, never HTML.

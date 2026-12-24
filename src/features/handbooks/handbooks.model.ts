@@ -1,5 +1,5 @@
 import { HANDBOOKS } from './handbooks.index';
-import type { Block, Handbook, HandbookEntry, HandbookPart, Inline, MyPosition } from './handbooks.types';
+import type { Block, Handbook, HandbookChange, HandbookEntry, HandbookPart, HandbookSource, Inline, MyPosition } from './handbooks.types';
 
 /** Only web links open from a book; anything else stays plain text. */
 export const safeHref = (href: string): string | null => (/^https?:\/\/[^\s"'<>]+$/i.test(href) ? href : null);
@@ -72,6 +72,30 @@ export function parseHandbook(source: string): Handbook {
     else if (parts.length) parts[parts.length - 1].blocks.push(block);
   }
   return { title: meta.title ?? '', updated: meta.updated ?? '', parts };
+}
+
+/** What is shown: the newest change made on the website, otherwise the file. */
+export const currentSource = (file: string, change: HandbookChange | null): HandbookSource =>
+  change?.body ? { text: change.body, seen: change.id, savedAt: change.saved_at } : { text: file, seen: change?.id ?? 0, savedAt: null };
+
+/** The text of one part, without its own heading: what an editor writes in. */
+export function partText(source: string, index: number): string {
+  return source.replace(/\r\n?/g, '\n').split(/^# .*$/m)[index + 1]?.trim() ?? '';
+}
+
+/** The book with one part replaced; every other line stays as it was. */
+export function replacePart(source: string, index: number, text: string): string {
+  const pieces = source.replace(/\r\n?/g, '\n').split(/^(# .*)$/m);
+  const at = 2 + index * 2;
+  if (pieces[at] === undefined) throw new Error('This part is not in the book.');
+  pieces[at] = `\n\n${text.replace(/\r\n?/g, '\n').trim()}\n\n`;
+  return `${pieces.join('').trimEnd()}\n`;
+}
+
+/** What stops a text from being saved, in the words of the editor. */
+export function partProblem(text: string): 'short' | 'heading' | null {
+  if (text.trim().length < 20) return 'short';
+  return /^#\s/m.test(text) ? 'heading' : null;
 }
 
 /**

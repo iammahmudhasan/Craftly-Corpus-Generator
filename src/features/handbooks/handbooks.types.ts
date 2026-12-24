@@ -33,6 +33,25 @@ export interface Handbook {
   parts: HandbookPart[];
 }
 
+/** A change made on the website; `body: null` means back to the file of the website. */
+export interface HandbookChange {
+  id: number;
+  body: string | null;
+  saved_at: string;
+}
+
+export interface HandbookVersion extends HandbookChange {
+  saved_by: string | null;
+}
+
+/** The text of a book as it is now, and what it was made from. */
+export interface HandbookSource {
+  text: string;
+  /** The version an editor starts from; 0 when nobody has changed the file. */
+  seen: number;
+  savedAt: string | null;
+}
+
 export interface MyPosition {
   key: string;
   title: string;

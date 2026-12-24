@@ -25,4 +25,6 @@ Date: 24 December 2026
 - Checks in `scripts/lib/handbooks.checks.mjs`: both languages and both parts for every listed position, no file that is
   not listed, safe links, and drafts hidden from members and chiefs.
 
-Not done yet: a mark that a member has read the book, and keeping old versions apart from the current one.
+Changes made on the page, and their older versions: 0050.
+
+Not done yet: a mark that a member has read the book.
