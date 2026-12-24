@@ -2,6 +2,18 @@
   "version": 1,
   "entries": [
     {
+      "hash": "1cb31da50b81",
+      "date": "2026-12-24",
+      "title": "Your batch now has a subject",
+      "changes": [
+        "Take a subject on the Training page, copy its line and paste it into the AI chat together with the prompt and the checker.",
+        "At least three quarters of the cases then come from that field. The mix of tasks, languages and difficulty stays the same.",
+        "If you attach your own pages or PDFs, the AI builds cases on those first. Their origin and licence must be known."
+      ],
+      "source": "commit",
+      "commit": "f5af63e"
+    },
+    {
       "hash": "bdb3229dcedd",
       "date": "2026-12-24",
       "title": "Your AI now gives you corpus.zip straight away",
