@@ -70,7 +70,7 @@ export const AuthScreen: React.FC = () => {
       <div className="w-full max-w-sm">
         {/* Branding: ONLY "Craftly" in Pacifico font */}
         <div className="text-center mb-4">
-          <h1 className="text-4xl sm:text-5xl font-normal text-black font-pacifico tracking-wide select-none">
+          <h1 data-wordmark className="text-4xl sm:text-5xl font-normal text-black font-pacifico select-none">
             Craftly
           </h1>
         </div>

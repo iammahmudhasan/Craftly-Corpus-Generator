@@ -7,6 +7,7 @@
   "background_color": "#ffffff",
   "theme_color": "#09090b",
   "icons": [
-    { "src": "/craftly-logo.png", "sizes": "500x500", "type": "image/jpeg", "purpose": "any" }
+    { "src": "/craftly-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/craftly-icon-full.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

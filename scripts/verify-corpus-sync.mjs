@@ -4987,6 +4987,8 @@ async function runTests() {
     await runSubjectChecks(tempRoot);
     const { runCheckerStampChecks } = await import(pathToFileURL(path.resolve('scripts/lib/checker-stamp.checks.mjs')).href);
     await runCheckerStampChecks(tempRoot);
+    const { runBootChecks } = await import(pathToFileURL(path.resolve('scripts/lib/boot.checks.mjs')).href);
+    await runBootChecks();
     const { runChatChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat.checks.mjs')).href);
     const { runChatFileChecks } = await import(pathToFileURL(path.resolve('scripts/lib/chat-files.checks.mjs')).href);
     await (await import(pathToFileURL(path.resolve('scripts/lib/chat-groups.checks.mjs')).href)).runChatGroupChecks(tempRoot);

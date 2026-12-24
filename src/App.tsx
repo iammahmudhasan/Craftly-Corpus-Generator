@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BootScreen, useBootPhase } from './components/BootScreen';
+import { useBootScreen } from './features/boot';
 import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
 import { useConductGate } from './features/conduct';
 import { useWaitingSignups } from './features/signups';
@@ -65,10 +65,8 @@ export const App: React.FC = () => {
   const [partHere, setPartHere] = useState(false);
   useEffect(() => void Page.firstPart.finally(() => setPartHere(true)), []);
   const booting = loading || mfa.loading || conduct.loading || !partHere;
-  const bootPhase = useBootPhase(booting);
-  if (booting || bootPhase === 'show') {
-    return <BootScreen />;
-  }
+  useBootScreen(booting, insideId);
+  if (booting) return null;
   if (mfa.failed) {
     return <MfaRetry message={mfa.failed} onRetry={() => void mfa.refresh()} onSignOut={signOut} />;
   }
@@ -91,7 +89,6 @@ export const App: React.FC = () => {
         isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'
       } bg-white text-zinc-900 flex flex-col font-sans`}
     >
-      {bootPhase === 'leaving' && <BootScreen leaving />}
       {!user || isPasswordRecovery ? (
         <Page.SignedOut adminViewMode={adminViewMode} onAdminViewModeChange={setAdminViewMode} onOpenProfileModal={() => setShowProfileModal(true)} />
       ) : (

@@ -43,7 +43,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
             className="flex items-baseline gap-2 select-none cursor-pointer"
             aria-label="Craftly Workspace home"
           >
-            <span className={`font-pacifico text-[22px] leading-none ${dark ? 'text-white' : 'text-black'}`}>Craftly</span>
+            <span data-wordmark className={`font-pacifico text-[22px] leading-none ${dark ? 'text-white' : 'text-black'}`}>Craftly</span>
             <span className={`text-[9.5px] font-medium uppercase tracking-[0.24em] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Workspace</span>
           </button>
         )}

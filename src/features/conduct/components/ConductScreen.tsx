@@ -19,7 +19,7 @@ interface ConductScreenProps {
 
 const Brand: React.FC = () => (
   <p className="flex items-baseline gap-2.5">
-    <span className="font-pacifico text-[26px] leading-none text-black">Craftly</span>
+    <span data-wordmark className="font-pacifico text-[26px] leading-none text-black">Craftly</span>
     <span className="text-[13px] font-medium text-zinc-600">Workspace</span>
   </p>
 );

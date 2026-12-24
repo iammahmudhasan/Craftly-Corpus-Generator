@@ -105,7 +105,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         {/* Top Craftly WORKSPACE Wordmark */}
         <div className="px-5 pt-6 pb-5">
           <div className="flex items-baseline gap-2.5 select-none">
-            <span className="font-pacifico text-[26px] leading-none text-black">Craftly</span>
+            <span data-wordmark className="font-pacifico text-[26px] leading-none text-black">Craftly</span>
             <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-zinc-700">
               WORKSPACE
             </span>
