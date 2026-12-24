@@ -21,6 +21,7 @@ import { useUploadQueue } from '../features/uploads/useUploadQueue';
 import type { QueueItem } from '../features/uploads/uploadZone.types';
 import { UploadDropArea } from '../features/uploads/components/UploadZone/UploadDropArea';
 import { UploadProgressCard } from '../features/uploads/components/UploadZone/UploadProgressCard';
+import { CheckerNotice } from '../features/uploads/components/UploadZone/CheckerNotice';
 import { ReplayWarning } from '../features/uploads/components/UploadZone/ReplayWarning';
 import { RefusedProblems } from '../features/uploads/components/UploadZone/RefusedProblems';
 
@@ -250,6 +251,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             onStartUpload={handleStartUpload}
             onClearAll={clearAllQueue}
           />
+
+          <CheckerNotice queue={queue} />
 
           {/* Filter pills for large queues */}
           <div className="flex flex-wrap items-center justify-between gap-2">

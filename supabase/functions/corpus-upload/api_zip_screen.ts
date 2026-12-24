@@ -1,9 +1,10 @@
 import { type ApiZipBody } from './api_zip_body.ts';
 import { caseShapeRefusal, TEMPLATED_CODE, TEMPLATED_NEXT_ACTION } from './case_shapes.ts';
 import { auditStorageAndIndexReadOnly } from './index_reconcile_slice.ts';
+import { checkerAdvice, type CheckerState, readCheckerState } from './r12_checker_stamp.ts';
 import { R12_FORMAT_VERSION, screenR12Archive } from './r12_worker.ts';
 import { type RouteContext } from './route_context.ts';
-import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, GENERATION_TIP, REPEAT_AUTHOR_MESSAGE, sha256Hex } from './static_worker.ts';
+import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, GENERATION_TIP, readZipMembers, REPEAT_AUTHOR_MESSAGE, sha256Hex } from './static_worker.ts';
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
 import { uploadCapacityRefusal } from './upload_capacity.ts';
@@ -52,10 +53,15 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
     await fetch(`${staticWorkerUrl.replace(/\/+$/, '')}/health`).catch(() => null);
   }
 
+  // What corpus_check.py left in the ZIP, read before the screen repairs anything.
+  const checker: CheckerState = await readZipMembers(rawBytes, maxUploadBytes, { requireV21Roots: false }).then((z) => readCheckerState(z.members), () => 'missing' as const);
+  const hint = checkerAdvice(checker);
+
   // Screen r12.1-zip/1 archive deterministically (legacy formats rejected)
   let screened;
   try {
     screened = await screenR12Archive(rawBytes, maxUploadBytes);
+    screened.summary.checker = checker;
   } catch (err) {
     const reason = err instanceof Error ? err.message : `Invalid ${R12_FORMAT_VERSION} ZIP archive`;
     await captureServerUploadFailure(supabaseAdmin, caller, {
@@ -66,7 +72,7 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       fileSizeBytes: rawBytes.length,
       fileSha256: sourceSha,
       errorMessage: reason,
-      diagnostics: { kind: 'content', dataset_name: datasetName, model_version: modelVersion },
+      diagnostics: { kind: 'content', checker, dataset_name: datasetName, model_version: modelVersion },
     });
     return jsonResponse(
       {
@@ -75,6 +81,8 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
         message: `Archive failed ${R12_FORMAT_VERSION} validation.`,
         defects: [reason],
         source_sha256: sourceSha,
+        checker,
+        ...(hint ? { checker_advice: hint } : {}),
         training_authorized: false,
         next_action: `Correct the listed defect and package strictly as ${R12_FORMAT_VERSION} (manifest.json + cases.jsonl + exhibits/ + programs/).`,
       },
@@ -180,7 +188,7 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       fileSha256: sourceSha,
       batchId: screened.batch_id,
       errorMessage: templated,
-      diagnostics: { kind: 'content', dataset_name: datasetName, model_version: modelVersion },
+      diagnostics: { kind: 'content', checker, dataset_name: datasetName, model_version: modelVersion },
     });
     return jsonResponse(
       {
@@ -190,6 +198,8 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
         defects: [templated],
         batch_id: screened.batch_id,
         source_sha256: screened.source_sha256,
+        checker,
+        ...(hint ? { checker_advice: hint } : {}),
         training_authorized: false,
         next_action: TEMPLATED_NEXT_ACTION,
       },

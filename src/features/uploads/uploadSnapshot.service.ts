@@ -4,6 +4,7 @@ import {
   validateR12ArchiveBytes,
   type R12Summary,
 } from '../../lib/r12Validator';
+import { readCheckerState, type CheckerState } from '../r12';
 import { extractNormalizedZipEntries, inspectZipContentBytes } from '../../lib/zipContentInspect';
 import { MAX_UPLOAD_ZIP_BYTES } from './uploads.constants';
 import { normalizeZipMimeType } from './uploadDedupe.model';
@@ -40,12 +41,15 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
   /** Every problem the upload rules found, for the copy button. */
   r12Problems?: string[];
   r12Summary?: R12Summary | null;
+  checker?: CheckerState | null;
   readError: string | null;
 }> {
   try {
     const buffer = await file.arrayBuffer();
     let bytes = new Uint8Array(buffer);
     let currentExtracted = await extractNormalizedZipEntries(bytes, 64 << 20).catch(() => null);
+    // Before our own repairs, which change the files the checker saw.
+    const checker = currentExtracted ? await readCheckerState(currentExtracted) : null;
     // Run lossless canonical normalization (AI attribution, CRLF/BOM/NFC, schema synonyms, UTF-8 offsets) BEFORE strict validation
     const canonicalized = await sanitizeR12AttributionArchiveBytes(bytes, currentExtracted).catch(() => null);
     if (canonicalized && canonicalized.byteLength <= MAX_UPLOAD_ZIP_BYTES) {
@@ -94,7 +98,8 @@ export async function snapshotZipFileToMemory(file: File): Promise<{
         ? null
         : summarizeDefects(r12Result.defects),
       r12Problems: r12Result.valid ? [] : r12Result.defects,
-      r12Summary: r12Result.summary,
+      r12Summary: r12Result.summary && checker ? { ...r12Result.summary, checker } : r12Result.summary,
+      checker,
       readError: null,
     };
   } catch (err) {

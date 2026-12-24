@@ -3,6 +3,8 @@
   python3 corpus_check.py finish work/ corpus.zip   fill in what can be computed, write the ZIP, check it
   python3 corpus_check.py corpus.zip                check a finished ZIP
 
+Both leave the result in the ZIP (manifest.json, "checker"), so that Craftly Workspace sees that it was checked.
+
 It lists every problem it finds, not only the first. Hand the ZIP over only when it prints PASS.
 A case without a review gets one that says this program checked it; a person reviews later, in Craftly Workspace.
 BETTER lines are advice on quality; they do not stop an upload.
@@ -536,7 +538,7 @@ def check_zip(raw):
         files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     except Exception as e:
         return [("corpus.zip", f"is not a readable ZIP ({e})")]
-    if not 200_000 <= len(raw) <= 800 * 1024:
+    if not 200 * 1024 <= len(raw) <= 800 * 1024:
         top(f"is {len(raw) / 1024:.0f} KB; it must be 200-800 KB (about 60 cases with their full real pages; never pad)")
     if "manifest.json" not in files or "cases.jsonl" not in files:
         return out + [("corpus.zip", "needs manifest.json and cases.jsonl at its root, not inside a folder")]
@@ -753,6 +755,22 @@ def finish(folder, target):
             z.writestr(p, files[p])
 
 
+def stamp(raw, passed):
+    """The ZIP with the result of this check in its manifest, and a hash of the files the result is about."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+    man = json.loads(files["manifest.json"].decode("utf-8"))
+    lines = "".join(f"{p}\t{sha(b)}\n" for p, b in sorted(files.items()) if p != "manifest.json")
+    man["checker"] = {"program": "corpus_check.py", "result": "pass" if passed else "fail", "date": dt.date.today().isoformat(),
+                      "files_sha256": sha(lines)}
+    files["manifest.json"] = json.dumps(man, ensure_ascii=False, indent=1).encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(files, key=lambda p: (p != "manifest.json", p)):
+            z.writestr(p, files[p])
+    return out.getvalue()
+
+
 def main(argv):
     if argv[:1] == ["finish"] and len(argv) == 3:
         finish(argv[1], argv[2])
@@ -772,6 +790,13 @@ def main(argv):
             print("BETTER:", tip)
     except Exception:
         pass  # a broken archive: the problems above come first
+    try:
+        marked = stamp(raw, not found)
+        if found or 200 * 1024 <= len(marked) <= 800 * 1024:  # the mark never pushes a good ZIP over the limit
+            with open(argv[0], "wb") as f:
+                f.write(marked)
+    except Exception:
+        pass  # not a ZIP, or a read-only place: the lines above are what counts
     names = {w for w, _ in found}
     print(f"\nFAIL: {len(found)} problems in {len(names)} places. Fix all of them, then run this again." if found else "\nPASS: corpus.zip is ready to hand over.")
     return 1 if found else 0

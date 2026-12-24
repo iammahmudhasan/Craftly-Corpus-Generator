@@ -1,3 +1,5 @@
+import type { CheckerState } from './r12.checkerStamp';
+
 export interface R12Summary {
   format_version: 'r12.1-zip/1';
   case_count: number;
@@ -34,6 +36,8 @@ export interface R12Summary {
   rubric_cases?: number;
   /** Shape keys per case_id for the templated-work check; the database moves them out (r12.caseShape.ts). */
   shape_keys?: Record<string, number[]>;
+  /** Whether corpus_check.py passed exactly these files (r12.checkerStamp.ts). */
+  checker?: CheckerState;
   /** R12.5 replay check: reported until it is enforced (see r12.replayGate.ts). */
   replay?: { checked_cases: number; failed_cases: number; reasons: string[]; enforced_from: string };
 }

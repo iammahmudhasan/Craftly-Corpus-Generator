@@ -39,6 +39,7 @@ import {
 import { validateCaseReceiptsDocReadAndNumbers } from './r12_receipts.ts';
 import { INTAKE_CONTRACT, intakeManifestError } from './r12_intake_contract.ts';
 import { caseShapeKeys } from './r12_case_shape.ts';
+import type { CheckerState } from './r12_checker_stamp.ts';
 import { newReplayTracker, replaySummary, trackCaseReplay, type ReplaySummary } from './r12_replay_gate.ts';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12_library.ts';
 import {
@@ -142,6 +143,8 @@ export interface R12Summary {
   rubric_cases?: number;
   /** Shape keys per case_id for the templated-work check; the database moves them out (r12.caseShape.ts). */
   shape_keys?: Record<string, number[]>;
+  /** Whether corpus_check.py passed exactly these files (r12_checker_stamp.ts); set by the direct upload. */
+  checker?: CheckerState;
   replay?: ReplaySummary;
 }
 

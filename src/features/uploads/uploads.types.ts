@@ -1,4 +1,5 @@
 import type { R12Summary } from '../../lib/r12Validator';
+import type { CheckerState } from '../r12';
 import type { QualityStatus, TrainingStatus } from '../../types/database';
 
 export interface IncomingHashCandidate<T = File> {
@@ -15,6 +16,7 @@ export interface IncomingHashCandidate<T = File> {
   validationError?: string | null;
   problems?: string[];
   r12Summary?: R12Summary | null;
+  checker?: CheckerState | null;
   readError?: string | null;
 }
 
@@ -34,6 +36,7 @@ export interface ClassifiedQueueCandidate<T = File> {
   v21CaseRawHashes?: string[];
   formatVersion?: string | null;
   r12Summary?: R12Summary | null;
+  checker?: CheckerState | null;
 }
 
 export interface BatchQueueSnapItem {

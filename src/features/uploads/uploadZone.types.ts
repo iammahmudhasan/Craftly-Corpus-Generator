@@ -1,4 +1,5 @@
 import type { R12Summary } from '../../lib/r12Validator';
+import type { CheckerState } from '../r12';
 import type {
   prepareBatchQueueSnapshots,
   snapshotZipFileToMemory,
@@ -33,6 +34,8 @@ export interface QueueItem {
   v21CaseRawHashes?: string[];
   formatVersion?: string | null;
   r12Summary?: R12Summary | null;
+  /** What corpus_check.py left in the ZIP; not set when the file was not read. */
+  checker?: CheckerState | null;
   serverDeduped?: boolean;
   corpusSeq?: number | null;
   batchId?: string;

@@ -1463,6 +1463,10 @@ async function runFromCli() {
       forceSigned: args.includes('--signed'),
     });
     console.log(JSON.stringify(uploadRes, null, 2));
+    const checker = uploadRes?.r12_summary?.checker;
+    if (checker && checker !== 'passed') {
+      console.error('[craftly-corpus] Accepted, but this ZIP was not passed by the current corpus_check.py. Run "python3 corpus_check.py corpus.zip" before the next upload: it lists every problem at once.');
+    }
     const replay = uploadRes?.replay;
     if (replay?.failed_cases) {
       console.error(`[craftly-corpus] Replay check: ${replay.failed_cases} of ${replay.checked_cases} cases would be refused from ${String(replay.enforced_from).slice(0, 10)}:\n  ${replay.reasons.join('\n  ')}`);

@@ -109,6 +109,15 @@ class Checks(unittest.TestCase):
         self.assertEqual(who.pop("ref-srq-02"), "reader-7")
         self.assertEqual(set(who.values()), {"craftly-auto-check"})
 
+    def test_the_result_is_marked_in_the_zip(self):
+        raw = finished()
+        for passed, word in ((True, "pass"), (False, "fail")):
+            marked = corpus_check.stamp(raw, passed)
+            self.assertEqual(problems(marked), [])
+            with zipfile.ZipFile(io.BytesIO(marked)) as z:
+                self.assertEqual(json.loads(z.read("manifest.json"))["checker"]["result"], word)
+            self.assertEqual(corpus_check.stamp(marked, passed), corpus_check.stamp(marked, passed))
+
     def test_every_problem_is_listed_at_once(self):
         def change(c):
             c["ref-srq-01"]["passages"] = "p1"

@@ -1,4 +1,5 @@
 import type { R12Summary } from '../../lib/r12Validator';
+import type { CheckerState } from '../r12';
 import {
   chunkArray,
   classifyIncomingFilesByHash,
@@ -43,6 +44,7 @@ async function snapshotSingleIncomingItem(
   let validationError: string | null = null;
   let problems: string[] = [];
   let r12Summary: R12Summary | null = null;
+  let checker: CheckerState | null = null;
   let readError: string | null = null;
 
   if (isValidZipFileMeta(file.name, file.type) && file.size <= maxFileSizeBytes) {
@@ -63,6 +65,7 @@ async function snapshotSingleIncomingItem(
       validationError = snap.r12Defect ?? null;
       problems = snap.r12Problems ?? [];
       r12Summary = snap.r12Summary ?? null;
+      checker = snap.checker ?? null;
       readError = snap.readError;
     } catch (err) {
       readError = err instanceof Error ? err.message : 'Unable to read file from device storage';
@@ -84,6 +87,7 @@ async function snapshotSingleIncomingItem(
     validationError,
     problems,
     r12Summary,
+    checker,
     readError,
   };
 }
@@ -170,6 +174,7 @@ export async function streamPrepareQueueItems(params: {
         v21CaseRawHashes: cls.v21CaseRawHashes ?? [],
         formatVersion: cls.formatVersion ?? null,
         r12Summary: cls.r12Summary ?? null,
+        checker: cls.checker ?? null,
       });
       if (cls.status === 'queued') {
         readyQueued.push(cls as QueueItem);

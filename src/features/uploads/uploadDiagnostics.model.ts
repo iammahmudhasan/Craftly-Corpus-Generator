@@ -154,7 +154,7 @@ export function groupFailedQueueItems(
     const errorCode = classifyFailureCode(rawReason);
     // 'content': the upload rules refused the ZIP and the contributor saw why; 'system': something broke.
     const kind = item.failureKind ?? 'system';
-    const normBucket = `${stage}|${errorCode}|${kind}|${normalizeReasonBucket(rawReason)}`;
+    const normBucket = `${stage}|${errorCode}|${kind}|${item.checker ?? ''}|${normalizeReasonBucket(rawReason)}`;
     const caseId = extractCaseIdFromReason(rawReason) ?? item.v21CaseIds?.[0] ?? null;
 
     const sample: UploadDiagnosticSample = {
@@ -193,6 +193,7 @@ export function groupFailedQueueItems(
       diagnostics: {
         kind,
         format_version: item.formatVersion ?? null,
+        checker: item.checker ?? null,
         client_platform: typeof navigator !== 'undefined' ? navigator.platform : null,
         // Which build checked the file, so a report from a stale tab can be told apart.
         app_build: currentBuildId() || null,

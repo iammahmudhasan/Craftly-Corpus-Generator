@@ -17,6 +17,14 @@ interface UploadDiagnosticsCardProps {
   refreshTrigger?: number;
 }
 
+/** What corpus_check.py left in the refused ZIP (docs/decisions/0053). */
+const CHECKER_LABEL: Record<string, string> = {
+  passed: 'checker: passed',
+  failed: 'checker: problems left',
+  changed: 'changed after the check',
+  missing: 'checker not run',
+};
+
 const FILTER_TABS: Array<{ key: UploadDiagnosticStatus | 'all'; label: string }> = [
   { key: 'open', label: 'Open' },
   { key: 'resolved', label: 'Resolved' },
@@ -180,6 +188,11 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
                         {row.error_code && (
                           <span className="px-2 py-0.5 rounded-md border border-zinc-200 bg-zinc-50 text-zinc-700 font-mono text-[10px]">
                             {row.error_code}
+                          </span>
+                        )}
+                        {typeof row.diagnostics?.checker === 'string' && (
+                          <span className="px-2 py-0.5 rounded-md border border-zinc-200 bg-zinc-50 text-zinc-700 text-[10px]">
+                            {CHECKER_LABEL[row.diagnostics.checker] ?? row.diagnostics.checker}
                           </span>
                         )}
                         <span className="px-2 py-0.5 rounded-full bg-black text-white font-semibold text-[10px] tabular-nums">

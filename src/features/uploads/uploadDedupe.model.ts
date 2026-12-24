@@ -110,6 +110,7 @@ export function classifyIncomingFilesByHash<T>(
       v21BatchId: cand.v21BatchId ?? null,
       v21CaseIds: cand.v21CaseIds ?? [],
       v21CaseRawHashes: cand.v21CaseRawHashes ?? [],
+      checker: cand.checker ?? null,
     };
 
     if (cand.validationError) {
