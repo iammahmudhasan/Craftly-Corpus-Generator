@@ -45,7 +45,11 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
             <label className="mt-1 block">
               <span className="sr-only">{words.pick}</span>
               <select value={entry.key} onChange={(e) => { setPicked(e.target.value); setPart(0); }} className="h-10 max-w-full cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 text-[15px] font-semibold text-black">
-                {list.map((h) => <option key={h.key} value={h.key}>{h.title}{h.published ? '' : ' (draft)'}</option>)}
+                {[...new Set(list.map((h) => h.team))].map((team) => (
+                  <optgroup key={team} label={team}>
+                    {list.filter((h) => h.team === team).map((h) => <option key={h.key} value={h.key}>{h.title}{h.published ? '' : ' (draft)'}</option>)}
+                  </optgroup>
+                ))}
               </select>
             </label>
           ) : (
