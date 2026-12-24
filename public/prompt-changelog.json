@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "hash": "bdb3229dcedd",
+      "date": "2026-12-24",
+      "title": "Your AI now gives you corpus.zip straight away",
+      "changes": [
+        "The AI finishes the whole batch and attaches corpus.zip. It no longer asks for a reviewer name or an approval, and no longer lists the 60 cases in the chat.",
+        "Download the new prompt and corpus_check.py from the Training page and attach both files; older copies still stop and ask.",
+        "corpus_check.py writes the review record itself, as craftly-auto-check. People review the cases later in Craftly Workspace.",
+        "Two quality rules: the answer says only what its quote says, and a result must make sense (no 187.5 appointments)."
+      ],
+      "source": "commit",
+      "commit": "9ac2e5e"
+    },
+    {
       "hash": "f283eb00cf12",
       "date": "2026-12-24",
       "title": "Your AI now checks the ZIP before giving it to you",
