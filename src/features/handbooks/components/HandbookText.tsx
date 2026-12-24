@@ -34,14 +34,14 @@ export const HandbookText: React.FC<{ blocks: Block[] }> = ({ blocks }) => (
       const [head, ...rows] = b.rows;
       return (
         <div key={i} className="handbook-table overflow-x-auto rounded-xl border border-zinc-200">
-          <table className="w-full min-w-[520px] border-collapse text-left text-[13px]">
+          <table className={`w-full border-collapse ${head.length > 2 ? 'min-w-[520px]' : ''} text-left text-[13px]`}>
             <thead className="bg-zinc-50">
               <tr>{head.map((c, j) => <th key={j} scope="col" className="border-b border-zinc-200 px-3 py-2 font-semibold text-black"><InlineText parts={c} /></th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r, j) => (
                 <tr key={j} className="align-top">
-                  {r.map((c, k) => <td key={k} className="border-b border-zinc-100 px-3 py-2"><InlineText parts={c} /></td>)}
+                  {r.map((c, k) => <td key={k} className="break-words border-b border-zinc-100 px-3 py-2"><InlineText parts={c} /></td>)}
                 </tr>
               ))}
             </tbody>
