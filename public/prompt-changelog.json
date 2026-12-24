@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "hash": "15c7343da080",
+      "date": "2026-12-24",
+      "title": "The website now sees whether the checker was run",
+      "changes": [
+        "Download corpus_check.py again. The new one marks the ZIP it checked, and the website tells you before the upload when a ZIP has no mark or was changed afterwards.",
+        "Hand over and upload corpus.zip exactly as the program wrote it.",
+        "Uploading from the command line: run python3 corpus_check.py corpus.zip first. It lists every problem at once.",
+        "Fixed: the checker accepted ZIPs a little under 200 KB that the upload then refused."
+      ],
+      "source": "commit",
+      "commit": "591d0f9"
+    },
+    {
       "hash": "1cb31da50b81",
       "date": "2026-12-24",
       "title": "Your batch now has a subject",
