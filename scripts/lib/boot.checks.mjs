@@ -20,7 +20,15 @@ export function runBootChecks() {
   assert.match(read('src/index.css'), /\.font-pacifico \{\s+font-feature-settings: 'calt' 0;/, 'the y of the logo on the page too');
   const { icons, background_color } = JSON.parse(read('public/manifest.webmanifest'));
   assert.equal(background_color, '#ffffff');
-  assert.deepEqual(icons.map((i) => i.purpose), ['any', 'maskable']);
+  // Chrome's choice (blink::ManifestIconSelector): the smallest icon that is large enough, else the largest.
+  const chosen = (ideal) => {
+    const all = icons.filter((i) => i.purpose === 'maskable').map((i) => ({ src: i.src, px: parseInt(i.sizes, 10) })).sort((a, b) => a.px - b.px);
+    return (all.find((i) => i.px >= ideal) ?? all.at(-1)).src;
+  };
+  for (const density of [2, 2.25, 2.5, 2.625, 2.75, 3, 3.5, 4, 4.5]) {
+    assert.match(chosen(Math.round(83 * density)), /icon-full/, `home screen at ${density}: the logo`);
+    assert.equal(chosen(Math.round(192 * density)), '/craftly-opening.png', `Android's screen at ${density}: white`);
+  }
   for (const i of icons) {
     const png = fs.readFileSync(`public${i.src}`);
     assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, i.sizes);

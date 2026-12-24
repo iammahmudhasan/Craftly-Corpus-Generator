@@ -11,5 +11,8 @@ Date: 24 December 2026
   `src/features/boot` only takes the screen away or brings it back. The app is rendered under it, so loading goes on meanwhile.
 - It is written to the end when the page opens and when somebody has signed in. Waits between two sign-in steps end at once, and
   changing pages inside never shows it. On a slow network the finished word breathes. With "reduce motion" on, the word just stands there.
-- Android and iOS draw their own screen before ours, from the icon and `background_color`; it cannot be animated. The manifest has an icon
-  with round corners for that screen and a full one (`maskable`) for the home screen.
+- Android draws its own screen before ours, from an icon and `background_color`; it cannot be animated or left out, so it is plain white.
+  Chrome takes the smallest `maskable` icon that is not under the size it wants: 83dp for the home screen, 192dp for that screen
+  (`ShortcutInfo::UpdateBestSplashIcon` in Chromium). The manifest therefore has the logo at 380 px, a white picture
+  (`craftly-opening.png`) at 864 px, and the logo again at 1024 px for browsers that take the largest. Do not add a size between 380 and 864.
+- Phones that already have the app get the new pictures when Chrome renews it by itself; adding it again is quicker.
