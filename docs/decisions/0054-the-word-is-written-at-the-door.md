@@ -5,6 +5,7 @@ Date: 24 December 2026
 - The opening screen is white (dark in the dark theme) and writes "Craftly" in Pacifico, stroke by stroke in the order of a pen, in 1.6 s.
   The word then moves to its place on the page: the phone header, the sidebar, the sign-in page or the Code of Conduct (`data-wordmark`).
   Where the page shows no word, the screen fades.
+- The word looks as in the logo everywhere: its y keeps the long last stroke (`font-feature-settings: 'calt' 0` on `.font-pacifico`).
 - Letters are the font's own outlines. Each has a mask with the line of the pen, and CSS draws that line. No library, no font to wait for.
 - Markup and styles are in `index.html`, outside `#root`: writing begins before the app is loaded and React does not restart it.
   `src/features/boot` only takes the screen away or brings it back. The app is rendered under it, so loading goes on meanwhile.

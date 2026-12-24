@@ -17,6 +17,7 @@ export function runBootChecks() {
   for (const f of ['src/features/workspace/components/mobile/MobileTopBar.tsx', 'src/components/WorkspaceSidebar.tsx', 'src/components/AuthScreen.tsx', 'src/features/conduct/components/ConductScreen.tsx']) {
     assert.equal(read(f).split('data-wordmark').length, 2, `${f} says where the word goes`);
   }
+  assert.match(read('src/index.css'), /\.font-pacifico \{\s+font-feature-settings: 'calt' 0;/, 'the y of the logo on the page too');
   const { icons, background_color } = JSON.parse(read('public/manifest.webmanifest'));
   assert.equal(background_color, '#ffffff');
   assert.deepEqual(icons.map((i) => i.purpose), ['any', 'maskable']);

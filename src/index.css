@@ -35,6 +35,11 @@
     @apply bg-white text-zinc-900 font-sans antialiased;
   }
 
+  /* The logo's y ends in a long stroke; the font would shorten it at the end of a word. */
+  .font-pacifico {
+    font-feature-settings: 'calt' 0;
+  }
+
   /* Large text: display titles & primary headings */
   h1:not(.font-pacifico),
   h2 {
