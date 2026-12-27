@@ -45,7 +45,27 @@ Date: 27 December 2026
   `src/providers/`, `src/routes/`, `src/types/`, `src/validation/`,
   `src/utils/`, `src/lib/`, and route-group pages under `src/app/`. Craftly
   keeps Vite + React for this migration; a Next.js rewrite is not part of the
-  boundary change.
+  boundary change. The reference projects are style references only: never
+  copy their Next.js/Prisma/auth/env/domain assumptions; Craftly's existing
+  SQL, cookie sessions, Vite SPA, and docs win on conflict.
+- Frontend state is split explicitly: TanStack Query owns server state (API
+  data, mutations, caching, invalidation, retries, polling); Zustand owns small
+  domain stores for global client/UI state; React Context is only for
+  providers/dependency injection/theme/QueryClient, not a general application
+  store. Never duplicate server data in Zustand, never persist tokens/E2E
+  keys/private content, reset user-scoped stores and query cache on sign-out,
+  and do not add Redux or another state library without a new approved ADR.
+- Craftly is a live project: follow the working agreement
+  (`docs/architecture/working-agreement.md`) and finish one checklist item at a
+  time (implement → test → verify → commit → push → tick) before starting the
+  next. Mahmud is the maintainer and only person who authorizes production
+  access/deploys/schema/secret changes; non-Mahmud contributors must have
+  enough AI plan/quota/context to finish the whole item. Tests are required for
+  every code change (routes, helpers, query builder, auth, transactions,
+  frontend hooks/stores/components, bug fixes, schema), with live-safety rules
+  (local staging only, no production secrets in prompts/logs/tests, no edited
+  applied migrations, backup/expand-contract/rollback for production schema
+  changes).
 - The repository is split into separate top-level areas: `frontend/`,
   `backend/`, `database/` (SQL schema, migrations, local staging), `cli/`,
   `contracts/` (shared DTO types + Zod schemas), and `tools/` (Python

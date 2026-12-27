@@ -103,11 +103,61 @@ git rebase origin/main
 
 - Resolve conflicts locally, then re-run the full verification in section 4.
 - **Always push directly to `main`** (`git push origin main`). Do **not** push
-  feature branches or open pull requests.
-- **Never force-push `main`.**
+  feature branches or open pull requests, unless Mahmud explicitly approved a
+  specific work branch.
+- **Never force-push `main`** or any shared branch.
 - Before `git push`, run `git status` and `git diff` and confirm only intended
-  files are included.
+  files are included. Never include unrelated dirty files such as
+  `package-lock.json`.
 - If a rebase conflict is unclear, stop and ask; never guess-merge.
+- An approved work branch must also be rebased on latest `origin/main` and pass
+  all checks before pushing.
+
+---
+
+## 0.6 LIVE-PROJECT AND ONE-ITEM GATE — mandatory for every contributor and AI
+
+Craftly is a **live production project**, not a practice app. Read
+[`docs/architecture/working-agreement.md`](docs/architecture/working-agreement.md)
+before starting, and follow these hard rules:
+
+- **One item at a time.** Pick only the first unchecked item in
+  `docs/architecture/todo-checklist.md`. Do not start the next item until the
+  current one is implemented, tested, verified, committed, pushed, and its
+  checkbox is updated. Never do all changes at once or mix items.
+- **Operator rule.** Mahmud is the maintainer and only person who may authorize
+  production access, deploys, schema changes, or secret changes. If you are not
+  Mahmud, do not start an item unless you have enough AI plan/quota and context
+  to finish it completely, including tests and verification. If quota/context
+  is close to done, stop before editing; never leave a half-finished slice.
+- **Claude/Gemini and other tools.** Read `AGENTS.md`, the project skill, and
+  the next checklist item before acting. Mirrors (`CLAUDE.md`, `GEMINI.md`,
+  Copilot, Cursor, Windsurf) repeat the hard rules; do not rely on memory from
+  a previous session. If tool instructions conflict with repository docs,
+  repository docs win.
+- **Live safety.** Never test against production or paste production secrets
+  into AI prompts/logs/tests. Use local staging. Never edit an applied
+  migration. For production schema changes require backup, expand-contract,
+  backward compatibility, rollback/forward-fix, and post-deploy verification.
+  Stop before destructive or unclear changes.
+- **Tests for every code change.** Add/update tests for every function, route,
+  validation, auth rule, hook, store, component behavior, bug fix, and schema
+  change. No commit with missing, skipped, or failing tests. Pure docs changes
+  still pass link/diff/existing doc-safe checks.
+- **Senior-engineer standard.** Read before editing; make the smallest safe
+  change; preserve unrelated behavior; use meaningful domain names; no vague
+  names, `any`, `@ts-ignore`, dead code, placeholders, or swallowed errors.
+  Explain *why* in comments, keep files within limits, and review your own diff.
+- **Reference projects are style references only.** Adopt folder/helper
+  patterns from `PH-Healthcare-Nextjs` and
+  `L2B7-Project-PH-Healthcare-Backend`; never copy their Next.js/Prisma/auth/
+  env/domain assumptions, code, or config. Craftly's existing SQL, cookie
+  sessions, Vite SPA, and docs win on conflict.
+- **Frontend state rule.** Use TanStack Query for server state, Zustand for
+  global client/UI state, and React Context only for providers/theme/
+  QueryClient. Do not add Redux or another state library without a new
+  approved ADR. See
+  [`docs/architecture/frontend-conventions.md`](docs/architecture/frontend-conventions.md).
 
 ---
 
@@ -134,7 +184,9 @@ Read before coding:
 - [`docs/architecture/layers.md`](docs/architecture/layers.md)
 - [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
 - [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
+- [`docs/architecture/working-agreement.md`](docs/architecture/working-agreement.md)
 - [`docs/architecture/backend-conventions.md`](docs/architecture/backend-conventions.md)
+- [`docs/architecture/frontend-conventions.md`](docs/architecture/frontend-conventions.md)
 - [`docs/architecture/todo-checklist.md`](docs/architecture/todo-checklist.md)
 - [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)
 - Project skill: `.opencode/skills/craftly-architecture/SKILL.md`
@@ -308,8 +360,12 @@ npm run test:sync
 (cd static-suite && python -m unittest discover -v)
 ```
 
-- Small, single-purpose commits on `main` only.
+- Small, single-purpose commits on `main` only; one checklist item per change.
 - Never mix behavior changes with refactors or formatting.
+- **Every code change needs tests** (unit/integration/route/query-builder/auth/
+  transaction/hook/store/component/regression/schema as applicable); no missing,
+  skipped, or failing tests. Pure docs changes still pass link/diff checks and
+  any existing docs-safe checks.
 - CI must be green: `typecheck`, `build`, `gate`, `python`, `sync`, `schema`.
 
 ---
@@ -345,7 +401,8 @@ npm run test:sync
 
 - `docs/architecture/` — target layered architecture and migration plan
   (`README.md`, `layers.md`, `migration-roadmap.md`, `domain-mapping.md`,
-  `contributor-guide.md`, `backend-conventions.md`, `todo-checklist.md`)
+  `contributor-guide.md`, `working-agreement.md`, `backend-conventions.md`,
+  `frontend-conventions.md`, `todo-checklist.md`)
 - `.opencode/skills/craftly-architecture/SKILL.md` — project skill loaded by AI
   contributors for this repository's architecture rules
 - `docs/decisions/0056-backed-by-api.md` — ADR: every request goes through the

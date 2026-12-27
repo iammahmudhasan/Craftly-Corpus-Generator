@@ -9,6 +9,11 @@ Whoever starts contributing to Craftly (human or AI) must be forced to:
 3. When touching an old unmigrated domain, move that slice toward the new
    backend API instead of adding more direct DB code.
 4. Keep the project moving to the target in [`layers.md`](layers.md).
+5. Work on the live project safely: one checklist item at a time, tests for
+   every code change, no production testing/secrets, and required AI/operator
+   limits for non-maintainers.
+6. Use TanStack Query for server state, Zustand for global client/UI state, and
+   React Context only for providers/theme/QueryClient.
 
 The rule exists in two places:
 
@@ -31,7 +36,9 @@ The rule exists in two places:
 | `docs/architecture/layers.md` | Full architecture and folder conventions |
 | `docs/architecture/migration-roadmap.md` | Phased migration plan + acceptance checks |
 | `docs/architecture/domain-mapping.md` | Current `src/features/*` → target layers |
+| `docs/architecture/working-agreement.md` | Live-project protocol: one item at a time, Mahmud/operator + AI quota rule, Claude/Gemini prompt, production safety, tests, naming, references, git sync |
 | `docs/architecture/backend-conventions.md` | Backend/database coding rules: shared helpers, `catchAsync`, `queryBuilder`, schema fragments, tests |
+| `docs/architecture/frontend-conventions.md` | Frontend state/test rules: TanStack Query for server state, Zustand for global client/UI state, Context only for providers, naming and tests |
 | `docs/architecture/todo-checklist.md` | Detailed ordered task list to execute every phase one small change at a time |
 | `docs/architecture/contributor-guide.md` | This guide |
 
@@ -52,13 +59,22 @@ The rule exists in two places:
     fragments under `database/schema/*.sql` with generated `database/schema.sql`,
     one migration per logical change, config-only `process.env`, and pointer to
     `backend-conventions.md` + `todo-checklist.md`.
+  - Added `0.6 LIVE-PROJECT AND ONE-ITEM GATE`: one item at a time, Mahmud-only
+    production authority, non-Mahmud AI quota/context requirement, live safety,
+    tests for every code change, senior-engineer naming/quality, reference
+    adopt-vs-never-copy, and TanStack Query + Zustand + Context-only-provider
+    state rules.
   - Existing vertical module section kept only as "current pre-migration
     layout" (temporary, to be removed in Phase 7).
   - Existing compliance gate, git sync gate, file-size gate, verification
-    commands, and safety rules kept unchanged.
+    commands, and safety rules strengthened; push gate now explicitly requires
+    latest `origin/main`, no dirty unrelated files, conflict stop rule, and no
+    force-push on shared branches.
 - All five mirrors (`CLAUDE.md`, `GEMINI.md`,
   `.github/copilot-instructions.md`, `.cursor/rules/project.mdc`,
-  `.windsurfrules`): repeat the hard bans and point to the skill and docs.
+  `.windsurfrules`): repeat the hard bans and live-project/one-item gate, point
+  to skill and docs, and remind Claude/Gemini to read repository docs rather
+  than rely on previous-session memory.
 - `README.md`: architecture overview and pointer to the plan; current setup
   remains accurate until migration is implemented.
 
@@ -148,17 +164,33 @@ This repository is moving to a layered monorepo. Target top-level layout:
 - **No duplicated adapters/helpers:** transactions, authz, storage signing,
   audit, retry, logger, config, job runner, and pagination helpers are shared;
   add/extend the helper instead of copying.
+- **One item at a time:** finish, test, verify, commit, push, and tick the
+  current checklist item before starting the next; never batch all changes.
+- **Tests are required:** every code change (routes, services, helpers,
+  query-builder, hooks, stores, components, bug fixes, schema) needs tests.
+- **Live safety:** never test against production or put production secrets in
+  prompts/logs/tests; no applied-migration edits; backup + expand-contract +
+  rollback for production schema changes.
+- **State split:** TanStack Query for server state, Zustand for global
+  client/UI state, React Context only for providers/theme/QueryClient; no
+  Redux or second state library without a new approved ADR.
+- **Reference projects:** style only; never copy Next.js/Prisma/auth/env/
+  domain assumptions; Craftly SQL, cookie sessions, Vite, and docs win.
 - The exact one-by-one order and every micro-checkbox is in
   [`todo-checklist.md`](todo-checklist.md). Code examples and anti-patterns are
-  in [`backend-conventions.md`](backend-conventions.md).
+  in [`backend-conventions.md`](backend-conventions.md) and
+  [`frontend-conventions.md`](frontend-conventions.md). Live-project rules and
+  the Claude/Gemini start prompt are in
+  [`working-agreement.md`](working-agreement.md).
 
 ## Skill maintenance rule
 
 If a new top-level layer/folder or shared convention is introduced, update:
 
 1. `docs/decisions/0056-backed-by-api.md` or a superseding ADR;
-2. `docs/architecture/layers.md` and `backend-conventions.md`;
+2. `docs/architecture/layers.md`, `working-agreement.md`,
+   `backend-conventions.md`, and `frontend-conventions.md`;
 3. `docs/architecture/todo-checklist.md`;
 4. `.opencode/skills/craftly-architecture/SKILL.md`;
-5. `AGENTS.md` + mirrors;
+5. `AGENTS.md` + all five mirrors;
 6. `tools/checks/architecture.checks.mjs` (once added).

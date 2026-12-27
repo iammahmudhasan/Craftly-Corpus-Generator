@@ -30,7 +30,9 @@ Read first:
 - `docs/architecture/layers.md`
 - `docs/architecture/migration-roadmap.md`
 - `docs/architecture/domain-mapping.md`
+- `docs/architecture/working-agreement.md` (live-project rules, one item at a time, AI limits, tests)
 - `docs/architecture/backend-conventions.md` (shared helpers, query builder, schema split)
+- `docs/architecture/frontend-conventions.md` (TanStack Query, Zustand, tests, naming)
 - `docs/architecture/todo-checklist.md` (exact ordered tasks, one small change at a time)
 - `docs/decisions/0056-backed-by-api.md`
 
@@ -48,6 +50,39 @@ COMPLIANCE CHECK
 ```
 
 Fix blockers or report them per `AGENTS.md` before feature work.
+
+## Live-project working gate
+
+Craftly is a live production project. Follow
+`docs/architecture/working-agreement.md` before every change:
+
+- **One item at a time.** Take only the first unchecked item in
+  `todo-checklist.md`. Do not start the next item until the current one is
+  implemented, tested, verified, committed, pushed, and its checkbox is updated.
+  Never do all changes at once or mix items/refactors/migrations.
+- **Operator rule.** Mahmud is the maintainer and only person allowed to
+  authorize production access, deploys, schema changes, or secret changes. If
+  you are not Mahmud, start only when you have enough AI plan/quota/context to
+  finish the entire item plus tests/verification. If the limit is close, stop
+  before editing; never leave a broken partial slice.
+- **Claude/Gemini/other tools.** Read `AGENTS.md`, this skill, and the next
+  checklist item at the start of every session. Mirrors repeat the hard rules;
+  do not rely on previous-session memory. Repository docs win over tool memory.
+- **Live safety.** Never test against production or paste production secrets
+  into prompts/logs/tests. Never edit applied migrations. Schema/deploy changes
+  need backup, expand-contract, backward compatibility, rollback/forward-fix,
+  and post-deploy verification. Stop on unclear/destructive changes.
+- **Tests for every code change.** Add/update tests for functions, routes,
+  validation, auth, hooks, stores, components, bug fixes, and schema changes.
+  No commit with missing/skipped/failing tests. Pure docs still pass link/diff
+  and existing doc checks.
+- **Senior-engineer standard.** Read before editing, preserve unrelated
+  behavior, use meaningful domain names, no `any`/`@ts-ignore`/dead code/
+  placeholders/swallowed errors, and keep files within limits.
+- **References are style only.** `PH-Healthcare-Nextjs` and
+  `L2B7-Project-PH-Healthcare-Backend` provide folder/helper patterns; never
+  copy their Next.js/Prisma/auth/env/domain assumptions. Craftly SQL, cookie
+  sessions, Vite SPA, and docs win on conflict.
 
 ## Non-negotiable boundaries
 
@@ -82,6 +117,14 @@ Fix blockers or report them per `AGENTS.md` before feature work.
   - Web Push service worker registration;
   - backend-issued short-lived pre-signed object-storage URLs (the
     authorizing request goes through backend).
+- **State ownership:** use TanStack Query for server state (API data,
+  mutations, cache, invalidation, retries, polling), Zustand for global
+  client/UI state (small domain stores), and React Context only for providers/
+  dependency injection/theme/QueryClient. Do not put application/server state
+  in Context; do not duplicate query data in Zustand; reset stores and query
+  cache on sign-out; never persist tokens, encryption keys, or private data.
+  Do not add Redux or another state library without a new approved ADR. Follow
+  `docs/architecture/frontend-conventions.md`.
 - No file over 400 lines (target ≤300). Split UI/logic by module.
 - Until migration moves these files, existing `src/features/<module>/` code is
   legacy. Do not add new direct Supabase access to it.
@@ -210,12 +253,16 @@ If a task touches a domain that still has direct Supabase access in frontend:
 6. Update CLI if the feature is used by CLI.
 7. Lower `tools/checks/architecture-baseline.json` count for the touched file
    (once added; only ratchet down).
-8. Add backend integration tests: success, 401 unauthenticated, 403 forbidden,
-   400 validation, 404 where relevant.
-9. Run all checks (below) and update docs in the same commit.
+8. Add backend integration tests (success, 400 validation, 401
+   unauthenticated, 403 forbidden, 404 where relevant, 409 conflict where
+   relevant) and frontend hook/store/component tests; update all tests for
+   any changed helper/query-builder/auth rule. Every code change needs tests.
+9. Run all checks (below) and update docs and the matching checklist checkbox
+   in the same commit.
 
 Do not mix a domain migration with unrelated behavior changes or formatting.
-One vertical slice per commit/PR.
+One vertical slice per commit/PR. Do not start the next checklist item until
+this item is verified and pushed.
 
 ## New feature workflow
 
@@ -230,9 +277,13 @@ One vertical slice per commit/PR.
    schema checks.
 4. Frontend:
    `src/api/<domain>.api.ts` → `src/hooks/<domain>.hook.ts` →
-   `src/components/modules/<domain>/` + validation.
+   `src/store/<domain>.store.ts` only if global client/UI state is needed →
+   `src/components/modules/<domain>/` + validation. Server state uses TanStack
+   Query; do not copy API data into Zustand or Context.
 5. CLI if needed under `cli/src/commands/`.
-6. Tests + architecture check + schema checks + docs.
+6. Tests (backend route matrix, frontend hook/store/component behavior,
+   helper/query-builder/auth tests, schema checks where changed) +
+   architecture check + docs + checklist checkbox.
 
 ## Refuse / stop and fix instead
 
@@ -289,9 +340,22 @@ the same change.
 - [ ] Schema change edits `database/schema/<domain>.sql`, adds one migration,
       regenerates `database/schema.sql`, and passes all schema checks; never
       hand-edits generated `schema.sql`.
+- [ ] Frontend state uses TanStack Query for server data, Zustand for global
+      client/UI state, and Context only for providers; no server data duplicated
+      in Zustand; sign-out resets stores/query cache; no sensitive data
+      persisted; no Redux/other state library without an approved ADR.
 - [ ] Old direct path removed; baseline reduced (once added).
-- [ ] Tests added/updated (success, 400, 401, 403, 404, conflict, query/helper
-      cases) and all checks pass.
-- [ ] Docs updated if commands/paths/env/architecture/conventions changed; tick
-      the matching `todo-checklist.md` items in the same commit.
+- [ ] Tests added/updated for every changed code path: backend success/400/401/
+      403/404/conflict, list/query-builder operators/escaping/pagination/meta,
+      transaction rollback, frontend hook/store/component behavior, bug-fix
+      regression, and schema checks where changed; all checks pass.
+- [ ] One checklist item only; item is completed, tested, verified, committed,
+      pushed, and its checkbox updated before starting the next item.
+- [ ] Live-safety rules followed: no production test, no secrets in logs/tests,
+      no edited applied migration, backup/expand-contract/rollback for prod
+      schema changes, no destructive/unclear action.
+- [ ] Names are meaningful domain names; no `any`/`@ts-ignore`/dead code/
+      placeholders/swallowed errors; readable senior-level code.
+- [ ] Docs updated if commands/paths/env/architecture/conventions changed;
+      matching `todo-checklist.md` items ticked in the same commit.
 - [ ] File sizes within 400 lines.

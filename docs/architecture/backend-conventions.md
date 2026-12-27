@@ -2,8 +2,11 @@
 
 > Target standards for `backend/` and `database/` once the layer migration
 > starts. They also apply to any new backend code written today. See
-> [`layers.md`](layers.md) for the folder layout and
-> [`todo-checklist.md`](todo-checklist.md) for the exact order of work.
+> [`layers.md`](layers.md) for the folder layout,
+> [`working-agreement.md`](working-agreement.md) for the live-project
+> one-item-at-a-time protocol, [`frontend-conventions.md`](frontend-conventions.md)
+> for frontend state/tests, and [`todo-checklist.md`](todo-checklist.md) for the
+> exact order of work.
 
 The point of these rules is simple: **write each cross-cutting concern once,
 in a shared helper, and use that helper everywhere else.** A new module should
@@ -358,29 +361,39 @@ Rules for schema changes:
   wrapped in one adapter under `lib/` each. Modules do not call providers
   directly.
 
-## 8. Testing and security checklist for every backend module
+## 8. Tests and security — mandatory for every backend code change
 
-Every module's PR includes:
+Tests are **not optional**. Every module/PR and every bug fix includes:
 
 - [ ] Route integration tests against local staging: success, `400`
       validation, `401` unauthenticated, `403` wrong role/ownership, `404`
       where relevant, `409` where conflicts exist.
-- [ ] Unit tests for pure service rules and any custom query builder config.
+- [ ] Unit tests for pure service rules, shared helpers, authz policies, and
+      any custom query builder config.
+- [ ] Query builder tests: every supported operator, invalid field/operator,
+      escaped `%`/`_`, pagination bounds/max limit, default sort, stable `id`
+      tie-breaker, injection-shaped strings, empty filters, count/meta.
+- [ ] Transaction tests: multi-write success and rollback on failure.
 - [ ] Response envelope shape and pagination `meta` asserted.
 - [ ] Authorization checked in backend, not only UI; admin routes test
-      non-admin access.
+      non-admin access; client-supplied role/user id never trusted.
 - [ ] Input validated with Zod; mass assignment blocked with allowed-field
       pick list; upload size/type checked server-side.
 - [ ] No secrets/tokens/plaintext in logs or error responses.
 - [ ] Query list uses query builder/whitelist/parameterization; no SQL text in
       controllers/routes.
-- [ ] Schema change has fragment + migration + regenerated `schema.sql` + sync
-      check passing.
+- [ ] Schema change has fragment + one new migration + regenerated `schema.sql`
+      + all schema checks passing; never edit an applied migration.
+- [ ] Production safety: no testing against production, backup/expand-contract/
+      rollback plan for schema changes, no destructive action without owner
+      approval.
 - [ ] New shared pattern was added to the helper catalogue first, not copied
       between modules.
 - [ ] Files <=400 lines (target <=300), one responsibility, standard module
-      file names.
+      file names, meaningful domain names.
 - [ ] Architecture baseline reduced for every direct Supabase path removed.
+- [ ] Only one checklist item completed in this change; checkbox updated and
+      item verified/committed/pushed before starting the next item.
 
 ## 9. Code style and naming
 
@@ -393,11 +406,20 @@ Every module's PR includes:
 - Functions: verbs (`listUploads`, `getUploadById`, `createSignup`,
   `decideSignup`); booleans start with `is`/`has`/`can`; constants
   `UPPER_SNAKE_CASE`; types/interfaces `PascalCase`.
+- Use meaningful domain names (`archiveAccessLog`, `uploadQueue`,
+  `memberIdentityFile`, `assertCaseOwner`); never vague names such as `data`,
+  `item`, `temp`, `utils2`, `stuff`, or `handleData`. Act as a senior
+  full-stack engineer: read before editing, make the smallest safe change, and
+  keep unrelated behavior unchanged.
 - Prefer small pure functions; avoid deep nesting; early returns; no magic
   numbers/strings — put constants in `<domain>.constants.ts` or config.
 - No unused code, no commented-out blocks, no `console.log`, no `any` unless
-  isolated and documented; strict TypeScript.
+  isolated and documented; strict TypeScript. Never use `@ts-ignore`, dead
+  code, placeholder `TODO` implementations, or swallowed errors.
 - Comments explain why, not what; public helper functions have clear JSDoc
   when behavior is non-obvious (especially query builder operators).
 - Keep files <=400 lines (target <=300); split routes/services/helpers before
   crossing the limit.
+- Before committing, review your own diff as the maintainer: look for missing
+  tests, broken imports, stale docs, unrelated edits, secret leaks, and
+  migration/schema drift.

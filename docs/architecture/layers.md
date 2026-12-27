@@ -164,8 +164,13 @@ frontend/
     │   ├── workspace.hook.ts
     │   ├── chat.hook.ts
     │   └── index.ts
+    ├── store/                  Zustand stores: global client/UI state only
+    │   ├── workspace.store.ts
+    │   ├── ui.store.ts
+    │   └── review.store.ts
     ├── lib/
     │   ├── apiClient.ts        ofetch/fetch instance with credentials:"include"
+    │   ├── queryKeys.ts        central typed TanStack Query key factory
     │   ├── utils.ts
     │   ├── poll.ts
     │   ├── live.ts             backend SSE/WebSocket client only
@@ -210,9 +215,21 @@ frontend/
   });
   export default apiClient;
   ```
-- `src/hooks/` wraps `src/api/` in React Query `useQuery` / `useMutation`.
+- `src/hooks/` wraps `src/api/` in TanStack Query `useQuery` / `useMutation`.
+  Server state stays in TanStack Query; never copy API data into a store.
+- `src/store/<domain>.store.ts` holds small Zustand stores for global client/UI
+  state only (active section, admin view mode, panel/modal flags, selections).
+  Keep selectors narrow, actions as verbs, reset every user-scoped store on
+  sign-out, and never persist tokens, E2E keys, private content, or personal
+  data. Do not add Redux or another state library without a new approved ADR.
+- React Context is only for providers/dependency injection/theme/QueryClient;
+  do not use `AuthContext` as a general application store.
 - `src/components/modules/<feature>/` holds feature presentation/components;
-  business API calls stay in hooks/api.
+  business API calls stay in hooks/api. Every hook/store/component behavior
+  needs tests (loading/success/empty/error/forbidden/mutation/reset), using
+  Vitest + React Testing Library + MSW; no snapshot-only tests.
+- Test locations: co-locate `*.test.ts`/`*.test.tsx` next to source or in a
+  feature `__tests__/` folder; keep behavior tests deterministic and isolated.
 - `src/validation/` holds client-side Zod schemas for immediate UX feedback;
   backend repeats all validation authoritatively.
 - `src/lib/crypto/` holds E2E chat/files/calls encryption. This is allowed

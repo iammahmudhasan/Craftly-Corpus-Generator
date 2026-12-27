@@ -16,6 +16,10 @@ Paired with this plan:
 - ADR: [`docs/decisions/0056-backed-by-api.md`](../decisions/0056-backed-by-api.md)
 - Project skill: [`.opencode/skills/craftly-architecture/SKILL.md`](../../.opencode/skills/craftly-architecture/SKILL.md)
 - Agent rules: [`AGENTS.md`](../../AGENTS.md) and its mirrors
+- Live-project protocol: [`working-agreement.md`](working-agreement.md)
+- Backend/database rules: [`backend-conventions.md`](backend-conventions.md)
+- Frontend/state rules: [`frontend-conventions.md`](frontend-conventions.md)
+- Ordered execution list: [`todo-checklist.md`](todo-checklist.md)
 
 ## Purpose
 
@@ -141,6 +145,21 @@ would be a huge, risky change. The backend uses the existing PostgreSQL schema
 through a single server-only DB module (`src/app/lib/db.ts` / server Supabase
 client or `pg` pool) and keeps module structure identical to the reference.
 
+### Adopt vs never copy — do not mix the reference projects into Craftly
+
+The two reference repositories are **style references, not templates** and are
+separate applications. Never import their source, add them as dependencies, or
+copy their credentials/config/domain names.
+
+| Reference | Adopt | Never copy blindly |
+| --- | --- | --- |
+| `PH-Healthcare-Nextjs` | folder taxonomy (`api/hooks/providers/validation/components/modules`), single `apiClient`, React Query-style hooks, provider organization | Next.js App Router/server components/`next/*` imports, its auth flow, UI library, env names, or backend assumptions; Craftly stays Vite React SPA |
+| `L2B7-Project-PH-Healthcare-Backend` | Express 5 module structure, route/controller/service/interface/validation split, config-only env reads, shared error/response/validation helpers | Prisma replacement for Craftly SQL, its auth/JWT scheme, database schema, domain modules, Redis/job assumptions, env names, or session design |
+
+If a reference pattern conflicts with Craftly's existing SQL/functions/RLS,
+cookie sessions, Vite SPA, tests, or docs, **Craftly docs win**. Ask before
+inventing a hybrid.
+
 ## Target top-level repository layout
 
 ```text
@@ -201,22 +220,29 @@ remain in place; the target folder names above are where those files are going.
 
 Read in this order:
 
-1. [`layers.md`](layers.md) — exact app layouts, layer responsibilities,
-   dependency rules, API/auth/storage/realtime model, and current vs target
-   paths.
-2. [`migration-roadmap.md`](migration-roadmap.md) — phased migration from the
+1. [`working-agreement.md`](working-agreement.md) — mandatory live-project
+   protocol: one checklist item at a time, Mahmud/operator and AI quota rule,
+   Claude/Gemini start prompt, production safety, tests for all changes,
+   meaningful naming, reference boundaries, and git sync before push.
+2. [`layers.md`](layers.md) — exact app layouts, layer responsibilities,
+   dependency rules, API/auth/storage/realtime/state model, and current vs
+   target paths.
+3. [`migration-roadmap.md`](migration-roadmap.md) — phased migration from the
    current state, phase gates, testing/CI, rollback, and completion checklist.
-3. [`domain-mapping.md`](domain-mapping.md) — mapping of all current
+4. [`domain-mapping.md`](domain-mapping.md) — mapping of all current
    `src/features/*` modules to target backend/frontend/CLI locations and example
    endpoints.
-4. [`contributor-guide.md`](contributor-guide.md) — how the instruction is
+5. [`contributor-guide.md`](contributor-guide.md) — how the instruction is
    enforced in agent rules, skills, CI, and docs.
-5. [`backend-conventions.md`](backend-conventions.md) — detailed backend/database
+6. [`backend-conventions.md`](backend-conventions.md) — detailed backend/database
    coding standards: shared helpers (`catchAsync`, `AppError`,
    `sendResponse`, `validateRequest`, query builder), no repeated boilerplate,
    schema fragments imported into generated `schema.sql`, tests, security,
    jobs.
-6. [`todo-checklist.md`](todo-checklist.md) — the exact granular, ordered
+7. [`frontend-conventions.md`](frontend-conventions.md) — frontend state and
+   testing rules: TanStack Query for server state, Zustand for global client/UI
+   state, Context only for providers, naming, and tests.
+8. [`todo-checklist.md`](todo-checklist.md) — the exact granular, ordered
    checkbox list to implement every phase without missing small changes.
 
 ### Small-change rules (do not skip)
@@ -232,7 +258,23 @@ Read in this order:
 - **Split schema, import to `schema.sql`**: tables/functions/triggers/policies
   live in `database/schema/*.sql` fragments; `database/schema.sql` is generated
   from them by `tools/scripts/build-schema.mjs` and never hand-edited.
-- All exact steps are in the [to-do checklist](todo-checklist.md).
+- **One item at a time**: complete, test, verify, commit, push, and tick the
+  current checklist item before reading the next. Never batch all changes.
+- **Tests for every code change**: unit/integration/API/query-builder/hook/
+  store/component/regression/schema checks as relevant; no skipped or missing
+  tests. Pure docs still pass link/diff checks.
+- **Live safety**: local staging only, no production secrets in AI/logs/tests,
+  no applied-migration edits, backup + expand-contract + rollback for
+  production schema changes, stop on destructive/unclear work.
+- **State split**: TanStack Query for server state, Zustand for global
+  client/UI state, React Context only for providers/theme/QueryClient. No
+  Redux or second state library without a new approved ADR. See
+  [`frontend-conventions.md`](frontend-conventions.md).
+- **Meaningful code**: act as a senior full-stack engineer; read first, make
+  the smallest safe change, use domain names, no `any`/`@ts-ignore`/dead code/
+  placeholders/swallowed errors.
+- All exact steps are in the [to-do checklist](todo-checklist.md). Read
+  [`working-agreement.md`](working-agreement.md) before starting any item.
 
 ## Shared decisions to confirm before coding
 
@@ -242,6 +284,7 @@ Recommended defaults in this plan:
 | --- | --- | --- |
 | Backend runtime | Standalone Node 26 + Express 5 TypeScript app in `backend/` | Mirrors reference backend, supports all routes/jobs/SSE, own Mac-mini deployment path |
 | Frontend framework | Keep Vite React SPA; adopt reference folder taxonomy | Avoid mixing boundary migration with a Next.js rewrite; revisit Next separately if required |
+| Frontend state | TanStack Query for server state; Zustand for global client/UI state; React Context only for providers/theme/QueryClient | Context alone is not enough for the current 47 controllers/caches; avoids overloading AuthContext or duplicating server data; no Redux without an approved ADR |
 | API style | REST `/api/v1/<domain>/...` with `{success,statusCode,message,data,meta?}` envelope | Mirrors reference backend and decouples frontend from RPC names |
 | Auth session | HttpOnly cookies issued by backend (`accessToken` + `refreshToken`), credentials included in API client | Reference pattern; prevents token theft via JS; frontend never sees Supabase keys |
 | Database access | Keep existing PostgreSQL/SQL functions/migrations; backend-only DB module (`pg`/server Supabase client) | Avoid risky Prisma/RPC rewrite during boundary migration |

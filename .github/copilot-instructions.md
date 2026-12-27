@@ -32,7 +32,9 @@ failing check at the start of every subsequent task until it passes.
 
 **Target architecture; code migration has not started.** Canonical details:
 `docs/architecture/README.md`, `docs/architecture/layers.md`,
-`docs/architecture/migration-roadmap.md`, `docs/architecture/backend-conventions.md`,
+`docs/architecture/migration-roadmap.md`, `docs/architecture/working-agreement.md`,
+`docs/architecture/backend-conventions.md`,
+`docs/architecture/frontend-conventions.md`,
 `docs/architecture/todo-checklist.md`, ADR `docs/decisions/0056-backed-by-api.md`,
 and the project skill `.opencode/skills/craftly-architecture/SKILL.md`.
 
@@ -63,13 +65,56 @@ and the project skill `.opencode/skills/craftly-architecture/SKILL.md`.
   `docs/architecture/backend-conventions.md` and the ordered
   `docs/architecture/todo-checklist.md` for every change.
 
+## Live-project and one-item gate (mandatory)
+
+Craftly is a live production project. Read
+`docs/architecture/working-agreement.md` before starting. Hard rules:
+
+- **One item at a time.** Pick only the first unchecked item in
+  `docs/architecture/todo-checklist.md`; do not start the next item until the
+  current one is implemented, tested, verified, committed, pushed, and its
+  checkbox is updated. Never batch all changes.
+- **Operator rule.** Mahmud is the maintainer and only person who may authorize
+  production access, deploys, schema changes, or secret changes. If you are not
+  Mahmud, do not start unless you have enough AI plan/quota/context to finish
+  the entire item, including tests and verification. Stop before editing if the
+  limit is close; never leave a half-finished slice.
+- **Claude/Gemini and other tools.** Read `AGENTS.md`, the skill, and the next
+  checklist item before acting. Do not rely on previous-session memory; if this
+  mirror conflicts with `AGENTS.md`, `AGENTS.md` wins.
+- **Live safety.** Never test against production or put production secrets in
+  AI prompts/logs/tests. Use local staging. Never edit applied migrations.
+  Production schema changes need backup, expand-contract, backward
+  compatibility, rollback/forward-fix, and post-deploy verification. Stop before
+  destructive or unclear changes.
+- **Tests for every code change.** Every function, route, validation, auth rule,
+  hook, store, component behavior, bug fix, and schema change needs tests. No
+  commit with missing, skipped, or failing tests. Pure docs changes still pass
+  link/diff/existing doc checks.
+- **Senior-engineer standard.** Read before editing; make the smallest safe
+  change; preserve unrelated behavior; use meaningful domain names; no vague
+  names, `any`, `@ts-ignore`, dead code, placeholders, or swallowed errors.
+- **Reference projects are style references only.** Adopt folder/helper patterns
+  from `PH-Healthcare-Nextjs` and `L2B7-Project-PH-Healthcare-Backend`; never
+  copy their Next.js/Prisma/auth/env/domain assumptions. Craftly SQL, cookie
+  sessions, Vite SPA, and docs win on conflict.
+- **Frontend state rule.** TanStack Query for server state, Zustand for global
+  client/UI state, React Context only for providers/theme/QueryClient. Do not
+  add Redux or another state library without a new approved ADR. See
+  `docs/architecture/frontend-conventions.md`.
+
 ## Git sync (mandatory)
 
 Before changes: `git checkout main`, `git pull --ff-only origin main` (work
-directly on `main`; do not create branches or PRs).
+directly on `main`; do not create branches or PRs unless Mahmud approved a
+specific work branch).
 
-Before push: `git fetch origin`, `git rebase origin/main`, resolve conflicts,
-re-run checks, then run `git push origin main`. Never force-push `main`.
+Before push, and after every rebase: `git fetch origin`, `git rebase origin/main`,
+resolve conflicts carefully (stop and ask if unclear), re-run all checks, then
+run `git push origin main`. Approved work branches must also be rebased on
+`origin/main` before pushing. Never force-push `main` or any shared branch.
+Inspect `git status` and `git diff`; never commit unrelated dirty files such as
+`package-lock.json`.
 
 ## Exception
 

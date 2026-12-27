@@ -1,20 +1,36 @@
 # Implementation To-Do Checklist — One Small Change at a Time
 
 > This is the execution checklist for the [migration roadmap](migration-roadmap.md)
-> and the coding rules in [`backend-conventions.md`](backend-conventions.md).
-> Nothing here has been implemented yet; this file tells contributors the exact
-> order so small fixes are not forgotten.
+> and the coding rules in [`backend-conventions.md`](backend-conventions.md),
+> [`frontend-conventions.md`](frontend-conventions.md), and
+> [`working-agreement.md`](working-agreement.md). Nothing here has been
+> implemented yet; this file tells contributors the exact order so small fixes
+> are not forgotten.
 >
 > **How to use**
 >
-> - Work top to bottom. Do not start a later phase while an earlier phase's
->   gate is red.
-> - One checkbox (or a small tightly-related group) = one separate commit/PR;
->   never mix a folder move, a refactor, and a behavior change.
+> - **Do not make all changes at once.** Work top to bottom, one checklist item
+>   at a time. Do not start the next item until the current one is implemented,
+>   tested, verified, committed, pushed, and ticked here. Do not start a later
+>   phase while an earlier phase's gate is red.
+> - **One item = one separate commit/PR.** Never mix two checklist items, or a
+>   folder move, refactor, behavior change, dependency upgrade, or migration in
+>   one batch.
+> - **Mahmud is the maintainer** and only person who may authorize production
+>   access/deploys/schema/secret changes. If you are not Mahmud, do not start an
+>   item unless you have enough AI plan/quota/context to finish it completely,
+>   including tests and verification. If the limit is close, stop before editing;
+>   never leave a half-finished slice.
+> - **Claude/Gemini/other tools:** read `AGENTS.md`, the skill,
+>   `working-agreement.md`, and this next item at the start of every session.
+>   Print the compliance check, git status, next item ID/title, files, tests and
+>   risks; do not rely on previous-session memory.
 > - Tick the box in the same commit that completes it and add a one-line note
 >   in `docs/architecture/migration-status.md` (create that status file in 0.6).
 > - On every task: run and print the compliance gate from `AGENTS.md` first,
->   run all affected tests, and update docs in the same commit.
+>   run all affected tests, inspect `git status`/`git diff`, and update docs in
+>   the same commit. Rebase on latest `origin/main` before pushing; never commit
+>   unrelated dirty files such as `package-lock.json`.
 > - If a task turns out to be bigger than one commit, split it and add the
 >   sub-items here before continuing.
 > - **Never** mark a task done by adding a new direct Supabase/database call in
@@ -24,6 +40,11 @@
 
 ## 0. Environment and baseline (do this first)
 
+- [ ] **0.0 Operator and AI-limit check.** Confirm whether you are Mahmud
+      (maintainer) or another contributor. If not Mahmud, confirm you have
+      enough AI plan/quota/context to complete the entire next checklist item
+      plus tests/verification. If the limit is close, stop before editing. Never
+      paste production secrets into AI prompts/logs/tests; use local staging.
 - [ ] **0.1 Run the compliance gate** exactly as written in `AGENTS.md`; record
       Pass/Fail for Toolchain, Documentation, and File size.
 - [ ] **0.2 Fix local Node to 26.x** (`nvm use` / `.nvmrc`); confirm
@@ -272,7 +293,45 @@ gets unit tests before the first consumer.
       no hand-built `WHERE`/`ORDER BY`/`LIMIT` in services; file-size limit.
 - [ ] **3.20 Run all checks**, update docs/status, commit helper groups
       separately (errors/response/pagination, query builder, middleware,
-      DB/adapters).
+      DB/adapters). Do not batch these helper commits into one change; finish,
+      verify, commit, push, and tick each item before moving on.
+
+---
+
+## 3B. Frontend state and test foundation (before any domain slice)
+
+Complete these after the backend helpers and before Phase 3 domain work. Read
+[`frontend-conventions.md`](frontend-conventions.md) first.
+
+- [ ] **3.21 Add frontend foundation dependencies** in `frontend/package.json`:
+      `@tanstack/react-query`, `zustand`, `vitest`, `@testing-library/react`,
+      `@testing-library/jest-dom`, `jsdom`, `msw`; pin via lockfile, add
+      `test`/`test:unit` scripts, and document the state/test stack. Never add
+      Redux or a second state library without a new approved ADR.
+- [ ] **3.22 Configure TanStack Query**: `src/providers/query.provider.tsx`
+      (`QueryClientProvider`, devtools dev-only), `src/lib/queryKeys.ts` typed
+      key factory, sensible per-domain defaults (no infinite `staleTime`,
+      validation/auth errors not retried unnecessarily), and a test wrapper
+      that creates a fresh `QueryClient` per test.
+- [ ] **3.23 Define Zustand store conventions**: small domain stores under
+      `src/store/<domain>.store.ts`, selector hooks, verb actions, `reset()`,
+      sign-out reset wiring, and persist only non-sensitive preferences. Add
+      examples for workspace/UI state; never store tokens, E2E keys, chat/
+      meeting plaintext, or private file data.
+- [ ] **3.24 Configure frontend tests**: Vitest + React Testing Library + MSW
+      setup, test setup file, MSW handlers for `/api/v1/*`, and sample tests
+      for a query hook, Zustand store action/selector/reset, and a component
+      loading/success/empty/error/forbidden state. No snapshot-only tests.
+- [ ] **3.25 Sign-out/reset safety test**: verify query cache clears and all
+      user-scoped Zustand stores reset; verify sensitive values are not written
+      to localStorage/sessionStorage/IndexedDB by stores or query persistence.
+- [ ] **3.26 Expand architecture checker** for state rules: no Redux/second
+      state library without approved dependency, frontend components/hooks do
+      not call `apiClient`/`fetch` directly outside `api/*.api.ts`, and no
+      direct server data persisted in stores (review checks/tests).
+- [ ] **3.27 Update README/layers/skill/docs** with exact state folder paths,
+      commands, test locations, and reset behavior; run all frontend/backend/
+      existing checks; commit this foundation before the first domain slice.
 
 ---
 
@@ -300,28 +359,32 @@ gets unit tests before the first consumer.
   - [ ] `src/lib/apiClient.ts` (ofetch/fetch, `VITE_API_URL`, credentials
         include, CSRF header handling, error mapping);
   - [ ] `src/api/auth.api.ts` + `src/hooks/auth.hook.ts` +
-        `src/providers/auth.provider.tsx` (React Query style);
+        `src/providers/auth.provider.tsx` (TanStack Query auth bootstrap;
+        session comes from backend HttpOnly cookies, never JS-readable tokens);
   - [ ] `src/components/auth/` guards/loading/access-denied;
   - [ ] `src/validation/auth.validation.ts`;
   - [ ] rewrite/delete old `context/AuthContext.tsx`,
         `features/auth/auth.service.ts`, `mfa/mfa.service.ts`,
-        `mfa/verification.service.ts` direct Supabase auth;
+        `mfa/verification.service.ts` direct Supabase auth; do not turn
+        `AuthContext` into a general store; use small Zustand UI flags only if
+        needed;
   - [ ] preserve held-signup/pending-approval messages, MFA gate, passkey and
         recovery UI flows.
 - [ ] **4.7 Remove `supabase.auth` from frontend**; lower baseline; verify
       browser network only hits backend `/api/v1/*`.
 - [ ] **4.8 Tests**: backend integration for each auth route (success, 400,
-      401, 403, held account, CSRF, MFA/passkey/recovery); frontend smoke;
-      architecture check zero `@supabase/supabase-js` / `supabase.auth` in
-      frontend.
+      401, 403, held account, CSRF, MFA/passkey/recovery); frontend hook/store/
+      component tests for auth states (loading/success/error/forbidden/MFA/
+      recovery), not only smoke; architecture check zero
+      `@supabase/supabase-js` / `supabase.auth` in frontend.
 - [ ] **4.9 Update docs/status/AGENTS/skill**; commit auth separately from
-      later domains.
+      later domains, after tests and checks pass.
 
 ---
 
 ## 5. Phase 3 — Domain-by-domain API migration
 
-### 5.0 Standard slice playbook — do all 12 steps for every domain
+### 5.0 Standard slice playbook — do all 13 steps for every domain
 
 - [ ] **S1** List every table/RPC/storage/realtime/edge-function call the
       domain makes today; list endpoints, roles, ownership rules, and inputs.
@@ -347,19 +410,29 @@ gets unit tests before the first consumer.
       404, conflict 409 where applicable, pagination/filter/sort tests for
       list endpoints.
 - [ ] **S8** Frontend: add `src/api/<domain>.api.ts` (only caller of
-      `apiClient`), `src/hooks/<domain>.hook.ts`, move UI to
-      `src/components/modules/<domain>/`, add `src/validation/<domain>.validation.ts`
-      if forms exist, and move types to `src/types/` or import contracts.
+      `apiClient`), `src/hooks/<domain>.hook.ts` (TanStack Query), and
+      `src/store/<domain>.store.ts` only if global client/UI state is needed
+      (never server data); move UI to `src/components/modules/<domain>/`, add
+      `src/validation/<domain>.validation.ts` if forms exist, and move types to
+      `src/types/` or import contracts.
 - [ ] **S9** CLI: update/remove any CLI code that called the old path; if CLI
       needs this domain, add the endpoint client call in `cli/src/`.
 - [ ] **S10** Delete the old `*.service.ts` direct Supabase/direct edge-function
-      code and any parallel copy; remove unused imports/dependencies.
+      code and any parallel copy only after the new path is verified in
+      staging and, where practical, behind a safe cutover; remove unused
+      imports/dependencies. Do not delete old production paths in the same
+      deploy that first introduces the replacement.
 - [ ] **S11** Remove the domain's entries from
       `architecture-baseline.json` (only downwards), run architecture check,
-      backend/frontend/CLI tests, typecheck/build/py/schema checks.
+      backend route matrix/helper/query-builder tests, frontend hook/store/
+      component tests, typecheck/build/py/schema checks.
 - [ ] **S12** Update `domain-mapping.md`, `migration-status.md`, docs and
       AGENTS/skill if conventions changed; tick this checklist; commit one
-      slice at a time.
+      slice at a time only after it is complete and verified.
+- [ ] **S13** Live-safety verification: no production testing/secrets; existing
+      request/response/error behavior checked against staging fixtures; rollback
+      or forward-fix plan written; post-deploy health/smoke checks listed. Stop
+      and ask if any risk is unclear.
 
 ### 5.1 Ordered slice queue (do not skip ahead without a reason)
 
@@ -523,6 +596,12 @@ gets unit tests before the first consumer.
 - [ ] **6.10 Run full load/upload burst tests** on local staging
       (`database/local-staging/load-test.py` / `workspace-load.sh`) and
       verify limits/backpressure still work.
+- [ ] **6.11 Write and verify the live cutover plan** before any production
+      deploy: backup confirmation, expand-contract order, backward-compatible
+      old/new paths, feature flag/canary where practical, rollback or
+      forward-fix plan, post-deploy health/smoke checks, and an explicit
+      Mahmud approval step. Never test against production; stop if any step is
+      unclear or destructive.
 
 ---
 
@@ -557,6 +636,11 @@ gets unit tests before the first consumer.
       direct client DB traffic.
 - [ ] **7.9 Update local staging and backup scripts** for new roles/grants;
       run schema CI job and backup restore test.
+- [ ] **7.10 Production schema-change safety rehearsal** on staging: confirm
+      fresh backup, expand-contract migration order, old-client compatibility,
+      no dangerous locks, rollback/forward-fix steps, and post-deploy health
+      checks. Applied migrations are never edited; credentials/keys never enter
+      prompts, logs, tests, or commits.
 
 ---
 
@@ -633,15 +717,24 @@ gets unit tests before the first consumer.
       export, coding task upload/review/runner, CLI bug reports.
 - [ ] **9.9 Rotate all keys**, verify old browser credentials fail, monitor
       logs/alerts, update runbooks/backup restore test.
-- [ ] **9.10 Mark migration status complete**; final commit with definition of
-      done checked.
+- [ ] **9.10 Post-deploy verification**: run the recorded health/smoke checks,
+      confirm rollback/forward-fix readiness and backups, monitor logs for
+      direct client DB traffic or secret leakage, then mark migration status
+      complete; final commit with definition of done checked.
 
 ---
 
 ## 10. Per-commit micro checklist (use on every small change)
 
-Before opening/merging any backend/database change, verify:
+Before opening/merging any code, database, frontend, CLI, or docs change,
+verify:
 
+- [ ] **Only one checklist item is in scope.** The previous item was
+      implemented, tested, verified, committed, pushed, and ticked before this
+      one started. No batch/all-at-once changes.
+- [ ] Operator/AI-limit rule respected: if not Mahmud, enough AI quota/context
+      to finish this item and tests; no half-finished slice; no production
+      access assumed.
 - [ ] Compliance gate printed and passing (or only docs/test task per rules).
 - [ ] No new direct DB/Supabase access in frontend/CLI; baseline only
       decreased; `npm run check:architecture` passes.
@@ -668,19 +761,37 @@ Before opening/merging any backend/database change, verify:
 - [ ] Only `backend/src/app/config/index.ts` reads `process.env`; no
       `console.log`; no secret/token/plaintext/file content in logs or errors;
       no `any` unless documented and isolated.
+- [ ] Frontend state: TanStack Query for server state, Zustand small domain
+      stores for global client/UI state, Context only for providers/theme/
+      QueryClient; no server data duplicated in Zustand; no Redux/second state
+      library without approved ADR; user-scoped stores/query cache reset on
+      sign-out; no sensitive values persisted.
 - [ ] Schema change updates `database/schema/<domain>.sql` fragment (<=400
       lines), adds exactly one timestamped migration, regenerates
       `database/schema.sql` with `tools/scripts/build-schema.mjs`, and passes
       all schema checks (generated matches, empty-DB apply, migration replay
       equivalence, newest migration twice); never hand-edit generated
       `schema.sql`; no edit to applied migration.
-- [ ] Tests added/updated: success, 400 validation, 401 unauth, 403
-      role/ownership, 404 where relevant, conflict 409 where relevant; list
-      pagination/filter/sort/search tests; query builder/helper unit tests;
-      frontend flow smoke if UI changed.
+- [ ] Live safety: no production testing/secrets in code/tests/logs/prompts;
+      backup + expand-contract + rollback/forward-fix + post-deploy health
+      check for production schema changes; no destructive/unclear action;
+      old path removed only after safe observation.
+- [ ] Tests added/updated for every changed code path: route success, 400
+      validation, 401 unauth, 403 role/ownership, 404 where relevant, conflict
+      409 where relevant; list pagination/filter/sort/search/escaping tests;
+      query-builder/helper/auth/transaction-rollback unit tests; frontend hook/
+      store/component behavior tests; regression test for bug fixes; no
+      snapshot-only or skipped tests.
 - [ ] Backend/frontend/CLI typecheck, build, existing tests, Python tests,
       sync/gate/schema/architecture checks pass.
+- [ ] Names are meaningful domain names; no vague `data/item/temp`, no
+      `@ts-ignore`/dead code/placeholders/swallowed errors; self-reviewed diff.
 - [ ] File names/responsibilities/layering match docs; files <=400 lines
       (target <=300); no parallel old/direct copy left behind.
+- [ ] Git sync: `git fetch origin`, rebase on `origin/main` before push,
+      conflicts resolved carefully or stopped, checks re-run after rebase,
+      `git status`/`git diff` inspected; only intended files staged; no dirty
+      unrelated `package-lock.json`; never force-push shared branch.
 - [ ] Docs/ADR/skill/status/todo checkbox updated if commands, paths, env, API
-      shape, schema, or conventions changed.
+      shape, schema, or conventions changed; tick current item only after
+      commit/push.

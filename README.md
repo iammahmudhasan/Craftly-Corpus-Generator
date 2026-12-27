@@ -23,10 +23,17 @@ PostgreSQL / SQL functions / object storage
   storage/auth directly. Target folder taxonomy follows
   `PH-Healthcare-Nextjs` (`src/api`, `src/hooks`, `src/components/modules`,
   `src/providers`, `src/routes`, `src/types`, `src/validation`, ...).
+  - **State:** TanStack Query owns server state; Zustand owns small domain
+    stores for global client/UI state; React Context is only for providers/
+    theme/QueryClient. Do not duplicate API data in Zustand, persist sensitive
+    data, or add Redux without a new approved ADR.
 - **Backend** is the only layer with database/storage/auth secrets. Target
   structure follows `L2B7-Project-PH-Healthcare-Backend`
   (`src/server.ts`, `src/app.ts`, `config`, `lib`, `middleware`, `utils`,
   `module/<domain>/{route,controller,service,interface,validation}`).
+  The two reference repos are style references only — never copy their
+  Next.js/Prisma/auth/env/domain assumptions; Craftly SQL, cookie sessions,
+  Vite, and docs win on conflict.
 - **Database**, **CLI**, **contracts**, and **tools** become separate top-level
   areas (`database/`, `cli/`, `contracts/`, `tools/`).
 - **Backend standards (no repeated boilerplate):**
@@ -43,6 +50,25 @@ PostgreSQL / SQL functions / object storage
   - Shared helpers cover validation (`validateRequest` + Zod), `pickFields`,
     `withTransaction`, authz/ownership, storage signing, audit, retry, logging,
     and config (only `backend/src/app/config` reads `process.env`).
+- **Working on the live project:**
+  - **One item at a time:** implement → test → verify → commit → push → tick
+    the current checklist item before starting the next. Never do all changes
+    at once or mix items.
+  - **Operator rule:** Mahmud is the maintainer and only person who authorizes
+    production access/deploys/schema/secret changes. If you are not Mahmud, do
+    not start unless you have enough AI plan/quota/context to finish the whole
+    item plus tests/verification; stop before editing if the limit is close.
+  - **Tests for every code change:** routes, helpers, query-builder, auth,
+    transactions, hooks, stores, components, bug fixes, and schema changes.
+    Pure docs still pass link/diff checks. No skipped/missing tests.
+  - **Live safety:** local staging only, no production secrets in prompts/logs/
+    tests, no applied-migration edits, backup + expand-contract + rollback for
+    production schema changes, stop on destructive/unclear work.
+  - **Claude/Gemini/other tools:** read `AGENTS.md`, the skill, and the next
+    checklist item each session; mirrors repeat the hard rules; repository docs
+    win over tool memory.
+  - **Meaningful code:** act as a senior full-stack engineer; read first, use
+    domain names, no `any`/`@ts-ignore`/dead code/placeholders/swallowed errors.
 
 **Status:** the plan, ADR, project skill, and contributor instructions are
 committed, but the code migration has not started yet — the app still uses
@@ -52,10 +78,14 @@ and follow the ordered checklist one small change at a time:
 
 - Architecture plan: [`docs/architecture/README.md`](docs/architecture/README.md)
   and [`docs/architecture/layers.md`](docs/architecture/layers.md)
+- Live-project protocol (read first):
+  [`docs/architecture/working-agreement.md`](docs/architecture/working-agreement.md)
 - Migration roadmap: [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
 - Domain mapping: [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
 - Backend conventions / shared helpers:
   [`docs/architecture/backend-conventions.md`](docs/architecture/backend-conventions.md)
+- Frontend conventions / state / tests:
+  [`docs/architecture/frontend-conventions.md`](docs/architecture/frontend-conventions.md)
 - Detailed one-by-one to-do checklist:
   [`docs/architecture/todo-checklist.md`](docs/architecture/todo-checklist.md)
 - ADR: [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)

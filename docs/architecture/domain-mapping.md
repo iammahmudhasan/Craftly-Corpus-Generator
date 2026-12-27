@@ -6,10 +6,12 @@ one frontend domain folder set:
 ```text
 frontend/src/
   api/<domain>.api.ts
-  hooks/<domain>.hook.ts
+  hooks/<domain>.hook.ts          # TanStack Query server state
+  store/<domain>.store.ts         # Zustand global client/UI state only (if needed)
   types/<domain>.type.ts
   validation/<domain>.validation.ts
   components/modules/<domain>/
+  *.test.ts / *.test.tsx         # hook/store/component tests (or __tests__/)
 
 backend/src/app/module/<domain>/
   <domain>.route.ts
