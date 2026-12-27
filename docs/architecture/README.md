@@ -1,0 +1,230 @@
+# Craftly — Layered Architecture Plan
+
+## Status
+
+This documentation and the project skill define the **target architecture** and
+the migration rules for contributors. The code migration has **not** started:
+the application still lives under `src/`, `supabase/`, `static-suite/`, and
+`scripts/`, and the browser still uses the Supabase client today.
+
+Every contributor must follow the target boundaries when adding or changing
+code. Touching an unmigrated domain is an opportunity to move that slice toward
+the target API boundary; never add new direct browser/database access.
+
+Paired with this plan:
+
+- ADR: [`docs/decisions/0056-backed-by-api.md`](../decisions/0056-backed-by-api.md)
+- Project skill: [`.opencode/skills/craftly-architecture/SKILL.md`](../../.opencode/skills/craftly-architecture/SKILL.md)
+- Agent rules: [`AGENTS.md`](../../AGENTS.md) and its mirrors
+
+## Purpose
+
+Craftly is currently a Vite React SPA that talks directly to Supabase from the
+browser (`@supabase/supabase-js` in `src/`). That exposes Postgres/PostgREST,
+RLS, RPCs, Storage, Auth, and Realtime directly to the client and mixes
+frontend code with data-access/business logic.
+
+The target is a strict layered architecture:
+
+```text
+User / Browser / CLI
+        │
+        ▼
+┌──────────────────────────────┐
+│ Frontend (UI only)           │   frontend/
+│  - screens, components      │
+│  - client state / hooks     │
+│  - browser crypto (E2E)     │
+│  - calls backend only       │
+└──────────────┬───────────────┘
+               │ HTTPS /api/v1/*
+               ▼
+┌──────────────────────────────┐
+│ Backend API (all requests)   │   backend/
+│  - auth + sessions          │
+│  - authorization            │
+│  - validation               │
+│  - business rules           │
+│  - rate limits / audit      │
+│  - storage signing          │
+│  - jobs / cron / webhooks   │
+└──────────────┬───────────────┘
+               │ server-only credentials / restricted role
+               ▼
+┌──────────────────────────────┐
+│ Database + object storage    │   database/
+│  - tables, SQL functions    │
+│  - constraints, RLS backup  │
+│  - migrations               │
+└──────────────────────────────┘
+```
+
+Every application request originates in the user/client, passes through the
+frontend, is handled by the backend API, and only the backend talks to the
+database. The CLI is a separate first-class client of the same backend API.
+
+## Reference projects and what we adopt
+
+### Frontend reference: `Apollo-Level2-Web-Dev/PH-Healthcare-Nextjs`
+
+The reference frontend uses this shape under `src/`:
+
+```text
+src/api/            endpoint wrappers using a single apiClient
+src/app/            pages/routes grouped by audience/area
+src/assets/         SVG and static assets
+src/components/
+  auth/             auth guards/loading/access denied
+  dashboard/        app shell/sidebar
+  form/             feature forms
+  layout/           public header/footer
+  modules/<name>/   feature-specific components
+  ui/               shared UI primitives
+src/hooks/          React Query hooks over src/api
+src/lib/            apiClient + shared helpers
+src/providers/      query/auth/third-party providers
+src/routes/         route metadata
+src/types/          domain and API types
+src/utils/          small pure helpers
+src/validation/     Zod schemas
+```
+
+We adopt this folder taxonomy for Craftly's frontend. See [`layers.md`](layers.md)
+for the exact mapping and [`domain-mapping.md`](domain-mapping.md) for every
+current feature module.
+
+> Framework note: the reference is Next.js 16 App Router. Craftly is currently
+> Vite + React 19 SPA. Reproducing the folder taxonomy does not require
+> rewriting the app in Next.js. The **recommended** approach is to keep Vite
+> initially and mirror the directory structure. A full Next.js migration is
+> listed as an optional, separate decision in the roadmap because it is a
+> framework rewrite, not a boundary fix, and Craftly relies heavily on browser
+> workers, IndexedDB/local caches, service workers, and client-side E2E crypto.
+
+### Backend reference: `Apollo-Level2-Web-Dev/L2B7-Project-PH-Healthcare-Backend`
+
+The reference backend uses Node + Express 5 + TypeScript with this shape:
+
+```text
+src/
+  server.ts                       starts server, DB, jobs
+  app.ts                          express app, middleware, /api/v1 routes
+  app/
+    config/index.ts               all env vars read here only
+    lib/                          db, Redis, mailer, auth, storage, external clients
+    middleware/                   checkAuth, validateRequest, error handlers, 404
+    module/<domain>/
+      <domain>.route.ts
+      <domain>.controller.ts
+      <domain>.service.ts
+      <domain>.interface.ts
+      <domain>.validation.ts
+    templates/                    email templates
+    utils/                        AppError, catchAsync, sendResponse, jwt
+prisma/ (or database/)            schema + migrations
+```
+
+We adopt this module structure for Craftly's backend:
+
+- `middleware/checkAuth.ts` — cookie/Bearer session auth + role guard
+- `middleware/validateRequest.ts` — Zod request validation
+- `middleware/globalErrorHandler.ts`, `notFound.ts`
+- `utils/AppError.ts`, `catchAsync.ts`, `sendResponse.ts`
+- one module per domain with route/controller/service/interface/validation files
+- `app.ts` registers `/api/v1/<domain>` routers
+- environment variables are read only through `config/index.ts`
+
+We do **not** adopt Prisma blindly. Craftly has 155 SQL migrations, 100 tables,
+555 SQL functions, and many `SECURITY DEFINER` RPCs. Rewriting the database
+access layer to Prisma at the same time as introducing the backend boundary
+would be a huge, risky change. The backend uses the existing PostgreSQL schema
+through a single server-only DB module (`src/app/lib/db.ts` / server Supabase
+client or `pg` pool) and keeps module structure identical to the reference.
+
+## Target top-level repository layout
+
+```text
+/
+├── frontend/          React UI only; no DB/Supabase credentials
+├── backend/           Express 5 + TypeScript API application
+├── database/          schema, migrations, local staging SQL
+├── cli/               Craftly CLI source + bundle config/tests
+├── contracts/         shared API request/response types + Zod schemas
+├── tools/             Python static-suite, verification scripts, maintenance
+├── docs/              ADRs, architecture docs, runbooks
+├── public/ or static assets served by frontend
+├── .github/workflows/ CI, deploy, backups, task runner, uptime
+├── package.json       workspace orchestration only
+└── README.md
+```
+
+The final repository must not contain a mixed `src/` directory at the root.
+Each layer gets its own directory and its own `package.json` where applicable.
+Root `package.json` becomes a workspace/orchestration file only.
+
+Until Phase 1 of the [migration roadmap](migration-roadmap.md) moves files, the
+current top-level folders (`src/`, `supabase/`, `static-suite/`, `scripts/`)
+remain in place; the target folder names above are where those files are going.
+
+## Hard boundaries (non-negotiable)
+
+1. **Frontend never talks to the database.**
+   - No `@supabase/supabase-js` in `frontend/`.
+   - No `.from()`, `.rpc()`, `.storage`, `.auth`, `.channel()`, or Supabase URL
+     in frontend source.
+   - No `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, or service keys in
+     frontend environment. Only `VITE_API_URL` (or relative `/api/v1`).
+2. **Only backend talks to the database.**
+   - Database credentials live only on the backend/server.
+   - PostgreSQL RLS and SQL functions remain as defense-in-depth, not as the
+     primary browser-facing authorization layer.
+   - All permissions are checked in backend middleware/services before DB work.
+3. **Frontend and CLI are independent clients of the same API.**
+   - Both use `/api/v1/*`, auth cookies or API keys, and shared contract types.
+   - CLI source and build live under `cli/`, not under `scripts/` mixed with
+     deploy/maintenance scripts.
+4. **Database is a separate deployable concern.**
+   - Migrations, schema, seed/local staging SQL live under `database/`.
+   - No frontend code may create/alter tables or depend on direct PostgREST
+     endpoint shapes.
+5. **Allowed non-DB browser connections**
+   - Cloudflare Turnstile widget (`challenges.cloudflare.com`).
+   - WebRTC media/SFU connections for calls/meetings (media transport only;
+     signaling and room APIs go through backend).
+   - Browser push service worker registration / Web Push subscription
+     (subscription metadata is sent to backend).
+   - Backend-issued short-lived pre-signed upload/download URLs to object
+     storage (the request that authorizes it goes through backend).
+   These are documented exceptions; they never expose database credentials.
+
+## Plan documents
+
+Read in this order:
+
+1. [`layers.md`](layers.md) — exact app layouts, layer responsibilities,
+   dependency rules, API/auth/storage/realtime model, and current vs target
+   paths.
+2. [`migration-roadmap.md`](migration-roadmap.md) — phased migration from the
+   current state, phase gates, testing/CI, rollback, and completion checklist.
+3. [`domain-mapping.md`](domain-mapping.md) — mapping of all current
+   `src/features/*` modules to target backend/frontend/CLI locations and example
+   endpoints.
+4. [`contributor-guide.md`](contributor-guide.md) — how the instruction is
+   enforced in agent rules, skills, CI, and docs.
+
+## Shared decisions to confirm before coding
+
+Recommended defaults in this plan:
+
+| Decision | Recommendation | Why |
+| --- | --- | --- |
+| Backend runtime | Standalone Node 26 + Express 5 TypeScript app in `backend/` | Mirrors reference backend, supports all routes/jobs/SSE, own Mac-mini deployment path |
+| Frontend framework | Keep Vite React SPA; adopt reference folder taxonomy | Avoid mixing boundary migration with a Next.js rewrite; revisit Next separately if required |
+| API style | REST `/api/v1/<domain>/...` with `{success,statusCode,message,data,meta?}` envelope | Mirrors reference backend and decouples frontend from RPC names |
+| Auth session | HttpOnly cookies issued by backend (`accessToken` + `refreshToken`), credentials included in API client | Reference pattern; prevents token theft via JS; frontend never sees Supabase keys |
+| Database access | Keep existing PostgreSQL/SQL functions/migrations; backend-only DB module (`pg`/server Supabase client) | Avoid risky Prisma/RPC rewrite during boundary migration |
+| Large uploads/downloads | Backend authorizes and returns short-lived single-use pre-signed object-storage URLs; bytes go to storage, not DB | Needed for 200 MB CLI/archive uploads; no browser bucket/DB access |
+| Realtime | Backend SSE/WebSocket endpoint fed by Postgres `LISTEN/NOTIFY` or change-marker polling | Remove Supabase Realtime from browser; keep all requests via backend |
+| Shared contracts | `contracts/` workspace package with API types + Zod schemas | Single source for frontend/backend/CLI validation and types |
+| Database migrations path | `database/migrations/` + `database/schema.sql` | Separate database layer from backend code and Supabase folder |
+| Old edge functions | Keep under `supabase/functions/` only as temporary internal legacy during migration, then port into `backend/src/app/module/*` and delete | Avoid big-bang rewrite; frontend must stop calling them immediately via backend routes |

@@ -29,26 +29,26 @@ refusal is not permission to stop mentioning it.
 - **0 files** exceed 400 lines (the gate command is authoritative).
   Keep every new and modified `src` file at or below 400 lines (`<= 300` target).
 
-## 2. Architecture — vertical modules with internal MVC layers
+## 2. Architecture — strict layers: user → frontend/CLI → backend → database
 
-Each domain is a self-contained module under `src/features/<module>/`:
+**Target architecture; code migration has not started.** Canonical details:
+`docs/architecture/README.md`, `docs/architecture/layers.md`,
+`docs/architecture/migration-roadmap.md`, ADR `docs/decisions/0056-backed-by-api.md`,
+and the project skill `.opencode/skills/craftly-architecture/SKILL.md`.
 
-```text
-src/features/<module>/
-  <module>.service.ts      # data/API only, no React
-  <module>.controller.ts   # hooks/state/actions
-  <module>.model.ts        # pure domain rules
-  <module>.constants.ts
-  <module>.types.ts
-  components/              # module view components
-  index.ts                 # public API
-```
-
-- Each module owns its service, controller, model, constants, types, and views.
-- Other modules import only from `<module>/index.ts`.
-- `src/lib`, `src/components`, `src/context`, `src/types` are for shared code only.
-- Never append to a file over 400 lines; move code into its module.
-- `src/App.tsx` is wiring only.
+- Every request goes browser/CLI → backend API (`/api/v1/*`) → database;
+  frontend and CLI never talk to Supabase/PostgreSQL/storage/auth/realtime directly.
+- Frontend MUST NOT import `@supabase/supabase-js`, read `VITE_SUPABASE_*`, or call
+  `.from(`, `.rpc(`, `.auth`, `.storage`, `.channel(`, or `/functions/v1/*`.
+- Backend is the only layer holding DB/auth/storage secrets. Target structure:
+  `backend/src/app/{config,lib,middleware,utils,module/<domain>/}` with
+  `route/controller/service/interface/validation` per module; frontend target follows
+  `src/{api,hooks,components,providers,routes,types,validation,utils,lib,app}`.
+- Do not add new direct DB/Supabase calls or new edge functions. When touching an
+  unmigrated domain, move the slice behind a backend endpoint (route/controller/
+  service/validation + frontend api/hook) and delete the old direct path.
+- Current `src/features/<module>/` vertical modules are legacy, migrated on touch;
+  keep files <= 400 lines and `src/App.tsx` wiring only.
 
 ## 3. Git sync (mandatory)
 

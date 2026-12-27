@@ -121,20 +121,86 @@ command after structural changes.
 
 ---
 
-## 2. Architecture — vertical modules, each with its own MVC layers
+## 2. Architecture — strict layers: user → frontend/CLI → backend → database
 
-This is a **modular MVC** codebase. Organise by **domain module**, not by
-horizontal file type. A module is a vertical slice that owns everything it
-needs.
+**Target architecture; code migration has not started.** The app still lives
+under `src/`, `supabase/`, `static-suite/`, and `scripts/`, and the browser
+still uses Supabase. Every contributor must follow the target boundaries below
+and move touched slices toward them.
 
-### Module anatomy
+Read before coding:
 
-Create/reuse modules under `src/features/<module>/` — this is the canonical
-module root. Do not invent a second module directory.
+- [`docs/architecture/README.md`](docs/architecture/README.md)
+- [`docs/architecture/layers.md`](docs/architecture/layers.md)
+- [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
+- [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
+- [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)
+- Project skill: `.opencode/skills/craftly-architecture/SKILL.md`
+
+### Target top-level layout
+
+```text
+frontend/     React UI only; no DB/Supabase credentials
+backend/      Express 5 + TypeScript API; owns auth, rules, validation, jobs
+database/     SQL migrations, schema, local staging
+cli/          Craftly CLI; HTTP client of the backend only
+contracts/    shared API DTO types + Zod schemas
+tools/        Python static-suite + verification/maintenance scripts
+```
+
+### Non-negotiable boundaries
+
+- **Every request goes through the backend API.** Frontend and CLI never talk
+  to PostgreSQL/Supabase/PostgREST/Storage/Auth/Realtime directly.
+- Frontend MUST NOT import `@supabase/supabase-js`, read `VITE_SUPABASE_*`, or
+  contain `.from(`, `.rpc(`, `.auth`, `.storage`, `.channel(`, or
+  `/functions/v1/*` calls.
+- Only the backend reads DB/storage/auth secrets, through
+  `backend/src/app/config` + `backend/src/app/lib`. Never expose them to
+  frontend/CLI or public env.
+- Backend mirrors the reference backend structure:
+  `src/server.ts`, `src/app.ts`, `src/app/config/index.ts`, `lib/`,
+  `middleware/` (`checkAuth`, `validateRequest`, error handlers), `utils/`
+  (`AppError`, `catchAsync`, `sendResponse`, `jwt`), and
+  `module/<domain>/{route,controller,service,interface,validation}.ts`.
+- Frontend mirrors the reference frontend structure: `src/api/*.api.ts`,
+  `src/hooks/`, `src/components/{auth,dashboard,form,layout,modules,ui}/`,
+  `src/providers/`, `src/routes/`, `src/types/`, `src/validation/`,
+  `src/utils/`, `src/lib/`, `src/app/`.
+- Controllers/routes contain no SQL/business logic; services own business rules
+  and authorization; Zod validates requests; responses use the standard
+  `{ success, statusCode, message, data, meta? }` envelope.
+- Browser E2E crypto, WebRTC media, Turnstile, push registration, and
+  backend-issued short-lived pre-signed storage URLs are the only non-API
+  browser connections. Signaling, metadata, and storage authorization go
+  through the backend.
+- **Migration rule:** do not add new direct DB/Supabase calls or new
+  `supabase/functions/*` endpoints. When touching an unmigrated domain, add the
+  backend module endpoint + frontend `api`/hook (and CLI call if needed), remove
+  the old direct path, and update docs in the same change. One slice per commit.
+- Follow `.opencode/skills/craftly-architecture/SKILL.md`.
+
+### Current pre-migration vertical modules (temporary, migrate on touch)
+
+Until the folder split and domain slices run, existing code lives in
+`src/features/<module>/` with `<module>.service.ts`, `<module>.controller.ts`,
+`<module>.model.ts`, `<module>.constants.ts`, `<module>.types.ts`,
+`components/`, and `index.ts`. This structure is **legacy** and being replaced
+by `backend/src/app/module/<domain>/` + frontend `api`/`hooks`/`components/
+modules`. Do not add new `.from`/`.rpc`/`.storage`/`.auth` direct access to it.
+
+- Each current module owns its service, controller, model, constants, types,
+  and views; other modules import only from `<module>/index.ts`.
+- Shared code only in `src/lib/`, `src/components/`, `src/context/`,
+  `src/types/`.
+- `src/App.tsx` is wiring only; no data fetching in view components.
+- Never append to a file over 400 lines; move code into its module.
+- Python (`static-suite/`) mirrors the same rules; do not duplicate screening
+  rules between Python and TypeScript.
 
 ```text
 src/features/<module>/
-  <module>.service.ts      # data access / API / Supabase; no React
+  <module>.service.ts      # legacy data access; no React
   <module>.controller.ts   # state, actions, orchestration (hooks)
   <module>.model.ts        # domain entities + pure business rules
   <module>.constants.ts    # module constants / config
@@ -144,36 +210,22 @@ src/features/<module>/
   index.ts                 # public API — the only thing other modules import
 ```
 
-- Every module owns its **service, controller, model, constants, types, and
-  views**. Do not scatter a module's pieces across the repo.
-- **Service** is the only layer that talks to Supabase / HTTP / storage / files.
+- Every legacy module owns its **service, controller, model, constants, types,
+  and views**. Do not scatter pieces across the repo.
+- **Service** was the only layer that talked to Supabase / HTTP / storage /
+  files. **New data access must not be added here**; it belongs behind the
+  target backend API.
 - **Controller** exposes hooks and actions to the view; no direct data access.
 - **Model** holds pure logic and is unit-testable without React.
 - **No JSX** in service/model; **no data fetching** in view components.
-- Other modules may import only from `<module>/index.ts`. Never reach into
-  another module's internals.
-- No circular dependencies between modules.
-
-### Shared code is the exception
-
-- `src/lib/` — only truly cross-module utilities (formatting, retry, generic
-  helpers). No feature-specific logic.
-- `src/components/` — only shared UI primitives used by 2+ modules.
-- `src/context/` — app-wide providers only.
-- `src/types/` — global shared types only; module types stay in the module.
-
-If code is used by one module, it lives in that module.
-
-### Rules
-
-- **One file = one responsibility.** Never put a whole module or a set of
-  unrelated components in one file.
-- `src/App.tsx` is wiring only — no business logic.
-- New code goes to the owning module; never append to an oversized file.
-- Migrate existing horizontal code into its module as you touch it; do not leave
-  a parallel structure behind.
-- Python (`static-suite/`) mirrors the same module boundaries. Do not duplicate
-  screening rules between Python and TypeScript; one source of truth.
+- Other modules import only from `<module>/index.ts`; no circular dependencies.
+- Shared code only in `src/lib/`, `src/components/`, `src/context/`,
+  `src/types/`; anything used by one module lives in that module.
+- **One file = one responsibility.** `src/App.tsx` is wiring only — no
+  business logic. Migrate existing horizontal code into its module as you
+  touch it; never leave a parallel structure behind.
+- Python (`static-suite/`) mirrors the same rules. Do not duplicate screening
+  rules between Python and TypeScript; one source of truth.
 
 ### Hard limits (enforced by the gate)
 
@@ -185,7 +237,13 @@ If code is used by one module, it lives in that module.
 
 ---
 
-## 3. How to split — move code into its module
+## 3. Current modules — how to split before the layer migration
+
+This applies only while code is still under `src/features/`. It keeps legacy
+files tidy; it does **not** replace the target layered architecture or allow
+new direct Supabase/database calls. Features with data must add a backend
+module endpoint + frontend `api`/hook as described in
+`docs/architecture/migration-roadmap.md`.
 
 Split by **domain**, then separate the module's internal MVC layers:
 
@@ -236,6 +294,9 @@ npm run test:sync
 
 - When you change a dependency, command, path, or structure, update the docs in
   the **same commit**: `README`, `docs/decisions/*`, and this file if affected.
+- Architecture changes also update `docs/architecture/*`, the project skill
+  `.opencode/skills/craftly-architecture/SKILL.md`, and all mirrors in the same
+  commit.
 - Stale docs are a gate failure, not a follow-up.
 - If you discover drift, fix it immediately (small commit) and note it.
 
@@ -255,7 +316,16 @@ npm run test:sync
 
 ## 7. Project map
 
-- `src/features/<module>/` — vertical modules; each owns `service`, `controller`,
+- `docs/architecture/` — target layered architecture and migration plan
+  (`README.md`, `layers.md`, `migration-roadmap.md`, `domain-mapping.md`,
+  `contributor-guide.md`)
+- `.opencode/skills/craftly-architecture/SKILL.md` — project skill loaded by AI
+  contributors for this repository's architecture rules
+- `docs/decisions/0056-backed-by-api.md` — ADR: every request goes through the
+  backend API
+- **Target (not yet implemented):** `frontend/`, `backend/`, `database/`,
+  `cli/`, `contracts/`, `tools/` — see `docs/architecture/README.md`
+- `src/features/<module>/` — current (legacy) vertical modules each owns `service`, `controller`,
   `model`, `constants`, `types`, `components`, and `index.ts`
 - `src/features/<module>/index.ts` — the module's public API
 - `src/components/` — shared UI primitives only

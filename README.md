@@ -4,6 +4,46 @@ A high-performance, dark-mode, high-contrast web application designed for fricti
 
 ---
 
+## 🏗️ Architecture — target layered plan
+
+The project is moving to a strict four-layer split so every request follows
+**user → frontend/CLI → backend API → database**:
+
+```text
+User / Browser / CLI
+        ↓
+Frontend (UI only) or CLI client
+        ↓  HTTPS /api/v1/*
+Backend API (Express 5 + TypeScript: auth, roles, validation, jobs)
+        ↓  server-only credentials
+PostgreSQL / SQL functions / object storage
+```
+
+- **Frontend** is UI only: it calls the backend API, never Supabase/Postgres/
+  storage/auth directly. Target folder taxonomy follows
+  `PH-Healthcare-Nextjs` (`src/api`, `src/hooks`, `src/components/modules`,
+  `src/providers`, `src/routes`, `src/types`, `src/validation`, ...).
+- **Backend** is the only layer with database/storage/auth secrets. Target
+  structure follows `L2B7-Project-PH-Healthcare-Backend`
+  (`src/server.ts`, `src/app.ts`, `config`, `lib`, `middleware`, `utils`,
+  `module/<domain>/{route,controller,service,interface,validation}`).
+- **Database**, **CLI**, **contracts**, and **tools** become separate top-level
+  areas (`database/`, `cli/`, `contracts/`, `tools/`).
+
+**Status:** the plan, ADR, project skill, and contributor instructions are
+committed, but the code migration has not started yet — the app still uses
+`src/`, `supabase/`, `static-suite/`, and `scripts/` and the current Quick Start
+below. Contributors must follow the target boundaries for all new/changed code:
+
+- Architecture plan: [`docs/architecture/README.md`](docs/architecture/README.md)
+  and [`docs/architecture/layers.md`](docs/architecture/layers.md)
+- Migration roadmap: [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
+- Domain mapping: [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
+- ADR: [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)
+- Contributor skill: [`.opencode/skills/craftly-architecture/SKILL.md`](.opencode/skills/craftly-architecture/SKILL.md)
+
+---
+
 ## 🌟 Key Features
 
 ### 1. Frictionless Contributor Upload Flow (`corpus.zip`)
