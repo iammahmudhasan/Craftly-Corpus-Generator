@@ -134,6 +134,8 @@ Read before coding:
 - [`docs/architecture/layers.md`](docs/architecture/layers.md)
 - [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
 - [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
+- [`docs/architecture/backend-conventions.md`](docs/architecture/backend-conventions.md)
+- [`docs/architecture/todo-checklist.md`](docs/architecture/todo-checklist.md)
 - [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)
 - Project skill: `.opencode/skills/craftly-architecture/SKILL.md`
 
@@ -170,6 +172,26 @@ tools/        Python static-suite + verification/maintenance scripts
 - Controllers/routes contain no SQL/business logic; services own business rules
   and authorization; Zod validates requests; responses use the standard
   `{ success, statusCode, message, data, meta? }` envelope.
+- **Write boilerplate once, not per module.** Use `catchAsync` for async
+  controllers/services (no repeated `try/catch`; only `try/finally` cleanup or
+  real provider-fallback boundaries), `AppError` + one `globalErrorHandler`,
+  `sendResponse`, `validateRequest` + Zod from `contracts/`, `pickFields` for
+  writes, `withTransaction`, and shared authz/storage/audit/retry/logger
+  helpers. Direct `process.env` reads belong only in backend config; no
+  `console.log` in app code.
+- **Every list/search/filter/sort/pagination endpoint uses the shared
+  `queryBuilder`** (`buildListQuery`) with a per-domain whitelist: parameterized
+  SQL placeholders only, no hand-built `WHERE`/`ORDER BY`/`LIMIT`, escaped
+  search wildcards, stable sort tie-breaker (`id`), max page limit, count/meta
+  helper, and tests for operators/invalid fields/injection-shaped input.
+- **Schema is split, never one hand-edited SQL file.** After the database split,
+  schema objects live by domain under `database/schema/*.sql` (numeric order,
+  <=400 lines per fragment); `database/schema.sql` is generated from them by
+  `tools/scripts/build-schema.mjs` and never edited by hand. One logical change
+  = edit owning fragment + one timestamped migration + regenerate
+  `schema.sql`; CI verifies generated output matches, schema applies to an
+  empty DB, migrations replay to the same object set, and newest migration
+  applies twice.
 - Browser E2E crypto, WebRTC media, Turnstile, push registration, and
   backend-issued short-lived pre-signed storage URLs are the only non-API
   browser connections. Signaling, metadata, and storage authorization go
@@ -178,7 +200,9 @@ tools/        Python static-suite + verification/maintenance scripts
   `supabase/functions/*` endpoints. When touching an unmigrated domain, add the
   backend module endpoint + frontend `api`/hook (and CLI call if needed), remove
   the old direct path, and update docs in the same change. One slice per commit.
-- Follow `.opencode/skills/craftly-architecture/SKILL.md`.
+- Follow `.opencode/skills/craftly-architecture/SKILL.md`,
+  `docs/architecture/backend-conventions.md`, and execute the matching unchecked
+  items in `docs/architecture/todo-checklist.md` in order.
 
 ### Current pre-migration vertical modules (temporary, migrate on touch)
 
@@ -308,8 +332,11 @@ npm run test:sync
 - Never commit `.local/` (local-only UI preview tooling) or `dist/`.
 - Do not use `git commit --no-verify`.
 - Do not mass-format unrelated files.
-- Keep `supabase/migrations/` and `supabase/schema.sql` in sync; no third
-  source of truth.
+- Keep `supabase/migrations/` and `supabase/schema.sql` in sync while legacy;
+  after the database split keep `database/schema/*.sql`, generated
+  `database/schema.sql`, and `database/migrations/` in sync; no third source of
+  truth. Never hand-edit generated `schema.sql`; one logical DB change = one
+  migration + owning fragment + regenerated schema.
 - Prefer generated Supabase types over hand-written row types.
 
 ---
@@ -318,7 +345,7 @@ npm run test:sync
 
 - `docs/architecture/` — target layered architecture and migration plan
   (`README.md`, `layers.md`, `migration-roadmap.md`, `domain-mapping.md`,
-  `contributor-guide.md`)
+  `contributor-guide.md`, `backend-conventions.md`, `todo-checklist.md`)
 - `.opencode/skills/craftly-architecture/SKILL.md` — project skill loaded by AI
   contributors for this repository's architecture rules
 - `docs/decisions/0056-backed-by-api.md` — ADR: every request goes through the

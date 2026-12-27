@@ -29,16 +29,35 @@ PostgreSQL / SQL functions / object storage
   `module/<domain>/{route,controller,service,interface,validation}`).
 - **Database**, **CLI**, **contracts**, and **tools** become separate top-level
   areas (`database/`, `cli/`, `contracts/`, `tools/`).
+- **Backend standards (no repeated boilerplate):**
+  - Async controllers use `catchAsync`; errors use `AppError` + one global error
+    handler; success uses `sendResponse`; `try/catch` is only for real
+    recovery/cleanup boundaries.
+  - List/search/filter/sort/pagination endpoints use the shared `queryBuilder`
+    with per-domain whitelists, parameterized SQL, escaped wildcards, stable `id`
+    tie-breaker, max page limit, and count/meta tests.
+  - Schema is split by domain in `database/schema/*.sql` (fragments <=400 lines);
+    `database/schema.sql` is generated from them by
+    `tools/scripts/build-schema.mjs` and never hand-edited. One logical DB change
+    = owning fragment + one migration + regenerated `schema.sql`.
+  - Shared helpers cover validation (`validateRequest` + Zod), `pickFields`,
+    `withTransaction`, authz/ownership, storage signing, audit, retry, logging,
+    and config (only `backend/src/app/config` reads `process.env`).
 
 **Status:** the plan, ADR, project skill, and contributor instructions are
 committed, but the code migration has not started yet — the app still uses
 `src/`, `supabase/`, `static-suite/`, and `scripts/` and the current Quick Start
-below. Contributors must follow the target boundaries for all new/changed code:
+below. Contributors must follow the target boundaries for all new/changed code
+and follow the ordered checklist one small change at a time:
 
 - Architecture plan: [`docs/architecture/README.md`](docs/architecture/README.md)
   and [`docs/architecture/layers.md`](docs/architecture/layers.md)
 - Migration roadmap: [`docs/architecture/migration-roadmap.md`](docs/architecture/migration-roadmap.md)
 - Domain mapping: [`docs/architecture/domain-mapping.md`](docs/architecture/domain-mapping.md)
+- Backend conventions / shared helpers:
+  [`docs/architecture/backend-conventions.md`](docs/architecture/backend-conventions.md)
+- Detailed one-by-one to-do checklist:
+  [`docs/architecture/todo-checklist.md`](docs/architecture/todo-checklist.md)
 - ADR: [`docs/decisions/0056-backed-by-api.md`](docs/decisions/0056-backed-by-api.md)
 - Contributor skill: [`.opencode/skills/craftly-architecture/SKILL.md`](.opencode/skills/craftly-architecture/SKILL.md)
 

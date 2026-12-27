@@ -1,9 +1,16 @@
 # Detailed Migration Roadmap
 
-> Status: planned work. This document and the contributor skill were added as
-> instructions only; no application code, dependencies, folders, or runtime
-> behavior were changed. Contributors implement the phases below in small,
-> verified commits when the work is picked up.
+> Status: planned work. This document, the contributor skill, and the
+> architecture conventions were added as instructions only; no application
+> code, dependencies, folders, or runtime behavior were changed. Contributors
+> implement the phases below in small, verified commits when the work is picked
+> up.
+>
+> **Exact one-by-one execution list:** [`todo-checklist.md`](todo-checklist.md).
+> **Backend/database coding rules and shared helpers:**
+> [`backend-conventions.md`](backend-conventions.md). Do every task in the
+> order listed in the checklist; do not skip small conventions (catchAsync,
+> query builder, schema fragments, validation, shared adapters, tests).
 
 This roadmap moves Craftly from browser → Supabase direct access to:
 
@@ -72,7 +79,8 @@ go to an empty list by the final phase.
 ### Already added (instructions only)
 
 - `docs/architecture/README.md`, `layers.md`, `migration-roadmap.md`,
-  `domain-mapping.md`, `contributor-guide.md`
+  `domain-mapping.md`, `contributor-guide.md`, `backend-conventions.md`,
+  `todo-checklist.md`
 - `docs/decisions/0056-backed-by-api.md` — ADR recording:
   - layered flow `frontend/cli → backend → database`;
   - frontend/CLI never hold DB/auth/storage secrets;
@@ -143,16 +151,22 @@ tools/                  # static-suite + non-CLI scripts/checks
      `db-backup.sh`, `uptime-check.sh`, `check-api-health.mjs`,
      `pq-check.mjs`, etc.) → `tools/scripts/`
    - update all relative imports, CI paths, docs, and local scripts.
-5. Move database:
+5. Move database and split the schema:
    - `supabase/migrations/*` → `database/migrations/`
-   - `supabase/schema.sql` → `database/schema.sql`
-   - `scripts/local-staging/*` → `database/local-staging/`
-   - update `scripts/local-staging/up.sh` references, CI `schema` job,
+   - split the single `supabase/schema.sql` into domain fragments under
+     `database/schema/*.sql` (numeric order, each fragment <=400 lines) and
+     make `database/schema.sql` a generated import file built by
+     `tools/scripts/build-schema.mjs`; never hand-edit generated `schema.sql`.
+   - add CI checks: generated file matches fragments, schema applies to empty
+     DB, migrations replay to same object set, newest migration applies twice.
+   - `scripts/local-staging/*` → `database/local-staging/`; update
+     `scripts/local-staging/up.sh` references, CI `schema` job,
      `verify-corpus-sync.mjs`, `db-backup` workflow and docs.
    - keep `supabase/config.toml` / `supabase/functions/` temporarily while edge
      functions are ported; document them as legacy backend. Update Supabase CLI
      workflow/scripts to point to `database/migrations` or use a deploy-time
      generated copy (do not hand-maintain two sources).
+   - exact sub-steps are listed in `todo-checklist.md` section 2.5.
 6. `contracts/`: create package `@craftly/contracts` with `src/index.ts`.
 7. Create empty `backend/` package + `src/server.ts` health-only skeleton in
    Phase 2 (or a minimal placeholder here with build script wired, no routes).
@@ -189,11 +203,20 @@ Add under `backend/`:
   `process.env` reads outside config (tools/CLI exceptions documented).
 - `src/app/lib/db.ts`: single server DB client (`pg` pool or Supabase admin
   client), plus `requestDb.ts` for user-scoped RLS calls.
+- Shared helpers built and unit-tested before any domain uses them:
+  `lib/transaction.ts` (`withTransaction`), `lib/queryBuilder.ts`
+  (`buildListQuery` with per-domain whitelists, parameterized SQL, escaped
+  search, stable sort, max limit, count/meta), `lib/authz.ts`, `lib/retry.ts`,
+  `lib/audit.ts`, `lib/storage.ts`, `lib/mailer.ts`, `lib/push.ts`,
+  `lib/supabaseAuth.ts`, `lib/logger.ts`; `utils/pagination.ts`,
+  `utils/pickFields.ts`. Full rules/examples: `backend-conventions.md`; exact
+  order: `todo-checklist.md` section 3.
 - `middleware/checkAuth.ts` (`auth(...roles)` pattern), `validateRequest.ts`,
   `requestId.ts`, `csrf.ts`, `rateLimit.ts`, `globalErrorHandler.ts`,
   `notFound.ts`.
-- `utils/AppError.ts`, `catchAsync.ts`, `sendResponse.ts`, `jwt.ts`.
-- `tests/` setup with local staging DB/API health test.
+- `utils/AppError.ts`, `catchAsync.ts`, `sendResponse.ts`, `pagination.ts`,
+  `pickFields.ts`, `jwt.ts`.
+- `tests/` setup with local staging DB/API health test and helper tests.
 
 ### 2.2 Auth/session migration
 
@@ -250,23 +273,39 @@ frontend `src/api/<domain>.api.ts`.
 
 ### Required pattern for every vertical slice
 
-1. **Contract** in `contracts/src/<domain>.ts`: request/response DTOs + Zod.
+1. **Contract** in `contracts/src/<domain>.ts`: request/response DTOs + Zod
+   (reuse shared primitives from `contracts/src/common.ts`).
 2. **Backend module** `backend/src/app/module/<domain>/`:
-   - `<domain>.route.ts` with `auth(...roles)`, `validateRequest(...)`
-   - `<domain>.controller.ts`
-   - `<domain>.service.ts` (all business rules; calls DB/adapters)
-   - `<domain>.interface.ts`, `<domain>.validation.ts`
-   - integration tests using local staging.
-3. **Frontend**:
+   - `<domain>.route.ts` with `auth(...roles)`, `validateRequest(...)`, and
+     controller reference only (no inline business logic/SQL).
+   - `<domain>.controller.ts` wrapped in `catchAsync`, calls service once,
+     returns via `sendResponse`; no repeated `try/catch`; throws `AppError` via
+     service for expected errors.
+   - `<domain>.service.ts` (all business rules, authorization via `authz`
+     helpers, calls DB/adapters, uses `withTransaction` for multi-writes,
+     `pickFields` for allowed write fields, `recordAudit` for audit-worthy
+     actions).
+   - `<domain>.interface.ts`, `<domain>.validation.ts`.
+   - Every list/search/filter/sort/pagination endpoint uses `queryBuilder` +
+     per-domain whitelist config; never hand-assemble SQL in services/routes.
+   - integration tests using local staging (success, 400, 401, 403, 404,
+     conflict, list query tests).
+3. **Database** if schema changes: edit owning
+   `database/schema/<domain>.sql` fragment, add one timestamped migration,
+   regenerate `database/schema.sql` with `build-schema.mjs`, run all schema
+   checks; never hand-edit generated `schema.sql`.
+4. **Frontend**:
    - `src/api/<domain>.api.ts` (only place calling `apiClient`)
    - `src/hooks/<domain>.hook.ts` (React Query or existing hook style)
    - move UI into `src/components/modules/<domain>/` (rename in same slice
      only if not spilling into unrelated refactor)
    - validation schemas in `src/validation/<domain>.validation.ts`
    - delete old `*.service.ts` Supabase code once replaced; no parallel copies.
-4. **CLI** if affected: update CLI command to call new endpoint.
-5. **Checks**: lower `architecture-baseline.json` entry; run architecture
-   check + domain tests; update docs in same commit.
+5. **CLI** if affected: update CLI command to call new endpoint.
+6. **Checks**: lower `architecture-baseline.json` entry; run architecture
+   check + domain tests + schema checks if changed; update docs/status in same
+   commit. Use `backend-conventions.md` and the slice playbook in
+   `todo-checklist.md` section 5 for the granular per-domain checklist.
 
 ### Migration order
 
@@ -410,6 +449,8 @@ radius.
    - runtime app role with least-privilege grants/RLS;
    - explicit system role only for admin/jobs if needed;
    - keep `craftly_backup` read-only role for backups.
+   - Put role grants in the owning `database/schema/*.sql` fragment + a
+     timestamped migration; extend role tests in local staging.
 2. Backend uses server-only connection strings; all secrets in backend env/
    secret store, never frontend env.
 3. Update RLS/auth context strategy:
@@ -498,12 +539,20 @@ radius.
 - 0 VITE_SUPABASE_* references in frontend/.env/docs build
 - root src/ no longer exists; layers live in frontend/ backend/ database/ cli/
 - every backend module follows route/controller/service/interface/validation
+- every async controller uses catchAsync/sendResponse/AppError; no repeated
+  try/catch boilerplate; all list endpoints use queryBuilder whitelist config
+- shared helpers cover validation, pickFields, transactions, authz, storage,
+  audit, retry, logging, config, job runner; no process.env outside config
+- database schema is split in database/schema/*.sql fragments; schema.sql is
+  generated by tools/scripts/build-schema.mjs; every logical change has one
+  migration; generated/migration/apply checks pass
 - frontend follows api/hooks/components/modules/types/validation/providers/
   routes/utils/lib structure
 - CLI is an HTTP-only client in cli/
 - database has backend-only roles/credentials and RLS defense-in-depth
 - all CI green: typecheck, build, gate, python, sync, schema, architecture,
   backend tests
+- every todo-checklist item is ticked/recorded in migration-status
 - docs/decisions/0056-backed-by-api.md + docs/architecture/* + skill committed
 ```
 
@@ -528,10 +577,13 @@ radius.
 1. **PR 1 (guardrail):** add `tools/checks/architecture.checks.mjs` and
    `architecture-baseline.json`; wire into CI. (ADR, architecture docs, skill,
    and agent-rule updates already exist.)
-2. **PR 2 (mechanical layout):** create workspaces and `git mv` frontend/CLI/
-   tools/database; update CI/build/docs. No behavior change.
-3. **PR 3 (backend skeleton):** Express app, config, middleware, utils, health
-   endpoint, tests, root scripts.
+2. **PR 2 (mechanical layout):** create workspaces, split `database/schema/*.sql`
+   fragments + `build-schema.mjs`, and `git mv` frontend/CLI/tools/database;
+   update CI/build/docs. No behavior change.
+3. **PR 3 (backend skeleton + shared helpers):** Express app, config,
+   middleware, `catchAsync`/`AppError`/`sendResponse`/`validateRequest`/
+   `pagination`/`pickFields`, `queryBuilder`, `withTransaction`, authz/storage/
+   audit/retry/logger adapters, health endpoint, tests, root scripts.
 4. **PR 4 (auth boundary):** auth/mfa/passkey backend routes + frontend auth
    hooks/provider + cookies/CSRF; remove `supabase.auth` from frontend.
 5. **PR 5 (first slice):** profile/workspace read endpoints + frontend api/hooks

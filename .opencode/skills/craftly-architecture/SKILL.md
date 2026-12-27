@@ -30,6 +30,8 @@ Read first:
 - `docs/architecture/layers.md`
 - `docs/architecture/migration-roadmap.md`
 - `docs/architecture/domain-mapping.md`
+- `docs/architecture/backend-conventions.md` (shared helpers, query builder, schema split)
+- `docs/architecture/todo-checklist.md` (exact ordered tasks, one small change at a time)
 - `docs/decisions/0056-backed-by-api.md`
 
 ## Rule zero: compliance gate first
@@ -89,8 +91,10 @@ Fix blockers or report them per `AGENTS.md` before feature work.
 - Express 5 + TypeScript app mirroring the reference backend structure:
   - `src/server.ts`, `src/app.ts`
   - `src/app/config/index.ts` — ONLY place reading `process.env`.
-  - `src/app/lib/` — DB clients/adapters, auth admin, storage, mail, push,
-    logger, scheduler. Server-only secrets live here.
+  - `src/app/lib/` — DB clients/adapters (`db.ts`, `requestDb.ts`),
+    `transaction.ts` (`withTransaction`), `queryBuilder.ts` (`buildListQuery`),
+    `authz.ts`, `retry.ts`, `audit.ts`, `storage.ts`, `mailer.ts`, `push.ts`,
+    `supabaseAuth.ts`, logger, scheduler. Server-only secrets live here.
   - `src/app/middleware/` — `checkAuth.ts` (`auth(...roles)`),
     `validateRequest.ts`, `globalErrorHandler.ts`, `notFound.ts`, CSRF,
     rate limits, request id.
@@ -101,16 +105,34 @@ Fix blockers or report them per `AGENTS.md` before feature work.
     - `<domain>.interface.ts`
     - `<domain>.validation.ts` (Zod)
   - `src/app/utils/` — `AppError.ts`, `catchAsync.ts`, `sendResponse.ts`,
-    `jwt.ts`.
-  - `src/app/jobs/` — scheduled/background work invoked directly, not via
-    public URLs; internal endpoints require server-only secrets.
+    `pagination.ts`, `pickFields.ts`, `jwt.ts`.
+  - `src/app/jobs/` — scheduled/background work invoked through `jobRunner`,
+    not via public URLs; internal endpoints require server-only secrets.
   - `tests/` — unit + integration against local staging.
 - **Backend rules:**
   - Every route authenticates/authorizes; hidden UI is not security.
   - `auth(...roles)` mirrors the reference middleware; CLI uses Bearer keys.
   - Validate body/query/params with Zod middleware before service code.
   - Standard response envelope:
-    `{ success, statusCode, message, data, meta? }`.
+    `{ success, statusCode, message, data, meta? }` via `sendResponse`.
+  - **No repeated boilerplate:** every async controller is wrapped with
+    `catchAsync` (or routes wrap it) and throws `AppError`; `globalErrorHandler`
+    formats errors once. Never copy `try/catch` into every controller.
+    `try/catch` is only allowed at real recovery/cleanup boundaries
+    (provider fallback in `lib/`, `try/finally` cleanup, startup/job runner).
+  - Use `pickFields`/allowlist helper for writes; never spread raw `req.body`.
+  - **Use the query builder:** every list/search/filter/sort/pagination
+    endpoint passes validated query input + a per-domain whitelist config to
+    `queryBuilder` (`buildListQuery`). Parameterized placeholders only; no
+    hand-built `WHERE`/`ORDER BY`/`LIMIT` in controllers/services; escape
+    search wildcards; stable sort tie-breaker (`id`); max page limit; count/meta
+    helper. Tests must cover operators, invalid fields, injection-shaped input,
+    and pagination boundaries.
+  - Reuse shared helpers: `withTransaction`, `authz` policy helpers, `recordAudit`,
+    `withRetry`, `lib/storage.ts`, `lib/logger.ts`, pagination/meta helpers, and
+    Zod primitives from `contracts/`. Add/extend the helper instead of copying.
+  - `src/app/config/index.ts` is the only reader of `process.env`; validate with
+    Zod at startup and fail fast; no `console.log` in app code.
   - Controllers/routes must NOT import the DB client or run SQL.
   - All DB statements/RPCs live in `service` or `lib`/repository adapters.
   - Use per-request user-scoped DB context where existing RLS/RPCs use
@@ -124,16 +146,31 @@ Fix blockers or report them per `AGENTS.md` before feature work.
   - Background jobs move here from Supabase edge functions/cron callbacks.
   - Port existing `supabase/functions/*` handlers into backend modules; do not
     add new behavior directly to old edge functions once migration begins.
+  - Follow `docs/architecture/backend-conventions.md` and the relevant unchecked
+    items in `docs/architecture/todo-checklist.md` for every change.
 - Today's existing edge functions under `supabase/functions/` are legacy
   backend. New features must not add another `supabase/functions/*` endpoint;
   put them in the target backend module structure.
 
 ### Database (target `database/`; currently `supabase/migrations/` + `supabase/schema.sql`)
 
-- SQL migrations, `schema.sql`, and local staging only.
+- SQL migrations, schema, and local staging only.
 - No frontend/CLI code may connect directly; backend-only roles/credentials.
 - RLS and SQL functions remain defense-in-depth; backend enforces auth first.
-- Keep `schema.sql` and migrations in sync. Never invent a third source.
+- **Do not keep the whole schema in one hand-edited file.** Split schema
+  objects by domain under `database/schema/*.sql` (numeric order e.g.
+  `00_extensions.sql`, `10_profiles.sql`, `40_uploads.sql`; split further with
+  sub-prefixes when a fragment reaches 400 lines). Edit the owning fragment,
+  add one timestamped migration per logical change, then regenerate
+  `database/schema.sql` with `node tools/scripts/build-schema.mjs` (fragments
+  concatenated/imported in order into one standalone SQL file for Supabase's
+  SQL editor and local bootstrap). `database/schema.sql` is a generated build
+  artifact with a do-not-edit header; never edit it by hand.
+- CI must check: generated `schema.sql` matches fragments; schema applies to an
+  empty DB; all migrations replay to the same table/function/policy set; newest
+  migration applies twice. Never edit an already-applied migration.
+- Keep schema fragments, generated `schema.sql`, and `migrations/` in sync;
+  never invent a third source of truth or a second hand-maintained copy.
 - SQL triggers stay for data integrity; external HTTP callbacks move to
   backend jobs or internal server-only endpoints.
 
@@ -185,11 +222,17 @@ One vertical slice per commit/PR.
 1. Define API contract in `contracts/` (request/response + Zod).
 2. Backend module files:
    `<domain>.route.ts` → `<domain>.controller.ts` → `<domain>.service.ts`.
-3. Frontend:
+   Use `catchAsync`, `sendResponse`, `AppError`, `validateRequest`,
+   `pickFields`, `withTransaction`, and `queryBuilder` for lists; do not copy
+   boilerplate.
+3. Database: if schema changes, edit the owning `database/schema/*.sql`
+   fragment, add one migration, regenerate `database/schema.sql`, and run
+   schema checks.
+4. Frontend:
    `src/api/<domain>.api.ts` → `src/hooks/<domain>.hook.ts` →
    `src/components/modules/<domain>/` + validation.
-4. CLI if needed under `cli/src/commands/`.
-5. Tests + architecture check + docs.
+5. CLI if needed under `cli/src/commands/`.
+6. Tests + architecture check + schema checks + docs.
 
 ## Refuse / stop and fix instead
 
@@ -233,10 +276,22 @@ the same change.
 - [ ] Correct layer/folder used.
 - [ ] No DB/Supabase import or secret in frontend/CLI.
 - [ ] Backend route/controller/service/validation/interface complete.
-- [ ] Validation on backend (and contract updated).
+- [ ] Async controller wrapped in `catchAsync`; no repeated `try/catch`;
+      errors use `AppError`; success uses `sendResponse`.
+- [ ] Validation on backend (and contract updated); `pickFields` used for writes.
 - [ ] Authn/authz enforced on backend.
-- [ ] No direct DB query in route/controller or component.
+- [ ] No direct DB query in route/controller or component; multi-write logic
+      uses `withTransaction`.
+- [ ] List/search/filter/sort/pagination uses `queryBuilder` whitelist config,
+      parameterized SQL, stable tie-breaker, max limit, and tested meta/count.
+- [ ] Shared helpers reused rather than copied (error/response/auth/pagination/
+      query builder/transaction/storage/audit/retry/logger/config).
+- [ ] Schema change edits `database/schema/<domain>.sql`, adds one migration,
+      regenerates `database/schema.sql`, and passes all schema checks; never
+      hand-edits generated `schema.sql`.
 - [ ] Old direct path removed; baseline reduced (once added).
-- [ ] Tests added/updated and all checks pass.
-- [ ] Docs updated if commands/paths/env/architecture changed.
+- [ ] Tests added/updated (success, 400, 401, 403, 404, conflict, query/helper
+      cases) and all checks pass.
+- [ ] Docs updated if commands/paths/env/architecture/conventions changed; tick
+      the matching `todo-checklist.md` items in the same commit.
 - [ ] File sizes within 400 lines.

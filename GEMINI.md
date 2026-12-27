@@ -33,7 +33,8 @@ refusal is not permission to stop mentioning it.
 
 **Target architecture; code migration has not started.** Canonical details:
 `docs/architecture/README.md`, `docs/architecture/layers.md`,
-`docs/architecture/migration-roadmap.md`, ADR `docs/decisions/0056-backed-by-api.md`,
+`docs/architecture/migration-roadmap.md`, `docs/architecture/backend-conventions.md`,
+`docs/architecture/todo-checklist.md`, ADR `docs/decisions/0056-backed-by-api.md`,
 and the project skill `.opencode/skills/craftly-architecture/SKILL.md`.
 
 - Every request goes browser/CLI → backend API (`/api/v1/*`) → database;
@@ -47,8 +48,21 @@ and the project skill `.opencode/skills/craftly-architecture/SKILL.md`.
 - Do not add new direct DB/Supabase calls or new edge functions. When touching an
   unmigrated domain, move the slice behind a backend endpoint (route/controller/
   service/validation + frontend api/hook) and delete the old direct path.
+- Write backend boilerplate once: `catchAsync` (no repeated `try/catch`),
+  `AppError` + one global error handler, `sendResponse`, `validateRequest` + Zod,
+  `pickFields`, `withTransaction`, and shared authz/storage/audit/retry/logger
+  helpers; only backend config reads `process.env`.
+- Every list/search/filter/sort/pagination endpoint uses the shared `queryBuilder`
+  with a per-domain whitelist (parameterized SQL, escaped wildcards, stable id
+  tie-breaker, max limit, count/meta tests); no hand-built SQL in services.
+- Split schema by domain in `database/schema/*.sql` (fragments <= 400 lines);
+  `database/schema.sql` is generated from them (`tools/scripts/build-schema.mjs`)
+  and never hand-edited. One logical DB change = owning fragment + migration +
+  regenerated `schema.sql`; all schema checks must pass.
 - Current `src/features/<module>/` vertical modules are legacy, migrated on touch;
-  keep files <= 400 lines and `src/App.tsx` wiring only.
+  keep files <= 400 lines and `src/App.tsx` wiring only. Follow
+  `docs/architecture/backend-conventions.md` and the ordered
+  `docs/architecture/todo-checklist.md` for every change.
 
 ## 3. Git sync (mandatory)
 

@@ -211,6 +211,28 @@ Read in this order:
    endpoints.
 4. [`contributor-guide.md`](contributor-guide.md) — how the instruction is
    enforced in agent rules, skills, CI, and docs.
+5. [`backend-conventions.md`](backend-conventions.md) — detailed backend/database
+   coding standards: shared helpers (`catchAsync`, `AppError`,
+   `sendResponse`, `validateRequest`, query builder), no repeated boilerplate,
+   schema fragments imported into generated `schema.sql`, tests, security,
+   jobs.
+6. [`todo-checklist.md`](todo-checklist.md) — the exact granular, ordered
+   checkbox list to implement every phase without missing small changes.
+
+### Small-change rules (do not skip)
+
+- **No repeated `try/catch`**: async controllers/services use `catchAsync` and
+  throw `AppError`; one `globalErrorHandler` formats errors. `try/catch` only
+  where code actually recovers or cleans up.
+- **No repeated responses/validation/auth**: use `sendResponse`,
+  `validateRequest` + Zod, and `checkAuth`/`auth(...roles)` middleware.
+- **No hand-built list queries**: search, filter, sort, pagination all go
+  through the shared `queryBuilder` with per-domain whitelists; parameterized
+  SQL only, stable sort tie-breaker, max page limit.
+- **Split schema, import to `schema.sql`**: tables/functions/triggers/policies
+  live in `database/schema/*.sql` fragments; `database/schema.sql` is generated
+  from them by `tools/scripts/build-schema.mjs` and never hand-edited.
+- All exact steps are in the [to-do checklist](todo-checklist.md).
 
 ## Shared decisions to confirm before coding
 
@@ -226,5 +248,5 @@ Recommended defaults in this plan:
 | Large uploads/downloads | Backend authorizes and returns short-lived single-use pre-signed object-storage URLs; bytes go to storage, not DB | Needed for 200 MB CLI/archive uploads; no browser bucket/DB access |
 | Realtime | Backend SSE/WebSocket endpoint fed by Postgres `LISTEN/NOTIFY` or change-marker polling | Remove Supabase Realtime from browser; keep all requests via backend |
 | Shared contracts | `contracts/` workspace package with API types + Zod schemas | Single source for frontend/backend/CLI validation and types |
-| Database migrations path | `database/migrations/` + `database/schema.sql` | Separate database layer from backend code and Supabase folder |
+| Database migrations path | `database/migrations/` + split `database/schema/*.sql` → generated `database/schema.sql` | Separate database layer from backend code and Supabase folder; schema fragments are reviewable and `schema.sql` is a generated import file |
 | Old edge functions | Keep under `supabase/functions/` only as temporary internal legacy during migration, then port into `backend/src/app/module/*` and delete | Avoid big-bang rewrite; frontend must stop calling them immediately via backend routes |

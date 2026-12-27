@@ -254,6 +254,11 @@ backend/
 │       ├── lib/
 │       │   ├── db.ts                 # server-only DB pool/client (pg or Supabase admin)
 │       │   ├── requestDb.ts          # per-request actor/RLS client
+│       │   ├── transaction.ts        # withTransaction helper
+│       │   ├── queryBuilder.ts       # shared search/filter/sort/pagination builder
+│       │   ├── authz.ts              # role/ownership policy helpers
+│       │   ├── retry.ts              # bounded retry/backoff helper
+│       │   ├── audit.ts              # recordAudit helper
 │       │   ├── supabaseAuth.ts       # Auth Admin integration; server-only
 │       │   ├── storage.ts            # Supabase Storage / R2 signing
 │       │   ├── mailer.ts
@@ -315,6 +320,7 @@ backend/
 │           ├── AppError.ts
 │           ├── catchAsync.ts
 │           ├── sendResponse.ts
+│           ├── pickFields.ts
 │           ├── jwt.ts
 │           └── pagination.ts
 └── tests/
@@ -336,6 +342,30 @@ Additional rule: database statements/RPC calls live in a repository helper or
 `src/app/lib/*` service adapter; controllers never import `db.ts` directly. For
 small modules the service may call `requestDb`/`db` directly, matching the
 reference structure; forbid controllers/routes from direct DB access.
+
+### Shared helper rules — write boilerplate once
+
+Do not copy the same catch/response/query/auth code into every module. Full
+rules and examples are in [`backend-conventions.md`](backend-conventions.md).
+
+- Async controllers are wrapped with `catchAsync` (or routes wrap them); never
+  repeat `try/catch` boilerplate. Throw `AppError`; the single
+  `globalErrorHandler` maps every error to the standard envelope.
+- Success responses always use `sendResponse(res, { statusCode, message, data,
+  meta })`.
+- Request validation always uses `validateRequest` with Zod schemas from
+  `contracts/` (or module validation files).
+- Every list/search/filter/sort endpoint uses the shared `queryBuilder`
+  whitelist config: parameterized SQL only, no hand-built `WHERE`/`ORDER BY`/
+  `LIMIT` in services/controllers, stable sort tie-breaker, max page limit,
+  count/meta helper. No SQL in controllers/routes.
+- Shared helpers cover auth/role/ownership checks, transactions, field picking
+  (`pickFields`), storage paths/signing, retries, audit logging, logging,
+  environment config, and background jobs. Add to the shared helper instead of
+  copying a second version.
+- `try/catch` is only allowed at real recovery/cleanup boundaries (provider
+  fallback in `lib/`, `try/finally` cleanup, startup/shutdown/job runner);
+  never silent swallowing, never repeated per controller.
 
 ### Express app conventions
 
@@ -402,7 +432,19 @@ Target: `database/`
 ```text
 database/
 ├── README.md               how to apply/migrate/test
-├── schema.sql              canonical schema (kept in sync with migrations)
+├── schema/                 canonical schema source, split by domain
+│   ├── 00_extensions.sql
+│   ├── 01_enums_and_helpers.sql
+│   ├── 10_profiles.sql
+│   ├── 20_people_departments.sql
+│   ├── 30_work_workspace.sql
+│   ├── 40_uploads.sql
+│   ├── 50_review.sql
+│   ├── 60_training_tasks.sql
+│   ├── 70_chat_calls_meetings.sql
+│   ├── 80_push_notifications_feedback.sql
+│   └── 90_cli_keys_audit.sql
+├── schema.sql              GENERATED import file built from schema/*.sql
 ├── migrations/             timestamped SQL migrations (from supabase/migrations)
 ├── seeds/                  seed/dev fixtures if any
 └── local-staging/          throwaway local PostgreSQL + Supabase stand-ins
@@ -416,7 +458,19 @@ Rules:
 
 - Database schema/migrations live only here. Backend queries/functions live in
   backend source; SQL migrations never import frontend/backend code.
-- Keep `schema.sql` and migrations in sync (existing rule).
+- **Never put all schema SQL in one hand-edited file.** Split schema objects by
+  domain under `database/schema/*.sql` (numeric filename order; split further
+  if a fragment exceeds 400 lines). Edit the owning fragment, add a timestamped
+  migration for the change, then regenerate `database/schema.sql` with
+  `node tools/scripts/build-schema.mjs` (the script concatenates/imports
+  fragments in order into one standalone file for Supabase's SQL editor and
+  local bootstrap). `schema.sql` starts with a generated-file header and is
+  never edited by hand. CI checks: generated output matches committed file,
+  schema applies to empty DB, migrations replay to the same object set, newest
+  migration applies twice. Full rules: `backend-conventions.md` section 5.
+- Keep `database/schema/*.sql`, generated `database/schema.sql`, and
+  `database/migrations/` in sync (existing no-third-source rule, now with the
+  generated file as the build artifact).
 - RLS remains enabled as defense-in-depth; backend is the only client role.
 - After cutover, revoke direct table/RPC/storage grants for browser-exposed
   roles and rotate Supabase anon/service keys; browser build contains none.

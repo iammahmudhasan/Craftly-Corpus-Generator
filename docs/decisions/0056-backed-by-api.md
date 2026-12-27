@@ -23,6 +23,21 @@ Date: 27 December 2026
   `{ success, statusCode, message, data, meta? }` response envelope. HttpOnly
   cookies carry browser sessions; CLI uses Bearer API keys. Zod validates every
   request; services own authorization and business rules.
+- Backend/database boilerplate must be centralized, not repeated per module:
+  `catchAsync` wraps async controllers (no repeated `try/catch`; errors use
+  `AppError` and one `globalErrorHandler`), `sendResponse` writes the envelope,
+  `validateRequest` validates with Zod, `pickFields` blocks mass assignment,
+  `withTransaction` wraps multi-write operations, and shared helpers own
+  authz/ownership, storage signing, audit, retry, logging, and config. Every
+  list/search/filter/sort/pagination endpoint uses a shared parameterized
+  `queryBuilder` with a per-domain whitelist, escaped search terms, stable sort
+  tie-breaker, max page limit, and total/meta helpers. Database schema is split
+  by domain into `database/schema/*.sql` fragments and imported/concatenated by
+  `tools/scripts/build-schema.mjs` into generated `database/schema.sql` (never
+  hand-edited); each logical change is one migration + owning fragment edit +
+  regenerated schema, verified in CI. The detailed coding standards are in
+  `docs/architecture/backend-conventions.md` and the exact ordered tasks are in
+  `docs/architecture/todo-checklist.md`.
 - The frontend follows the folder taxonomy of
   `Apollo-Level2-Web-Dev/PH-Healthcare-Nextjs`:
   `src/api/*.api.ts` (the only callers of one `apiClient` with
