@@ -1939,9 +1939,10 @@ _BIN_OPS = {
 _UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 def _calc_round(x: float, nd: float | None = None) -> float:
     """calc's round(): the number as written in decimal, ties to the even digit (prompt: round(2.675, 2)
-    prints 2.68). Python's round() works on the binary float, where 2.675 is 2.67499..., and said 2.67."""
+    prints 2.68). Python's round() works on the binary float, where 2.675 is 2.67499..., and said 2.67.
+    Fifteen digits, as on the website: 28.125000000000007 is the 28.125 that the exact replay sees."""
     places = 0 if nd is None else int(nd)
-    return float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN))
+    return float(Decimal(format(float(x), ".15g")).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN))
 
 
 _MATH_FUNCS = {
@@ -4876,6 +4877,11 @@ def validate_r12_zip_bytes(
                 lib_entry = lib_store["docs_by_id"].get(lib_doc_id) if lib_doc_id else None
                 if lib_doc_id and not lib_entry:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references unknown library doc_id '{lib_doc_id}'")
+                if lib_entry and ex.get("invented") is not True:
+                    # As the website does (r12.libraryFields.ts): a shared page brings its source with it.
+                    for key, source in (("source_url", "source_url"), ("licence", "licence"), ("retrieved_at", "first_public_at")):
+                        if not ex.get(key) and lib_entry.get(source):
+                            ex[key] = lib_entry[source]
                 ex_path = str(ex.get("path") or (lib_entry.get("path") if lib_entry else "") or "").strip()
                 if lib_entry and ex_path not in members:
                     # A doc_id exhibit is read from the shared library when its own path is not shipped.

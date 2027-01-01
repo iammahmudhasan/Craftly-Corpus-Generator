@@ -1099,6 +1099,11 @@ def validate_r12_zip_bytes(
                 lib_entry = lib_store["docs_by_id"].get(lib_doc_id) if lib_doc_id else None
                 if lib_doc_id and not lib_entry:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references unknown library doc_id '{lib_doc_id}'")
+                if lib_entry and ex.get("invented") is not True:
+                    # As the website does (r12.libraryFields.ts): a shared page brings its source with it.
+                    for key, source in (("source_url", "source_url"), ("licence", "licence"), ("retrieved_at", "first_public_at")):
+                        if not ex.get(key) and lib_entry.get(source):
+                            ex[key] = lib_entry[source]
                 ex_path = str(ex.get("path") or (lib_entry.get("path") if lib_entry else "") or "").strip()
                 if lib_entry and ex_path not in members:
                     # A doc_id exhibit is read from the shared library when its own path is not shipped.

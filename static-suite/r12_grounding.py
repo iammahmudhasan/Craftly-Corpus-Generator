@@ -106,9 +106,10 @@ _BIN_OPS = {
 _UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 def _calc_round(x: float, nd: float | None = None) -> float:
     """calc's round(): the number as written in decimal, ties to the even digit (prompt: round(2.675, 2)
-    prints 2.68). Python's round() works on the binary float, where 2.675 is 2.67499..., and said 2.67."""
+    prints 2.68). Python's round() works on the binary float, where 2.675 is 2.67499..., and said 2.67.
+    Fifteen digits, as on the website: 28.125000000000007 is the 28.125 that the exact replay sees."""
     places = 0 if nd is None else int(nd)
-    return float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN))
+    return float(Decimal(format(float(x), ".15g")).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN))
 
 
 _MATH_FUNCS = {

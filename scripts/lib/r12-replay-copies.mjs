@@ -6,6 +6,7 @@ import path from 'node:path';
 
 export const REPLAY_COPIES = [
   ['src/features/r12/r12.answerSpan.ts', 'supabase/functions/corpus-upload/r12_answer_span.ts'],
+  ['src/features/r12/r12.libraryFields.ts', 'supabase/functions/corpus-upload/r12_library_fields.ts'],
   ['src/features/r12/r12.attribution.ts', 'supabase/functions/corpus-upload/r12_attribution_text.ts'],
   ['src/features/r12/r12.replay.ts', 'supabase/functions/corpus-upload/r12_replay.ts'],
   ['src/features/r12/r12.replayCalc.ts', 'supabase/functions/corpus-upload/r12_replay_calc.ts'],

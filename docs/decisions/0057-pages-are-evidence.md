@@ -45,3 +45,12 @@ The digit repair turned "opened in 2015" into "opened in ২০১৫" inside a 
 answer, and the upload was then refused because the quote no longer matched. Words a case quotes from
 its pages (`answer_span`, `passages`, `citations`, `noise`) keep their digits and do not count as
 mixed digits; a bare number is still prose. A `claim.statement` follows the message it restates.
+
+## Addition, 1 January 2027: shared pages and rounding
+
+- A case may name a shared page by `doc_id` alone. Some rules read the source from
+  `library/index.json`, the replay and the intake contract did not, and refused the page as not real.
+  The upload now copies `source_url`, `licence` and `retrieved_at` from the library into the exhibit
+  (`r12.libraryFields.ts`), before any rule reads the case.
+- The Python `round()` worked on 17 digits and said 28.13 where the website and the exact replay say
+  28.12. It uses 15 digits now, as the website does.

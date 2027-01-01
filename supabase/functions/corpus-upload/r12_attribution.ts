@@ -6,6 +6,7 @@ import {
 } from './r12_attribution_text.ts';
 import { repairHygieneInPlace } from './r12_text_hygiene.ts';
 import { repairLibraryIndex } from './r12_library_index.ts';
+import { fillFromLibrary, libraryDocsById } from './r12_library_fields.ts';
 import {
   collectCaseExhibitTexts,
   normalizeCaseSchemaInPlace,
@@ -80,6 +81,7 @@ function sanitizeJsonlText(
   const outValues: unknown[] = new Array(rawLines.length);
   const lineDirty = rawLines.map(() => false);
   const fallbackTexts: Array<string | null> = rawLines.map(() => null);
+  const libraryDocs = libraryDocsById(members);
 
   rawLines.forEach((line, i) => {
     if (!line.trim()) {
@@ -95,6 +97,7 @@ function sanitizeJsonlText(
       if (nextVal && typeof nextVal === 'object' && !Array.isArray(nextVal)) {
         const obj = nextVal as Record<string, unknown>;
         const exTexts = collectCaseExhibitTexts(obj, members, decoder);
+        if (fillFromLibrary(obj, libraryDocs)) lineDirty[i] = true;
         if (normalizeCaseSchemaInPlace(obj, exTexts)) lineDirty[i] = true;
         parsedObjs[i] = obj;
       }

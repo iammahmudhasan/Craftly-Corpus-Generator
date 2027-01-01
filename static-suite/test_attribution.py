@@ -62,6 +62,12 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual(quotes.sub(" ", "আছে The dam\nopened in 2015. মোট 500"), "আছে   মোট 500")
         self.assertIsNone(r12._quoted_with_digits({}, {}))
 
+    def test_round_agrees_with_the_exact_replay(self) -> None:
+        from r12_grounding import safe_eval_calc
+
+        for expr, want in (("round((6.15 - 4.8) / 4.8 * 100, 2)", 28.12), ("round(2.675, 2)", 2.68), ("round(2.5)", 2.0)):
+            self.assertEqual(safe_eval_calc(expr), want)
+
     def test_people_named_claude_stay_authors(self) -> None:
         got, _ = _sanitize_json_value({"authors": ["Claude Shannon", "Claude Opus 4", "gemini"]})
         self.assertEqual(got["authors"], ["Claude Shannon", "Developed by Craftly's Development Team"])

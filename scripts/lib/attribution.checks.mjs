@@ -77,4 +77,16 @@ export async function runAttributionChecks(tempRoot) {
   assert.equal(mixed.messages[1].content, 'পৃষ্ঠায় আছে: "The dam opened in 2015 near Dhaka." মোট ১২ আর ৭।');
   assert.equal(mixed.claim.statement, 'ফি ১২ টাকা', 'a restated claim follows its message');
   assert.equal(normalize.normalizeBnMixedDigitsInCase(mixed, texts), false, 'a second pass finds nothing');
+
+  const shared = await load(tempRoot, 'src/features/r12/r12.libraryFields.ts', 'library-fields');
+  const doc = { doc_id: 'd1', source_url: 'https://en.wikipedia.org/wiki/Tide', licence: 'CC BY-SA 4.0', first_public_at: '2026-12-01' };
+  const docs = shared.libraryDocsById(new Map([['library/index.json', new TextEncoder().encode(JSON.stringify({ documents: [doc, null] }))]]));
+  const own = { exhibits: [{ doc_id: 'd1', invented: false, licence: 'CC0' }, { doc_id: 'd1', invented: true }, { doc_id: 'd2' }] };
+  assert.equal(shared.fillFromLibrary(own, docs), true);
+  assert.deepEqual(own.exhibits, [
+    { doc_id: 'd1', invented: false, licence: 'CC0', source_url: doc.source_url, retrieved_at: '2026-12-01' },
+    { doc_id: 'd1', invented: true }, { doc_id: 'd2' },
+  ], 'a shared page brings its source; nothing is overwritten');
+  assert.equal(shared.fillFromLibrary(own, docs), false);
+  assert.equal(shared.libraryDocsById(new Map([['library/index.json', new Uint8Array([123])]])).size, 0);
 }

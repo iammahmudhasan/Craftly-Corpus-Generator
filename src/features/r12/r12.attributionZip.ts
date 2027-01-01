@@ -13,6 +13,7 @@ import {
 } from './r12.normalize';
 import { repairHygieneInPlace } from './r12.textHygiene';
 import { repairLibraryIndex } from './r12.libraryIndex';
+import { fillFromLibrary, libraryDocsById } from './r12.libraryFields';
 import { isLikelyTextPath, sha256HexBytes } from './r12.textModel';
 import { unwrapR12ArchiveMembers } from './r12.toolModel';
 
@@ -84,6 +85,7 @@ function sanitizeJsonlEntry(
   const outValues: unknown[] = new Array(rawLines.length);
   const lineDirty = rawLines.map(() => false);
   const fallbackTexts: Array<string | null> = rawLines.map(() => null);
+  const libraryDocs = libraryDocsById(members);
 
   rawLines.forEach((line, i) => {
     if (!line.trim()) {
@@ -99,6 +101,7 @@ function sanitizeJsonlEntry(
       if (nextObj && typeof nextObj === 'object' && !Array.isArray(nextObj)) {
         const obj = nextObj as Record<string, unknown>;
         const exTexts = collectCaseExhibitTexts(obj, members, decoder);
+        if (fillFromLibrary(obj, libraryDocs)) lineDirty[i] = true;
         if (normalizeCaseSchemaInPlace(obj, exTexts)) lineDirty[i] = true;
         parsedObjs[i] = obj;
       }
