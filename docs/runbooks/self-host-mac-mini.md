@@ -429,6 +429,14 @@ docker exec -i supabase-db psql -U postgres -d postgres -c \
          (select max(corpus_seq) from public.corpus_uploads) max_seq;"
 ```
 
+**গঠন একই কিনা:** নিচের ফাইলটা শুধু পড়ে, কিছু বদলায় না। দুই database-এ চালিয়ে মিলান (`docs/decisions/0071`)। পার্থক্য থাকলে আগে সেটা ঠিক করুন; Supabase-এর নিজের `public.rls_auto_enable()` ছাড়া আর কিছু আলাদা থাকার কথা না।
+
+```bash
+psql "$OLD_DB_URL" -At -f scripts/local-staging/fingerprint.sql > old.txt
+docker exec -i supabase-db psql -U postgres -d postgres -At < scripts/local-staging/fingerprint.sql > new.txt
+diff old.txt new.txt
+```
+
 ### 8.3 Storage-এর ফাইল কপি
 
 Database-এ ফাইলের তালিকা (`storage.objects`) এসেছে, কিন্তু আসল ফাইল আসেনি। নিচের ধাপগুলো তালিকা মুছে ফাইলসহ নতুন করে কপি করে।
