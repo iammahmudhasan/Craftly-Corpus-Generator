@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { readSignup } from './validate.ts';
 
 /**
@@ -44,7 +45,7 @@ async function captchaPassed(token: unknown): Promise<boolean> {
   return out?.success === true;
 }
 
-Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
+Deno.serve(nearDatabase('account-signup', withEdgeErrorLog('account-signup', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   try {
@@ -91,4 +92,4 @@ Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
     console.error('[account-signup]', err instanceof Error ? err.message : String(err));
     return json({ code: 'server_error', error: 'Something went wrong. Please try again.' }, 500);
   }
-}));
+})));

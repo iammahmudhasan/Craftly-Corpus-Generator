@@ -11,7 +11,7 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024;
 /** What the functions read. The gateway's own headers (cf-*, x-forwarded-*) must not be sent to it again. */
 const FORWARDED = [
   'authorization', 'apikey', 'content-type', 'accept', 'user-agent', 'origin', 'x-client-info', 'x-original-filename',
-  'x-dataset-name', 'x-model-version', 'x-allow-match-ids', 'x-quality-notes', 'x-recovery-secret',
+  'x-dataset-name', 'x-model-version', 'x-allow-match-ids', 'x-quality-notes', 'x-recovery-secret', 'x-dispatch-secret',
 ];
 
 type Handler = (req: Request) => Response | Promise<Response>;

@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
 import { finishRecovery, recoveryState, startRecovery, stopRecovery } from './account_recovery.ts';
 import { type Caller, must, VerifyError } from './context.ts';
@@ -119,7 +120,7 @@ async function handle(req: Request): Promise<Response> {
   return json({ code: 'unknown_action', error: 'Unknown action' }, 404);
 }
 
-Deno.serve(withEdgeErrorLog('account-verify', async (req: Request) => {
+Deno.serve(nearDatabase('account-verify', withEdgeErrorLog('account-verify', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   try {
@@ -129,4 +130,4 @@ Deno.serve(withEdgeErrorLog('account-verify', async (req: Request) => {
     console.error('[account-verify]', err instanceof Error ? err.message : String(err));
     return json({ code: 'server_error', error: 'Something went wrong. Please try again.' }, 500);
   }
-}));
+})));

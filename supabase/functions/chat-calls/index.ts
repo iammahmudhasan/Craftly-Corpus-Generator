@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { relay, STUN } from '../_shared/relay.ts';
 
 /**
@@ -17,7 +18,7 @@ const headers: Record<string, string> = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 
-Deno.serve(withEdgeErrorLog('chat-calls', async (req: Request) => {
+Deno.serve(nearDatabase('chat-calls', withEdgeErrorLog('chat-calls', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers });
   if (req.method !== 'POST' || new URL(req.url).searchParams.get('action') !== 'ice') return json({ error: 'Unknown action' }, 404);
   const authorization = req.headers.get('authorization') ?? '';
@@ -35,4 +36,4 @@ Deno.serve(withEdgeErrorLog('chat-calls', async (req: Request) => {
     console.error('TURN:', err instanceof Error ? err.message : err);
     return json({ servers: [STUN], relay: false });
   }
-}));
+})));

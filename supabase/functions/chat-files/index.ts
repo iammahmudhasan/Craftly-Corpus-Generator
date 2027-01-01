@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { r2Configured, r2Delete, r2SignedPut, r2SignedUrl } from '../_shared/r2_store.ts';
 
 /**
@@ -77,7 +78,7 @@ async function check(): Promise<Response> {
   return json({ put: put.status, wrong_size: wrong.status, get: got.status, same, ok: put.ok && !wrong.ok && got.ok && same });
 }
 
-Deno.serve(withEdgeErrorLog('chat-files', async (req: Request) => {
+Deno.serve(nearDatabase('chat-files', withEdgeErrorLog('chat-files', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const action = new URL(req.url).searchParams.get('action') ?? '';
@@ -99,4 +100,4 @@ Deno.serve(withEdgeErrorLog('chat-files', async (req: Request) => {
     return json({ error: err instanceof Error ? err.message : 'Internal error' }, 500);
   }
   return json({ error: 'Unknown action' }, 404);
-}));
+})));

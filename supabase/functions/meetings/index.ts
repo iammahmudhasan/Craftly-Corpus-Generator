@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { relay, STUN } from '../_shared/relay.ts';
 import { sfu, SfuError } from './sfu.ts';
 
@@ -89,7 +90,7 @@ async function pull(allowed: Allowed, body: Body) {
   return { tracks, offer: answer.requiresImmediateRenegotiation ? answer.sessionDescription?.sdp : null };
 }
 
-Deno.serve(withEdgeErrorLog('meetings', async (req: Request) => {
+Deno.serve(nearDatabase('meetings', withEdgeErrorLog('meetings', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers });
   if (req.method !== 'POST') return json({ error: 'Unknown action' }, 404);
   const authorization = req.headers.get('authorization') ?? '';
@@ -142,4 +143,4 @@ Deno.serve(withEdgeErrorLog('meetings', async (req: Request) => {
     if (err instanceof SfuError) return json({ error: err.message }, err.status);
     throw err;
   }
-}));
+})));

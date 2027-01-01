@@ -1,5 +1,5 @@
 /**
- * corpus-upload works in the region of the database (ADR 0068): a request from elsewhere is passed on
+ * The functions in NEAR work in the region of the database (ADR 0068): a request from elsewhere is passed on
  * once, whole, and never done twice. Run from verify-corpus-sync.
  */
 import assert from 'node:assert/strict';
@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const read = (p) => fs.readFileSync(path.resolve(p), 'utf8');
+/** Functions that ask the database several times for one answer (ADR 0068, 0069). */
+const NEAR = ['corpus-upload', 'account-signup', 'account-verify', 'chat-calls', 'chat-files', 'meetings'];
 const EDGE = 'supabase/functions/corpus-upload';
 
 export async function runNearDatabaseChecks(tempRoot) {
@@ -67,13 +69,16 @@ export async function runNearDatabaseChecks(tempRoot) {
     if (before === undefined) delete globalThis.Deno; else globalThis.Deno = before;
   }
 
-  assert.match(read(`${EDGE}/index.ts`), /Deno\.serve\(nearDatabase\('corpus-upload', /);
   // Every header the function reads has to travel with the request.
   const shared = read('supabase/functions/_shared/near_database.ts');
   const list = shared.slice(shared.indexOf('const FORWARDED'), shared.indexOf('];'));
-  for (const file of fs.readdirSync(EDGE).filter((f) => f.endsWith('.ts'))) {
-    for (const [, name] of read(`${EDGE}/${file}`).matchAll(/req\.headers\.(?:get|has)\('([^']+)'/g)) {
-      if (name.toLowerCase() !== 'content-length') assert.ok(list.includes(`'${name.toLowerCase()}'`), `${file} reads ${name}: add it to FORWARDED`);
+  for (const fn of NEAR) {
+    const dir = `supabase/functions/${fn}`;
+    assert.ok(read(`${dir}/index.ts`).includes(`Deno.serve(nearDatabase('${fn}', withEdgeErrorLog('${fn}', `), `${fn} works near the database`);
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+      for (const [, name] of read(`${dir}/${file}`).matchAll(/req\.headers\.(?:get|has)\('([^']+)'/g)) {
+        if (name.toLowerCase() !== 'content-length') assert.ok(list.includes(`'${name.toLowerCase()}'`), `${fn}/${file} reads ${name}: add it to FORWARDED`);
+      }
     }
   }
   const publish = read(`${EDGE}/api_zip_publish.ts`);
