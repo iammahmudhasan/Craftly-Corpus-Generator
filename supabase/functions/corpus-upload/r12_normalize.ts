@@ -1,3 +1,4 @@
+import { repairReviewRecord } from './r12_review_record.ts';
 import {
   collectCaseExhibitTexts,
   normalizeSpansAndPromoteCitations,
@@ -326,6 +327,8 @@ export function normalizeCaseSchemaInPlace(
       }
     }
   }
+
+  if (repairReviewRecord(c, new Date().toISOString().slice(0, 10))) changed = true;
 
   if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
 

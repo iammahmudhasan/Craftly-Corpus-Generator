@@ -1,12 +1,15 @@
 """Attribution sanitizer for r12.1-zip/1 corpus archives."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import io
 import json
 import re
 import unicodedata
 import zipfile
+
+from r12_review_record import repair_review_record
 
 CRAFTLY_ATTRIBUTION_REPLACEMENT = "Developed by Craftly's Development Team"
 CRAFTLY_TEAM_NAME = "Craftly's Development Team"
@@ -186,8 +189,9 @@ def _sanitize_json_value(value: object) -> tuple[object, bool]:
     return value, False
 
 
-def _sanitize_jsonl_text(raw_text: str) -> tuple[str, bool]:
+def _sanitize_jsonl_text(raw_text: str, repair_review: bool = False) -> tuple[str, bool]:
     changed = False
+    today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     out_lines: list[str] = []
     for line in raw_text.split("\n"):
         if not line.strip():
@@ -196,6 +200,8 @@ def _sanitize_jsonl_text(raw_text: str) -> tuple[str, bool]:
         try:
             obj = json.loads(line)
             nv, ch = _sanitize_json_value(obj)
+            if repair_review and isinstance(nv, dict) and repair_review_record(nv, today):
+                ch = True
             if ch:
                 changed = True
                 out_lines.append(json.dumps(nv, ensure_ascii=False))
@@ -214,7 +220,12 @@ def _is_text_entry(path: str) -> bool:
     return dot >= 0 and path[dot:].lower() in _TEXT_EXTS
 
 
-def sanitize_r12_attribution_bytes(raw_bytes: bytes) -> bytes | None:
+def prepare_r12_upload_bytes(raw_bytes: bytes) -> bytes | None:
+    """What the CLI sends: the cleaned archive, with the review record repaired as the website and the server do."""
+    return sanitize_r12_attribution_bytes(raw_bytes, repair_review=True)
+
+
+def sanitize_r12_attribution_bytes(raw_bytes: bytes, repair_review: bool = False) -> bytes | None:
     """Strip AI attributions across manifest authors, cases.jsonl, exhibits, and programs; recompute SHA-256."""
     try:
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
@@ -288,7 +299,7 @@ def sanitize_r12_attribution_bytes(raw_bytes: bytes) -> bytes | None:
         except UnicodeDecodeError:
             continue
         if path == "cases.jsonl":
-            nt, ch = _sanitize_jsonl_text(decoded)
+            nt, ch = _sanitize_jsonl_text(decoded, repair_review)
         else:
             nt, ch = sanitize_attribution_text(decoded)
         if ch:

@@ -11,6 +11,7 @@ export const REPLAY_COPIES = [
   ['src/features/r12/r12.replayGate.ts', 'supabase/functions/corpus-upload/r12_replay_gate.ts'],
   ['src/features/r12/r12.caseShape.ts', 'supabase/functions/corpus-upload/r12_case_shape.ts'],
   ['src/features/r12/r12.checkerStamp.ts', 'supabase/functions/corpus-upload/r12_checker_stamp.ts'],
+  ['src/features/r12/r12.reviewRecord.ts', 'supabase/functions/corpus-upload/r12_review_record.ts'],
   ['src/features/r12/r12.visibility.ts', 'supabase/functions/corpus-upload/r12_visibility.ts'],
 ];
 

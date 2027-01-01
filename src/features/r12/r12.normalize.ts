@@ -1,3 +1,4 @@
+import { repairReviewRecord } from './r12.reviewRecord';
 import {
   collectCaseExhibitTexts,
   normalizeBnMixedDigitsInCase,
@@ -327,6 +328,8 @@ export function normalizeCaseSchemaInPlace(
       }
     }
   }
+
+  if (repairReviewRecord(c, new Date().toISOString().slice(0, 10))) changed = true;
 
   if (normalizeSpansAndPromoteCitations(c, exhibitTexts)) changed = true;
 

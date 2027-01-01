@@ -162,9 +162,12 @@ export function sanitizeLocalR12ArchiveToTemp(zipPath) {
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from r12_attribution import sanitize_r12_attribution_bytes
+try:
+    from r12_attribution import prepare_r12_upload_bytes as prepare
+except ImportError:  # a clone from before January 2027
+    from r12_attribution import sanitize_r12_attribution_bytes as prepare
 raw = Path(sys.argv[2]).read_bytes()
-cleaned = sanitize_r12_attribution_bytes(raw)
+cleaned = prepare(raw)
 if cleaned is not None:
     Path(sys.argv[3]).write_bytes(cleaned)
     print("SANITIZED")

@@ -7311,6 +7311,26 @@ async function runTests() {
       /only approved cases/
     );
 
+    // 5a) A case nobody reviewed is uploaded with the honest auto-check record, never refused (ADR 0047)
+    const { prepareWithPython, readReviews } = await import(pathToFileURL(path.resolve('scripts/lib/review-record.checks.mjs')).href);
+    const unreviewedCases = JSON.parse(JSON.stringify(dec15BaseCases));
+    delete unreviewedCases[0].review;
+    unreviewedCases[1].review = { ...unreviewedCases[1].review, date: '২০২৬-১২-১৫' };
+    const unreviewedZip = repackWithCases(unreviewedCases);
+    const unreviewedClientZip = await r12ClientMod.sanitizeR12AttributionArchiveBytes(unreviewedZip);
+    const unreviewedClient = await r12ClientMod.validateR12ArchiveBytes(unreviewedClientZip, { requireCourseCorrection: true });
+    assert.equal(unreviewedClient.valid, true, unreviewedClient.defects?.join('; '));
+    const unreviewedEdge = await r12WorkerMod.screenR12Archive(unreviewedZip, 5_242_880, { requireCourseCorrection: true });
+    const cliReady = prepareWithPython(unreviewedZip);
+    await r12WorkerMod.screenR12Archive(cliReady, 5_242_880, { requireCourseCorrection: true });
+    for (const [where, bytes] of [['browser', unreviewedClientZip], ['edge', unreviewedEdge.repaired_bytes], ['cli', cliReady]]) {
+      assert.ok(bytes, `${where}: the repaired archive is what gets stored`);
+      const stored = readReviews(bytes);
+      assert.equal(stored[0].reviewer, 'craftly-auto-check', where);
+      assert.match(stored[0].date, /^\d{4}-\d{2}-\d{2}$/, where);
+      assert.deepEqual(stored[1], { reviewer: 'craftly-qa-01', date: '2026-12-15', verdict: 'approved' }, where);
+    }
+
     // 5b) Citing the assistant's own output (deliverable or its own slide heading) is rejected
     const deliverableCases = JSON.parse(JSON.stringify(dec15BaseCases));
     deliverableCases[0].exhibits[1].role = 'deliverable';
@@ -7727,6 +7747,8 @@ async function runTests() {
     await runMemberRejectChecks(tempRoot);
     const { runIntakeToleranceChecks } = await import(pathToFileURL(path.resolve('scripts/lib/intake-tolerance.checks.mjs')).href);
     await runIntakeToleranceChecks(tempRoot);
+    const { runReviewRecordChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review-record.checks.mjs')).href);
+    await runReviewRecordChecks(tempRoot);
     const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);
     runAppUpdateChecks();
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);

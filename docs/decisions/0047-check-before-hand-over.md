@@ -25,6 +25,11 @@ conversations were fine; the form was not: a field written as a string in one of
   a list of 60 cases and a question instead of a file. `finish` now writes `review` itself, with the reviewer `craftly-auto-check`,
   where there is none or only the name of the prompt's examples. The record says what is true: a program checked the case. A person
   reviews in the workspace (`case_reviews`), which is what the training selection reads; the archive's field never counted there.
+- The upload does the same (1 January 2027). A member's 108 ZIPs, sent with an API key, were all refused because no case had a
+  review, although `finish` would have written one. The browser, the server and the CLI now write the `craftly-auto-check` record
+  where `review` is missing, empty or names nobody, and turn Bangla digits of its date into English ones (`r12.reviewRecord.ts`,
+  its edge copy, `r12_review_record.py`). What a person stated is never changed: a verdict other than `approved`, and a named
+  reviewer without a date, are still refused. The legacy backfill keeps marking old cases as unreviewed.
 - `BETTER` lines are advice from the audit of archives 11876 to 11991 and never block.
 - Saved real pages are no longer refused for their own tables, repeated lines or a vendor name in the library, nor for mailing-list
   addresses (`python-dev@python.org`) and the reserved `example.com` domains.
