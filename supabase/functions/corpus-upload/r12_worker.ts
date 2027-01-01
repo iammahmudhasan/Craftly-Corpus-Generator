@@ -1053,7 +1053,7 @@ export async function screenR12Archive(
       const srcUrl = (typeof ex.source_url === 'string' && ex.source_url.trim() ? ex.source_url.trim() : libEntry?.source_url) || null;
       const effLicence = typeof ex.licence === 'string' && ex.licence.trim() ? ex.licence.trim() : libEntry?.licence || '';
       const effRetr = typeof ex.retrieved_at === 'string' && ex.retrieved_at.trim() ? ex.retrieved_at.trim() : libEntry?.first_public_at || '';
-      if (srcUrl && !effLicence) {
+      if (srcUrl && !effLicence && ex.invented !== true) {
         throw new IntakeError(`Case ${cid}: exhibit "${exId}" has source_url without licence`);
       }
       if (srcUrl && BENCHMARK_MARKERS_REGEX.test(srcUrl)) {

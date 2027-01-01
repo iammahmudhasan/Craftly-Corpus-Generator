@@ -2284,7 +2284,7 @@ def validate_case_receipts_doc_read_and_numbers(
             if tname == "doc.read":
                 ex_id = str(args.get("exhibit_id") or "").strip()
                 ex_full = exhibit_texts.get(ex_id, "")
-                if len(ex_full) > 2500 and len(txt) > max(6000, int(len(ex_full) * 0.58)):
+                if len(ex_full) > 2500 and len(txt) > max(12000, int(len(ex_full) * 0.58)):
                     raise ValueError(
                         f"Case {cid}: doc.read returned full {len(ex_full)}-char exhibit ({len(txt)} chars); return only targeted excerpt/section"
                     )
@@ -4839,7 +4839,7 @@ def validate_r12_zip_bytes(
                     src_url = lib_entry["source_url"].strip()
                 eff_licence = str(ex.get("licence") or (lib_entry.get("licence") if lib_entry else "") or "").strip()
                 eff_retr = str(ex.get("retrieved_at") or (lib_entry.get("first_public_at") if lib_entry else "") or "").strip()
-                if src_url and not eff_licence:
+                if src_url and not eff_licence and ex.get("invented") is not True:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' has source_url without licence")
                 if src_url and BENCHMARK_MARKERS.search(src_url):
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references forbidden benchmark URL")

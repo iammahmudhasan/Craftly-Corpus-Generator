@@ -243,7 +243,7 @@ export async function validateCaseReceiptsDocReadAndNumbers(
       if (!tc) continue;
       if (tc.name === 'doc.read') {
         const exFull = exhibitTexts.get(String(tc.arguments.exhibit_id || '').trim()) || '';
-        if (exFull.length > 2500 && txt.length > Math.max(6000, Math.floor(exFull.length * 0.58))) {
+        if (exFull.length > 2500 && txt.length > Math.max(12000, Math.floor(exFull.length * 0.58))) {
           return {
             error: `Case ${cid}: doc.read returned full ${exFull.length}-char exhibit (${txt.length} chars); return excerpt only`,
             assistantChars,

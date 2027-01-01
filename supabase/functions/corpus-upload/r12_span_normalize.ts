@@ -1,3 +1,4 @@
+import { repairAnswerSpans } from './r12_answer_span.ts';
 import { collectDeliverableExhibitIds } from './r12_self_citation.ts';
 import { repairTextHygiene } from './r12_text_hygiene.ts';
 import { normalizeExhibitVisibility } from './r12_visibility.ts';
@@ -238,6 +239,7 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
+  if (repairAnswerSpans(c, exhibitTexts)) changed = true;
   if (normalizeExhibitVisibility(c)) changed = true;
 
   return changed;

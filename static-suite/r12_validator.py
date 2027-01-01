@@ -1108,7 +1108,7 @@ def validate_r12_zip_bytes(
                     src_url = lib_entry["source_url"].strip()
                 eff_licence = str(ex.get("licence") or (lib_entry.get("licence") if lib_entry else "") or "").strip()
                 eff_retr = str(ex.get("retrieved_at") or (lib_entry.get("first_public_at") if lib_entry else "") or "").strip()
-                if src_url and not eff_licence:
+                if src_url and not eff_licence and ex.get("invented") is not True:
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' has source_url without licence")
                 if src_url and BENCHMARK_MARKERS.search(src_url):
                     raise R12ValidationError(f"Case {cid}: exhibit '{ex_id}' references forbidden benchmark URL")

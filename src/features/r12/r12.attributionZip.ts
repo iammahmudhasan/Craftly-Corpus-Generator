@@ -1,9 +1,9 @@
 import { buildDeflatedZipBytes } from '../../lib/zipBundle';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import {
-  sanitizeAttributionJsonValue,
-  sanitizeAttributionText,
+  sanitizeCaseAttribution,
   sanitizeManifestAttribution,
+  sanitizeMemberAttribution,
 } from './r12.attribution';
 import { R12_FORMAT_VERSION, SHA256_HEX_REGEX } from './r12.constants';
 import {
@@ -93,7 +93,7 @@ function sanitizeJsonlEntry(
     try {
       const parsed = JSON.parse(line);
       if (repairHygieneInPlace(parsed)) lineDirty[i] = true;
-      const res = sanitizeAttributionJsonValue(parsed);
+      const res = sanitizeCaseAttribution(parsed, collectCaseExhibitTexts(parsed, members, decoder).values());
       const nextObj = res.value;
       if (res.changed) lineDirty[i] = true;
       if (nextObj && typeof nextObj === 'object' && !Array.isArray(nextObj)) {
@@ -104,9 +104,8 @@ function sanitizeJsonlEntry(
       }
       outValues[i] = nextObj;
     } catch {
-      const txtRes = sanitizeAttributionText(line);
-      if (txtRes.changed) lineDirty[i] = true;
-      fallbackTexts[i] = txtRes.text;
+      // Not JSON: the validator refuses it as it is.
+      fallbackTexts[i] = line;
     }
   });
 
@@ -124,7 +123,7 @@ function sanitizeJsonlEntry(
 }
 
 /**
- * Verifies member SHA-256 checksums, strips AI attribution across authors/cases/exhibits/programs,
+ * Verifies member SHA-256 checksums, takes AI credits out of authors, cases and programs (never out of pages),
  * normalizes lossless text/schema synonyms & UTF-8 offsets, updates SHA-256 digests, and rebuilds the ZIP.
  */
 export async function sanitizeR12AttributionArchiveBytes(
@@ -189,7 +188,7 @@ export async function sanitizeR12AttributionArchiveBytes(
         continue;
       }
       const normRes = normalizeTextEncoding(decoded);
-      const attrRes = sanitizeAttributionText(normRes.text);
+      const attrRes = sanitizeMemberAttribution(entryPath, normRes.text);
       if (normRes.changed || attrRes.changed) {
         const nextBytes = encoder.encode(attrRes.text);
         hashMap[entryPath] = await sha256HexBytes(nextBytes);

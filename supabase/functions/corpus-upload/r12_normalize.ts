@@ -1,3 +1,4 @@
+import { followExactAnswer } from './r12_answer_span.ts';
 import { repairReviewRecord } from './r12_review_record.ts';
 import {
   collectCaseExhibitTexts,
@@ -499,6 +500,7 @@ function normalizeBnMixedDigitsInCase(
   if (!isJsonStructured && typeof c.answer === 'string') {
     const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {
+      if (chk) followExactAnswer(chk, c.answer, nextAns, convert);
       c.answer = nextAns;
       changed = true;
     }

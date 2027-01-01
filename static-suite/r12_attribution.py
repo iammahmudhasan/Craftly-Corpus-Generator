@@ -22,63 +22,65 @@ _TEXT_EXTS = {
     ".sql", ".sh", ".css", ".ini", ".cfg", ".toml",
 }
 
-_AI_MODEL_TOKENS = (
+# The rules and their order are those of src/features/r12/r12.attribution.ts (ADR 0057); both
+# run static-suite/fixtures/attribution_cases.json.
+_MODEL = (
     r"(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\s-]+)?"
-    r"(?:gemini(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.-]+))?"
-    r"|gmni(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\w.-]+))?"
-    r"|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*"
-    r"|opus(?:[\s-]+[\w.-]+)?"
-    r"|sonnet(?:[\s-]+[\w.-]+)?"
-    r"|haiku(?:[\s-]+[\w.-]+)?"
-    r"|chat\s*gpt(?:[\s-]*[\w.-]+)?|gpt-[\w.-]+|openai|anthropic|astra(?:[\s-]+(?:ai|model|[\d.]+))?|grok(?:[\s-]*\d[\w.-]*)?"
-    r"|llama[-\s]*[\d.]*|deepseek(?:[-\s]*[vr]\d+[\w.-]*)?|qwen[-\s]*\d[\w.-]*|perplexity(?:\s+ai)?"
-    r"|(?:an?\s+)?ai(?:\s+(?:assistant|model|language\s+model))?)"
+    r"(?:(?:gemini|gmni)(?:[\s-]+(?:pro|flash|ultra|neon|nano|[0-9][\w.]*)){0,3}"
+    r"|claude(?:[\s-]+(?:opus|sonnet|haiku|code|instant|[0-9][\w.]*)){0,4}"
+    r"|(?:opus|sonnet|haiku)(?:[\s-]+[0-9][\w.]*)?"
+    r"|chat\s*gpt(?:[\s-]*[0-9][\w.]*)?|gpt-[\w.-]+|openai|anthropic|astra(?:[\s-]+(?:ai|model|[0-9][\w.]*))?"
+    r"|grok(?:[\s-]*[0-9][\w.]*)?|llama(?:[\s-]*[0-9][\w.]*)?|deepseek(?:[\s-]*[vr][0-9][\w.]*)?"
+    r"|qwen(?:[\s-]*[0-9][\w.]*)?|perplexity(?:\s+ai)?|(?:an?\s+)?ai\s+(?:assistant|language\s+model))"
 )
-
-_AI_PHRASE_RE = re.compile(
-    rf"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\s+(?:by|with|using)\s+(?:the\s+)?{_AI_MODEL_TOKENS}\b",
-    re.IGNORECASE,
+_PHRASE_RE = re.compile(
+    r"\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)"
+    rf"\s+(?:by|with|using)\s+(?:the\s+)?{_MODEL}\b",
+    re.IGNORECASE | re.ASCII,
 )
-
-_AI_META_LINE_RE = re.compile(
-    rf"(^\s*(?:#|//|\*|[-•]|<!--)?\s*(?:author|authors|by|written[_\s-]?by|generated[_\s-]?by|developed[_\s-]?by|attribution|model|ai_model|generator|tool)\s*[:=]\s*)(?:{_AI_MODEL_TOKENS})\b[^\n]*",
-    re.IGNORECASE | re.MULTILINE,
+_META_LINE_RE = re.compile(
+    r"(^[ \t]*(?:#|//|\*|[-•]|<!--)?[ \t]*(?:author|authors|by|written[_\s-]?by|generated[_\s-]?by|developed[_\s-]?by"
+    rf"|attribution|model|ai_model|generator|tool)[ \t]*[:=][ \t]*)({_MODEL})\b([^\n]*)",
+    re.IGNORECASE | re.ASCII | re.MULTILINE,
 )
-
-_AI_SELF_REF_RE = re.compile(
-    r"\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|gmni|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?",
-    re.IGNORECASE,
+_SELF_REF_RE = re.compile(
+    r"\b(?:as\s+an\s+ai\s+language\s+model|as\s+an\s+ai\s+model(?=,?\s+(?:i|we)\b)|i\s+am\s+(?:gemini|gmni|claude|chat\s*gpt|astra|opus|sonnet"
+    r"|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?",
+    re.IGNORECASE | re.ASCII,
 )
-
-_BANGLA_AI_RE = re.compile(
-    r"(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|GMNI|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!\"]*",
-    re.IGNORECASE,
+_BANGLA_PHRASE_RE = re.compile(
+    r"(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক"
+    r"|Gemini|GMNI|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)(?=\s*(?:\Z|[।.!?\n\"',;)]))",
+    re.IGNORECASE | re.ASCII,
 )
-
-_AI_STANDALONE_MENTION_RE = re.compile(
-    r"\b(?:google\s+(?:gemini|gmni)(?:[\s-]+(?:2\.5[\s-]+pro|2\.5[\s-]+flash|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?"
-    r"|(?:gemini|gmni)(?:[\s-]+(?:2\.5(?:[\s-]+(?:pro|flash))?|2\.0|1\.5|pro|flash|ultra|neon|nano|[\d.]+))?"
-    r"|anthropic(?:\s+claude(?:[\s-]+(?:opus|sonnet|haiku|[\d.]+))*)?"
-    r"|claude(?:[\s-]+(?:opus|sonnet|haiku|code|3\.5|3\.7|4(?:\.\d+)?|[\w.-]+))*"
-    r"|opus(?:[\s-]+\d[\d.]*|\b)"
-    r"|sonnet(?:[\s-]+\d[\d.]*|\b)"
-    r"|haiku(?:[\s-]+\d[\d.]*|\b)"
-    r"|chat\s*gpt(?:[\s-]*[\w.-]+)?"
-    r"|gpt-(?:\d[\w.-]*|4o[\w.-]*|5[\w.-]*|o[134][\w.-]*)"
-    r"|openai|astra(?:\s+(?:ai|model|[\d.]+))?"
-    r"|grok(?:[\s-]*\d[\w.-]*)?"
-    r"|deepseek(?:[-\s]*[vr]\d+[\w.-]*)?"
-    r"|llama[-\s]*[234][\w.-]*"
-    r"|qwen[-\s]*\d[\w.-]*"
-    r"|perplexity(?:\s+ai)?"
-    r")\b|জেমিনি(?:\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\d.]+))?|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু|[\d.]+))?|চ্যাট\s*জিপিটি|ওপেন\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা",
-    re.IGNORECASE,
+_STANDALONE_RE = re.compile(
+    r"\b(?:google\s+(?:gemini|gmni)(?:[\s-]+(?:pro|flash|ultra|nano|[0-9][0-9.]*)){0,3}"
+    r"|gmni(?:[\s-]+(?:pro|flash|ultra|neon|nano|[0-9][0-9.]*)){0,3}"
+    r"|gemini[\s-]+(?:pro|flash|ultra|nano|[0-9]\.[0-9])(?:[\s-]+(?:pro|flash|ultra|nano)){0,2}"
+    r"|anthropic\s+claude(?:[\s-]+(?:opus|sonnet|haiku|[0-9][0-9.]*)){0,3}"
+    r"|claude[\s-]+(?:opus|sonnet|haiku|code|instant|[0-9]\.[0-9])(?:[\s-]+(?:opus|sonnet|haiku|[0-9][0-9.]*)){0,3}"
+    r"|(?:opus|sonnet|haiku)[\s-]+[0-9]\.[0-9]"
+    r"|chat\s*gpt(?:[\s-]*[0-9][\w.]*)?|gpt-(?:[0-9][\w.-]*|o[134][\w.-]*)|openai|astra\s+(?:ai|model)"
+    r"|grok[\s-]*[0-9][\w.-]*|deepseek[-\s]*[vr][0-9][\w.-]*|llama[-\s]*[234][\w.-]*|qwen[-\s]*[0-9][\w.-]*|perplexity\s+ai"
+    r")\b|জেমিনি\s+(?:প্রো|ফ্ল্যাশ|নিওন|[0-9০-৯]\.[0-9০-৯])|ক্লড\s+(?:ওপাস|সনেট|হাইকু|[0-9০-৯]\.[0-9০-৯])|চ্যাট\s*জিপিটি|ওপেন\s*এআই",
+    re.IGNORECASE | re.ASCII,
 )
-
-_STANDALONE_AI_AUTHOR_RE = re.compile(
-    r"^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+[\w.-]+)*|claude(?:[-\s]+[\w.-]+)*|opus(?:[-\s]+[\w.-]+)*|sonnet(?:[-\s]+[\w.-]+)*|haiku(?:[-\s]+[\w.-]+)*|chat\s*gpt(?:[-\s]*[\w.-]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$",
-    re.IGNORECASE,
+_NAMED_IN_SOURCES_RE = re.compile(
+    r"\b(?:gemini|claude|anthropic|openai|chat\s*gpt|gpt|astra|grok|deepseek|llama|qwen|perplexity|opus|sonnet|haiku)\b"
+    r"|জেমিনি|ক্লড|জিপিটি|এআই|ওপাস|অ্যানথ্রপিক",
+    re.IGNORECASE | re.ASCII,
 )
+_AUTHOR_ONLY_RE = re.compile(
+    r"^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+(?:pro|flash|ultra|neon|nano|[0-9][\w.-]*)){0,4}"
+    r"|claude(?:[-\s]+(?:opus|sonnet|haiku|code|instant|ai|[0-9][\w.-]*)){0,5}|(?:opus|sonnet|haiku)(?:[-\s]+[0-9][\w.-]*)?|chat\s*gpt[\s\w.-]*"
+    r"|gpt-[\w.-]+|openai|anthropic|astra|grok[\s0-9.-]*|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*"
+    r"|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু).*)?|চ্যাট\s*জিপিটি.*|ওপাস|অ্যাস্ট্রা)\s*$",
+    re.IGNORECASE | re.ASCII,
+)
+_BARE_NAME_RE = re.compile(r"(?:claude|gemini|astra|opus|sonnet|haiku|grok|llama|perplexity)$", re.IGNORECASE | re.ASCII)
+_SURNAME_RE = re.compile(r"[\s-]+[A-Z][a-z]", re.ASCII)
+# Evidence, calls and results: what was read, searched or run, kept as it happened.
+_EVIDENCE_KEYS = {"exhibits", "passages", "citations", "noise", "answer_span", "library_refs", "tool_calls", "execution_receipt"}
 
 _PROTECTED_MANIFEST_KEYS = {
     "format_version",
@@ -90,34 +92,43 @@ _PROTECTED_MANIFEST_KEYS = {
     "custom_tools",
     "declared_tools",
     "tools",
+    "checker",
 }
 
 
-def _scrub_segment(segment: str, standalone_replacement: str = CRAFTLY_TEAM_NAME) -> str:
-    out = _AI_PHRASE_RE.sub(CRAFTLY_ATTRIBUTION_REPLACEMENT, segment)
-    out = _AI_META_LINE_RE.sub(rf"\1{CRAFTLY_ATTRIBUTION_REPLACEMENT}", out)
-    out = _AI_SELF_REF_RE.sub(f"{CRAFTLY_ATTRIBUTION_REPLACEMENT}.", out)
-    out = _BANGLA_AI_RE.sub(CRAFTLY_ATTRIBUTION_REPLACEMENT, out)
-    out = _AI_STANDALONE_MENTION_RE.sub(standalone_replacement, out)
-    return out
+def _is_person(match: str, after: str) -> bool:
+    """"created by Claude Monet": the name goes on, so this is a person, not a model."""
+    return bool(_BARE_NAME_RE.search(match) and _SURNAME_RE.match(after))
 
 
-def sanitize_attribution_text(
-    text: str, standalone_replacement: str = CRAFTLY_TEAM_NAME
-) -> tuple[str, bool]:
+def _scrub_segment(segment: str, sources: str, mode: str) -> str:
+    def unless_quoted(replacement: str):
+        return lambda m: m.group(0) if sources and m.group(0).strip() in sources else replacement
+
+    def phrase(m: re.Match[str]) -> str:
+        return m.group(0) if _is_person(m.group(0), m.string[m.end():]) else unless_quoted(CRAFTLY_ATTRIBUTION_REPLACEMENT)(m)
+
+    def meta_line(m: re.Match[str]) -> str:
+        return m.group(0) if _is_person(m.group(2), m.group(3)) else unless_quoted(m.group(1) + CRAFTLY_ATTRIBUTION_REPLACEMENT)(m)
+
+    out = _SELF_REF_RE.sub(unless_quoted(f"{CRAFTLY_ATTRIBUTION_REPLACEMENT}."), segment)
+    if mode == "self":
+        return out
+    out = _META_LINE_RE.sub(meta_line, _PHRASE_RE.sub(phrase, out))
+    out = _BANGLA_PHRASE_RE.sub(unless_quoted(CRAFTLY_ATTRIBUTION_REPLACEMENT), out)
+    return _STANDALONE_RE.sub(CRAFTLY_TEAM_NAME, out) if mode == "all" else out
+
+
+def sanitize_attribution_text(text: str, mode: str = "all", sources: str = "") -> tuple[str, bool]:
+    """Remove AI credits and self-references the author wrote. mode: all | credits (no lone names) | self."""
     parts: list[str] = []
     last = 0
     for m in _URL_SPAN_RE.finditer(text):
-        if m.start() > last:
-            parts.append(_scrub_segment(text[last:m.start()], standalone_replacement))
-        parts.append(m.group(0))
+        parts += [_scrub_segment(text[last:m.start()], sources, mode), m.group(0)]
         last = m.end()
-    if last < len(text):
-        parts.append(_scrub_segment(text[last:], standalone_replacement))
+    parts.append(_scrub_segment(text[last:], sources, mode))
     out = "".join(parts)
-    if out == text:
-        return text, False
-    return unicodedata.normalize("NFC", out), True
+    return (text, False) if out == text else (unicodedata.normalize("NFC", out), True)
 
 
 def _normalize_tool_label(raw_name: str) -> str:
@@ -162,34 +173,57 @@ def _sanitize_tools_used_list(raw_tools: list[object]) -> tuple[list[object], bo
     return (new_tools if changed else raw_tools), changed
 
 
-def _sanitize_json_value(value: object) -> tuple[object, bool]:
+def _sanitize_authors(raw: list[object]) -> tuple[list[object], bool]:
+    out: list[object] = []
+    for a in raw:
+        if isinstance(a, str):
+            a = CRAFTLY_ATTRIBUTION_REPLACEMENT if _AUTHOR_ONLY_RE.match(a) else sanitize_attribution_text(a)[0]
+            if a in out:
+                continue
+        out.append(a)
+    return (out, True) if out != raw else (raw, False)
+
+
+def _sanitize_json_value(value: object, mode: str = "all", sources: str = "") -> tuple[object, bool]:
     if isinstance(value, str):
-        return sanitize_attribution_text(value)
+        return sanitize_attribution_text(value, mode, sources)
     if isinstance(value, list):
-        changed = False
-        out = []
-        for item in value:
-            nv, ch = _sanitize_json_value(item)
-            if ch:
-                changed = True
-            out.append(nv)
-        return (out if changed else value), changed
-    if isinstance(value, dict):
-        changed = False
-        out_d: dict[str, object] = {}
-        for k, v in value.items():
-            if k == "tools_used" and isinstance(v, list):
-                nv, ch = _sanitize_tools_used_list(v)
-            else:
-                nv, ch = _sanitize_json_value(v)
-            if ch:
-                changed = True
-            out_d[k] = nv
-        return (out_d if changed else value), changed
-    return value, False
+        pairs = [_sanitize_json_value(item, mode, sources) for item in value]
+        changed = any(ch for _, ch in pairs)
+        return ([v for v, _ in pairs] if changed else value), changed
+    if not isinstance(value, dict) or value.get("role") in ("tool", "user"):
+        return value, False
+    changed = False
+    out: dict[str, object] = {}
+    for k, v in value.items():
+        if k in _EVIDENCE_KEYS:
+            out[k] = v
+            continue
+        if k == "tools_used" and isinstance(v, list):
+            out[k], ch = _sanitize_tools_used_list(v)
+        elif k == "authors" and isinstance(v, list):
+            out[k], ch = _sanitize_authors(v)
+        else:
+            out[k], ch = _sanitize_json_value(v, mode, sources)
+        changed = changed or ch
+    return (out if changed else value), changed
 
 
-def _sanitize_jsonl_text(raw_text: str, repair_review: bool = False) -> tuple[str, bool]:
+def _case_sources(case: dict, members: dict[str, bytes]) -> str:
+    """The words a case was given: its exhibits, tool results and user messages."""
+    given: list[str] = []
+    for ex in case.get("exhibits") or []:
+        for key in ("path", "text_path"):
+            data = members.get(str(ex.get(key) or "")) if isinstance(ex, dict) else None
+            if data is not None:
+                given.append(data.decode("utf-8", errors="ignore"))
+    for m in case.get("messages") or []:
+        if isinstance(m, dict) and m.get("role") in ("user", "tool") and isinstance(m.get("content"), str):
+            given.append(m["content"])
+    return "\n".join(given)
+
+
+def _sanitize_jsonl_text(raw_text: str, members: dict[str, bytes], repair_review: bool = False) -> tuple[str, bool]:
     changed = False
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     out_lines: list[str] = []
@@ -199,7 +233,10 @@ def _sanitize_jsonl_text(raw_text: str, repair_review: bool = False) -> tuple[st
             continue
         try:
             obj = json.loads(line)
-            nv, ch = _sanitize_json_value(obj)
+            if not isinstance(obj, dict):
+                raise ValueError("a case is an object")
+            sources = _case_sources(obj, members)
+            nv, ch = _sanitize_json_value(obj, "self" if _NAMED_IN_SOURCES_RE.search(sources) else "all", sources)
             if repair_review and isinstance(nv, dict) and repair_review_record(nv, today):
                 ch = True
             if ch:
@@ -208,10 +245,7 @@ def _sanitize_jsonl_text(raw_text: str, repair_review: bool = False) -> tuple[st
             else:
                 out_lines.append(line)
         except Exception:
-            nt, ch = sanitize_attribution_text(line)
-            if ch:
-                changed = True
-            out_lines.append(nt)
+            out_lines.append(line)  # not a case: the validator refuses it as it is
     return (unicodedata.normalize("NFC", "\n".join(out_lines)) if changed else raw_text), changed
 
 
@@ -226,7 +260,7 @@ def prepare_r12_upload_bytes(raw_bytes: bytes) -> bytes | None:
 
 
 def sanitize_r12_attribution_bytes(raw_bytes: bytes, repair_review: bool = False) -> bytes | None:
-    """Strip AI attributions across manifest authors, cases.jsonl, exhibits, and programs; recompute SHA-256."""
+    """Take AI credits out of the manifest, cases.jsonl and programs (never out of pages); recompute SHA-256."""
     try:
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
             members = {info.filename: zf.read(info.filename) for info in zf.infolist() if not info.is_dir()}
@@ -252,56 +286,27 @@ def sanitize_r12_attribution_bytes(raw_bytes: bytes, repair_review: bool = False
             return None
 
     changed = False
-    if isinstance(manifest.get("authors"), list):
-        new_authors = []
-        seen_authors: set[str] = set()
-        for a in manifest["authors"]:
-            if not isinstance(a, str):
-                new_authors.append(a)
-                continue
-            if _STANDALONE_AI_AUTHOR_RE.match(a):
-                next_val = CRAFTLY_ATTRIBUTION_REPLACEMENT
-                changed = True
-            else:
-                next_val, ch = sanitize_attribution_text(a)
-                if ch:
-                    changed = True
-            if next_val not in seen_authors:
-                seen_authors.add(next_val)
-                new_authors.append(next_val)
-            else:
-                changed = True
-        if changed:
-            manifest["authors"] = new_authors
-
-    if isinstance(manifest.get("tools_used"), list):
-        new_tools, tools_ch = _sanitize_tools_used_list(manifest["tools_used"])
-        if tools_ch:
-            manifest["tools_used"] = new_tools
-            changed = True
-
-    for k, v in list(manifest.items()):
-        if k in _PROTECTED_MANIFEST_KEYS or k in ("authors", "tools_used"):
-            continue
-        nv, ch = _sanitize_json_value(v)
-        if ch:
-            manifest[k] = nv
-            changed = True
+    open_part = {k: v for k, v in manifest.items() if k not in _PROTECTED_MANIFEST_KEYS}
+    cleaned, ch = _sanitize_json_value(open_part)
+    if ch:
+        manifest.update(cleaned)
+        changed = True
 
     updated = dict(members)
     for path, data in members.items():
         if path == "manifest.json":
             continue
-        if path != "cases.jsonl" and not _is_text_entry(path):
+        # Pages are evidence: their words are never changed.
+        if path != "cases.jsonl" and (path.startswith(("exhibits/", "library/")) or not _is_text_entry(path)):
             continue
         try:
             decoded = data.decode("utf-8", errors="strict")
         except UnicodeDecodeError:
             continue
         if path == "cases.jsonl":
-            nt, ch = _sanitize_jsonl_text(decoded, repair_review)
+            nt, ch = _sanitize_jsonl_text(decoded, members, repair_review)
         else:
-            nt, ch = sanitize_attribution_text(decoded)
+            nt, ch = sanitize_attribution_text(decoded, "credits")
         if ch:
             nb = nt.encode("utf-8")
             updated[path] = nb

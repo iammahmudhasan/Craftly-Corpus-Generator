@@ -1,265 +1,223 @@
+// Takes AI-model credits out of the words the author wrote, and nothing else (ADR 0057).
+// A page that is quoted or read is evidence: its words are never changed, and a name the
+// pages, a tool result or the user already used ("Claude Monet", "magnum opus") stays.
+// The edge copy is written by scripts/lib/r12-replay-copies.mjs; static-suite/r12_attribution.py
+// follows the same rules (shared fixture static-suite/fixtures/attribution_cases.json).
 export const CRAFTLY_ATTRIBUTION_REPLACEMENT = "Developed by Craftly's Development Team";
 export const CRAFTLY_TEAM_NAME = "Craftly's Development Team";
 
 const URL_SPAN_RE = /https?:\/\/[^\s"'<>()]+/gi;
 
-const AI_MODEL_TOKENS =
+// A model as it is named in a credit line: "written by Gemini 2.5 Pro".
+const MODEL =
   '(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[\\s-]+)?' +
-  '(?:gemini(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.]+))?' +
-  '|gmni(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\w.]+))?' +
-  '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\w.]+)){0,4}' +
-  '|opus(?:[\\s-]+[\\w.]+)?' +
-  '|sonnet(?:[\\s-]+[\\w.]+)?' +
-  '|haiku(?:[\\s-]+[\\w.]+)?' +
-  '|chat\\s*gpt(?:[\\s-]*[\\w.]+)?' +
-  '|gpt-[\\w.-]+' +
-  '|openai' +
-  '|anthropic' +
-  '|astra(?:[\\s-]+(?:ai|model|[\\d.]+))?' +
-  '|grok(?:[\\s-]*\\d[\\w.]*)?' +
-  '|llama[-\\s]*[\\d.]*' +
-  '|deepseek(?:[-\\s]*[vr]\\d+[\\w.]*)?' +
-  '|qwen[-\\s]*[\\d.]+[\\w.]*' +
-  '|perplexity(?:\\s+ai)?' +
-  '|(?:an?\\s+)?ai(?:\\s+(?:assistant|model|language\\s+model))?)';
+  '(?:(?:gemini|gmni)(?:[\\s-]+(?:pro|flash|ultra|neon|nano|\\d[\\w.]*)){0,3}' +
+  '|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|instant|\\d[\\w.]*)){0,4}' +
+  '|(?:opus|sonnet|haiku)(?:[\\s-]+\\d[\\w.]*)?' +
+  '|chat\\s*gpt(?:[\\s-]*\\d[\\w.]*)?|gpt-[\\w.-]+|openai|anthropic|astra(?:[\\s-]+(?:ai|model|\\d[\\w.]*))?' +
+  '|grok(?:[\\s-]*\\d[\\w.]*)?|llama(?:[\\s-]*\\d[\\w.]*)?|deepseek(?:[\\s-]*[vr]\\d[\\w.]*)?' +
+  '|qwen(?:[\\s-]*\\d[\\w.]*)?|perplexity(?:\\s+ai)?|(?:an?\\s+)?ai\\s+(?:assistant|language\\s+model))';
 
-const AI_ATTRIBUTION_PHRASE_RE = new RegExp(
-  `\\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\\s+(?:by|with|using)\\s+(?:the\\s+)?${AI_MODEL_TOKENS}\\b`,
+const PHRASE_RE = new RegExp(
+  `\\b(?:written|developed|generated|created|authored|built|produced|prepared|crafted|reviewed|compiled|edited|powered)\\s+(?:by|with|using)\\s+(?:the\\s+)?${MODEL}\\b`,
   'gi'
 );
-
-const AI_META_LINE_RE = new RegExp(
-  `(^\\s*(?:#|\\/\\/|\\*|[-•]|<!--)?\\s*(?:author|authors|by|written[_\\s-]?by|generated[_\\s-]?by|developed[_\\s-]?by|attribution|model|ai_model|generator|tool)\\s*[:=]\\s*)(?:${AI_MODEL_TOKENS})\\b[^\\n]*`,
+const META_LINE_RE = new RegExp(
+  `(^[ \\t]*(?:#|\\/\\/|\\*|[-•]|<!--)?[ \\t]*(?:author|authors|by|written[_\\s-]?by|generated[_\\s-]?by|developed[_\\s-]?by|attribution|model|ai_model|generator|tool)[ \\t]*[:=][ \\t]*)(${MODEL})\\b([^\\n]*)`,
   'gim'
 );
+const SELF_REFERENCE_RE =
+  /\b(?:as\s+an\s+ai\s+language\s+model|as\s+an\s+ai\s+model(?=,?\s+(?:i|we)\b)|i\s+am\s+(?:gemini|gmni|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
+const BANGLA_PHRASE_RE =
+  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|GMNI|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)(?=\s*(?:$|[।.!?\n"',;)]))/gi;
 
-const AI_SELF_REFERENCE_RE =
-  /\b(?:as\s+an\s+ai(?:\s+language)?\s+model|i\s+am\s+(?:gemini|gmni|claude|chat\s*gpt|astra|opus|sonnet|an\s+ai(?:\s+language)?\s+model))\b[^.\n।!?]*[.।]?/gi;
-
-const BANGLA_AI_ATTRIBUTION_RE =
-  /(?:লিখেছে|লিখেছেন|তৈরি করেছে|জেনারেট করেছে|প্রস্তুত করেছে|বিকশিত করেছে)\s*(?:জেমিনি|ক্লড|চ্যাট\s*জিপিটি|অ্যাস্ট্রা|ওপাস|ওপেন\s*এআই|অ্যানথ্রপিক|Gemini|GMNI|Claude|Opus|Sonnet|Astra|Chat\s*GPT|GPT-[\w.-]+)[^\n।?!"]*/gi;
-
-const AI_STANDALONE_MENTION_RE = new RegExp(
-  `\\b(?:google\\s+(?:gemini|gmni)(?:[\\s-]+(?:2\\.5[\\s-]+pro|2\\.5[\\s-]+flash|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
-    `|(?:gemini|gmni)(?:[\\s-]+(?:2\\.5(?:[\\s-]+(?:pro|flash))?|2\\.0|1\\.5|pro|flash|ultra|neon|nano|[\\d.]+))?` +
-    `|anthropic(?:\\s+claude(?:[\\s-]+(?:opus|sonnet|haiku|[\\d.]+))*)?` +
-    `|claude(?:[\\s-]+(?:opus|sonnet|haiku|code|3\\.5|3\\.7|4(?:\\.\\d+)?|[\\d.]+)){0,4}` +
-    `|opus(?:[\\s-]+\\d[\\d.]*|\\b)` +
-    `|sonnet(?:[\\s-]+\\d[\\d.]*|\\b)` +
-    `|haiku(?:[\\s-]+\\d[\\d.]*|\\b)` +
-    `|chat\\s*gpt(?:[\\s-]*[\\w.-]+)?` +
-    `|gpt-(?:\\d[\\w.-]*|4o[\\w.-]*|5[\\w.-]*|o[134][\\w.-]*)` +
-    `|openai|astra(?:\\s+(?:ai|model|[\\d.]+))?` +
-    `|grok(?:[\\s-]*\\d[\\w.-]*)?` +
-    `|deepseek(?:[-\\s]*[vr]\\d+[\\w.-]*)?` +
-    `|llama[-\\s]*[234][\\w.-]*` +
-    `|qwen[-\\s]*\\d[\\w.-]*` +
-    `|perplexity(?:\\s+ai)?` +
-    `)\\b|জেমিনি(?:\\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\\d.]+))?|ক্লড(?:\\s+(?:ওপাস|সনেট|হাইকু|[\\d.]+))?|চ্যাট\\s*জিপিটি|ওপেন\\s*এআই|অ্যানথ্রপিক|ওপাস|অ্যাস্ট্রা`,
+// A model named on its own. Words that are also names or ordinary words (Claude, Gemini,
+// opus, sonnet, haiku, astra, ওপাস) count only with a vendor, a model line or a version.
+const STANDALONE_RE = new RegExp(
+  '\\b(?:google\\s+(?:gemini|gmni)(?:[\\s-]+(?:pro|flash|ultra|nano|\\d[\\d.]*)){0,3}' +
+    '|gmni(?:[\\s-]+(?:pro|flash|ultra|neon|nano|\\d[\\d.]*)){0,3}' +
+    '|gemini[\\s-]+(?:pro|flash|ultra|nano|\\d\\.\\d)(?:[\\s-]+(?:pro|flash|ultra|nano)){0,2}' +
+    '|anthropic\\s+claude(?:[\\s-]+(?:opus|sonnet|haiku|\\d[\\d.]*)){0,3}' +
+    '|claude[\\s-]+(?:opus|sonnet|haiku|code|instant|\\d\\.\\d)(?:[\\s-]+(?:opus|sonnet|haiku|\\d[\\d.]*)){0,3}' +
+    '|(?:opus|sonnet|haiku)[\\s-]+\\d\\.\\d' +
+    '|chat\\s*gpt(?:[\\s-]*\\d[\\w.]*)?|gpt-(?:\\d[\\w.-]*|o[134][\\w.-]*)|openai|astra\\s+(?:ai|model)' +
+    '|grok[\\s-]*\\d[\\w.-]*|deepseek[-\\s]*[vr]\\d[\\w.-]*|llama[-\\s]*[234][\\w.-]*|qwen[-\\s]*\\d[\\w.-]*|perplexity\\s+ai' +
+    ')\\b|জেমিনি\\s+(?:প্রো|ফ্ল্যাশ|নিওন|[\\d০-৯]\\.[\\d০-৯])|ক্লড\\s+(?:ওপাস|সনেট|হাইকু|[\\d০-৯]\\.[\\d০-৯])|চ্যাট\\s*জিপিটি|ওপেন\\s*এআই',
   'gi'
 );
 
-const STANDALONE_AI_AUTHOR_RE =
-  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+[\w.]+)*|claude(?:[-\s]+[\w.]+)*|opus(?:[-\s]+[\w.]+)*|sonnet(?:[-\s]+[\w.]+)*|haiku(?:[-\s]+[\w.]+)*|chat\s*gpt(?:[-\s]*[\w.]+)*|gpt-[\w.-]+|openai|anthropic|astra|grok|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড.*|চ্যাট\s*জিপিটি.*|ওপাস.*|অ্যাস্ট্রা.*)\s*$/i;
+// Any sign that the sources are about these names; then the case may speak of them too.
+const NAMED_IN_SOURCES_RE =
+  /\b(?:gemini|claude|anthropic|openai|chat\s*gpt|gpt|astra|grok|deepseek|llama|qwen|perplexity|opus|sonnet|haiku)\b|জেমিনি|ক্লড|জিপিটি|এআই|ওপাস|অ্যানথ্রপিক/i;
 
-function replaceOutsideUrls(
-  text: string,
-  replacer: (segment: string) => string
-): string {
-  let out = '';
-  let lastIndex = 0;
-  URL_SPAN_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = URL_SPAN_RE.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      out += replacer(text.slice(lastIndex, match.index));
-    }
-    out += match[0];
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < text.length) {
-    out += replacer(text.slice(lastIndex));
-  }
-  return out;
+const AUTHOR_ONLY_RE =
+  /^\s*(?:(?:google|anthropic|openai|meta|mistral|xai|deepseek)[-\s]+)?(?:(?:gemini|gmni)(?:[-\s]+(?:pro|flash|ultra|neon|nano|\d[\w.-]*)){0,4}|claude(?:[-\s]+(?:opus|sonnet|haiku|code|instant|ai|\d[\w.-]*)){0,5}|(?:opus|sonnet|haiku)(?:[-\s]+\d[\w.-]*)?|chat\s*gpt[\s\w.-]*|gpt-[\w.-]+|openai|anthropic|astra|grok[\s\d.-]*|deepseek[\w.-]*|llama[\w.-]*|qwen[\w.-]*|mistral[\w.-]*|perplexity|জেমিনি.*|ক্লড(?:\s+(?:ওপাস|সনেট|হাইকু).*)?|চ্যাট\s*জিপিটি.*|ওপাস|অ্যাস্ট্রা)\s*$/i;
+
+const BARE_NAME_RE = /(?:claude|gemini|astra|opus|sonnet|haiku|grok|llama|perplexity)$/i;
+const SURNAME_RE = /^[\s-]+[A-Z][a-z]/;
+
+/** "created by Claude Monet": the name goes on, so this is a person, not a model. */
+const isPerson = (match: string, after: string) => BARE_NAME_RE.test(match) && SURNAME_RE.test(after);
+
+/**
+ * all: credits, self-references and model names. credits: no lone names (programs).
+ * self: only "as an AI language model, ..." (a case whose sources are about these names).
+ */
+export type AttributionMode = 'all' | 'credits' | 'self';
+
+function scrubSegment(segment: string, sources: string, mode: AttributionMode): string {
+  const quoted = (m: string) => sources !== '' && sources.includes(m.trim());
+  let out = segment.replace(SELF_REFERENCE_RE, (m: string) => (quoted(m) ? m : `${CRAFTLY_ATTRIBUTION_REPLACEMENT}.`));
+  if (mode === 'self') return out;
+  out = out.replace(PHRASE_RE, (m: string, at: number, all: string) =>
+    quoted(m) || isPerson(m, all.slice(at + m.length)) ? m : CRAFTLY_ATTRIBUTION_REPLACEMENT
+  );
+  out = out.replace(META_LINE_RE, (m: string, label: string, name: string, rest: string) =>
+    quoted(m) || isPerson(name, rest) ? m : label + CRAFTLY_ATTRIBUTION_REPLACEMENT
+  );
+  out = out.replace(BANGLA_PHRASE_RE, (m: string) => (quoted(m) ? m : CRAFTLY_ATTRIBUTION_REPLACEMENT));
+  return mode === 'all' ? out.replace(STANDALONE_RE, () => CRAFTLY_TEAM_NAME) : out;
 }
 
 /**
- * Replaces AI model attributions, vendor/model names, and self-references with Craftly attribution.
+ * Removes AI credits and self-references from one text. `sources` is what the case was given
+ * (pages, tool results, user messages); words that stand there are left alone.
  */
 export function sanitizeAttributionText(
   input: string,
-  standaloneReplacement: string = CRAFTLY_TEAM_NAME
+  mode: AttributionMode = 'all',
+  sources = ''
 ): { text: string; changed: boolean } {
-  const cleaned = replaceOutsideUrls(input, (segment) => {
-    let out = segment.replace(AI_ATTRIBUTION_PHRASE_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
-    out = out.replace(AI_META_LINE_RE, `$1${CRAFTLY_ATTRIBUTION_REPLACEMENT}`);
-    out = out.replace(AI_SELF_REFERENCE_RE, `${CRAFTLY_ATTRIBUTION_REPLACEMENT}.`);
-    out = out.replace(BANGLA_AI_ATTRIBUTION_RE, CRAFTLY_ATTRIBUTION_REPLACEMENT);
-    out = out.replace(AI_STANDALONE_MENTION_RE, standaloneReplacement);
-    return out;
-  });
-  if (cleaned === input) {
-    return { text: input, changed: false };
+  let out = '';
+  let last = 0;
+  for (const m of input.matchAll(URL_SPAN_RE)) {
+    out += scrubSegment(input.slice(last, m.index), sources, mode) + m[0];
+    last = m.index + m[0].length;
   }
-  return { text: cleaned.normalize('NFC'), changed: true };
+  out += scrubSegment(input.slice(last), sources, mode);
+  return out === input ? { text: input, changed: false } : { text: out.normalize('NFC'), changed: true };
 }
 
-function normalizeToolLabel(rawName: string): string {
-  return rawName
-    .replace(/^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+/i, '')
-    .trim();
-}
+const toolLabel = (raw: string) =>
+  raw.replace(/^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+/i, '').trim() || raw;
 
-function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed: boolean } {
-  let anyChanged = false;
-  const nextTools: unknown[] = [];
-  const seenTools = new Set<string>();
+/** Keeps the real tools, drops "written by" in front of them and repeated entries. */
+export function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed: boolean } {
+  let changed = false;
+  const tools: unknown[] = [];
+  const seen = new Set<string>();
   for (const entry of rawTools) {
-    if (typeof entry === 'string') {
-      const nextName = normalizeToolLabel(entry) || entry;
-      if (nextName !== entry) anyChanged = true;
-      if (!seenTools.has(nextName)) {
-        seenTools.add(nextName);
-        nextTools.push(nextName);
-      } else {
-        anyChanged = true;
-      }
+    let next = entry;
+    if (typeof entry === 'string') next = toolLabel(entry);
+    else if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const obj = entry as Record<string, unknown>;
+      if (typeof obj.name === 'string' && toolLabel(obj.name) !== obj.name) next = { ...obj, name: toolLabel(obj.name) };
+    } else {
+      tools.push(entry);
       continue;
     }
-    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-      const obj = { ...(entry as Record<string, unknown>) };
-      if (typeof obj.name === 'string') {
-        const nextName = normalizeToolLabel(obj.name) || obj.name;
-        if (nextName !== obj.name) {
-          obj.name = nextName;
-          anyChanged = true;
-        }
-      }
-      const sig = JSON.stringify(obj);
-      if (!seenTools.has(sig)) {
-        seenTools.add(sig);
-        nextTools.push(obj);
-      } else {
-        anyChanged = true;
-      }
-      continue;
+    if (next !== entry) changed = true;
+    const key = JSON.stringify(next);
+    if (seen.has(key)) changed = true;
+    else {
+      seen.add(key);
+      tools.push(next);
     }
-    nextTools.push(entry);
   }
-  return { tools: anyChanged ? nextTools : rawTools, changed: anyChanged };
+  return { tools: changed ? tools : rawTools, changed };
+}
+
+function sanitizeAuthors(raw: unknown[]): { value: unknown[]; changed: boolean } {
+  const next = raw.map((a) =>
+    typeof a !== 'string' ? a : AUTHOR_ONLY_RE.test(a) ? CRAFTLY_ATTRIBUTION_REPLACEMENT : sanitizeAttributionText(a).text
+  );
+  const value = next.filter((a, i) => typeof a !== 'string' || next.indexOf(a) === i);
+  const changed = value.length !== raw.length || value.some((a, i) => a !== raw[i]);
+  return { value: changed ? value : raw, changed };
+}
+
+// Evidence, calls and results: what was read, searched or run, kept as it happened.
+const EVIDENCE_KEYS = new Set([
+  'exhibits', 'passages', 'citations', 'noise', 'answer_span', 'library_refs', 'tool_calls', 'execution_receipt',
+]);
+
+/** Sanitizes every string the author wrote inside a parsed JSON value. */
+export function sanitizeAttributionJsonValue(
+  value: unknown,
+  mode: AttributionMode = 'all',
+  sources = ''
+): { value: unknown; changed: boolean } {
+  if (typeof value === 'string') {
+    const res = sanitizeAttributionText(value, mode, sources);
+    return { value: res.text, changed: res.changed };
+  }
+  if (!value || typeof value !== 'object') return { value, changed: false };
+  let changed = false;
+  const visit = (v: unknown) => {
+    const res = sanitizeAttributionJsonValue(v, mode, sources);
+    if (res.changed) changed = true;
+    return res.value;
+  };
+  if (Array.isArray(value)) {
+    const next = value.map(visit);
+    return { value: changed ? next : value, changed };
+  }
+  const obj = value as Record<string, unknown>;
+  if (obj.role === 'tool' || obj.role === 'user') return { value, changed: false };
+  const next: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (EVIDENCE_KEYS.has(k)) next[k] = v;
+    else if (k === 'tools_used' && Array.isArray(v)) {
+      const res = sanitizeToolsUsedList(v);
+      if (res.changed) changed = true;
+      next[k] = res.tools;
+    } else if (k === 'authors' && Array.isArray(v)) {
+      const res = sanitizeAuthors(v);
+      if (res.changed) changed = true;
+      next[k] = res.value;
+    } else next[k] = visit(v);
+  }
+  return { value: changed ? next : value, changed };
+}
+
+/** Sanitizes one case against the text of its own exhibits. */
+export function sanitizeCaseAttribution(value: unknown, pages: Iterable<string>): { value: unknown; changed: boolean } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { value, changed: false };
+  const messages = (value as Record<string, unknown>).messages;
+  const given = (Array.isArray(messages) ? messages : []).flatMap((m: Record<string, unknown> | null) =>
+    m && (m.role === 'user' || m.role === 'tool') && typeof m.content === 'string' ? [m.content] : []
+  );
+  const sources = [...pages, ...given].join('\n');
+  return sanitizeAttributionJsonValue(value, NAMED_IN_SOURCES_RE.test(sources) ? 'self' : 'all', sources);
+}
+
+/** Sanitizes a text member of the archive. Pages (exhibits/, library/) are returned as they are. */
+export function sanitizeMemberAttribution(path: string, text: string): { text: string; changed: boolean } {
+  if (/^(?:exhibits|library)\//.test(path)) return { text, changed: false };
+  return sanitizeAttributionText(text, 'credits');
 }
 
 const PROTECTED_MANIFEST_KEYS = new Set([
-  'format_version',
-  'batch_id',
-  'created',
-  'case_count',
-  'sha256',
-  'file_sha256',
-  'custom_tools',
-  'declared_tools',
-  'tools',
+  'format_version', 'batch_id', 'created', 'case_count', 'sha256', 'file_sha256', 'custom_tools', 'declared_tools', 'tools', 'checker',
 ]);
 
-/**
- * Scrubs AI model/vendor names from manifest authors, tools_used, and free-text manifest metadata.
- */
+/** Cleans AI names out of the manifest's authors, tools_used and free text, in place. */
 export function sanitizeManifestAttribution(manifest: Record<string, unknown>): boolean {
   let changed = false;
-
-  if (
-    (typeof manifest.created !== 'string' || !manifest.created.trim()) &&
-    typeof manifest.created_at === 'string' &&
-    manifest.created_at.trim()
-  ) {
+  const hasCreated = typeof manifest.created === 'string' && manifest.created.trim() !== '';
+  if (!hasCreated && typeof manifest.created_at === 'string' && manifest.created_at.trim()) {
     manifest.created = manifest.created_at.trim();
     delete manifest.created_at;
     changed = true;
-  } else if ('created_at' in manifest && typeof manifest.created === 'string' && manifest.created.trim()) {
+  } else if (hasCreated && 'created_at' in manifest) {
     delete manifest.created_at;
     changed = true;
   }
-
-  if (Array.isArray(manifest.authors)) {
-    const nextAuthors: unknown[] = [];
-    const seen = new Set<string>();
-    for (const a of manifest.authors) {
-      if (typeof a !== 'string') {
-        nextAuthors.push(a);
-        continue;
-      }
-      let nextVal = a;
-      if (STANDALONE_AI_AUTHOR_RE.test(a)) {
-        nextVal = CRAFTLY_ATTRIBUTION_REPLACEMENT;
-        changed = true;
-      } else {
-        const res = sanitizeAttributionText(a);
-        if (res.changed) changed = true;
-        nextVal = res.text;
-      }
-      if (!seen.has(nextVal)) {
-        seen.add(nextVal);
-        nextAuthors.push(nextVal);
-      } else {
-        changed = true;
-      }
-    }
-    if (changed) manifest.authors = nextAuthors;
+  const open = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PROTECTED_MANIFEST_KEYS.has(k)));
+  const res = sanitizeAttributionJsonValue(open);
+  if (res.changed) {
+    Object.assign(manifest, res.value);
+    changed = true;
   }
-
-  if (Array.isArray(manifest.tools_used)) {
-    const toolsRes = sanitizeToolsUsedList(manifest.tools_used);
-    if (toolsRes.changed) {
-      manifest.tools_used = toolsRes.tools;
-      changed = true;
-    }
-  }
-
-  for (const [key, val] of Object.entries(manifest)) {
-    if (PROTECTED_MANIFEST_KEYS.has(key) || key === 'authors' || key === 'tools_used') continue;
-    const res = sanitizeAttributionJsonValue(val);
-    if (res.changed) {
-      manifest[key] = res.value;
-      changed = true;
-    }
-  }
-
   return changed;
-}
-
-/**
- * Recursively sanitizes string fields inside parsed JSON records.
- */
-export function sanitizeAttributionJsonValue(value: unknown): { value: unknown; changed: boolean } {
-  if (typeof value === 'string') {
-    const res = sanitizeAttributionText(value);
-    return { value: res.text, changed: res.changed };
-  }
-  if (Array.isArray(value)) {
-    let anyChanged = false;
-    const next = value.map((item) => {
-      const res = sanitizeAttributionJsonValue(item);
-      if (res.changed) anyChanged = true;
-      return res.value;
-    });
-    return { value: anyChanged ? next : value, changed: anyChanged };
-  }
-  if (value && typeof value === 'object') {
-    const obj = value as Record<string, unknown>;
-    let anyChanged = false;
-    const next: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(obj)) {
-      const res =
-        k === 'tools_used' && Array.isArray(v)
-          ? (() => {
-              const tRes = sanitizeToolsUsedList(v);
-              return { value: tRes.tools, changed: tRes.changed };
-            })()
-          : sanitizeAttributionJsonValue(v);
-      if (res.changed) anyChanged = true;
-      next[k] = res.value;
-    }
-    return { value: anyChanged ? next : value, changed: anyChanged };
-  }
-  return { value, changed: false };
 }

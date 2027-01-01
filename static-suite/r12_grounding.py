@@ -497,7 +497,7 @@ def validate_case_receipts_doc_read_and_numbers(
             if tname == "doc.read":
                 ex_id = str(args.get("exhibit_id") or "").strip()
                 ex_full = exhibit_texts.get(ex_id, "")
-                if len(ex_full) > 2500 and len(txt) > max(6000, int(len(ex_full) * 0.58)):
+                if len(ex_full) > 2500 and len(txt) > max(12000, int(len(ex_full) * 0.58)):
                     raise ValueError(
                         f"Case {cid}: doc.read returned full {len(ex_full)}-char exhibit ({len(txt)} chars); return only targeted excerpt/section"
                     )

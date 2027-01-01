@@ -1,0 +1,40 @@
+# 0057 — A page keeps its own words
+
+Date: 1 January 2027. Status: in force.
+
+## What went wrong
+
+Every upload passes a cleaner that takes AI credits ("written by Gemini") out of the data. It also
+looked for the names alone, everywhere, pages included. "Claude Monet", "Jean-Claude", "magnum opus"
+and "GPT-3" in a real source became "Craftly's Development Team". Of 500 archives uploaded from
+30 December to 1 January, 174 hold at least one page changed this way.
+
+It also moved the text of the page. `answer_span` offsets were not moved with it, so an archive that
+passed `corpus_check.py` was refused on the website: "must quote the exhibit text word for word".
+
+## What holds now
+
+- Files under `exhibits/` and `library/` are never cleaned. Only their form is repaired (line
+  endings, NFC, invisible characters).
+- In a case, these stay as they are: exhibits, quotes, `answer_span`, tool calls, tool results and
+  the user's messages.
+- In the author's own words, a credit and "as an AI language model" are removed. A name that is also
+  an ordinary word or a person's name (Claude, Gemini, opus, sonnet, haiku, astra, ওপাস) counts only
+  with a vendor, a model line or a version. "created by Claude Monet" is a person.
+- When the pages, the tool results or the user speak of such a name, the case may speak of it too.
+- The browser and the server run one source (`r12.attribution.ts`, copied by
+  `scripts/lib/r12-replay-copies.mjs`). Python follows it, and one fixture tests all three.
+
+Refusals of archives the checker had passed, fixed at the same time:
+
+- an `answer_span` whose page moved is pointed at its quote again, when the quote stands there once;
+- when the digits of an exact answer are rewritten, `check.expected` is rewritten with them;
+- a page the author invented needs no licence (`source_url` is filled in by the website itself);
+- `doc.read` may return up to 12,000 characters, because the replay rule asks for the exact page.
+
+## What we do not do
+
+Stored archives are not rewritten: the original words are gone from them. Their pages have a
+`source_url`, so they can be fetched again when they are chosen for training.
+
+Checks: `scripts/lib/attribution.checks.mjs`, `static-suite/test_attribution.py`.

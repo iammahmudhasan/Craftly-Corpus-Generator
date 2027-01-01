@@ -1,3 +1,4 @@
+import { followExactAnswer, repairAnswerSpans } from './r12.answerSpan';
 import { collectDeliverableExhibitIds } from './r12.selfCitation';
 import { findCodepointSpan, sliceCodepoints } from './r12.spanLookup';
 import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
@@ -128,6 +129,7 @@ export function normalizeSpansAndPromoteCitations(
     }
   }
 
+  if (repairAnswerSpans(c, exhibitTexts)) changed = true;
   if (normalizeExhibitVisibility(c)) changed = true;
 
   return changed;
@@ -216,6 +218,7 @@ export function normalizeBnMixedDigitsInCase(
   if (!isJsonStructured && typeof c.answer === 'string') {
     const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {
+      if (chk) followExactAnswer(chk, c.answer, nextAns, convert);
       c.answer = nextAns;
       changed = true;
     }
