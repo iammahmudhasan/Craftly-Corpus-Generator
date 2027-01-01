@@ -7712,6 +7712,8 @@ async function runTests() {
     await runBatchLabelChecks(tempRoot);
     const { runUploadSpeedChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-speed.checks.mjs')).href);
     await runUploadSpeedChecks(tempRoot);
+    const { runMemberQualityChecks } = await import(pathToFileURL(path.resolve('scripts/lib/member-quality.checks.mjs')).href);
+    await runMemberQualityChecks(tempRoot);
     const { runBackupChecks } = await import(pathToFileURL(path.resolve('scripts/lib/backup.checks.mjs')).href);
     await runBackupChecks();
     const { runHardeningChecks } = await import(pathToFileURL(path.resolve('scripts/lib/hardening.checks.mjs')).href);

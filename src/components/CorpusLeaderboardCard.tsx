@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Award, Crown, Medal, RefreshCw, Search, Trophy } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { UserAvatar } from './UserAvatar';
 import {
   formatLeaderboardBytes,
   subscribeContributorsLeaderboardSync,
 } from '../lib/workspaceLeaderboard';
 import {
+  MemberQualityPanel,
   formatUpdatedClock,
   seedInitialLeaderboardRows,
   useCorpusLeaderboardController,
@@ -24,6 +26,8 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
   currentUserName,
   refreshTrigger = 0,
 }) => {
+  const isCeo = Boolean(useAuth().profile?.is_ceo);
+  const [showScores, setShowScores] = useState(false);
   const {
     loading,
     refreshing,
@@ -67,6 +71,21 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isCeo && (
+            <div className="inline-flex rounded-lg border border-zinc-200 p-0.5" role="group" aria-label="Leaderboard view">
+              {[false, true].map((scores) => (
+                <button
+                  key={String(scores)}
+                  type="button"
+                  aria-pressed={showScores === scores}
+                  onClick={() => setShowScores(scores)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${showScores === scores ? 'bg-ink text-white' : 'text-zinc-500 hover:text-black'}`}
+                >
+                  {scores ? 'Score' : 'Uploads'}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
             {formatUpdatedClock(lastSyncedAt)}
           </span>
@@ -83,7 +102,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
         </div>
       </div>
 
-      <div className="p-5 space-y-5">
+      {isCeo && showScores ? <MemberQualityPanel /> : <div className="p-5 space-y-5">
         {/* Total Corpus Generated Summary Card */}
         <div className="rounded-xl border border-black bg-ink text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
           <div className="min-w-0">
@@ -253,7 +272,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
             Showing your contributions while team-wide leaderboard database migration finishes syncing.
           </p>
         )}
-      </div>
+      </div>}
     </div>
   );
 };
