@@ -546,6 +546,58 @@ def check_case(c, files, library, bad):
         bad(f"{beh} needs three or more user messages of 10 characters or more (has {substance})")
 
 
+# The shape of a case: its first question and last answer without the numbers, as five keys. Cases that
+# differ only in names and numbers share a key. The website computes the same keys (r12.caseShape.ts).
+def mix(h):
+    h = (h ^ h >> 16) * 0x85EBCA6B & 0xFFFFFFFF
+    h = (h ^ h >> 13) * 0xC2B2AE35 & 0xFFFFFFFF
+    return h ^ h >> 16
+
+
+def shape_keys(question, answer):
+    """Five signed 32-bit keys, or none when there are too few words to compare."""
+    text = re.sub(r"[0-9\u09e6-\u09ef]+(?:[.,][0-9\u09e6-\u09ef]+)*", "#", unicodedata.normalize("NFC", f"{question} {answer}").lower())
+    words = []
+    for w in re.findall(r"[a-z_]+|[\u0980-\u09ff]+|#", text)[:4000]:
+        h = 0x811C9DC5
+        for ch in w:
+            h = (h ^ ord(ch)) * 0x01000193 & 0xFFFFFFFF
+        words.append(h)
+    threes = {mix(a ^ mix(b ^ mix(c))) for a, b, c in zip(words, words[1:], words[2:])}
+    if len(threes) < 8:
+        return []
+    low, keys = [min(mix(t ^ mix((i + 1) * 0x9E3779B1 & 0xFFFFFFFF)) for t in threes) for i in range(30)], []
+    for band in range(5):
+        h = band + 1
+        for v in low[band * 6:band * 6 + 6]:
+            h = mix(h ^ v)
+        keys.append(h - (1 << 32) if h >> 31 else h)
+    return keys
+
+
+def worded_alike(cases, seen=None):
+    """Pairs (case, the earlier case it is worded like), and the keys of these cases. `seen`: keys of other ZIPs."""
+    seen, first, pairs = seen or {}, {}, []
+    for c in cases:
+        said = lambda role: [str(m.get("content") or "") for m in rows(c.get("messages")) if m.get("role") == role]
+        keys = shape_keys((said("user") or [""])[0], ([t for t in said("assistant") if t.strip()] or [""])[-1])
+        like = next((first.get(k) or seen.get(k) for k in keys if k in first or k in seen), None)
+        if like:
+            pairs.append((str(c.get("case_id")), like))
+        for k in keys:
+            first.setdefault(k, str(c.get("case_id")))
+    return pairs, first
+
+
+def templated(pairs, total):
+    """The refusal the upload would give, or None."""
+    if total < 5 or len(pairs) * 5 < total:
+        return None
+    return (f"Templated cases: {len(pairs)} of {total} cases repeat the wording of another case with only names or numbers changed "
+            f"(the upload refuses a ZIP at 20%): {', '.join(f'{a} like {b}' for a, b in pairs)}. Give each of them a situation and a "
+            "calculation of its own (Plan first, in O10); new names, numbers or synonyms do not help")
+
+
 def check_zip(raw):
     out = []
     say = lambda where: lambda why: out.append((where, why))
@@ -641,6 +693,9 @@ def check_zip(raw):
         except Exception as e:
             w(f"has a field of the wrong shape ({type(e).__name__}: {e}); compare it with the example in O9")
     # the batch as a whole
+    alike = templated(worded_alike(cases)[0], len(cases))
+    if alike:
+        top(alike)
     if len(cases) >= 10:
         if len({c.get("approach") for c in cases}) < 4:
             top("needs four or more different approaches")
@@ -703,6 +758,10 @@ def advice(raw):
             if m.get("tool_calls") and str(m.get("content")).strip():
                 lines.setdefault(start_of(m["content"]), set()).add(cid)
     n = max(1, len(cases))
+    pairs, _ = worded_alike(cases)
+    if not templated(pairs, len(cases)):
+        twins = {(str(c["case_id"]), c.get("variant_of")) for c in cases}
+        out += [f"{a}: worded like {b} with other names or numbers; give it a situation of its own" for a, b in pairs if (a, b) not in twins]
     urls = {}
     for c in cases:
         for e in c["exhibits"]:

@@ -1,5 +1,5 @@
 {
-  "about": "Shape keys (ADR 0019): src/features/r12/r12.caseShape.ts and static-suite/r12_case_shape.py must give the same keys.",
+  "about": "Shape keys (ADR 0019): src/features/r12/r12.caseShape.ts and static-suite/corpus_check.py must give the same keys.",
   "cases": [
     {"question":"Karim rents a shop for 5,000 taka a month and pays 900 taka as a service charge. What does the shop cost in a year?","answer":"The rent is 60,000 taka and the charge is 900 taka, so Karim pays 60,900 taka for the shop in a year.","keys":[-815882241,1627781032,-1938639863,-1568308009,-1263862990]},
     {"question":"করিম মাসে ৫০০০ টাকা ভাড়া দেয়, বছরে মোট কত টাকা দেয়?","answer":"বছরে মোট ৬০,০০০ টাকা দেয়, কারণ বারো মাস ধরে একই ভাড়া চলে।","keys":[1924946284,297325221,-83162448,-1844493367,977986481]},

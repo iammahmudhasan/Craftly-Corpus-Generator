@@ -12,7 +12,7 @@
 
 ## R12.5 Replay Contract (20 December 2026) — read this first; it overrides any older rule below
 
-The training team replays every session against the archive before it trains. A case that fails the replay is thrown away, however good it reads. The upload gate now runs the same replay: until **27 December 2026** a failing case is only reported (the website and the CLI show `Replay check: N of M cases would be refused`), and from then on it refuses the upload. Where an older rule, helper or example below disagrees with this section, this section wins; within it, R8 (the frozen intake contract) wins over R1–R7, R9 sets the targets for the next batch, and R11 says what to improve first.
+The training team replays every session against the archive before it trains. A case that fails the replay is thrown away, however good it reads. The upload gate now runs the same replay: until **27 December 2026** a failing case is only reported (the website and the CLI show `Replay check: N of M cases would be refused`), and from then on it refuses the upload. Where an older rule, helper or example below disagrees with this section, this section wins; within it, R8 (the frozen intake contract) wins over R1–R7, R9 sets the targets for the next batch, and R11 says what to improve first. Plan the batch as O10 says ("Plan first") before you write a case: a batch of one question with other numbers is refused.
 
 ### R9. The next batch (corpus note of 21 December): keep this quality, fix the slips, fill the thin rows
 
@@ -112,7 +112,7 @@ def clean_page(t):
 
 **8. Write plainly.** No backticks around numbers in prose (11% of cases: `` `7500` taka ``): backticks are for code. Never end a message with a loose quoted fragment that belongs to no sentence. Vary how the assistant restates a request: "Is that right?" closed more than a third of the `state_precisely` cases.
 
-**9. A template with new names is not a new case: the upload now measures it.** The server compares the first question and the last answer of every case with all other cases in the ZIP and with every archive uploaded before, ignoring numbers. If 20% or more of the cases repeat the wording of another one, the whole ZIP is refused ("Templated cases: 20 of 60 cases repeat the wording ..."). Do not write one question and loop it over a list of names, shops, prices or districts, in a script or by hand. Start each case from its own page or its own problem, and let the page decide what is asked, how it is asked and how the answer runs. Before you pack, read the 60 questions one after another; where two differ only in names and numbers, write one of them again.
+**9. A template with new names is not a new case: the upload now measures it.** The server compares the first question and the last answer of every case with all other cases in the ZIP and with every archive uploaded before, ignoring numbers. If 20% or more of the cases repeat the wording of another one, the whole ZIP is refused ("Templated cases: 20 of 60 cases repeat the wording ..."). Do not write one question and loop it over a list of names, shops, prices or districts, in a script or by hand. Start each case from its own page or its own problem, and let the page decide what is asked, how it is asked and how the answer runs. Section O10, "Plan first", says how to plan the 60 cases so that this does not happen; `corpus_check.py` names every pair that is worded alike.
 
 **10. When you drop a case, drop its files.** Many refused ZIPs still held `exhibits/<case_id>/...` of a case that was no longer in `cases.jsonl`, or a manifest line for a file that was gone. Delete the folder of a dropped case first, and write `manifest.json` last, from the files that are really in the ZIP.
 
@@ -3046,6 +3046,7 @@ Upload only when `intake_check.py` prints `READY`. `failures.csv` names each fai
 | `tool message N answers tool_call_id "…", but no earlier assistant message made that call` | Give every tool result the `id` of a call the assistant made before it; never add a result for a call that is not there. |
 | `check.value … is not written in the final assistant message` | Say the checked number again in the last answer, written whole. |
 | `the final assistant message splits a number with markdown` | Put backticks around the whole number (`` `73,227.84` ``) or none at all, never inside it. |
+| `Templated cases: … repeat the wording of another case` | Give each named case a situation and a calculation of its own ("Plan first" in O10). Other names, numbers or synonyms do not help. |
 | `answer missing check.contains substring` | Every string in `check.contains` must appear in `answer` word for word. Keep them short. |
 
 ### O9. A complete batch that passes every check
@@ -3185,6 +3186,23 @@ Most ZIPs refused on 21–23 December had good conversations inside. They failed
 | `cases.jsonl` | About 60 cases, one JSON object per line. Every case has all the common fields of O4 and exactly one behaviour record (O6). |
 | `exhibits/<case_id>/<exhibit_id>.txt` | The cleaned text of each page a case uses. No folder of a dropped case. |
 | `library/index.json` and `library/*.txt` | Only when cases share pages. Every document has all the fields of the O2 table. |
+
+**Plan first: sixty situations, not one situation sixty times.** The website compares the first question and the last answer of every case with all others, numbers left out, and refuses a ZIP in which 20% repeat a wording. About 400 ZIPs were lost this way. Of 357 repeated cases in the newest 490 archives, 348 were calculation cases (`state_precisely`, `ask_before_resolving`, `resume_after_days`, `explain_checked_result`): one question, asked again with other numbers. So decide what each case is about before you write the first one.
+
+Write a table `work_plan.md` beside `work/` (never inside the ZIP, never in the chat) with one row per case: `case_id | behaviour | who asks, and why now | page or papers they have | what they need to know | how it is worked out`. Then read it column by column:
+
+- **No two rows share the situation.** A second guesthouse bill, a second bus fare, a second fixed deposit is the same case, also in another city, shift or language.
+- **No two rows share the calculation inside one field.** Change what is unknown, not the numbers. From one electricity bill come, for example: the total of a slab tariff; the units used, worked back from the amount paid; the month in which a new meter has paid for itself; the line on which the office made a mistake; which of two connections is cheaper, and from how many units on.
+- **The questions are shaped differently**: a pasted bill with "is this right?", a worried message, one line from a phone, a request for a table, a correction of something said before. No opening and no closing formula comes back.
+- **The last answer follows its question**: a decision with its reason, a corrected line, a date, a short table, a warning. Not "The total is ..." every time.
+
+| | First question of two cases |
+|---|---|
+| ❌ refused | "We booked a room for 4 nights at 1250 taka. What will the room charge come to?" / "We booked a room for 5 nights at 1500 taka. What will the room charge come to?" |
+| ❌ refused | "For our morning shift, calculate the batch cost for 910 samples at 32 per unit" / "For our evening shift, calculate the batch cost for 929 samples at 35 per unit" |
+| ✅ two cases | "The guesthouse wrote 6,150 taka for 4 nights at 1,250. They told us 15% VAT; what is the rest?" / "Our lab can run 400 samples a day and 910 came in on Sunday. On which day can I promise the last report?" |
+
+Never fill a question from a list in a loop (`f"... {n} nights at {rate} ..."`), and never turn a finished case into the next one by replacing words. Write the cases in groups of ten and run the checker after each group. While the batch is still small it will name the size and the mix, which the next groups settle; what it says about one case or about cases worded alike, fix before going on. If you make more than one ZIP in this chat, carry the plan over: no situation of an earlier ZIP comes back, because the website compares with every ZIP uploaded before.
 
 **Every case, the last as carefully as the first.** Most mistakes sat in cases 41–60, where the shape had drifted. Write one Python function that builds a case and put all the cases through it. Never write the JSON lines by hand.
 
@@ -3819,6 +3837,58 @@ def check_case(c, files, library, bad):
         bad(f"{beh} needs three or more user messages of 10 characters or more (has {substance})")
 
 
+# The shape of a case: its first question and last answer without the numbers, as five keys. Cases that
+# differ only in names and numbers share a key. The website computes the same keys (r12.caseShape.ts).
+def mix(h):
+    h = (h ^ h >> 16) * 0x85EBCA6B & 0xFFFFFFFF
+    h = (h ^ h >> 13) * 0xC2B2AE35 & 0xFFFFFFFF
+    return h ^ h >> 16
+
+
+def shape_keys(question, answer):
+    """Five signed 32-bit keys, or none when there are too few words to compare."""
+    text = re.sub(r"[0-9\u09e6-\u09ef]+(?:[.,][0-9\u09e6-\u09ef]+)*", "#", unicodedata.normalize("NFC", f"{question} {answer}").lower())
+    words = []
+    for w in re.findall(r"[a-z_]+|[\u0980-\u09ff]+|#", text)[:4000]:
+        h = 0x811C9DC5
+        for ch in w:
+            h = (h ^ ord(ch)) * 0x01000193 & 0xFFFFFFFF
+        words.append(h)
+    threes = {mix(a ^ mix(b ^ mix(c))) for a, b, c in zip(words, words[1:], words[2:])}
+    if len(threes) < 8:
+        return []
+    low, keys = [min(mix(t ^ mix((i + 1) * 0x9E3779B1 & 0xFFFFFFFF)) for t in threes) for i in range(30)], []
+    for band in range(5):
+        h = band + 1
+        for v in low[band * 6:band * 6 + 6]:
+            h = mix(h ^ v)
+        keys.append(h - (1 << 32) if h >> 31 else h)
+    return keys
+
+
+def worded_alike(cases, seen=None):
+    """Pairs (case, the earlier case it is worded like), and the keys of these cases. `seen`: keys of other ZIPs."""
+    seen, first, pairs = seen or {}, {}, []
+    for c in cases:
+        said = lambda role: [str(m.get("content") or "") for m in rows(c.get("messages")) if m.get("role") == role]
+        keys = shape_keys((said("user") or [""])[0], ([t for t in said("assistant") if t.strip()] or [""])[-1])
+        like = next((first.get(k) or seen.get(k) for k in keys if k in first or k in seen), None)
+        if like:
+            pairs.append((str(c.get("case_id")), like))
+        for k in keys:
+            first.setdefault(k, str(c.get("case_id")))
+    return pairs, first
+
+
+def templated(pairs, total):
+    """The refusal the upload would give, or None."""
+    if total < 5 or len(pairs) * 5 < total:
+        return None
+    return (f"Templated cases: {len(pairs)} of {total} cases repeat the wording of another case with only names or numbers changed "
+            f"(the upload refuses a ZIP at 20%): {', '.join(f'{a} like {b}' for a, b in pairs)}. Give each of them a situation and a "
+            "calculation of its own (Plan first, in O10); new names, numbers or synonyms do not help")
+
+
 def check_zip(raw):
     out = []
     say = lambda where: lambda why: out.append((where, why))
@@ -3914,6 +3984,9 @@ def check_zip(raw):
         except Exception as e:
             w(f"has a field of the wrong shape ({type(e).__name__}: {e}); compare it with the example in O9")
     # the batch as a whole
+    alike = templated(worded_alike(cases)[0], len(cases))
+    if alike:
+        top(alike)
     if len(cases) >= 10:
         if len({c.get("approach") for c in cases}) < 4:
             top("needs four or more different approaches")
@@ -3976,6 +4049,10 @@ def advice(raw):
             if m.get("tool_calls") and str(m.get("content")).strip():
                 lines.setdefault(start_of(m["content"]), set()).add(cid)
     n = max(1, len(cases))
+    pairs, _ = worded_alike(cases)
+    if not templated(pairs, len(cases)):
+        twins = {(str(c["case_id"]), c.get("variant_of")) for c in cases}
+        out += [f"{a}: worded like {b} with other names or numbers; give it a situation of its own" for a, b in pairs if (a, b) not in twins]
     urls = {}
     for c in cases:
         for e in c["exhibits"]:

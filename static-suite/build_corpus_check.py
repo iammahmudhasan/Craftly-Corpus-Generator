@@ -35,10 +35,6 @@ def _load_gate(name):
     return mod
 
 
-def zip_cases(z):
-    return [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\\n") if x.strip()]
-
-
 def check_folder(paths):
     """Every ZIP by itself, then each against the ZIPs before it: a template spread over many ZIPs is refused too."""
     files = []
@@ -50,7 +46,9 @@ def check_folder(paths):
         failed = main([f])
         try:
             with zipfile.ZipFile(f) as z:
-                text, keys = sys.modules["r12_case_shape"].templated_cases(zip_cases(z), seen)
+                cases = [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\\n") if x.strip()]
+            pairs, keys = worded_alike(cases, seen)
+            text = templated(pairs, len(cases))
             if text and not failed:
                 print("FAIL next to the other ZIPs of this folder:", text)
         except Exception:
@@ -69,10 +67,9 @@ def full_check(raw):
         _load_gate(name)
     validate = sys.modules["r12_validator"].validate_r12_zip_bytes
     whole = validate(raw)
-    z = zipfile.ZipFile(io.BytesIO(raw))
     if whole.get("ok"):
-        text, _ = sys.modules["r12_case_shape"].templated_cases(zip_cases(z))
-        return [("batch", text)] if text else []
+        return []
+    z = zipfile.ZipFile(io.BytesIO(raw))
     files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     man, found = json.loads(files["manifest.json"].decode("utf-8")), []
     for line in files["cases.jsonl"].decode("utf-8").split("\\n"):
@@ -93,8 +90,6 @@ def full_check(raw):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0] != "finish" and (len(args) > 1 or os.path.isdir(args[0])):
-        for _name in GATE:
-            _load_gate(_name)
         sys.exit(check_folder(args))
     sys.exit(main(args))
 '''
@@ -115,7 +110,6 @@ def modules() -> list[str]:
             done.append(name)
 
     visit("r12_validator")
-    visit("r12_case_shape")
     return done
 
 

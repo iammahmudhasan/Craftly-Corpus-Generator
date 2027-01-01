@@ -546,6 +546,58 @@ def check_case(c, files, library, bad):
         bad(f"{beh} needs three or more user messages of 10 characters or more (has {substance})")
 
 
+# The shape of a case: its first question and last answer without the numbers, as five keys. Cases that
+# differ only in names and numbers share a key. The website computes the same keys (r12.caseShape.ts).
+def mix(h):
+    h = (h ^ h >> 16) * 0x85EBCA6B & 0xFFFFFFFF
+    h = (h ^ h >> 13) * 0xC2B2AE35 & 0xFFFFFFFF
+    return h ^ h >> 16
+
+
+def shape_keys(question, answer):
+    """Five signed 32-bit keys, or none when there are too few words to compare."""
+    text = re.sub(r"[0-9\u09e6-\u09ef]+(?:[.,][0-9\u09e6-\u09ef]+)*", "#", unicodedata.normalize("NFC", f"{question} {answer}").lower())
+    words = []
+    for w in re.findall(r"[a-z_]+|[\u0980-\u09ff]+|#", text)[:4000]:
+        h = 0x811C9DC5
+        for ch in w:
+            h = (h ^ ord(ch)) * 0x01000193 & 0xFFFFFFFF
+        words.append(h)
+    threes = {mix(a ^ mix(b ^ mix(c))) for a, b, c in zip(words, words[1:], words[2:])}
+    if len(threes) < 8:
+        return []
+    low, keys = [min(mix(t ^ mix((i + 1) * 0x9E3779B1 & 0xFFFFFFFF)) for t in threes) for i in range(30)], []
+    for band in range(5):
+        h = band + 1
+        for v in low[band * 6:band * 6 + 6]:
+            h = mix(h ^ v)
+        keys.append(h - (1 << 32) if h >> 31 else h)
+    return keys
+
+
+def worded_alike(cases, seen=None):
+    """Pairs (case, the earlier case it is worded like), and the keys of these cases. `seen`: keys of other ZIPs."""
+    seen, first, pairs = seen or {}, {}, []
+    for c in cases:
+        said = lambda role: [str(m.get("content") or "") for m in rows(c.get("messages")) if m.get("role") == role]
+        keys = shape_keys((said("user") or [""])[0], ([t for t in said("assistant") if t.strip()] or [""])[-1])
+        like = next((first.get(k) or seen.get(k) for k in keys if k in first or k in seen), None)
+        if like:
+            pairs.append((str(c.get("case_id")), like))
+        for k in keys:
+            first.setdefault(k, str(c.get("case_id")))
+    return pairs, first
+
+
+def templated(pairs, total):
+    """The refusal the upload would give, or None."""
+    if total < 5 or len(pairs) * 5 < total:
+        return None
+    return (f"Templated cases: {len(pairs)} of {total} cases repeat the wording of another case with only names or numbers changed "
+            f"(the upload refuses a ZIP at 20%): {', '.join(f'{a} like {b}' for a, b in pairs)}. Give each of them a situation and a "
+            "calculation of its own (Plan first, in O10); new names, numbers or synonyms do not help")
+
+
 def check_zip(raw):
     out = []
     say = lambda where: lambda why: out.append((where, why))
@@ -641,6 +693,9 @@ def check_zip(raw):
         except Exception as e:
             w(f"has a field of the wrong shape ({type(e).__name__}: {e}); compare it with the example in O9")
     # the batch as a whole
+    alike = templated(worded_alike(cases)[0], len(cases))
+    if alike:
+        top(alike)
     if len(cases) >= 10:
         if len({c.get("approach") for c in cases}) < 4:
             top("needs four or more different approaches")
@@ -703,6 +758,10 @@ def advice(raw):
             if m.get("tool_calls") and str(m.get("content")).strip():
                 lines.setdefault(start_of(m["content"]), set()).add(cid)
     n = max(1, len(cases))
+    pairs, _ = worded_alike(cases)
+    if not templated(pairs, len(cases)):
+        twins = {(str(c["case_id"]), c.get("variant_of")) for c in cases}
+        out += [f"{a}: worded like {b} with other names or numbers; give it a situation of its own" for a, b in pairs if (a, b) not in twins]
     urls = {}
     for c in cases:
         for e in c["exhibits"]:
@@ -5548,97 +5607,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     raise SystemExit(main())
 '''
-GATE['r12_case_shape'] = r'''
-"""Templated cases, found before the upload (ADR 0019).
-
-Mirrors src/features/r12/r12.caseShape.ts key for key: the first question and the last answer of a
-case with every number masked, reduced to five keys. Cases that differ only in names and numbers
-share a key. The server compares the keys with every earlier upload as well; this file compares the
-cases it is given: one ZIP, or all ZIPs of a folder.
-"""
-from __future__ import annotations
-
-import re
-import unicodedata
-from typing import Any
-
-NUMBERS = re.compile(r"[0-9\u09e6-\u09ef]+(?:[.,][0-9\u09e6-\u09ef]+)*")
-TOKENS = re.compile(r"[a-z_]+|[\u0980-\u09ff]+|#")
-BANDS, ROWS, MAX_TOKENS, MIN_TRIGRAMS = 5, 6, 4000, 8
-MASK = 0xFFFFFFFF
-
-
-def _mix(h: int) -> int:
-    h = ((h ^ (h >> 16)) * 0x85EBCA6B) & MASK
-    h = ((h ^ (h >> 13)) * 0xC2B2AE35) & MASK
-    return h ^ (h >> 16)
-
-
-def _hash_text(s: str) -> int:
-    h = 0x811C9DC5
-    for ch in s:
-        h = ((h ^ ord(ch)) * 0x01000193) & MASK
-    return h
-
-
-SEEDS = [_mix(((i + 1) * 0x9E3779B1) & MASK) for i in range(BANDS * ROWS)]
-
-
-def _text(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    return " ".join(str(p.get("text") or "") if isinstance(p, dict) else str(p) for p in content)
-
-
-def shape_keys(question: str, answer: str) -> list[int]:
-    """Five signed 32-bit keys, or none when the case has too few words to compare."""
-    text = NUMBERS.sub("#", unicodedata.normalize("NFC", f"{question} {answer}").lower())
-    words = [_hash_text(w) for w in TOKENS.findall(text)[:MAX_TOKENS]]
-    trigrams = {_mix(a ^ _mix(b ^ _mix(c))) for a, b, c in zip(words, words[1:], words[2:])}
-    if len(trigrams) < MIN_TRIGRAMS:
-        return []
-    mins = [min(_mix(t ^ seed) for t in trigrams) for seed in SEEDS]
-    keys = []
-    for band in range(BANDS):
-        h = band + 1
-        for v in mins[band * ROWS:(band + 1) * ROWS]:
-            h = _mix(h ^ v)
-        keys.append(h - (1 << 32) if h >> 31 else h)
-    return keys
-
-
-def case_shape_keys(case: dict[str, Any]) -> list[int]:
-    messages = [m for m in case.get("messages") or [] if isinstance(m, dict)]
-    question = next((_text(m.get("content")) for m in messages if m.get("role") == "user"), "")
-    answers = [t for t in (_text(m.get("content")) for m in messages if m.get("role") == "assistant") if t.strip()]
-    return shape_keys(question, answers[-1] if answers else "")
-
-
-def templated_cases(cases: list[dict[str, Any]], seen: dict[int, str] | None = None) -> tuple[str | None, dict[int, str]]:
-    """The refusal the upload would give, or None, and the keys of these cases for the next ZIP.
-
-    `seen` holds the keys of the ZIPs before this one, each with the case that made it.
-    """
-    seen, first, pairs = seen or {}, {}, []
-    for case in cases:
-        cid = str(case.get("case_id"))
-        keys = case_shape_keys(case)
-        like = next((first.get(k) or seen.get(k) for k in keys if k in first or k in seen), None)
-        if like:
-            pairs.append((cid, like))
-        for k in keys:
-            first.setdefault(k, cid)
-    if len(cases) < 5 or len(pairs) * 5 < len(cases):
-        return None, first
-    shown = ", ".join(f"{cid} is worded like {like}" for cid, like in pairs[:12])
-    return (
-        f"Templated cases: {len(pairs)} of {len(cases)} cases repeat the wording of another case with only names or "
-        f"numbers changed (the upload refuses a ZIP at 20%): {shown}. Write each of them new, from its own page; "
-        "changing names or numbers does not help."
-    ), first
-'''
 
 
 def _load_gate(name):
@@ -5652,10 +5620,6 @@ def _load_gate(name):
     return mod
 
 
-def zip_cases(z):
-    return [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\n") if x.strip()]
-
-
 def check_folder(paths):
     """Every ZIP by itself, then each against the ZIPs before it: a template spread over many ZIPs is refused too."""
     files = []
@@ -5667,7 +5631,9 @@ def check_folder(paths):
         failed = main([f])
         try:
             with zipfile.ZipFile(f) as z:
-                text, keys = sys.modules["r12_case_shape"].templated_cases(zip_cases(z), seen)
+                cases = [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\n") if x.strip()]
+            pairs, keys = worded_alike(cases, seen)
+            text = templated(pairs, len(cases))
             if text and not failed:
                 print("FAIL next to the other ZIPs of this folder:", text)
         except Exception:
@@ -5686,10 +5652,9 @@ def full_check(raw):
         _load_gate(name)
     validate = sys.modules["r12_validator"].validate_r12_zip_bytes
     whole = validate(raw)
-    z = zipfile.ZipFile(io.BytesIO(raw))
     if whole.get("ok"):
-        text, _ = sys.modules["r12_case_shape"].templated_cases(zip_cases(z))
-        return [("batch", text)] if text else []
+        return []
+    z = zipfile.ZipFile(io.BytesIO(raw))
     files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     man, found = json.loads(files["manifest.json"].decode("utf-8")), []
     for line in files["cases.jsonl"].decode("utf-8").split("\n"):
@@ -5710,7 +5675,5 @@ def full_check(raw):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0] != "finish" and (len(args) > 1 or os.path.isdir(args[0])):
-        for _name in GATE:
-            _load_gate(_name)
         sys.exit(check_folder(args))
     sys.exit(main(args))

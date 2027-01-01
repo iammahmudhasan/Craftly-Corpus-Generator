@@ -39,7 +39,7 @@ The case that led here looked like a duplicate problem and was not: of about a h
 all were refused by the templated-work gate. That gate stays. What changes:
 
 - The downloadable checker (`public/corpus_check.py`) measures it before the upload, with the same
-  keys as the website (`static-suite/r12_case_shape.py`, one fixture for both). It names the pairs.
+  keys as the website (`shape_keys` in `static-suite/corpus_check.py`, one fixture for both). It names the pairs.
 - `python corpus_check.py FOLDER` (or several ZIPs) checks every ZIP and compares each with the ones
   before it, because a template spread over many ZIPs is refused as well. Only the server can
   compare with the uploads of other members.
