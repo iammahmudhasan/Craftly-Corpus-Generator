@@ -52,6 +52,12 @@ export async function runTrainingChecks(tempRoot) {
   const w = ok.tier_weights;
   assert.equal(sql.includes(`jsonb_build_object('trusted', ${w.trusted.toFixed(1)}, 'standard', ${w.standard}, 'new', ${w.new}, 'at_risk', ${w.at_risk})`), true, 'tier weight defaults differ');
 
+  // Copies stay out (docs/decisions/0067); the SQL itself runs in CI job `schema` (training-copies.sql).
+  assert.equal(m.describeReason('templated_copy'), 'Copy of an earlier case');
+  const copies = fs.readFileSync(path.resolve('supabase/migrations/20270101060000_training_drops_copies.sql'), 'utf8');
+  assert.equal(schema.includes(copies.trim()), true, 'schema.sql must contain the training_drops_copies migration verbatim');
+  assert.equal(copies.includes('REVOKE ALL ON private.case_copies FROM PUBLIC, anon, authenticated;'), true);
+
   // CLI pages a frozen export; it never re-implements the rule.
   const cli = fs.readFileSync(path.resolve('supabase/functions/corpus-cli/training.ts'), 'utf8');
   assert.equal(cli.includes("from('training_export_items')"), true);

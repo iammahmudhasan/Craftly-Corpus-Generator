@@ -29,6 +29,7 @@ export const REASON_LABELS: Record<string, string> = {
   rejected: 'Rejected',
   needs_fix: 'Needs fix',
   needs_fix_gate: 'Needs fix (batch gate)',
+  templated_copy: 'Copy of an earlier case',
   disputed: 'Disputed (not adjudicated)',
   below_min_overall: 'Below minimum score',
 };

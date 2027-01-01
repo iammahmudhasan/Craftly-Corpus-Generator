@@ -53,13 +53,13 @@ export const TrainingPreviewCard: React.FC<{ summary: TrainingSummary | null; lo
         <Stat label="Archives" value={summary.archives_included.toLocaleString()} sub={`of ${summary.archives_total.toLocaleString()}`} />
         <Stat label="Human-approved" value={summary.cases_human_approved.toLocaleString()} sub="Reviewed and kept" />
         <Stat
-          label="Dropped by review"
+          label="Cases left out"
           value={Object.values(summary.cases_dropped_by_review ?? {}).reduce((a, b) => a + b, 0).toLocaleString()}
-          sub="Reviewed cases left out"
+          sub="Copies, broken or not approved"
         />
       </div>
       <ReasonList title="Archives left out" counts={summary.archives_excluded ?? {}} />
-      <ReasonList title="Reviewed cases left out" counts={summary.cases_dropped_by_review ?? {}} />
+      <ReasonList title="Cases left out" counts={summary.cases_dropped_by_review ?? {}} />
     </div>
   );
 };
