@@ -11,8 +11,8 @@ Date: 24 December 2026
 - `handbooks.index.ts` lists the books and is the one place that says whether a book is a draft. A draft is seen only by
   the Chairman and the CEOs (`department_overview.can_manage`); the Interim CEO publishes it by setting `published`.
 - A member sees the published books of the position they hold and of an internship next to it (`my_position` now also
-  answers with `intern` and `side_key`, migration `my_position_side`). A chief or head sees every published book of their
-  department. The book sits in the Handbook tab of the department page, above the department PDF.
+  answers with `intern` and `side_key`, migration `my_position_side`). A chief or head sees every published book of every
+  department (0065). The book sits in the Handbook tab of the department page, above the department PDF.
 - The Chairman, the Vice Chairman, a Board Director, the CEO and a plain Member belong to no department
   (`department: null`). The Chairman and the CEOs find those books at the end of every department's list; anybody else
   finds their own on the Department page, under the choice of a department.

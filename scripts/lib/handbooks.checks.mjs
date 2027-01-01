@@ -96,5 +96,15 @@ export async function runHandbookChecks(tempRoot) {
   for (const k of board) assert.ok(!seen({ leads: 'operations' }).includes(k) && !seen({ leads: null, department: null }).includes(k));
   const all = model.visibleHandbooks({ mine: null, seesAll: true, leads: null, department: 'finance' });
   assert.equal(model.firstHandbook(all, { ...mine, key: 'ceo' }).department, 'finance', 'a CEO opens on the department');
+  // A chief or head reads every department (docs/decisions/0065), a member only their own positions.
+  for (const department of ['operations', 'marketing', 'human_resources', 'finance', 'public_relations']) {
+    const books = HANDBOOKS.filter((h) => h.department === department && h.published).map((h) => h.key);
+    assert.deepEqual(seen({ leads: 'marketing', department }), books, `a head of Marketing reads ${department}`);
+    assert.deepEqual(seen({ department }), [], 'a member without a position there reads nothing');
+  }
+  const readers = read('supabase/migrations/20270101050000_leads_read_handbooks.sql');
+  assert.ok(read('supabase/schema.sql').includes(readers.trim()), 'schema.sql must contain the leads_read_handbooks migration verbatim');
+  assert.doesNotMatch(readers, /FOR (INSERT|UPDATE|DELETE)|WITH CHECK/, 'reading only');
+  assert.match(read('src/features/departments/components/HandbookPane.tsx'), /manages=\{manages && shown === department\}/, 'the PDF of another department is not replaced from here');
   assert.deepEqual(seen({ department: 'finance', seesAll: true }).filter((k) => k.startsWith('operations_')), []);
 }

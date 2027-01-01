@@ -105,7 +105,7 @@ export const tooShort = (source: string): boolean => [0, 1].some((i) => partText
 
 /**
  * Which books someone may open. A member sees the published books of the positions they hold,
- * a chief or head every published book of their department, the Chairman and CEOs every book.
+ * a chief or head every published book of any department (docs/decisions/0065), the Chairman and CEOs every book.
  * A book without a department is offered next to every department, and alone when there is none.
  */
 export function visibleHandbooks(input: { mine: MyPosition | null; seesAll: boolean; leads: string | null; department: string | null }): HandbookEntry[] {
@@ -114,7 +114,7 @@ export function visibleHandbooks(input: { mine: MyPosition | null; seesAll: bool
     if (h.department !== null && h.department !== input.department) return false;
     if (input.seesAll) return true;
     if (!h.published) return false;
-    return own.has(h.key) || (h.department !== null && input.leads === h.department);
+    return own.has(h.key) || (h.department !== null && input.leads !== null);
   });
 }
 
