@@ -35,15 +35,44 @@ def _load_gate(name):
     return mod
 
 
+def zip_cases(z):
+    return [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\\n") if x.strip()]
+
+
+def check_folder(paths):
+    """Every ZIP by itself, then each against the ZIPs before it: a template spread over many ZIPs is refused too."""
+    files = []
+    for p in paths:
+        files += sorted(os.path.join(p, n) for n in os.listdir(p) if n.lower().endswith(".zip")) if os.path.isdir(p) else [p]
+    seen, bad = {}, []
+    for f in files:
+        print(f"== {f}")
+        failed = main([f])
+        try:
+            with zipfile.ZipFile(f) as z:
+                text, keys = sys.modules["r12_case_shape"].templated_cases(zip_cases(z), seen)
+            if text and not failed:
+                print("FAIL next to the other ZIPs of this folder:", text)
+        except Exception:
+            text, keys = "unreadable", {}  # main() has named the problem
+        if failed or text:
+            bad.append(f)
+        else:
+            seen = {**{k: f"{os.path.basename(f)}/{cid}" for k, cid in keys.items()}, **seen}
+    print(f"\\n{len(files) - len(bad)} of {len(files)} ZIPs are ready to upload." + "".join(f"\\nnot ready: {f}" for f in bad))
+    return 1 if bad or not files else 0
+
+
 def full_check(raw):
     """Runs the upload gate itself; when it refuses, runs it case by case so that every case is named."""
     for name in GATE:
         _load_gate(name)
     validate = sys.modules["r12_validator"].validate_r12_zip_bytes
     whole = validate(raw)
-    if whole.get("ok"):
-        return []
     z = zipfile.ZipFile(io.BytesIO(raw))
+    if whole.get("ok"):
+        text, _ = sys.modules["r12_case_shape"].templated_cases(zip_cases(z))
+        return [("batch", text)] if text else []
     files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     man, found = json.loads(files["manifest.json"].decode("utf-8")), []
     for line in files["cases.jsonl"].decode("utf-8").split("\\n"):
@@ -62,7 +91,12 @@ def full_check(raw):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    args = sys.argv[1:]
+    if args and args[0] != "finish" and (len(args) > 1 or os.path.isdir(args[0])):
+        for _name in GATE:
+            _load_gate(_name)
+        sys.exit(check_folder(args))
+    sys.exit(main(args))
 '''
 
 
@@ -81,6 +115,7 @@ def modules() -> list[str]:
             done.append(name)
 
     visit("r12_validator")
+    visit("r12_case_shape")
     return done
 
 

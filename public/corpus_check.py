@@ -5548,6 +5548,97 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     raise SystemExit(main())
 '''
+GATE['r12_case_shape'] = r'''
+"""Templated cases, found before the upload (ADR 0019).
+
+Mirrors src/features/r12/r12.caseShape.ts key for key: the first question and the last answer of a
+case with every number masked, reduced to five keys. Cases that differ only in names and numbers
+share a key. The server compares the keys with every earlier upload as well; this file compares the
+cases it is given: one ZIP, or all ZIPs of a folder.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+NUMBERS = re.compile(r"[0-9\u09e6-\u09ef]+(?:[.,][0-9\u09e6-\u09ef]+)*")
+TOKENS = re.compile(r"[a-z_]+|[\u0980-\u09ff]+|#")
+BANDS, ROWS, MAX_TOKENS, MIN_TRIGRAMS = 5, 6, 4000, 8
+MASK = 0xFFFFFFFF
+
+
+def _mix(h: int) -> int:
+    h = ((h ^ (h >> 16)) * 0x85EBCA6B) & MASK
+    h = ((h ^ (h >> 13)) * 0xC2B2AE35) & MASK
+    return h ^ (h >> 16)
+
+
+def _hash_text(s: str) -> int:
+    h = 0x811C9DC5
+    for ch in s:
+        h = ((h ^ ord(ch)) * 0x01000193) & MASK
+    return h
+
+
+SEEDS = [_mix(((i + 1) * 0x9E3779B1) & MASK) for i in range(BANDS * ROWS)]
+
+
+def _text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return " ".join(str(p.get("text") or "") if isinstance(p, dict) else str(p) for p in content)
+
+
+def shape_keys(question: str, answer: str) -> list[int]:
+    """Five signed 32-bit keys, or none when the case has too few words to compare."""
+    text = NUMBERS.sub("#", unicodedata.normalize("NFC", f"{question} {answer}").lower())
+    words = [_hash_text(w) for w in TOKENS.findall(text)[:MAX_TOKENS]]
+    trigrams = {_mix(a ^ _mix(b ^ _mix(c))) for a, b, c in zip(words, words[1:], words[2:])}
+    if len(trigrams) < MIN_TRIGRAMS:
+        return []
+    mins = [min(_mix(t ^ seed) for t in trigrams) for seed in SEEDS]
+    keys = []
+    for band in range(BANDS):
+        h = band + 1
+        for v in mins[band * ROWS:(band + 1) * ROWS]:
+            h = _mix(h ^ v)
+        keys.append(h - (1 << 32) if h >> 31 else h)
+    return keys
+
+
+def case_shape_keys(case: dict[str, Any]) -> list[int]:
+    messages = [m for m in case.get("messages") or [] if isinstance(m, dict)]
+    question = next((_text(m.get("content")) for m in messages if m.get("role") == "user"), "")
+    answers = [t for t in (_text(m.get("content")) for m in messages if m.get("role") == "assistant") if t.strip()]
+    return shape_keys(question, answers[-1] if answers else "")
+
+
+def templated_cases(cases: list[dict[str, Any]], seen: dict[int, str] | None = None) -> tuple[str | None, dict[int, str]]:
+    """The refusal the upload would give, or None, and the keys of these cases for the next ZIP.
+
+    `seen` holds the keys of the ZIPs before this one, each with the case that made it.
+    """
+    seen, first, pairs = seen or {}, {}, []
+    for case in cases:
+        cid = str(case.get("case_id"))
+        keys = case_shape_keys(case)
+        like = next((first.get(k) or seen.get(k) for k in keys if k in first or k in seen), None)
+        if like:
+            pairs.append((cid, like))
+        for k in keys:
+            first.setdefault(k, cid)
+    if len(cases) < 5 or len(pairs) * 5 < len(cases):
+        return None, first
+    shown = ", ".join(f"{cid} is worded like {like}" for cid, like in pairs[:12])
+    return (
+        f"Templated cases: {len(pairs)} of {len(cases)} cases repeat the wording of another case with only names or "
+        f"numbers changed (the upload refuses a ZIP at 20%): {shown}. Write each of them new, from its own page; "
+        "changing names or numbers does not help."
+    ), first
+'''
 
 
 def _load_gate(name):
@@ -5561,15 +5652,44 @@ def _load_gate(name):
     return mod
 
 
+def zip_cases(z):
+    return [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\n") if x.strip()]
+
+
+def check_folder(paths):
+    """Every ZIP by itself, then each against the ZIPs before it: a template spread over many ZIPs is refused too."""
+    files = []
+    for p in paths:
+        files += sorted(os.path.join(p, n) for n in os.listdir(p) if n.lower().endswith(".zip")) if os.path.isdir(p) else [p]
+    seen, bad = {}, []
+    for f in files:
+        print(f"== {f}")
+        failed = main([f])
+        try:
+            with zipfile.ZipFile(f) as z:
+                text, keys = sys.modules["r12_case_shape"].templated_cases(zip_cases(z), seen)
+            if text and not failed:
+                print("FAIL next to the other ZIPs of this folder:", text)
+        except Exception:
+            text, keys = "unreadable", {}  # main() has named the problem
+        if failed or text:
+            bad.append(f)
+        else:
+            seen = {**{k: f"{os.path.basename(f)}/{cid}" for k, cid in keys.items()}, **seen}
+    print(f"\n{len(files) - len(bad)} of {len(files)} ZIPs are ready to upload." + "".join(f"\nnot ready: {f}" for f in bad))
+    return 1 if bad or not files else 0
+
+
 def full_check(raw):
     """Runs the upload gate itself; when it refuses, runs it case by case so that every case is named."""
     for name in GATE:
         _load_gate(name)
     validate = sys.modules["r12_validator"].validate_r12_zip_bytes
     whole = validate(raw)
-    if whole.get("ok"):
-        return []
     z = zipfile.ZipFile(io.BytesIO(raw))
+    if whole.get("ok"):
+        text, _ = sys.modules["r12_case_shape"].templated_cases(zip_cases(z))
+        return [("batch", text)] if text else []
     files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     man, found = json.loads(files["manifest.json"].decode("utf-8")), []
     for line in files["cases.jsonl"].decode("utf-8").split("\n"):
@@ -5588,4 +5708,9 @@ def full_check(raw):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    args = sys.argv[1:]
+    if args and args[0] != "finish" and (len(args) > 1 or os.path.isdir(args[0])):
+        for _name in GATE:
+            _load_gate(_name)
+        sys.exit(check_folder(args))
+    sys.exit(main(args))
