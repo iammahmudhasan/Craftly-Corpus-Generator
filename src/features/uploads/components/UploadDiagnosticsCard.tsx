@@ -20,6 +20,7 @@ interface UploadDiagnosticsCardProps {
 /** What corpus_check.py left in the refused ZIP (docs/decisions/0053). */
 const CHECKER_LABEL: Record<string, string> = {
   passed: 'checker: passed',
+  partial: 'short or old checker passed',
   failed: 'checker: problems left',
   changed: 'changed after the check',
   missing: 'checker not run',

@@ -18,11 +18,12 @@ def pack(files):
 def files(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as z: return {n: z.read(n) for n in z.namelist()}
 raw = pack({"manifest.json": "{}", "cases.jsonl": "{}\\n", "exhibits/b-1/e1.txt": "বাংলা পাতা", "exhibits/B/e.txt": "x", "library/index.json": "{}"})
-passed = c.stamp(raw, True)
+passed = c.stamp(raw, True, True)
+old = files(c.stamp(raw, True)); man = json.loads(old["manifest.json"]); del man["checker"]["gate"]; old["manifest.json"] = json.dumps(man).encode()
 changed = files(passed); changed["cases.jsonl"] = b'{"a":1}\\n'
 extra = files(passed); extra["exhibits/new.txt"] = b"y"
 odd = files(raw); odd["manifest.json"] = b'{"checker":"pass"}'
-for name, data in {"missing": raw, "passed": passed, "failed": c.stamp(raw, False), "changed": pack(changed), "changed-extra": pack(extra), "missing-odd": pack(odd)}.items():
+for name, data in {"missing": raw, "passed": passed, "partial": c.stamp(raw, True), "partial-old": pack(old), "failed": c.stamp(raw, False), "changed": pack(changed), "changed-extra": pack(extra), "missing-odd": pack(odd)}.items():
     open(sys.argv[1] + "/" + name + ".zip", "wb").write(data)
 `;
 
@@ -45,7 +46,7 @@ export async function runCheckerStampChecks(tempRoot) {
     }
     assert.equal(await readCheckerState(null), 'missing');
     assert.equal(checkerAdvice('passed'), null);
-    for (const state of ['missing', 'failed', 'changed']) assert.match(checkerAdvice(state), /python3 corpus_check\.py corpus\.zip/);
+    for (const state of ['missing', 'partial', 'failed', 'changed']) assert.match(checkerAdvice(state), /python3 corpus_check\.py corpus\.zip/);
   }
 
   const { snapshotZipFileToMemory } = await load('src/features/uploads/uploadSnapshot.service.ts', 'stampSnapshot');
@@ -57,6 +58,9 @@ export async function runCheckerStampChecks(tempRoot) {
   const queue = [['queued', 'missing'], ['failed', 'missing'], ['failed', 'failed'], ['queued', 'passed'], ['uploaded', 'missing'], ['failed', null], ['queued', 'changed']].map(([status, checker]) => ({ status, checker }));
   assert.equal(uncheckedItems(queue).length, 4, 'waiting or refused, and known not to have passed');
   assert.equal(uncheckedSummary(uncheckedItems(queue)), '2 ZIPs were not checked with the current corpus_check.py, 1 ZIP still has problems the checker found, 1 ZIP was changed after the check.');
+  const short = [{ status: 'queued', checker: 'partial' }, { status: 'failed', checker: 'partial' }];
+  assert.equal(uncheckedItems(short).length, 1, 'the short checker is named only when the ZIP was refused');
+  assert.equal(uncheckedSummary(uncheckedItems(short)), '1 ZIP passed only the short or an older checker.');
   assert.match(checkerRequest(), /corpus_check\.py finish work\/ corpus\.zip/);
 
   const screen = fs.readFileSync('supabase/functions/corpus-upload/api_zip_screen.ts', 'utf8');

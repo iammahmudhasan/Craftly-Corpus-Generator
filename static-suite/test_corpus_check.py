@@ -168,6 +168,15 @@ class Checks(unittest.TestCase):
         for words in ("answer_span.quote is not", "that page must be real", "sealed case is one exact value"):
             self.assertIn(words, text)
 
+    def test_tool_calls_without_a_word_of_reasoning(self):
+        def mute(cases):
+            for c in cases.values():
+                for m in c["messages"]:
+                    if m.get("tool_calls"):
+                        m["content"] = ""
+                        m.pop("reasoning_content", None)
+        self.assertTrue(any("short sentence of reasoning" in p for p in problems(finished(mute))))
+
     def test_advice_names_what_the_newest_archives_lack(self):
         def change(c):
             c["ref-resume-01"]["messages"][-1]["content"] = "মোট ৭৫০০, মানে 7500 টাকা।"

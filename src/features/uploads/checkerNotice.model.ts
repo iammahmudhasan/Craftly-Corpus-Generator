@@ -1,8 +1,11 @@
 import type { QueueItem } from './uploadZone.types';
 
-/** ZIPs that wait or were refused, and that the checker did not pass. */
+/**
+ * ZIPs that wait or were refused, and that the checker did not pass. One that passed the short checker is
+ * usually fine, so it is named only once it was refused.
+ */
 export const uncheckedItems = (queue: readonly QueueItem[]): QueueItem[] =>
-  queue.filter((i) => (i.status === 'queued' || i.status === 'failed') && !!i.checker && i.checker !== 'passed');
+  queue.filter((i) => !!i.checker && i.checker !== 'passed' && (i.status === 'failed' || (i.status === 'queued' && i.checker !== 'partial')));
 
 /** "2 were not checked, 1 has problems the checker already named." */
 export function uncheckedSummary(items: readonly QueueItem[]): string {
@@ -10,6 +13,7 @@ export function uncheckedSummary(items: readonly QueueItem[]): string {
   const zips = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? `ZIP ${one}` : `ZIPs ${many}`}` : '');
   return [
     zips(n('missing'), 'was not checked with the current corpus_check.py', 'were not checked with the current corpus_check.py'),
+    zips(n('partial'), 'passed only the short or an older checker', 'passed only the short or an older checker'),
     zips(n('failed'), 'still has problems the checker found', 'still have problems the checker found'),
     zips(n('changed'), 'was changed after the check', 'were changed after the check'),
   ].filter(Boolean).join(', ') + '.';

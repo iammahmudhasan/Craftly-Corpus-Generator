@@ -1,8 +1,8 @@
 // The mark corpus_check.py leaves in manifest.json (docs/decisions/0053): whether the checker ran on exactly these files.
 // Shared byte for byte with the edge copy (r12_checker_stamp.ts). It guides people, it guards nothing: the upload rules do that.
 
-/** passed: checked and fine. failed: the checker found problems. changed: edited after the check. missing: no mark. */
-export type CheckerState = 'passed' | 'failed' | 'changed' | 'missing';
+/** passed: checked and fine. partial: fine for the short checker of the prompt or an older copy, which know fewer rules. failed: the checker found problems. changed: edited after the check. missing: no mark. */
+export type CheckerState = 'passed' | 'partial' | 'failed' | 'changed' | 'missing';
 
 async function hex(data: Uint8Array): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(data));
@@ -21,10 +21,11 @@ export async function readCheckerState(files: ReadonlyMap<string, Uint8Array> | 
   try {
     const manifest = files?.get('manifest.json');
     if (!files || !manifest) return 'missing';
-    const stamp = (JSON.parse(new TextDecoder().decode(manifest)) as { checker?: { result?: unknown; files_sha256?: unknown } }).checker;
+    const stamp = (JSON.parse(new TextDecoder().decode(manifest)) as { checker?: { result?: unknown; gate?: unknown; files_sha256?: unknown } }).checker;
     if (!stamp || typeof stamp !== 'object' || (stamp.result !== 'pass' && stamp.result !== 'fail')) return 'missing';
     if (stamp.files_sha256 !== (await filesFingerprint(files))) return 'changed';
-    return stamp.result === 'pass' ? 'passed' : 'failed';
+    if (stamp.result === 'fail') return 'failed';
+    return stamp.gate === 'full' ? 'passed' : 'partial';
   } catch {
     return 'missing';
   }
@@ -32,6 +33,7 @@ export async function readCheckerState(files: ReadonlyMap<string, Uint8Array> | 
 
 const WHY: Record<Exclude<CheckerState, 'passed'>, string> = {
   missing: 'This ZIP was not checked with the current corpus_check.py.',
+  partial: 'This ZIP passed only the short checker of the prompt or an older corpus_check.py, which does not know every upload rule.',
   failed: 'corpus_check.py found problems in this ZIP, and they were not fixed.',
   changed: 'This ZIP was changed after corpus_check.py had checked it.',
 };

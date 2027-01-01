@@ -3987,6 +3987,10 @@ def check_zip(raw):
     alike = templated(worded_alike(cases)[0], len(cases))
     if alike:
         top(alike)
+    before = [" ".join(str(m.get("reasoning_content") or m.get("content") or "").split()) for c in cases for m in rows(c.get("messages"))
+              if m.get("role") == "assistant" and m.get("tool_calls")]
+    if len(before) >= 10 and not any(len(t) >= 12 and len(t.split()) >= 3 for t in before):
+        top("no message with a tool call says what it looks for; write one short sentence of reasoning in content before the call")
     if len(cases) >= 10:
         if len({c.get("approach") for c in cases}) < 4:
             top("needs four or more different approaches")
