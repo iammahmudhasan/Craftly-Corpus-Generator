@@ -38,3 +38,10 @@ Stored archives are not rewritten: the original words are gone from them. Their 
 `source_url`, so they can be fetched again when they are chosen for training.
 
 Checks: `scripts/lib/attribution.checks.mjs`, `static-suite/test_attribution.py`.
+
+## Addition, 1 January 2027: digits
+
+The digit repair turned "opened in 2015" into "opened in ২০১৫" inside a quoted sentence of a Bangla
+answer, and the upload was then refused because the quote no longer matched. Words a case quotes from
+its pages (`answer_span`, `passages`, `citations`, `noise`) keep their digits and do not count as
+mixed digits; a bare number is still prose. A `claim.statement` follows the message it restates.

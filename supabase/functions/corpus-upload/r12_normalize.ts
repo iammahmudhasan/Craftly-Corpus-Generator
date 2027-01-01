@@ -1,4 +1,4 @@
-import { followExactAnswer } from './r12_answer_span.ts';
+import { followExactAnswer, quotedWithDigits, withoutQuotes } from './r12_answer_span.ts';
 import { repairReviewRecord } from './r12_review_record.ts';
 import {
   collectCaseExhibitTexts,
@@ -427,7 +427,7 @@ function hasMixedBnDigits(segs: string[]): boolean {
   return /[\u09E6-\u09EF]+/.test(stripped) && /[0-9]+(?:\.[0-9]+)?/.test(stripped);
 }
 
-function convertEdgeProseDigits(text: string, toBn: boolean): string {
+function convertEdgeProseDigits(text: string, toBn: boolean, quotes: RegExp | null): string {
   const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
   if (!text || !trigger.test(text)) return text;
   const saved: string[] = [];
@@ -437,7 +437,7 @@ function convertEdgeProseDigits(text: string, toBn: boolean): string {
     const alpha = idx.toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
     return `\uE000P${alpha}\uE001`;
   };
-  let work = scanJsonObjects(text, hold);
+  let work = scanJsonObjects(quotes ? text.replace(quotes, hold) : text, hold);
   for (const pat of EDGE_PROT_PATTERNS) {
     work = work.replace(pat, (m) => hold(m));
   }
@@ -466,7 +466,8 @@ function normalizeBnMixedDigitsInCase(
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
   }
   if (!isJsonStructured && typeof c.answer === 'string') segs.push(c.answer);
-  if (!hasMixedBnDigits(segs)) return false;
+  const quotes = quotedWithDigits(c, exhibitTexts);
+  if (!hasMixedBnDigits(segs.map((s) => withoutQuotes(s, quotes)))) return false;
 
   if (lang === 'en') {
     const bnLetters = segs.join(' ').match(/[\u0980-\u09FF]/g)?.length ?? 0;
@@ -476,7 +477,7 @@ function normalizeBnMixedDigitsInCase(
     }
   }
   const toBn = lang === 'bn';
-  const convert = (s: string) => convertEdgeProseDigits(s, toBn);
+  const convert = (s: string) => convertEdgeProseDigits(s, toBn, quotes);
   const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
 
   let changed = false;
@@ -497,6 +498,8 @@ function normalizeBnMixedDigitsInCase(
       }
     }
   }
+  const claim = c.claim as Record<string, unknown> | null | undefined;
+  if (changed && typeof claim?.statement === 'string') claim.statement = convert(claim.statement);
   if (!isJsonStructured && typeof c.answer === 'string') {
     const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {

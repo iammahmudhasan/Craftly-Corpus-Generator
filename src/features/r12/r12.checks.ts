@@ -7,6 +7,7 @@ import {
   R12_VALID_CHECK_TYPES,
 } from './r12.constants';
 import { findSelfCitationError } from './r12.selfCitation';
+import { quotedWithDigits, withoutQuotes } from './r12.answerSpan';
 import { checkConsistentDigits, sha256HexBytes } from './r12.textModel';
 import { extractNumericCandidates, validateSimpleJsonSchema } from './r12.toolModel';
 import { exactMismatchMessage, sameExactAnswer } from './r12.intakeTolerance';
@@ -58,7 +59,8 @@ export async function validateCaseChecksCitationsAndHash(params: {
     proseSegments.push(c.answer);
   }
 
-  const digitErr = checkConsistentDigits(proseSegments, language, cid);
+  const quotes = quotedWithDigits(c, exhibitTexts);
+  const digitErr = checkConsistentDigits(proseSegments.map((s) => withoutQuotes(s, quotes)), language, cid);
   if (digitErr) return { error: digitErr };
 
   let isProgramTest = false;

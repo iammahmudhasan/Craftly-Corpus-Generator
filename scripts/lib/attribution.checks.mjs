@@ -64,4 +64,17 @@ export async function runAttributionChecks(tempRoot) {
   const mix = await load(tempRoot, 'src/features/r12/r12.wave2Mix.ts', 'dup-key');
   assert.notEqual(mix.normalizeDupKey({ fee: 1 }), mix.normalizeDupKey({ fee: 2 }), 'two object answers are two answers');
   assert.equal(mix.normalizeDupKey('  A  b '), 'a b');
+
+  // Digits inside words quoted from a page are the page's: kept by the repair, not counted as mixed.
+  const normalize = await load(tempRoot, 'src/features/r12/r12.spanNormalize.ts', 'quoted-digits');
+  const texts = new Map([['e1', 'The dam opened in 2015 near Dhaka.']]);
+  const mixed = {
+    case_id: 'q1', language: 'bn', claim: { statement: 'ফি 12 টাকা' },
+    answer_span: [{ exhibit_id: 'e1', char_start: 0, char_end: 34 }],
+    messages: [{ role: 'user', content: 'ফি 12 টাকা' }, { role: 'assistant', content: 'পৃষ্ঠায় আছে: "The dam opened in 2015 near Dhaka." মোট ১২ আর 7।' }],
+  };
+  assert.equal(normalize.normalizeBnMixedDigitsInCase(mixed, texts), true);
+  assert.equal(mixed.messages[1].content, 'পৃষ্ঠায় আছে: "The dam opened in 2015 near Dhaka." মোট ১২ আর ৭।');
+  assert.equal(mixed.claim.statement, 'ফি ১২ টাকা', 'a restated claim follows its message');
+  assert.equal(normalize.normalizeBnMixedDigitsInCase(mixed, texts), false, 'a second pass finds nothing');
 }

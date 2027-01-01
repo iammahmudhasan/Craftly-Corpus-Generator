@@ -213,8 +213,8 @@ function stripNonProseForDigits(text: string): string {
 
 const BN_NUM_CHARS = '০১২৩৪৫৬৭৮৯';
 
-/** Converts bare digits in prose (`toBn`: ASCII->Bangla, `toEn`: Bangla->ASCII) while preserving code, JSON, URLs, IDs, dates, and technical tokens. */
-export function convertProseDigitsInText(text: string, toBn: boolean): string {
+/** Converts bare digits in prose (`toBn`: ASCII->Bangla, `toEn`: Bangla->ASCII) while preserving code, JSON, URLs, IDs, dates, technical tokens and `quotes` from a page. */
+export function convertProseDigitsInText(text: string, toBn: boolean, quotes: RegExp | null = null): string {
   const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
   if (!text || !trigger.test(text)) return text;
   const saved: string[] = [];
@@ -224,7 +224,7 @@ export function convertProseDigitsInText(text: string, toBn: boolean): string {
     const alpha = idx.toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
     return `\uE000P${alpha}\uE001`;
   };
-  let work = stripJsonObjectsFromText(text, hold);
+  let work = stripJsonObjectsFromText(quotes ? text.replace(quotes, hold) : text, hold);
   for (const pat of [
     FENCE_CODE_REGEX,
     JSON_ARRAY_LITERAL_REGEX,

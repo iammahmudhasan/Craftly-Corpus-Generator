@@ -1,4 +1,4 @@
-import { followExactAnswer, repairAnswerSpans } from './r12.answerSpan';
+import { followExactAnswer, quotedWithDigits, repairAnswerSpans, withoutQuotes } from './r12.answerSpan';
 import { collectDeliverableExhibitIds } from './r12.selfCitation';
 import { findCodepointSpan, sliceCodepoints } from './r12.spanLookup';
 import { checkConsistentDigits, convertProseDigitsInText } from './r12.textModel';
@@ -184,7 +184,8 @@ export function normalizeBnMixedDigitsInCase(
     if (m.role === 'assistant' && typeof m.reasoning_content === 'string') segs.push(m.reasoning_content);
   }
   if (!isJsonStructured && typeof c.answer === 'string') segs.push(c.answer);
-  if (!checkConsistentDigits(segs, lang, String(c.case_id || ''))) return false;
+  const quotes = quotedWithDigits(c, exhibitTexts);
+  if (!checkConsistentDigits(segs.map((s) => withoutQuotes(s, quotes)), lang, String(c.case_id || ''))) return false;
 
   if (lang === 'en') {
     const bnLetters = segs.join(' ').match(/[\u0980-\u09FF]/g)?.length ?? 0;
@@ -194,7 +195,7 @@ export function normalizeBnMixedDigitsInCase(
     }
   }
   const toBn = lang === 'bn';
-  const convert = (s: string) => convertProseDigitsInText(s, toBn);
+  const convert = (s: string) => convertProseDigitsInText(s, toBn, quotes);
   const trigger = toBn ? /[0-9]/ : /[\u09E6-\u09EF]/;
 
   let changed = false;
@@ -215,6 +216,8 @@ export function normalizeBnMixedDigitsInCase(
       }
     }
   }
+  const claim = c.claim as Record<string, unknown> | null | undefined;
+  if (changed && typeof claim?.statement === 'string') claim.statement = convert(claim.statement);
   if (!isJsonStructured && typeof c.answer === 'string') {
     const nextAns = convert(c.answer);
     if (nextAns !== c.answer) {

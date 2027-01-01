@@ -520,6 +520,22 @@ def _strip_json_objects(text: str) -> str:
     return "".join(out)
 
 
+def _quoted_with_digits(c: dict, ex_texts: dict[str, str]) -> "re.Pattern[str] | None":
+    """The words a case quotes from its pages, where they hold letters and digits: their digits are the page's."""
+    spans = c.get("answer_span")
+    quotes = [
+        ex_texts.get(str(s.get("exhibit_id") or "").strip(), "")[s["char_start"] : s["char_end"]]
+        for s in (spans if isinstance(spans, list) else [spans])
+        if isinstance(s, dict) and type(s.get("char_start")) is int and type(s.get("char_end")) is int
+    ]
+    for key in ("passages", "citations", "noise"):
+        quotes += [q["quote"] for q in c.get(key) or [] if isinstance(q, dict) and isinstance(q.get("quote"), str)]
+    kept = {q.strip() for q in quotes if len(q.strip()) <= 600 and re.search("[0-9\u09E6-\u09EF]", q) and re.search("[A-Za-z\u0985-\u09B9]", q)}
+    if not kept:
+        return None
+    return re.compile("|".join(r"\s+".join(map(re.escape, q.split())) for q in sorted(kept, key=len, reverse=True)))
+
+
 def _check_consistent_digits(prose_segments: list[str], language: str, case_id: str) -> None:
     if language == "mixed":
         return
@@ -1294,7 +1310,8 @@ def validate_r12_zip_bytes(
 
             if isinstance(c["answer"], str) and task != "output.structured" and chk_type != "json_schema":
                 prose_segments.append(c["answer"])
-            _check_consistent_digits(prose_segments, language, cid)
+            quotes = _quoted_with_digits(c, exhibit_texts)
+            _check_consistent_digits([quotes.sub(" ", s) if quotes else s for s in prose_segments], language, cid)
 
             if chk_type == "program_tests":
                 if run_programs:

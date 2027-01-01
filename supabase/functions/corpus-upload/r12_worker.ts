@@ -7,6 +7,7 @@ import {
   sha256Hex,
   type ScreenedArchive,
 } from './static_worker.ts';
+import { quotedWithDigits, withoutQuotes } from './r12_answer_span.ts';
 import {
   inspectCaseToolReasoning,
   validateBatchToolReasoning,
@@ -1306,7 +1307,8 @@ export async function screenR12Archive(
     if (typeof c.answer === 'string' && task !== 'output.structured' && chkType !== 'json_schema') {
       proseSegments.push(c.answer);
     }
-    assertConsistentDigits(proseSegments, language, cid);
+    const quotes = quotedWithDigits(c, exhibitTexts);
+    assertConsistentDigits(proseSegments.map((s) => withoutQuotes(s, quotes)), language, cid);
 
     if (chkType === 'program_tests') {
       const hasProg = Array.from(members.keys()).some((p) => p.startsWith(`programs/${cid}/`));

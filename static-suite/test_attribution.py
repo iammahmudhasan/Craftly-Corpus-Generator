@@ -54,6 +54,14 @@ class AttributionTests(unittest.TestCase):
                 self.assertEqual(got["messages"][:2], case["messages"][:2])
                 self.assertEqual((got["exhibits"], got["answer_span"]), (case["exhibits"], case["answer_span"]))
 
+    def test_digits_of_a_quoted_page_are_not_mixed_prose(self) -> None:
+        import r12_validator as r12
+
+        case = {"answer_span": [{"exhibit_id": "e1", "char_start": 0, "char_end": 23}], "passages": [{"quote": "500"}]}
+        quotes = r12._quoted_with_digits(case, {"e1": "The dam opened in 2015."})
+        self.assertEqual(quotes.sub(" ", "আছে The dam\nopened in 2015. মোট 500"), "আছে   মোট 500")
+        self.assertIsNone(r12._quoted_with_digits({}, {}))
+
     def test_people_named_claude_stay_authors(self) -> None:
         got, _ = _sanitize_json_value({"authors": ["Claude Shannon", "Claude Opus 4", "gemini"]})
         self.assertEqual(got["authors"], ["Claude Shannon", "Developed by Craftly's Development Team"])

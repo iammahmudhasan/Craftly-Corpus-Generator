@@ -38,3 +38,33 @@ export function followExactAnswer(check: Rec, before: unknown, after: unknown, c
   }
   return changed;
 }
+
+/**
+ * Matches the words a case quotes from its pages, where they hold letters and digits ("opened in
+ * 2015"). Digits in a quote are the page's: they are not rewritten and not counted as mixed.
+ * The global flag is for replace(); null when the case quotes nothing of the kind.
+ */
+export function quotedWithDigits(c: Rec, exhibitTexts: Map<string, string>): RegExp | null {
+  const quotes = new Set<string>();
+  const add = (q: string) => {
+    const t = q.trim();
+    if (t.length <= 600 && /[0-9\u09E6-\u09EF]/.test(t) && /[A-Za-z\u0985-\u09B9]/.test(t)) quotes.add(t);
+  };
+  for (const raw of Array.isArray(c.answer_span) ? c.answer_span : [c.answer_span]) {
+    const span = (raw && typeof raw === 'object' ? raw : {}) as Rec;
+    const text = exhibitTexts.get(typeof span.exhibit_id === 'string' ? span.exhibit_id.trim() : '');
+    if (text && typeof span.char_start === 'number' && typeof span.char_end === 'number') {
+      add(Array.from(text).slice(span.char_start, span.char_end).join(''));
+    }
+  }
+  for (const key of ['passages', 'citations', 'noise']) {
+    for (const q of Array.isArray(c[key]) ? (c[key] as (Rec | null)[]) : []) if (typeof q?.quote === 'string') add(q.quote);
+  }
+  if (quotes.size === 0) return null;
+  const longestFirst = [...quotes].sort((a, b) => b.length - a.length);
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(longestFirst.map((q) => q.split(/\s+/).map(escape).join('\\s+')).join('|'), 'g');
+}
+
+/** A text without the passages it quotes, for the check that prose uses one kind of digit. */
+export const withoutQuotes = (text: string, quotes: RegExp | null): string => (quotes ? text.replace(quotes, ' ') : text);
