@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { TurnstileWidget, useAuthScreenController } from '../features/auth';
 import { isPendingApprovalError, SIGNUP_PENDING_MESSAGE } from '../features/signups';
 
@@ -63,7 +64,7 @@ export const AuthScreen: React.FC = () => {
     cancelPasswordReset,
     setCaptchaToken,
     captchaResetSignal,
-  } = useAuthScreenController(formatAuthError);
+  } = useAuthScreenController(useAuth(), formatAuthError);
 
   return (
     <div className="w-full flex justify-center bg-white">

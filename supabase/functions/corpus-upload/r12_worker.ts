@@ -575,7 +575,7 @@ export async function isR12ArchiveBytes(rawBytes: Uint8Array, maxBytes = MAX_CRA
  * from a genuinely new one, even when it no longer passes today's gate.
  */
 export async function readArchiveIdentity(
-  rawBytes: Uint8Array,
+  rawBytes: Uint8Array<ArrayBuffer>,
   maxBytes = MAX_CRAFTLY_UPLOAD_BYTES
 ): Promise<{ batch_id: string | null; content_sha256: string | null }> {
   let batchId: string | null = null;
@@ -596,7 +596,7 @@ export async function readArchiveIdentity(
 }
 
 export async function screenR12Archive(
-  rawBytes: Uint8Array,
+  rawBytes: Uint8Array<ArrayBuffer>,
   maxUploadBytes: number = MAX_CRAFTLY_UPLOAD_BYTES,
   options?: {
     requireToolReasoning?: boolean;
@@ -741,7 +741,7 @@ export async function screenR12Archive(
   }
 
   // Deterministically normalize harmless CRLF (\r\n) -> LF (\n) in text/CSV entries (after verifying original SHA-256)
-  let repairedRawBytes: Uint8Array = rawBytes;
+  let repairedRawBytes: Uint8Array<ArrayBuffer> = rawBytes;
   let repairedAnyCrlf = manifestText.includes('\r');
   const crlfEncoder = new TextEncoder();
   const crlfDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

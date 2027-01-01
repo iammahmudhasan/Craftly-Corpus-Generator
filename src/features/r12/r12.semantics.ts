@@ -1,4 +1,4 @@
-import type { CaseMetaSummary } from './r12.grounding';
+import type { CaseMetaSummary } from './r12.types';
 
 const TRIVIAL_CALC_RE = /^\s*[\d০-৯]{1,3}\s*[+\-*/]\s*[\d০-৯]{1,3}\s*$/;
 const CORRECTION_CUE_RE =

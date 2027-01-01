@@ -13,9 +13,9 @@
 import { recordArchiveAccess } from '../_shared/archive_storage.ts';
 import { r2Get } from '../_shared/r2_store.ts';
 import { sha256Hex } from '../_shared/r2_sigv4.ts';
-import { MAX_TASK_PACKAGE_BYTES, readJson } from './coding_task_routes.ts';
+import { MAX_TASK_PACKAGE_BYTES } from './coding_task_custody.ts';
 import { readZipMembers } from './static_worker.ts';
-import { jsonResponse } from './upload_http.ts';
+import { jsonResponse, readJson } from './upload_http.ts';
 
 export const TASK_REVIEW_ACTIONS = ['task_admin_list', 'task_package', 'task_review'];
 export const MAX_FILE_CHARS = 200_000;

@@ -1,6 +1,5 @@
 import type React from 'react';
 import { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import {
   checkLeakedPasswordHibp,
   LEAKED_PASSWORD_ERROR_MESSAGE,
@@ -8,11 +7,14 @@ import {
   validateNewPasswordPair,
   MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
+import type { AuthContextType } from './auth.types';
 import { isPendingApprovalError, SIGNUP_CREATED_MESSAGE, useAccountWatch } from '../signups';
 import { CAPTCHA_REQUIRED_MESSAGE } from './captcha.constants';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
 export function useAuthScreenController(
+  /** Handed in: the context is built with this module, so the module cannot ask the context. */
+  auth: AuthContextType,
   formatAuthError: (err: unknown, fallback: string) => string
 ) {
   const {
@@ -23,7 +25,7 @@ export function useAuthScreenController(
     cancelPasswordReset,
     isPasswordRecovery,
     isConfigured,
-  } = useAuth();
+  } = auth;
 
   const [requestedMode, setRequestedMode] = useState<'signin' | 'signup' | 'forgot_password'>('signin');
   const [email, setEmail] = useState('');

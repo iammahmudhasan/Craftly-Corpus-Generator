@@ -4,7 +4,7 @@ import { corpusSizeError, MAX_CORPUS_ZIP_BYTES } from './upload_size.ts';
 
 /** Fields of a direct API ZIP upload, read and size-checked from the request body. */
 export interface ApiZipBody {
-  rawBytes: Uint8Array;
+  rawBytes: Uint8Array<ArrayBuffer>;
   originalFilename: string;
   datasetName: string;
   modelVersion: string;
@@ -13,7 +13,7 @@ export interface ApiZipBody {
 export async function readApiZipBody(ctx: RouteContext): Promise<ApiZipBody | Response> {
   const { req } = ctx;
   const contentType = (req.headers.get('Content-Type') || '').toLowerCase();
-  let rawBytes: Uint8Array;
+  let rawBytes: Uint8Array<ArrayBuffer>;
   let originalFilename = req.headers.get('X-Original-Filename')?.trim() || 'corpus.zip';
   let datasetName = req.headers.get('X-Dataset-Name')?.trim() || 'default-corpus';
   let modelVersion = req.headers.get('X-Model-Version')?.trim() || 'v1.0';

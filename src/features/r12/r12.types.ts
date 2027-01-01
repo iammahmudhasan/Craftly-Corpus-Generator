@@ -82,3 +82,12 @@ export interface R12MutableCounters {
   reasonedToolTurns: number;
   toolReasoningCases: number;
 }
+
+/** What one case says about itself, for the checks over a whole batch. */
+export interface CaseMetaSummary {
+  familyId: string;
+  templateId: string;
+  split: string;
+  skill: string;
+  hasGrounding: boolean;
+}

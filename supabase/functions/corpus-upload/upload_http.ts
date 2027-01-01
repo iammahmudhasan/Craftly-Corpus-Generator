@@ -64,3 +64,16 @@ export async function rpcWithBusyRetry<R>(call: () => Promise<R>, waitMs = 1500)
   await new Promise((resolve) => setTimeout(resolve, waitMs));
   return await call();
 }
+
+/** The JSON object of a request, or the answer that says why it is none. */
+export async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
+  const text = await req.text();
+  if (text.length > maxBytes) return jsonResponse({ code: 'body_too_large', max_bytes: maxBytes }, 413);
+  try {
+    const v = text.trim() ? JSON.parse(text) : {};
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    // fall through
+  }
+  return jsonResponse({ code: 'invalid_json' }, 400);
+}

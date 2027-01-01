@@ -42,6 +42,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
   const list = useChatList(self.id, openKey);
   const [dialog, setDialog] = useState<'new' | 'info' | 'keys' | 'starred' | null>(null);
   const [, redraw] = useState(0);
+  const [problem, setProblem] = useState<string | null>(null);
   const drafts = useRef(new Map<string, string>());
   const chat = list.chats.find((c) => c.key === openKey);
   const area = useVisibleArea(openKey !== null);
@@ -65,10 +66,10 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
   const setPrefs = (key: string, change: ChatPrefsChange) => {
     if (change.unread === false) return noteRead(key, null);
     if (change.unread) forgetRead(key);
-    void setChatPrefs(key, change).catch(() => undefined).then(reload);
+    void setChatPrefs(key, change).then(() => setProblem(null), () => setProblem('That change was not saved. Check your connection and try again.')).then(reload);
   };
   const invite = openKey?.startsWith('join:') ? openKey.slice(5) : null;
-  const note = list.loading
+  const note = problem ?? (list.loading
     ? 'Opening your chats…'
     : list.failed
       ? 'The chats could not be loaded. Check your connection.'
@@ -76,7 +77,7 @@ export const ChatSection: React.FC<{ self: ChatSelf }> = ({ self }) => {
         ? list.canStart
           ? 'Start a private chat or a group with the button above.'
           : 'Your team’s room opens here when you get a position. Private messages from your leads arrive here too.'
-        : null;
+        : null);
 
   return (
     <div className="-mx-4 -mt-2 lg:mx-0 lg:mt-0 lg:flex lg:h-[calc(100dvh-80px)] lg:min-h-[480px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-zinc-200">

@@ -407,7 +407,7 @@ export async function computeZipContentSha256(
 /**
  * Seals sorted members into a canonical deterministic deflated ZIP archive.
  */
-export async function buildCanonicalZip(members: Map<string, Uint8Array>): Promise<Uint8Array> {
+export async function buildCanonicalZip(members: Map<string, Uint8Array>): Promise<Uint8Array<ArrayBuffer>> {
   const names = Array.from(members.keys()).sort();
   const encoder = new TextEncoder();
   const localParts: Uint8Array[] = [];
@@ -690,7 +690,7 @@ export interface ScreenedArchive {
   batch_id: string;
   source_sha256: string;
   candidate_sha256: string;
-  repaired_bytes: Uint8Array;
+  repaired_bytes: Uint8Array<ArrayBuffer>;
   projection_hash: string;
   case_count: number;
   role_row_count: number;

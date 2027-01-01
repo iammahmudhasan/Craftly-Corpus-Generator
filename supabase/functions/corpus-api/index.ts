@@ -1050,7 +1050,7 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
       let moveToActiveFlag =
         url.searchParams.get('move_to_active') === '1' ||
         req.headers.get('x-move-to-active') === '1';
-      let zipBytes: Uint8Array;
+      let zipBytes: Uint8Array<ArrayBuffer>;
 
       if (contentType.includes('application/json')) {
         let bodyParams: Record<string, unknown> = {};

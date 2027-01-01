@@ -40,7 +40,7 @@ export interface ReconcileOptions {
   concurrency?: number;
   allowLegacyBaseline?: boolean;
   now?: () => number;
-  screenFn?: (rawBytes: Uint8Array) => Promise<ScreenedArchive>;
+  screenFn?: (rawBytes: Uint8Array<ArrayBuffer>) => Promise<ScreenedArchive>;
 }
 
 export interface ReconcileItemIssue {
@@ -157,7 +157,7 @@ async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: 
 }
 
 export interface ReconcileStoreAdapter {
-  downloadArchive: (storagePath: string) => Promise<{ bytes: Uint8Array | null; error?: string }>;
+  downloadArchive: (storagePath: string) => Promise<{ bytes: Uint8Array<ArrayBuffer> | null; error?: string }>;
   commitBaseline: (payload: Record<string, unknown>) => Promise<{ ok: boolean; idempotent?: boolean; reason?: string }>;
   saveReconciliationState: (patch: {
     index_status: 'ready' | 'partial' | 'stale';
@@ -187,7 +187,7 @@ export async function runBoundedReconcile(
       : DEFAULT_MAX_RECONCILE_ITEM_BYTES;
   const screenFn =
     options.screenFn ??
-    (async (rawBytes: Uint8Array) => {
+    (async (rawBytes: Uint8Array<ArrayBuffer>) => {
       if (await isR12ArchiveBytes(rawBytes, maxItemBytes)) {
         return await screenR12Archive(rawBytes, maxItemBytes, {
           requireToolReasoning: false,

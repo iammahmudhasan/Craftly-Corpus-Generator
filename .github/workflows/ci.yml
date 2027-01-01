@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: [main]
 
+# The checks only read: a step that is taken over cannot write to the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

@@ -3,7 +3,6 @@ import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { checkAntiRepetitionOpenSeedMonoculture } from './r12.antiRepetition';
 import { validateCaseChecksCitationsAndHash } from './r12.checks';
 import {
-  type CaseMetaSummary,
   validateBatchCourseMix,
   validateCaseGroundingAndMeta,
 } from './r12.grounding';
@@ -20,7 +19,7 @@ import { readCaseMessages } from './r12.caseMessages';
 import { validateCaseExhibitsAndDiscovery } from './r12.exhibits';
 import { validateCaseAstraAndLibrary, validateLibraryArchiveStore } from './r12.library';
 import { validateR12ManifestAndLayout } from './r12.manifest';
-import type { R12ValidationResult } from './r12.types';
+import type { CaseMetaSummary, R12ValidationResult } from './r12.types';
 import { newR12Counters } from './r12.counters';
 import { caseShapeKeys } from './r12.caseShape';
 import { newReplayTracker, replaySummary, trackCaseReplay } from './r12.replayGate';

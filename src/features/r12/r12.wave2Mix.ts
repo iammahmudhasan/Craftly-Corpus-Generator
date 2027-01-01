@@ -1,4 +1,4 @@
-import type { CaseMetaSummary } from './r12.grounding';
+import type { CaseMetaSummary } from './r12.types';
 
 const STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc', 'search', 'read']);
 

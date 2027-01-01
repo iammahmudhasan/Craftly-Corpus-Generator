@@ -59,7 +59,7 @@ function objectUrl(cfg: R2Config, key: string, bucket = cfg.bucket): URL {
   return new URL(`${cfg.endpoint}/${bucket}/${uriEncode(key, true)}`);
 }
 
-async function send(method: string, url: URL, init: { headers?: Record<string, string>; body?: Uint8Array; payloadSha256?: string; timeoutMs?: number } = {}): Promise<Response> {
+async function send(method: string, url: URL, init: { headers?: Record<string, string>; body?: Uint8Array<ArrayBuffer>; payloadSha256?: string; timeoutMs?: number } = {}): Promise<Response> {
   const cfg = requireConfig();
   const headers = await signHeaders({ creds: cfg.creds, method, url, headers: init.headers, payloadSha256: init.payloadSha256 });
   return fetch(url, {
@@ -81,7 +81,7 @@ export interface R2Head {
  * Upload bytes. R2 rejects the body if it does not match sha256Hex
  * (x-amz-checksum-sha256), so a stored object is always the bytes we hashed.
  */
-export async function r2Put(key: string, bytes: Uint8Array, sha256: string, contentType = 'application/zip'): Promise<{ ok: boolean; status: number; error?: string }> {
+export async function r2Put(key: string, bytes: Uint8Array<ArrayBuffer>, sha256: string, contentType = 'application/zip'): Promise<{ ok: boolean; status: number; error?: string }> {
   const cfg = requireConfig();
   const res = await send('PUT', objectUrl(cfg, key), {
     body: bytes,
@@ -146,7 +146,7 @@ export async function r2Head(key: string, bucket?: string): Promise<R2Head> {
   };
 }
 
-export async function r2Get(key: string): Promise<Uint8Array | null> {
+export async function r2Get(key: string): Promise<Uint8Array<ArrayBuffer> | null> {
   const cfg = requireConfig();
   const res = await send('GET', objectUrl(cfg, key), { timeoutMs: 60000 });
   if (res.status === 404) {
@@ -193,7 +193,7 @@ export async function r2SignedPut(key: string, size: number, expiresSeconds: num
  * Copy verified bytes into R2 and confirm by HEAD that size and SHA-256 match.
  * Returns ok only when R2 holds exactly these bytes under key.
  */
-export async function r2PutVerified(key: string, bytes: Uint8Array): Promise<{ ok: boolean; sha256: string; error?: string }> {
+export async function r2PutVerified(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<{ ok: boolean; sha256: string; error?: string }> {
   const sha256 = await sha256Hex(bytes);
   const put = await r2Put(key, bytes, sha256);
   if (!put.ok) return { ok: false, sha256, error: `put failed (HTTP ${put.status}) ${put.error ?? ''}`.trim() };

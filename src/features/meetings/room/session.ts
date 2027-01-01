@@ -1,10 +1,10 @@
 import { onSignal } from '../../../lib/live';
 import { busyElsewhere, inCall, mediaProblem } from '../../chat';
-import { asHost, beat, DEVICE, enterMeeting, leaveMeeting, leaveOnClose, mediaOf, readMeeting, type Media } from '../meetings.service';
+import { asHost, beat, DEVICE, enterMeeting, leaveMeeting, leaveOnClose, mediaOf, readMeeting, setSelf } from '../meetings.service';
 import type { MeetKey, MeetNote, MeetPerson, MeetSignal, MeetState } from '../meetings.types';
-import { indexOf, keyTurn, makeKey, openKey, openNote, safetyDigits, type OpenKey } from './meetKey';
+import { indexOf, keyTurn, makeKey, openKey, openNote, safetyDigits } from './meetKey';
 import { Receiver, type Want } from './receiver';
-import type { Size } from './layout';
+import type { Live } from './live.types';
 import { inside, room, setRoom, show } from './roomStore';
 import { Sender, type Sent } from './sender';
 import { listenTo, stayAwake } from './voices';
@@ -15,31 +15,6 @@ const WAIT_MS = 4_000;
 const SWITCH_MS = 900;
 const GOODBYE_MS = 2_500;
 
-export interface Live {
-  id: string;
-  media: Media;
-  worker: Worker;
-  servers: Promise<RTCIceServer[]>;
-  senders: Map<Sent, Sender>;
-  /** The cameras a recording of this page needs, besides those on the screen. */
-  filmed: Map<string, Size>;
-  receiver: Receiver;
-  mic: MediaStreamTrack | null;
-  rev: number;
-  after: number;
-  keys: Map<string, OpenKey>;
-  key: OpenKey | null;
-  /** The newest key of the meeting, also when it was made before this page came. The next one follows it. */
-  newest: { id: string; seq: number } | null;
-  /** Everybody seen in this meeting; only they can make its keys. */
-  identities: Set<string>;
-  timers: { beat?: number; key?: number; use?: number; level?: number };
-  reading: Promise<void> | null;
-  notes: Set<string>;
-  /** When each connection was last made anew, and how often lately. */
-  tries: Map<Sent, { at: number; n: number }>;
-  stop: (() => void)[];
-}
 export let live: Live | null = null;
 
 // People and keys ---------------------------------------------------------------------------------
@@ -176,15 +151,34 @@ export function read(): Promise<void> {
   return mine.reading;
 }
 
+/** What went wrong, for the person in the meeting. */
+export const complain = (err: unknown) => show({ notice: err instanceof Error ? err.message : String(err) });
+/** Tells the others what this page does now. */
+export const tell = (change: Parameters<typeof setSelf>[1]): void => {
+  if (live) void setSelf(live.id, change).catch(complain);
+};
+
+export function stopScreen(notice: string | null = null): void {
+  if (!room?.screen) return;
+  room.localScreen?.getTracks().forEach((t) => {
+    t.onended = null;
+    t.stop();
+  });
+  stopSending('screen');
+  show({ screen: false, localScreen: null, notice });
+  tell({ stop: 'screen' });
+}
+
 function takeSignal(signal: MeetSignal): void {
   const mine = live;
   if (!mine || !room || signal.meet !== mine.id) return;
   if (signal.look) return void read();
   if (signal.mute && room.mic) {
-    void import('./controls').then((c) => c.setMic(false));
-    show({ notice: 'A host muted you.' });
+    if (mine.mic) mine.mic.enabled = false;
+    show({ mic: false, notice: 'A host muted you.' });
+    tell({ mic: false });
   }
-  if (signal.stop_screen) void import('./controls').then((c) => c.stopScreen('A host stopped your screen.'));
+  if (signal.stop_screen) stopScreen('A host stopped your screen.');
   if (signal.note) return void takeNotes([signal.note]);
   if (signal.rev === undefined || room.stage !== 'in' || signal.rev <= mine.rev) return;
   if (signal.ended) return finish('The host ended the meeting');
@@ -333,6 +327,10 @@ export function leave(): void {
 export async function endForAll(): Promise<void> {
   const id = live?.id;
   if (!id) return;
-  await asHost(id, 'end');
-  finish(null);
+  try {
+    await asHost(id, 'end');
+    finish(null);
+  } catch (err) {
+    complain(err);
+  }
 }

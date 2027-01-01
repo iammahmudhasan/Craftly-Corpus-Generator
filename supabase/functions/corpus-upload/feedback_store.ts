@@ -23,7 +23,7 @@ export function reportText(report: ReportContent): string {
   return [...report.sections, ...report.context].map((s) => `## ${s.label}\n${s.text}`).join('\n\n');
 }
 
-async function put(key: string, bytes: Uint8Array, type: string): Promise<void> {
+async function put(key: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<void> {
   const res = await r2Put(key, bytes, await sha256Hex(bytes), type);
   if (!res.ok) throw new Error(`R2 answered HTTP ${res.status}`);
 }
@@ -37,7 +37,7 @@ export async function saveReport(
   supabaseAdmin: any,
   row: Record<string, unknown>,
   report: ReportContent,
-  shots: Uint8Array[],
+  shots: Uint8Array<ArrayBuffer>[],
   fields: string,
   plainText = reportText(report)
 ): Promise<{ row: Record<string, unknown> } | { error: string; status: number }> {

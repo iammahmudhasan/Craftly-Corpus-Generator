@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { Circle, Hand, MessageSquare, Mic, MicOff, MonitorUp, MonitorX, MoreHorizontal, PhoneOff, SmilePlus, Square, SwitchCamera, Users, Video, VideoOff } from 'lucide-react';
 import type { HostAction, MeetPerson } from '../meetings.types';
 import { canShareScreen } from '../../../lib/screen';
-import { changeMic, host, react, setCam, setHand, setMic, shareScreen, stopScreen } from '../room/controls';
+import { changeMic, host, react, setCam, setHand, setMic, shareScreen } from '../room/controls';
 import type { RoomNow, View } from '../room/roomStore';
-import { endForAll, leave } from '../room/session';
+import { endForAll, leave, stopScreen } from '../room/session';
 import { canRecord, startRecording, stopRecording, useRecording } from '../record/recorder.controller';
 import { DevicePicker } from './DevicePicker';
 import { BarButton, Popover } from './meetUi';
@@ -64,7 +64,7 @@ export const MeetBar: React.FC<{ room: RoomNow; me?: MeetPerson; panel: Panel; o
       {open === 'leave' && (
         <Popover label="Leave" onClose={close} className="bottom-full right-3 w-64 py-1 sm:right-auto">
           <button type="button" onClick={leave} className={ITEM}>Leave the meeting</button>
-          <button type="button" onClick={then(() => void endForAll().catch(() => undefined))} className={`${ITEM} text-red-400`}>End it for everybody</button>
+          <button type="button" onClick={then(() => void endForAll())} className={`${ITEM} text-red-400`}>End it for everybody</button>
         </Popover>
       )}
       {open === 'more' && (

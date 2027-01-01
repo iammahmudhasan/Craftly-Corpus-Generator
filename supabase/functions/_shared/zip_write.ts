@@ -27,7 +27,7 @@ const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
 /** Build a ZIP from path -> bytes. Paths use forward slashes; directories are implied. */
-export async function writeZip(entries: Map<string, Uint8Array>): Promise<Uint8Array> {
+export async function writeZip(entries: Map<string, Uint8Array>): Promise<Uint8Array<ArrayBuffer>> {
   const enc = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];

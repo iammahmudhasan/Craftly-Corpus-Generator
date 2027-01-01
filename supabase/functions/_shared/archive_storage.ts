@@ -137,7 +137,7 @@ export function archiveStorage(supabaseAdmin: any, audit?: ArchiveAudit) {
     /** Replaces an archive in place (upsert), keeping it in whichever store holds it. */
     async upload(
       path: string,
-      bytes: Uint8Array,
+      bytes: Uint8Array<ArrayBuffer>,
       options: { contentType?: string; upsert?: boolean }
     ): Promise<{ data: { path: string } | null; error: StorageError }> {
       let isR2 = false;

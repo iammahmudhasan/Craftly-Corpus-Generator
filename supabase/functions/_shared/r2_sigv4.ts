@@ -20,7 +20,7 @@ function toHex(buf: ArrayBuffer | Uint8Array): string {
   return out;
 }
 
-export async function sha256Hex(data: Uint8Array | string): Promise<string> {
+export async function sha256Hex(data: Uint8Array<ArrayBuffer> | string): Promise<string> {
   const bytes = typeof data === 'string' ? enc.encode(data) : data;
   return toHex(await crypto.subtle.digest('SHA-256', bytes));
 }
@@ -32,7 +32,7 @@ export function hexToBase64(hex: string): string {
   return btoa(bin);
 }
 
-async function hmac(key: Uint8Array | ArrayBuffer, msg: string): Promise<ArrayBuffer> {
+async function hmac(key: Uint8Array<ArrayBuffer> | ArrayBuffer, msg: string): Promise<ArrayBuffer> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return crypto.subtle.sign('HMAC', k, enc.encode(msg));
 }

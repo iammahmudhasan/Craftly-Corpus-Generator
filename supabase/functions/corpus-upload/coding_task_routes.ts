@@ -20,12 +20,11 @@ import { sha256Hex } from '../_shared/r2_sigv4.ts';
 import { r2Delete, r2PutVerified, r2SignedUrl } from '../_shared/r2_store.ts';
 import { type RunnerClaims } from './github_oidc.ts';
 import { readZipMembers } from './static_worker.ts';
-import { jsonResponse } from './upload_http.ts';
+import { jsonResponse, readJson } from './upload_http.ts';
 import { TASK_REVIEW_ACTIONS, handleTaskReviewRoute } from './coding_task_review_routes.ts';
-import { sweepCustody } from './coding_task_custody.ts';
+import { MAX_TASK_PACKAGE_BYTES, sweepCustody } from './coding_task_custody.ts';
 
 export const TASK_FORMAT = 'craftly-task/1';
-export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_REPORT_BYTES = 60 * 1024;
 export const TASK_LINK_SECONDS = 900;
 const TASK_ID_RE = /^ct-[a-z0-9][a-z0-9-]{2,78}$/;
@@ -143,18 +142,6 @@ export async function handleTaskStatus(supabaseAdmin: any): Promise<Response> {
   const { data, error } = await supabaseAdmin.rpc('get_coding_task_summary');
   if (error) return jsonResponse({ code: 'summary_failed', error: error.message }, 500);
   return jsonResponse(data, 200);
-}
-
-export async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
-  const text = await req.text();
-  if (text.length > maxBytes) return jsonResponse({ code: 'body_too_large', max_bytes: maxBytes }, 413);
-  try {
-    const v = text.trim() ? JSON.parse(text) : {};
-    if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
-  } catch {
-    // fall through
-  }
-  return jsonResponse({ code: 'invalid_json' }, 400);
 }
 
 function runnerRecord(runner: TaskRunner, body: Record<string, unknown>): Record<string, unknown> {

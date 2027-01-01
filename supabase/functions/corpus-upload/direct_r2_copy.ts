@@ -5,7 +5,7 @@
 import { r2Configured, r2PutVerified } from '../_shared/r2_store.ts';
 
 // deno-lint-ignore no-explicit-any
-export async function copyUploadToR2(admin: any, uploadId: string, storagePath: string, bytes: Uint8Array): Promise<boolean> {
+export async function copyUploadToR2(admin: any, uploadId: string, storagePath: string, bytes: Uint8Array<ArrayBuffer>): Promise<boolean> {
   try {
     if (!r2Configured()) return false;
     const put = await r2PutVerified(storagePath, bytes);

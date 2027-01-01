@@ -7737,6 +7737,8 @@ async function runTests() {
     await runTimeLimitChecks(tempRoot);
     const { runReadableChecks } = await import(pathToFileURL(path.resolve('scripts/lib/readable.checks.mjs')).href);
     runReadableChecks();
+    const { runStructureChecks } = await import(pathToFileURL(path.resolve('scripts/lib/structure.checks.mjs')).href);
+    runStructureChecks();
     const { runTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/tasks.checks.mjs')).href);
     await runTaskChecks(tempRoot);
     const { runUploadScopeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-scope.checks.mjs')).href);

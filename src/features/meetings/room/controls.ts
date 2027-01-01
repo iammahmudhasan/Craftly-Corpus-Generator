@@ -1,16 +1,12 @@
 import { openScreen } from '../../../lib/screen';
 import { mediaProblem, openFor } from '../../chat';
-import { asHost, sendNote, setSelf } from '../meetings.service';
+import { asHost, sendNote } from '../meetings.service';
 import type { HostAction } from '../meetings.types';
 import { cameraTrack, chosen } from './devices';
 import { lockNote } from './meetKey';
 import { room, show } from './roomStore';
-import { live, popEmoji, self, send, stopSending, wantMedia } from './session';
+import { complain, live, popEmoji, self, send, stopScreen, stopSending, tell, wantMedia } from './session';
 
-const complain = (err: unknown) => show({ notice: err instanceof Error ? err.message : String(err) });
-const tell = (change: Parameters<typeof setSelf>[1]): void => {
-  if (live) void setSelf(live.id, change).catch(complain);
-};
 
 export async function setMic(on: boolean): Promise<void> {
   const mine = live;
@@ -76,16 +72,6 @@ export async function shareScreen(): Promise<void> {
   video.onended = () => stopScreen();
   show({ screen: true, localScreen: stream, notice: null });
   await send('screen', () => room?.localScreen?.getTracks() ?? []);
-}
-export function stopScreen(notice: string | null = null): void {
-  if (!room?.screen) return;
-  room.localScreen?.getTracks().forEach((t) => {
-    t.onended = null;
-    t.stop();
-  });
-  stopSending('screen');
-  show({ screen: false, localScreen: null, notice });
-  tell({ stop: 'screen' });
 }
 
 export const setHand = (up: boolean) => tell({ hand: up });

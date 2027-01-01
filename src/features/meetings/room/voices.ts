@@ -1,6 +1,6 @@
 import { DEVICE } from '../meetings.service';
 import { inside, room, show } from './roomStore';
-import type { Live } from './session';
+import type { Live } from './live.types';
 
 const LEVEL_MS = 250;
 const LOUD = 0.02;

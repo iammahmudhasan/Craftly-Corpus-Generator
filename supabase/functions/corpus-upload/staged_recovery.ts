@@ -49,18 +49,18 @@ export interface SubmitRow {
 
 export interface StagedRecoveryAdapter {
   listRecoverable: (minAgeMinutes: number, limit: number, recheck: boolean) => Promise<RecoverableObject[]>;
-  download: (path: string) => Promise<Uint8Array>;
-  sha256Hex: (bytes: Uint8Array) => Promise<string>;
+  download: (path: string) => Promise<Uint8Array<ArrayBuffer>>;
+  sha256Hex: (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
   findActiveBySha: (sha: string) => Promise<{ upload_id: string; corpus_seq: number | null } | null>;
   findOriginalFilename: (sha: string) => Promise<string | null>;
   /** Member-content hash, read without running the gate. */
-  identify: (bytes: Uint8Array) => Promise<{ content_sha256: string | null }>;
+  identify: (bytes: Uint8Array<ArrayBuffer>) => Promise<{ content_sha256: string | null }>;
   /** Active upload with the same member content, if any. A shared batch_id says nothing (ADR 0060). */
   findActiveByIdentity: (identity: {
     content_sha256: string | null;
   }) => Promise<{ upload_id: string; corpus_seq: number | null } | null>;
   /** Throws with the gate's message when the archive does not pass. */
-  screen: (bytes: Uint8Array) => Promise<ScreenedIdentity>;
+  screen: (bytes: Uint8Array<ArrayBuffer>) => Promise<ScreenedIdentity>;
   submit: (item: Record<string, unknown>) => Promise<SubmitRow>;
   /** Deletes a staging object no row references; false when a row does or deletion failed. */
   removeUnreferenced: (path: string) => Promise<boolean>;
@@ -186,7 +186,7 @@ async function recoverOne(
     return { ...base, sha256: sha, status, detail, corpus_seq: seq, original_filename: fileName };
   };
 
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   let sha: string;
   try {
     bytes = await adapter.download(obj.storage_path);

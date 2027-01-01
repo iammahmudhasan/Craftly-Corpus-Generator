@@ -31,13 +31,13 @@ export interface SignedCliUploadAdapter {
   }) => Promise<string | null>;
   createSignedUploadUrl: (pendingPath: string) => Promise<{ signedUrl: string; token: string }>;
   statPendingObject: (pendingPath: string) => Promise<{ exists: boolean; sizeBytes: number | null }>;
-  downloadPendingBytes: (pendingPath: string) => Promise<Uint8Array>;
+  downloadPendingBytes: (pendingPath: string) => Promise<Uint8Array<ArrayBuffer>>;
   moveObject: (fromPath: string, toPath: string) => Promise<{ ok: boolean; error?: string }>;
   removeObject: (path: string) => Promise<void>;
-  sha256HexBytes: (data: Uint8Array) => Promise<string>;
+  sha256HexBytes: (data: Uint8Array<ArrayBuffer>) => Promise<string>;
   /** Refusal text when too many cases repeat the wording of others (ADR 0019), else null. */
   shapeRefusal?: (summary: R12Summary) => Promise<string | null>;
-  screenR12Bytes: (rawBytes: Uint8Array, maxBytes: number) => Promise<ScreenedR12Archive>;
+  screenR12Bytes: (rawBytes: Uint8Array<ArrayBuffer>, maxBytes: number) => Promise<ScreenedR12Archive>;
   loadDiversityContext: () => Promise<{
     existingCases: ExistingCaseIndexRecord[];
     existingRoles: { input_sha256: string; target_sha256: string; batch_id: string }[];

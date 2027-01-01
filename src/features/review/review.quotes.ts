@@ -26,6 +26,7 @@ export function checkCaseQuotes(c: Json, readText: (path: string) => string | nu
     return textCache.get(path) ?? null;
   };
   const out: ReviewQuoteCheck[] = [];
+  const add = (check: ReviewQuoteCheck): void => void out.push(check);
   for (const list of QUOTE_LISTS) {
     const items = Array.isArray(c[list]) ? (c[list] as unknown[]) : [];
     items.forEach((raw, index) => {
@@ -36,18 +37,18 @@ export function checkCaseQuotes(c: Json, readText: (path: string) => string | nu
       const ex = exhibits.get(exhibitId);
       const path = ex ? String(ex.path ?? '') : '';
       const base = { list, index, exhibitId, quote, atSpan: null as string | null };
-      if (!ex) return out.push({ ...base, ok: false, reason: 'The cited exhibit is not in this case.' });
+      if (!ex) return add({ ...base, ok: false, reason: 'The cited exhibit is not in this case.' });
       if (OWN_TEXT_ROLES.has(String(ex.role ?? '').toLowerCase())) {
-        return out.push({ ...base, ok: false, reason: "Cites the deliverable: the assistant's own text, not a source." });
+        return add({ ...base, ok: false, reason: "Cites the deliverable: the assistant's own text, not a source." });
       }
-      if (UNQUOTABLE.test(path)) return out.push({ ...base, ok: false, reason: 'Cites a .pdf/.docx/.xlsx file; quote the text source instead.' });
+      if (UNQUOTABLE.test(path)) return add({ ...base, ok: false, reason: 'Cites a .pdf/.docx/.xlsx file; quote the text source instead.' });
       const text = textOf(path);
-      if (text === null) return out.push({ ...base, ok: false, reason: 'The exhibit file is missing from the archive.' });
+      if (text === null) return add({ ...base, ok: false, reason: 'The exhibit file is missing from the archive.' });
       const cs = item.char_start;
       const ce = item.char_end;
       if (Number.isInteger(cs) && Number.isInteger(ce)) {
         const atSpan = Array.from(text).slice(cs as number, ce as number).join('');
-        return out.push({
+        return add({
           ...base,
           atSpan,
           ok: atSpan === quote,
@@ -55,7 +56,7 @@ export function checkCaseQuotes(c: Json, readText: (path: string) => string | nu
         });
       }
       const found = quote.length > 0 && text.includes(quote);
-      out.push({ ...base, ok: found, reason: found ? '' : 'The quote is not in the exhibit.' });
+      add({ ...base, ok: found, reason: found ? '' : 'The quote is not in the exhibit.' });
     });
   }
   return out;

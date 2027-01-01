@@ -14,6 +14,7 @@ import { PRIVATE_PREFIX, r2Delete, r2Get, r2PutVerified } from '../_shared/r2_st
 import { writeZip } from '../_shared/zip_write.ts';
 import { readZipMembers } from './static_worker.ts';
 
+export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PACKAGE_BYTES = 5 * 1024 * 1024;
 
 export function isGraderPath(name: string): boolean {

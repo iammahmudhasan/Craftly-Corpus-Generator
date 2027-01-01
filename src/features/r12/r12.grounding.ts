@@ -5,6 +5,7 @@ import { validateOwnCheck } from './r12.ownCheck';
 import { validateQuoteSources } from './r12.quoteSources';
 import { validateSealedCase } from './r12.sealed';
 import { validateTextHygiene } from './r12.textHygiene';
+import type { CaseMetaSummary } from './r12.types';
 
 const SAFE_META_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
@@ -115,14 +116,6 @@ function checkUtf8OffsetSpan(
     return `Case ${cid}: ${label} exhibit[${cs}:${ce}] does not match quote verbatim`;
   }
   return null;
-}
-
-export interface CaseMetaSummary {
-  familyId: string;
-  templateId: string;
-  split: string;
-  skill: string;
-  hasGrounding: boolean;
 }
 
 /** Validates grounding ledger, exact character offsets, provenance, and course-correction metadata. */
