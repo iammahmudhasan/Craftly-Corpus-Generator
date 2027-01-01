@@ -121,7 +121,7 @@ export async function runSecurityChecks(tempRoot) {
   const guard = verifyFn.indexOf('if (!c.verified) throw');
   assert.ok(guard > 0);
   const open = [...verifyFn.matchAll(/if \(action === '(\w+)'\)/g)].filter((m) => m.index < guard).map((m) => m[1]);
-  assert.deepEqual(open, ['passkey_login_options', 'passkey_login', 'recovery_login', 'account_recovery', 'account_recovery_mail', 'account_recovery_start', 'account_recovery_finish', 'account_recovery_stop'], 'a password alone reaches only the sign-in actions');
+  assert.deepEqual(open, ['passkey_signin_options', 'passkey_signin', 'passkey_login_options', 'passkey_login', 'recovery_login', 'account_recovery', 'account_recovery_mail', 'account_recovery_start', 'account_recovery_finish', 'account_recovery_stop'], 'a password alone reaches only the sign-in actions');
   assert.equal((read('supabase/functions/account-verify/passkeys.ts').match(/requireUserVerification: true/g) || []).length, 2);
   const serverName = /SERVER_FACTOR_NAME = '([^']+)'/;
   assert.equal(read('supabase/functions/account-verify/server_factor.ts').match(serverName)[1], read('src/features/mfa/mfa.constants.ts').match(serverName)[1]);

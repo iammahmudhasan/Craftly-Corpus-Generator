@@ -17,7 +17,7 @@ export const MfaFinish: React.FC<{ email: string | null; onDone: () => void | Pr
 
   if (step === 'passkey') {
     return (
-      <MfaFrame title="Add a passkey" intro="Next time, your fingerprint, face or screen lock is enough instead of a code. You can also do this later under Account Profile.">
+      <MfaFrame title="Add a passkey" intro="Next time, your fingerprint, face or screen lock signs you in, without your password or a code. You can also do this later under Account Profile.">
         <div className="space-y-2">
           <MfaButton
             primary

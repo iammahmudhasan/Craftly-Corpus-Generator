@@ -1,6 +1,7 @@
 import { startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { supabase } from '../../lib/supabase';
 import { deviceName } from '../../lib/device';
+import { forgetPasskey, keepPasskey, type KeptPasskey } from '../../lib/keptPasskey';
 import type { AccountRecovery, MemberPasskey, VerificationMethods } from './mfa.types';
 
 interface SessionTokens { access_token: string; refresh_token: string }
@@ -22,21 +23,39 @@ async function adopt(session: SessionTokens | null): Promise<void> {
 }
 
 /** The browser's own errors are technical; most mean that the member closed the prompt. */
-async function prompt<T>(run: () => Promise<T>): Promise<T> {
+async function prompt<T>(run: () => Promise<T>, closed = 'The passkey prompt was closed or timed out. Please try again.'): Promise<T> {
   try {
     return await run();
   } catch (err) {
     const { name, code } = (err ?? {}) as { name?: string; code?: string };
     if (name === 'InvalidStateError' || code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED') throw new Error('This device already has a passkey for your account.');
-    if (name === 'NotAllowedError' || name === 'AbortError') throw new Error('The passkey prompt was closed or timed out. Please try again.');
+    if (name === 'NotAllowedError' || name === 'AbortError') throw new Error(closed);
     throw new Error('This browser could not use a passkey. Try another method.');
   }
 }
 
+/** The second step, after the password. */
 export async function signInWithPasskey(): Promise<void> {
   const { options } = await call<{ options: PublicKeyCredentialRequestOptionsJSON }>('passkey_login_options');
   const response = await prompt(() => startAuthentication({ optionsJSON: options }));
   await adopt((await call<{ session: SessionTokens }>('passkey_login', { response })).session);
+  await keepThis(response.id);
+}
+
+/** Both steps at once, with nobody signed in yet. Without `kept` the browser offers every passkey it has for Craftly. */
+export async function signInWithPasskeyOnly(kept: KeptPasskey | null): Promise<void> {
+  const { options } = await call<{ options: PublicKeyCredentialRequestOptionsJSON }>('passkey_signin_options');
+  const optionsJSON = kept ? { ...options, allowCredentials: [{ id: kept.id, type: 'public-key' as const }] } : options;
+  const response = await prompt(() => startAuthentication({ optionsJSON }), 'No passkey was used. If you have none yet, sign in with your password and add one under Account Profile.');
+  await adopt((await call<{ session: SessionTokens }>('passkey_signin', { response })).session);
+  await keepThis(response.id);
+}
+
+/** For "Welcome back" the next time. */
+async function keepThis(id: string): Promise<void> {
+  const user = (await supabase.auth.getSession()).data.session?.user;
+  const name: unknown = user?.user_metadata?.full_name;
+  if (user) keepPasskey({ id, name: typeof name === 'string' && name.trim() ? name.trim() : (user.email ?? '') });
 }
 
 export async function signInWithRecoveryCode(code: string): Promise<number> {
@@ -49,11 +68,16 @@ export async function addPasskey(): Promise<MemberPasskey[]> {
   const { options, session } = await call<{ options: PublicKeyCredentialCreationOptionsJSON; session: SessionTokens | null }>('passkey_add_options');
   await adopt(session);
   const response = await prompt(() => startRegistration({ optionsJSON: options }));
-  return (await call<{ passkeys: MemberPasskey[] }>('passkey_add', { response, name: deviceName(navigator.userAgent) })).passkeys;
+  const { passkeys } = await call<{ passkeys: MemberPasskey[] }>('passkey_add', { response, name: deviceName(navigator.userAgent) });
+  await keepThis(response.id);
+  return passkeys;
 }
 
 export async function removePasskey(id: string): Promise<MemberPasskey[]> {
-  return (await call<{ passkeys: MemberPasskey[] }>('passkey_remove', { id })).passkeys;
+  const { passkeys } = await call<{ passkeys: MemberPasskey[] }>('passkey_remove', { id });
+  // It may be the one that "Welcome back" would ask for.
+  forgetPasskey();
+  return passkeys;
 }
 
 /** Replaces every earlier code. The new ones can be read only now. */

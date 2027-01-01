@@ -47,5 +47,7 @@ export async function runSecondStepChecks(tempRoot) {
   assert.equal(end.isSession(token({ session_id: 's2' }), 's1'), false, 'a late answer does not end a new sign-in');
   assert.equal(end.isSession(undefined, null), false);
   assert.match(auth.signedOutNotice({ role: 'admin' }), /every 7 days/);
+  // The server refuses it with the password alone, and a refused answer would hide a new Code of Conduct until the next load.
+  assert.match(fs.readFileSync('src/features/conduct/conduct.controller.ts', 'utf8'), /userId && verified \? fetchMyConduct\(\)/);
   assert.doesNotMatch(auth.signedOutNotice(null), /7 days/);
 }

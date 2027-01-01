@@ -7,13 +7,15 @@ import { finishRecovery, recoveryState, startRecovery, stopRecovery } from './ac
 import { type Caller, must, VerifyError } from './context.ts';
 import { checkMailCode, emailVerified, sendMailCode } from './mail_code.ts';
 import { notify } from './notify.ts';
+import { passkeySignin, signinOptions } from './passkey_signin.ts';
 import { listPasskeys, loginOptions, loginVerify, registerOptions, registerVerify, siteOf } from './passkeys.ts';
 import { hashRecoveryCode, newRecoveryCodes, normalizeRecoveryCode } from './recovery_codes.ts';
 import { ensureServerFactor, verifySession } from './server_factor.ts';
 
 /**
  * account-verify: passkeys and recovery codes as a second sign-in step (docs/decisions/0020).
- * Every call is a POST with the member's own session.
+ * Every call is a POST, with the member's own session but for the first two.
+ *   Nobody signed in yet:      ?action=passkey_signin_options | passkey_signin (docs/decisions/0076)
  *   After the password only:    ?action=passkey_login_options | passkey_login | recovery_login
  *                              | account_recovery | account_recovery_mail | account_recovery_start | account_recovery_finish | account_recovery_stop
  *   With a verified session:    ?action=status | passkey_add_options | passkey_add | passkey_remove | recovery_create | email_mail | email_verify
@@ -26,12 +28,13 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
+const serviceClient = () =>
+  createClient<any>(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+
 async function resolveCaller(req: Request): Promise<Caller> {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   if (!token) throw new VerifyError(401, 'sign_in', 'Sign in first.');
-  const admin = createClient<any>(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const admin = serviceClient();
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new VerifyError(401, 'sign_in', 'Your session has ended. Sign in again.');
   return { admin, user: data.user, token, verified: sessionAssuranceLevel(token) === 'aal2' };
@@ -81,11 +84,13 @@ async function recoveryLogin(c: Caller, input: unknown) {
 }
 
 async function handle(req: Request): Promise<Response> {
-  const c = await resolveCaller(req);
   const action = new URL(req.url).searchParams.get('action') ?? '';
   const body = await req.json().catch(() => ({}));
   const site = () => siteOf(req.headers.get('origin'));
+  if (action === 'passkey_signin_options') return json({ options: await signinOptions(site()) });
+  if (action === 'passkey_signin') return json({ session: await passkeySignin(serviceClient(), site(), body?.response, req.headers.get('user-agent')) });
 
+  const c = await resolveCaller(req);
   if (action === 'passkey_login_options') return json({ options: await loginOptions(c, site()) });
   if (action === 'passkey_login') {
     await loginVerify(c, site(), body?.response);

@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { UserRoundKey } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TurnstileWidget, useAuthScreenController } from '../features/auth';
+import { usePasskeySignIn } from '../features/mfa';
 import { isPendingApprovalError, SIGNUP_CREATED_MESSAGE, SIGNUP_PENDING_MESSAGE } from '../features/signups';
 import { MIN_PASSWORD_LENGTH } from '../lib/authHelpers';
 import { Field, FieldBox, PasswordMeter } from './signIn/SignInFields';
 import { BigButton, Notice, SignInPage, SmallLine } from './signIn/SignInPage';
+import { WelcomeBack } from './signIn/WelcomeBack';
 
 /** What a member reads; never what the server calls it. */
 function formatAuthError(err: unknown, fallback: string): string {
@@ -38,8 +41,10 @@ export const AuthScreen: React.FC = () => {
     isConfigured, mode, isSignUp, isForgotPassword, isUpdatePassword, step, setStep,
     email, setEmail, password, setPassword, confirmPassword, setConfirmPassword, fullName, setFullName,
     showPassword, setShowPassword, shared, setShared,
-    loading, errorMessage, successMessage, switchMode, handleSubmit, cancelPasswordReset, setCaptchaToken, captchaResetSignal,
+    loading, errorMessage, successMessage, switchMode, handleSubmit, clearNotices, cancelPasswordReset, setCaptchaToken, captchaResetSignal,
   } = useAuthScreenController(auth, formatAuthError);
+  const passkey = usePasskeySignIn();
+  const [welcome, setWelcome] = useState(passkey.possible && passkey.kept !== null);
   const isSignIn = mode === 'signin';
   const words = WORDS[mode];
   const captcha = <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaResetSignal} />;
@@ -68,12 +73,28 @@ export const AuthScreen: React.FC = () => {
     );
   }
 
-  const notice = errorMessage ?? successMessage ?? (isSignIn ? auth.signedOutNotice : null);
+  const passkeyError = isSignIn && passkey.error ? formatAuthError({ message: passkey.error }, passkey.error) : null;
+  if (isSignIn && welcome && passkey.kept) {
+    const text = passkeyError ?? successMessage ?? auth.signedOutNotice;
+    const withPassword = () => {
+      setWelcome(false);
+      passkey.clear();
+    };
+    return (
+      <WelcomeBack
+        name={passkey.kept.name} busy={passkey.busy} notice={text ? { kind: passkeyError ? 'error' : 'info', text } : null}
+        onContinue={passkey.signInAsKept} onPassword={withPassword} onOther={passkey.forget}
+      />
+    );
+  }
+
+  const wrong = errorMessage ?? passkeyError;
+  const notice = wrong ?? successMessage ?? (isSignIn ? auth.signedOutNotice : null);
   return (
     <SignInPage title={words.title} intro={words.intro}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={(e) => (passkey.clear(), handleSubmit(e))} className="space-y-4">
         {!isConfigured && <Notice kind="error">This copy of the workspace is not connected: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are missing.</Notice>}
-        {notice && <Notice kind={errorMessage ? 'error' : 'info'}>{notice}</Notice>}
+        {notice && <Notice kind={wrong ? 'error' : 'info'}>{notice}</Notice>}
         <FieldBox>
           {isSignUp && <Field id="auth-name" label="Full name" autoComplete="name" required autoFocus value={fullName} onValue={setFullName} />}
           {!isUpdatePassword && (
@@ -110,7 +131,13 @@ export const AuthScreen: React.FC = () => {
           </div>
         )}
         {!isUpdatePassword && captcha}
-        <BigButton primary type="submit" busy={loading} label={loading ? words.sending : words.send} />
+        <BigButton primary type="submit" busy={loading} disabled={passkey.busy} label={loading ? words.sending : words.send} />
+        {isSignIn && passkey.possible && (
+          <BigButton
+            icon={UserRoundKey} busy={passkey.busy} disabled={loading}
+            label={passkey.busy ? 'Waiting for your passkey' : 'Sign in with a passkey'} onClick={() => (clearNotices(), passkey.signIn(shared))}
+          />
+        )}
       </form>
       <div className="mt-4">
         {isSignIn && <SmallLine text="New to Craftly?" label="Create an account" disabled={loading} onClick={() => switchMode('signup')} />}

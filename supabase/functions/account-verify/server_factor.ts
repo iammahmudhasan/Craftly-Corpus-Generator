@@ -43,11 +43,13 @@ async function enterCode(caller: Caller, factorId: string, secret: string): Prom
   return { access_token: s.access_token, refresh_token: s.refresh_token };
 }
 
-async function storedFactor(caller: Caller): Promise<{ factor_id: string; secret: string } | null> {
-  const row = must(await caller.admin.from('member_server_factors').select('factor_id, secret').eq('user_id', caller.user.id).maybeSingle());
-  const live = (caller.user.factors ?? []).some((f) => f.id === row?.factor_id && f.status === 'verified');
+async function storedFactor({ admin, user }: Pick<Caller, 'admin' | 'user'>): Promise<{ factor_id: string; secret: string } | null> {
+  const row = must(await admin.from('member_server_factors').select('factor_id, secret').eq('user_id', user.id).maybeSingle());
+  const live = (user.factors ?? []).some((f) => f.id === row?.factor_id && f.status === 'verified');
   return row && live ? row : null;
 }
+
+export const hasServerFactor = async (admin: Caller['admin'], user: Caller['user']): Promise<boolean> => (await storedFactor({ admin, user })) !== null;
 
 /** Turns the caller's password session into a verified one. Call only after a passkey or code was checked. */
 export async function verifySession(caller: Caller): Promise<SessionTokens> {

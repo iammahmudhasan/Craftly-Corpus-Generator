@@ -85,7 +85,7 @@ function signInChecks() {
   assert.ok(field.includes('<label htmlFor={id}') && /<input\s+\{\.\.\.rest\}\s+id=\{id\}/.test(field), 'a field is tied to its label');
   for (const id of fields) assert.match(form, new RegExp(`<Field\\s+id="${id}"\\s+label=`), `${id} has its label`);
   for (const word of ['"name"', '"username"', "'current-password'", "'new-password'"]) assert.ok(form.includes(word), `password managers are told ${word}`);
-  assert.match(form, /<Notice kind=\{errorMessage \? 'error' : 'info'\}>/);
+  assert.match(form, /<Notice kind=\{wrong \? 'error' : 'info'\}>/);
   assert.match(read('src/components/signIn/SignInPage.tsx'), /role=\{kind === 'error' \? 'alert' : 'status'\}/, 'an error is read out');
 }
 

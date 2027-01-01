@@ -62,7 +62,7 @@ export const App: React.FC = () => {
   useDeviceSeen(verified && user ? user.id : null);
   useSharedComputer(user?.id ?? null, loading);
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
-  const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
+  const conduct = useConductGate(user?.id ?? null, verified, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
   // Only with the workspace open: signed in, second step done, conduct signed.
   const insideId = user && !isPasswordRecovery && !mfa.loading && mfa.gate === 'none' && !conduct.loading && !conduct.failed && !conduct.mustSign ? user.id : null;
   useOwnLine(insideId);

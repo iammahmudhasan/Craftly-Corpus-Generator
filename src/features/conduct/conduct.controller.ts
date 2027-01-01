@@ -23,7 +23,7 @@ function remember(userId: string, status: ConductStatus): void {
 }
 
 /** Decides whether the member must sign before the workspace opens. If that cannot be read, it stays closed. */
-export function useConductGate(userId: string | null, enabled: boolean) {
+export function useConductGate(userId: string | null, verified: boolean, enabled: boolean) {
   const [loaded, setLoaded] = useState<{ userId: string; status: ConductStatus } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -39,11 +39,11 @@ export function useConductGate(userId: string | null, enabled: boolean) {
     }
   }, [userId]);
 
-  // Asked together with the second step, not after it: one answer less to wait for. It opens nothing by itself.
+  // Asked as soon as the server answers this session, not when the page is ready for it: one answer less to wait for. It opens nothing by itself.
   const early = useRef<Promise<ConductStatus | null> | null>(null);
   useEffect(() => {
-    early.current = userId ? fetchMyConduct().catch(() => null) : null;
-  }, [userId]);
+    early.current = userId && verified ? fetchMyConduct().catch(() => null) : null;
+  }, [userId, verified]);
   useEffect(() => {
     if (!enabled || !userId) return;
     let on = true;

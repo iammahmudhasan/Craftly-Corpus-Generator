@@ -14,6 +14,13 @@ export function decideMfaGate(status: MfaStatus, isPasswordRecovery = false): Mf
   return 'none';
 }
 
+/**
+ * Whether the loading screen covers everything. The profile loads as soon as the code has passed, and a screen of these
+ * steps must stay through that: after the first code come the recovery codes, which are shown once.
+ */
+export const isGateLoading = (s: { answered: boolean; gate: MfaGate; profileReady: boolean }): boolean =>
+  !s.answered || (s.gate === 'none' && !s.profileReady);
+
 /** Keeps digits only, at most six: "123 456" -> "123456". */
 export function normalizeTotpCode(input: string): string {
   return input.replace(/\D/g, '').slice(0, TOTP_CODE_LENGTH);

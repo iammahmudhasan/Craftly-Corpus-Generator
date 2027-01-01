@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import { forgetPasskey, keptPasskey } from '../../lib/keptPasskey';
+import { setShared } from '../../lib/sharedComputer';
 import { useHoldReload } from '../appUpdate';
 import type { VerificationMethods } from './mfa.types';
-import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey, sendEmailCode, verifyEmailCode } from './verification.service';
+import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey, sendEmailCode, signInWithPasskeyOnly, verifyEmailCode } from './verification.service';
 
 /** Runs one action at a time and keeps its error message. */
 export function useAction() {
@@ -66,6 +69,37 @@ export function useVerificationMethods() {
         const next = await createRecoveryCodes();
         setCodes(next);
         setMethods((m) => (m ? { ...m, codesLeft: next.length } : m));
+      }),
+  };
+}
+
+/** The sign-in page: a passkey instead of the password and the code. */
+export function usePasskeySignIn() {
+  const [kept, setKept] = useState(keptPasskey);
+  const { busy, error, setError, run } = useAction();
+  return {
+    possible: browserSupportsWebAuthn(),
+    busy: busy !== null,
+    error,
+    clear: () => setError(null),
+    /** Who used a passkey on this device last, for "Welcome back". */
+    kept,
+    forget: () => {
+      forgetPasskey();
+      setKept(null);
+      setError(null);
+    },
+    signInAsKept: () =>
+      void run('passkey', () => {
+        // A device that keeps a name is somebody's own.
+        setShared(false);
+        return signInWithPasskeyOnly(kept);
+      }),
+    /** The browser offers every passkey it has for Craftly. */
+    signIn: (shared: boolean) =>
+      void run('passkey', () => {
+        setShared(shared);
+        return signInWithPasskeyOnly(null);
       }),
   };
 }

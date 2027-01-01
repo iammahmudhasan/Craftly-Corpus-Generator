@@ -38,7 +38,7 @@ export const VerificationMethodsCard: React.FC<{ email: string | null }> = ({ em
         <Row
           icon={UserRoundKey}
           title="Passkeys"
-          text="Verify with your fingerprint, face or screen lock."
+          text="Sign in with your fingerprint, face or screen lock, without a password or a code."
           action={<button type="button" className={BUTTON} disabled={locked} onClick={() => void v.addPasskey()}>{v.busy === 'passkey' ? 'Waiting…' : 'Add passkey'}</button>}
         >
           {passkeys.length > 0 && (

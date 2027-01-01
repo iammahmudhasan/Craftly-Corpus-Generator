@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { decideMfaGate, describeMfaError, isCompleteTotpCode, normalizeTotpCode } from './mfa.model';
+import { decideMfaGate, describeMfaError, isCompleteTotpCode, isGateLoading, normalizeTotpCode } from './mfa.model';
 import { keptMfaStatus, loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
 import type { MfaGate, MfaStatus, TotpEnrollment } from './mfa.types';
 
@@ -39,8 +39,8 @@ export function useMfaGate(userId: string | null, isPasswordRecovery: boolean, p
     };
   }, [refresh, userId]);
 
-  const loading = Boolean(userId) && (!profileReady || (status === null && error === null));
   const gate: MfaGate = !userId || !status ? 'none' : decideMfaGate(status, isPasswordRecovery);
+  const loading = Boolean(userId) && isGateLoading({ answered: status !== null || error !== null, gate, profileReady });
   const failed = userId && !status ? error : null;
   return { gate, loading, failed, factorId: status?.factorId ?? null, refresh };
 }

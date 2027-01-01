@@ -140,7 +140,7 @@ export function useAuthScreenController(
     isConfigured, mode, isSignUp, isForgotPassword, isUpdatePassword, step, setStep,
     email, setEmail, password, setPassword, confirmPassword, setConfirmPassword, fullName, setFullName,
     showPassword, setShowPassword, shared, setShared,
-    loading, errorMessage, successMessage, switchMode, handleSubmit, cancelPasswordReset,
+    loading, errorMessage, successMessage, switchMode, handleSubmit, clearNotices: clear, cancelPasswordReset,
     setCaptchaToken: captcha.receive, captchaResetSignal: captcha.resetSignal,
   };
 }

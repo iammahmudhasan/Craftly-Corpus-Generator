@@ -20,7 +20,7 @@ export function siteOf(origin: string | null, extra = Deno.env.get('PASSKEY_EXTR
 }
 
 const toBase64Url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+export const fromBase64Url = (s: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 async function saveChallenge(c: Caller, kind: 'register' | 'login', challenge: string): Promise<void> {
   must(await c.admin.from('member_passkey_challenges').upsert({
@@ -50,7 +50,7 @@ export async function registerOptions(c: Caller, site: Site) {
     userName: c.user.email ?? 'Craftly member',
     attestationType: 'none',
     excludeCredentials: mine.map((p) => ({ id: p.credential_id, transports: p.transports })),
-    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
   });
   await saveChallenge(c, 'register', options.challenge);
   return options;
@@ -86,15 +86,33 @@ export async function loginOptions(c: Caller, site: Site) {
   return options;
 }
 
-/** Returns only if the member's own passkey signed this challenge after a fingerprint, face or PIN check. */
+interface StoredPasskey { credential_id: string; public_key: string; counter: number; transports: string[] }
+
+/** The challenge a browser says it answered. Only the signature proves that it did. */
+export function answeredChallenge(response: any): string | null {
+  try {
+    const { challenge } = JSON.parse(new TextDecoder().decode(fromBase64Url(String(response.response.clientDataJSON))));
+    return typeof challenge === 'string' ? challenge : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns the new counter, only if this passkey signed this challenge after a fingerprint, face or PIN check. */
+export async function checkAnswer(row: StoredPasskey, site: Site, response: any, expectedChallenge: string): Promise<number> {
+  const result = await verifyAuthenticationResponse({
+    response, expectedChallenge, expectedOrigin: site.origin, expectedRPID: site.rpId, requireUserVerification: true,
+    credential: { id: row.credential_id, publicKey: fromBase64Url(row.public_key), counter: Number(row.counter), transports: row.transports as any },
+  }).catch(() => null);
+  if (!result?.verified) throw new VerifyError(400, 'passkey_refused', 'That passkey did not work. Try again or use another method.');
+  return result.authenticationInfo.newCounter;
+}
+
 export async function loginVerify(c: Caller, site: Site, response: any): Promise<void> {
   const expectedChallenge = await takeChallenge(c, 'login');
   const row = must(await c.admin.from('member_passkeys').select('id, credential_id, public_key, counter, transports')
     .eq('user_id', c.user.id).eq('rp_id', site.rpId).eq('credential_id', String(response?.id ?? '')).maybeSingle());
-  const result = row && await verifyAuthenticationResponse({
-    response, expectedChallenge, expectedOrigin: site.origin, expectedRPID: site.rpId, requireUserVerification: true,
-    credential: { id: row.credential_id, publicKey: fromBase64Url(row.public_key), counter: Number(row.counter), transports: row.transports },
-  }).catch(() => null);
-  if (!row || !result?.verified) throw new VerifyError(400, 'passkey_refused', 'That passkey did not work. Try again or use another method.');
-  must(await c.admin.from('member_passkeys').update({ counter: result.authenticationInfo.newCounter, last_used_at: new Date().toISOString() }).eq('id', row.id));
+  if (!row) throw new VerifyError(400, 'passkey_refused', 'That passkey did not work. Try again or use another method.');
+  const counter = await checkAnswer(row, site, response, expectedChallenge);
+  must(await c.admin.from('member_passkeys').update({ counter, last_used_at: new Date().toISOString() }).eq('id', row.id));
 }
