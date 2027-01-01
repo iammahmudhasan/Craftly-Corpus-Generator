@@ -1,1 +1,1 @@
-export { SignedOut } from '../components/SignedOut';
+export { AuthScreen } from '../components/AuthScreen';

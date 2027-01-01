@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, UserRoundKey } from 'lucide-react';
+import { UserRoundKey } from 'lucide-react';
 import { useAction } from '../verification.controller';
 import { addPasskey, createRecoveryCodes } from '../verification.service';
 import { MfaButton, MfaError, MfaFrame } from './MfaFrame';
@@ -17,7 +17,7 @@ export const MfaFinish: React.FC<{ email: string | null; onDone: () => void | Pr
 
   if (step === 'passkey') {
     return (
-      <MfaFrame title="Add a Passkey" intro="Next time, verify with your fingerprint, face or screen lock instead of a code. You can also do this later under Account Profile." icon={UserRoundKey}>
+      <MfaFrame title="Add a passkey" intro="Next time, your fingerprint, face or screen lock is enough instead of a code. You can also do this later under Account Profile.">
         <div className="space-y-2">
           <MfaButton
             primary
@@ -37,11 +37,11 @@ export const MfaFinish: React.FC<{ email: string | null; onDone: () => void | Pr
     );
   }
   return (
-    <MfaFrame title="Save Your Recovery Codes" intro="If you lose your phone, one of these codes signs you in. Each works once. They are shown only now." icon={KeyRound}>
+    <MfaFrame title="Save your recovery codes" intro="If you lose your phone, one of these codes signs you in. Each works once. They are shown only now.">
       {codes ? (
-        <RecoveryCodesList codes={codes} email={email} dark />
+        <RecoveryCodesList codes={codes} email={email} />
       ) : (
-        <p className="py-8 text-center text-[13px] text-zinc-400">{busy ? 'Creating your codes…' : 'The codes could not be created.'}</p>
+        <p className="py-6 text-[15px] text-zinc-600">{busy ? 'Creating your codes…' : 'The codes could not be created.'}</p>
       )}
       <MfaError message={error} />
       <div className="mt-5 space-y-2">

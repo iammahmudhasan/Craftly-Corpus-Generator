@@ -289,3 +289,10 @@ export function buildAvatarRetryUrl(url: string, attempt: number): string {
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}retry=${attempt}`;
 }
+
+/** Takes every kept picture off this device. */
+export async function clearAvatarCache(): Promise<void> {
+  memoryAvatarCache.clear();
+  window.localStorage.removeItem(AVATAR_L1_STORAGE_KEY);
+  await window.caches?.delete(AVATAR_CACHE_STORAGE_NAME);
+}

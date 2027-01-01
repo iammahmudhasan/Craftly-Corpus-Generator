@@ -27,7 +27,7 @@ const contrast = (x, y) => {
 };
 
 /** Dark in the light theme too: here the pale grey is the readable one. */
-const DARK_PARTS = /features\/(mfa|meetings)\/|chat\/calls\/|MessageBubble|VoicePlayer|MobileTopBar|CorpusLeaderboardCard|CliGuideTabs/;
+const DARK_PARTS = /features\/meetings\/|chat\/calls\/|MessageBubble|VoicePlayer|MobileTopBar|CorpusLeaderboardCard|CliGuideTabs/;
 /** Dialogs over the whole screen, with their own keys: nothing else can be reached behind a call, a meeting or a picture. */
 const WHOLE_SCREEN = ['ModalBox.tsx', 'MeetingRoom.tsx', 'meetUi.tsx', 'MediaViewer.tsx', 'CallScreen.tsx', 'CallCenter.tsx'];
 

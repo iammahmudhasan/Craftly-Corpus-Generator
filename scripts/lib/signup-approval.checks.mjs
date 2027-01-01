@@ -65,7 +65,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.equal(isPendingApprovalError({ message: 'User is banned' }), true);
   assert.equal(isPendingApprovalError({ message: 'Invalid login credentials' }), false);
   assert.match(read('src/components/AuthScreen.tsx'), /if \(isPendingApprovalError\(err\)\) return SIGNUP_PENDING_MESSAGE;/);
-  assert.match(read('src/features/auth/auth.controller.ts'), /setSuccessMessage\(SIGNUP_CREATED_MESSAGE\)/);
+  assert.match(read('src/features/auth/auth.controller.ts'), /setStep\('waiting'\);\s+accountWatch\.start\(email, 'later'\);/);
   // Sign-up without an email (docs/decisions/0022).
   assert.doesNotMatch(read('src/context/AuthContext.tsx'), /auth\.signUp\(/, 'sign-up never waits for an email');
   const signupFn = read('supabase/functions/account-signup/index.ts');

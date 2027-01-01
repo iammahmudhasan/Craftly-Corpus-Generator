@@ -7,9 +7,13 @@ import {
   validateNewPasswordPair,
   MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
+import { isShared, setShared as keepInThisTab } from '../../lib/sharedComputer';
 import type { AuthContextType } from './auth.types';
-import { isPendingApprovalError, SIGNUP_CREATED_MESSAGE, useAccountWatch } from '../signups';
+import { isPendingApprovalError, useAccountWatch } from '../signups';
+import { useCaptcha } from './captcha.controller';
 import { CAPTCHA_REQUIRED_MESSAGE } from './captcha.constants';
+
+type Mode = 'signin' | 'signup' | 'forgot_password';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
 export function useAuthScreenController(
@@ -17,35 +21,28 @@ export function useAuthScreenController(
   auth: AuthContextType,
   formatAuthError: (err: unknown, fallback: string) => string
 ) {
-  const {
-    signIn,
-    signUp,
-    requestPasswordReset,
-    completePasswordReset,
-    cancelPasswordReset,
-    isPasswordRecovery,
-    isConfigured,
-  } = auth;
+  const { signIn, signUp, requestPasswordReset, completePasswordReset, cancelPasswordReset, isPasswordRecovery, isConfigured } = auth;
 
-  const [requestedMode, setRequestedMode] = useState<'signin' | 'signup' | 'forgot_password'>('signin');
+  const [requestedMode, setRequestedMode] = useState<Mode>('signin');
+  /** After the form: the request for an account waits, or the link to a new password is sent. */
+  const [step, setStep] = useState<'form' | 'waiting' | 'sent'>('form');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [shared, setShared] = useState(isShared);
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  // Turnstile token for sign-in, sign-up and reset requests; each token works once.
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
-  const renewCaptcha = () => setCaptchaResetSignal((n) => n + 1);
+  const captcha = useCaptcha();
 
   // An account that cannot sign in yet: says why, and says it here when it is approved.
   const accountWatch = useAccountWatch({
-    email, captchaToken, busy: loading, renewCaptcha,
+    email, captchaToken: captcha.token, busy: loading, renewCaptcha: captcha.renew,
     onAnswer: (message, good) => {
+      setStep('form');
       setErrorMessage(good ? null : message);
       setSuccessMessage(good ? message : null);
     },
@@ -56,154 +53,94 @@ export function useAuthScreenController(
   const isForgotPassword = mode === 'forgot_password';
   const isUpdatePassword = mode === 'update_password';
 
-  const switchMode = (nextMode: 'signin' | 'signup' | 'forgot_password') => {
-    accountWatch.stop();
-    setRequestedMode(nextMode);
+  const clear = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+  };
+  const clearPasswords = () => {
     setPassword('');
     setConfirmPassword('');
     setShowPassword(false);
   };
+  const switchMode = (nextMode: Mode) => {
+    accountWatch.stop();
+    setRequestedMode(nextMode);
+    setStep('form');
+    clear();
+    clearPasswords();
+  };
+
+  /** What is wrong with the form before anything is sent. */
+  const refusal = (): string | null => {
+    if (isUpdatePassword) return validateNewPasswordPair(password, confirmPassword);
+    if (!email.trim()) return 'Please enter your email address.';
+    if (isForgotPassword) return null;
+    if (!password) return 'Please enter your password.';
+    // Existing accounts may still have shorter passwords, so the length rule
+    // applies to new passwords only; the server enforces the same minimum.
+    return isSignUp && password.length < MIN_PASSWORD_LENGTH ? `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` : null;
+  };
+
+  const savePassword = async () => {
+    if ((await checkLeakedPasswordHibp(password)).leaked) return setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
+    const { error } = await completePasswordReset(password);
+    if (error) return setErrorMessage(formatAuthError(error, 'The password was not saved. Ask for a new link and try again.'));
+    setRequestedMode('signin');
+    clearPasswords();
+    setSuccessMessage('Your new password is saved. Sign in with it.');
+  };
+
+  const send = async (captchaToken: string) => {
+    if (isForgotPassword) {
+      const { error } = await requestPasswordReset(email.trim(), captchaToken);
+      if (error) setErrorMessage(formatAuthError(error, 'The link could not be sent. Please try again.'));
+      else setStep('sent');
+      return;
+    }
+    if (isSignUp) {
+      if ((await checkLeakedPasswordHibp(password)).leaked) return setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
+      const { error } = await signUp(email.trim(), password, fullName.trim(), captchaToken);
+      if (error) return setErrorMessage(formatAuthError(error, 'The account was not created. Please try again.'));
+      setStep('waiting');
+      accountWatch.start(email, 'later');
+      setRequestedMode('signin');
+      clearPasswords();
+      return;
+    }
+    keepInThisTab(shared);
+    const { error } = await signIn(email.trim(), password, captchaToken);
+    if (!error) return;
+    setErrorMessage(formatAuthError(error, 'Signing in did not work. Please try again.'));
+    if (isPendingApprovalError(error)) accountWatch.start(email, 'now');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     accountWatch.stop();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
-    if (isUpdatePassword) {
-      const validationErr = validateNewPasswordPair(password, confirmPassword);
-      if (validationErr) {
-        setErrorMessage(validationErr);
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const breachCheck = await checkLeakedPasswordHibp(password);
-        if (breachCheck.leaked) {
-          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
-          return;
-        }
-        const { error } = await completePasswordReset(password);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Failed to update password. Please request a new reset link.'));
-        } else {
-          setRequestedMode('signin');
-          setPassword('');
-          setConfirmPassword('');
-          setShowPassword(false);
-          setSuccessMessage('Password updated successfully! Please sign in with your new password.');
-        }
-      } catch (err) {
-        setErrorMessage(formatAuthError(err, 'Failed to update password.'));
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (!captchaToken) {
-      setErrorMessage(CAPTCHA_REQUIRED_MESSAGE);
-      return;
-    }
-
-    if (isForgotPassword) {
-      if (!email.trim()) {
-        setErrorMessage('Please enter your email address.');
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const { error } = await requestPasswordReset(email.trim(), captchaToken);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Could not send password reset email.'));
-        } else {
-          setSuccessMessage(
-            `Password reset link sent to ${email.trim()}. Check your inbox and open the link to set a new password.`
-          );
-        }
-      } catch (err) {
-        setErrorMessage(formatAuthError(err, 'Failed to send password reset email.'));
-      } finally {
-        renewCaptcha();
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (!email || !password) {
-      setErrorMessage('Please enter both your email and password.');
-      return;
-    }
-
-    // Existing accounts may still have shorter passwords, so the length rule
-    // applies to new passwords only; the server enforces the same minimum.
-    if (isSignUp && password.length < MIN_PASSWORD_LENGTH) {
-      setErrorMessage(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-      return;
-    }
+    clear();
+    const wrong = refusal();
+    if (wrong) return setErrorMessage(wrong);
 
     setLoading(true);
-
     try {
-      if (isSignUp) {
-        const breachCheck = await checkLeakedPasswordHibp(password);
-        if (breachCheck.leaked) {
-          setErrorMessage(LEAKED_PASSWORD_ERROR_MESSAGE);
-          return;
-        }
-        const { error } = await signUp(email.trim(), password, fullName.trim(), captchaToken);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Failed to create account.'));
-        } else {
-          setSuccessMessage(SIGNUP_CREATED_MESSAGE);
-          accountWatch.start(email, 'later');
-          setRequestedMode('signin');
-        }
-      } else {
-        const { error } = await signIn(email.trim(), password, captchaToken);
-        if (error) {
-          setErrorMessage(formatAuthError(error, 'Invalid email or password.'));
-          if (isPendingApprovalError(error)) accountWatch.start(email, 'now');
-        }
-      }
+      if (isUpdatePassword) return await savePassword();
+      const captchaToken = await captcha.ready();
+      if (!captchaToken) return setErrorMessage(CAPTCHA_REQUIRED_MESSAGE);
+      // Each token works once, also when the try fails.
+      await send(captchaToken).finally(captcha.renew);
     } catch (err) {
-      setErrorMessage(formatAuthError(err, 'Authentication failed.'));
+      setErrorMessage(formatAuthError(err, 'That did not work. Please try again.'));
     } finally {
-      renewCaptcha();
       setLoading(false);
     }
   };
 
   return {
-    isConfigured,
-    mode,
-    isSignUp,
-    isForgotPassword,
-    isUpdatePassword,
-    email,
-    setEmail,
-    password,
-    setPassword,
-    confirmPassword,
-    setConfirmPassword,
-    fullName,
-    setFullName,
-    showPassword,
-    setShowPassword,
-    loading,
-    errorMessage,
-    setErrorMessage,
-    successMessage,
-    setSuccessMessage,
-    setRequestedMode,
-    switchMode,
-    handleSubmit,
-    cancelPasswordReset,
-    setCaptchaToken,
-    captchaResetSignal,
+    isConfigured, mode, isSignUp, isForgotPassword, isUpdatePassword, step, setStep,
+    email, setEmail, password, setPassword, confirmPassword, setConfirmPassword, fullName, setFullName,
+    showPassword, setShowPassword, shared, setShared,
+    loading, errorMessage, successMessage, switchMode, handleSubmit, cancelPasswordReset,
+    setCaptchaToken: captcha.receive, captchaResetSignal: captcha.resetSignal,
   };
 }

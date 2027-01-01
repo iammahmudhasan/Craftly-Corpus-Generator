@@ -135,7 +135,7 @@ export const VerificationMethodsCard: React.FC<{ email: string | null }> = ({ em
         </p>
       )}
       {replacing && createPortal(
-        <div className="theme-fixed fixed inset-0 z-[100] overflow-y-auto bg-black">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-white">
           <MfaSetup replacing onVerified={() => setReplacing(false)} onCancel={() => setReplacing(false)} />
         </div>,
         document.body

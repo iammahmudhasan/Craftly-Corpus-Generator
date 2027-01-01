@@ -7,6 +7,7 @@ import {
   resolveAuthRedirectOrigin,
 } from '../lib/authHelpers';
 import { warmAvatarCache } from '../lib/avatarCache';
+import { isOfOtherTab } from '../lib/sharedComputer';
 import { clearUploadsSnapshots } from '../lib/uploadsCache';
 import type { UserProfile, UserRole } from '../types/database';
 import {
@@ -197,6 +198,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        if (newSession?.user && isOfOtherTab(newSession.user.id)) return;
         const verifiedBefore = verifiedRef.current;
         if (event === 'TOKEN_REFRESHED' && verifiedBefore && newSession?.user && activeUserIdRef.current === newSession.user.id) {
           keepSession(newSession);

@@ -8,4 +8,4 @@ export const TURNSTILE_SITE_KEY: string =
 
 export const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-export const CAPTCHA_REQUIRED_MESSAGE = 'Please wait for the security check below to finish, then try again.';
+export const CAPTCHA_REQUIRED_MESSAGE = 'The security check is not finished. Complete it above the button, then try again.';

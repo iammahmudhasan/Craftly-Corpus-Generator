@@ -1,340 +1,123 @@
 import React from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TurnstileWidget, useAuthScreenController } from '../features/auth';
-import { isPendingApprovalError, SIGNUP_PENDING_MESSAGE } from '../features/signups';
+import { isPendingApprovalError, SIGNUP_CREATED_MESSAGE, SIGNUP_PENDING_MESSAGE } from '../features/signups';
+import { MIN_PASSWORD_LENGTH } from '../lib/authHelpers';
+import { Field, FieldBox, PasswordMeter } from './signIn/SignInFields';
+import { BigButton, Notice, SignInPage, SmallLine } from './signIn/SignInPage';
 
+/** What a member reads; never what the server calls it. */
 function formatAuthError(err: unknown, fallback: string): string {
-  const raw =
-    err instanceof Error
-      ? err.message
-      : err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message || '')
-        : '';
+  const raw = err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message || '') : '';
   const lower = raw.toLowerCase();
+  const says = (...words: string[]) => words.some((word) => lower.includes(word));
 
   if (isPendingApprovalError(err)) return SIGNUP_PENDING_MESSAGE;
-
-  if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || lower.includes('429')) {
-    return 'The email could not be sent right now. Please try again in an hour.';
-  }
-
-  if (lower.includes('already registered') || lower.includes('user already exists')) {
-    return 'An account with this email already exists. Please switch to Sign In.';
-  }
-
-  if (
-    lower.includes('timed out') ||
-    lower.includes('522') ||
-    lower.includes('544') ||
-    lower.includes('failed to fetch') ||
-    lower.includes('networkerror')
-  ) {
-    return 'Authentication server timed out or is unreachable (HTTP 522/544). If the Supabase database was under heavy load or paused, restart the project in Supabase Dashboard and retry.';
-  }
-
+  if (says('invalid login credentials')) return 'The email or the password is not right. Check both and try again.';
+  if (says('email rate limit', 'over_email_send_rate_limit')) return 'The email could not be sent right now. Please try again in an hour.';
+  if (says('rate limit', '429')) return 'Too many tries. Wait a few minutes, then try again.';
+  if (says('captcha')) return 'The security check did not pass. Please try again.';
+  if (says('already registered', 'user already exists')) return 'An account with this email already exists. Sign in with it.';
+  if (says('should be different from the old password')) return 'This is your old password. Choose another one.';
+  // 522 and 544: the server took too long.
+  if (says('timed out', '522', '544', 'failed to fetch', 'networkerror', 'load failed')) return 'No answer from the server. Check your connection and try again.';
   return raw || fallback;
 }
 
+const WORDS = {
+  signin: { title: 'Sign in', intro: 'Welcome to the Craftly workspace.', send: 'Sign in', sending: 'Signing in' },
+  signup: { title: 'Join Craftly', intro: 'An admin approves every new account before it opens.', send: 'Create account', sending: 'Creating your account' },
+  forgot_password: { title: 'Reset your password', intro: 'We send a link to your email. It works for 30 minutes.', send: 'Send the link', sending: 'Sending the link' },
+  update_password: { title: 'Choose a new password', intro: 'It replaces the old one, and signs you out on every device.', send: 'Save the password', sending: 'Saving the password' },
+} as const;
+
+/** Signing in, a new account, and a new password: one page, one form (docs/decisions/0075). */
 export const AuthScreen: React.FC = () => {
+  const auth = useAuth();
   const {
-    isConfigured,
-    mode,
-    isSignUp,
-    isForgotPassword,
-    isUpdatePassword,
-    email,
-    setEmail,
-    password,
-    setPassword,
-    confirmPassword,
-    setConfirmPassword,
-    fullName,
-    setFullName,
-    showPassword,
-    setShowPassword,
-    loading,
-    errorMessage,
-    setErrorMessage,
-    successMessage,
-    setSuccessMessage,
-    setRequestedMode,
-    switchMode,
-    handleSubmit,
-    cancelPasswordReset,
-    setCaptchaToken,
-    captchaResetSignal,
-  } = useAuthScreenController(useAuth(), formatAuthError);
+    isConfigured, mode, isSignUp, isForgotPassword, isUpdatePassword, step, setStep,
+    email, setEmail, password, setPassword, confirmPassword, setConfirmPassword, fullName, setFullName,
+    showPassword, setShowPassword, shared, setShared,
+    loading, errorMessage, successMessage, switchMode, handleSubmit, cancelPasswordReset, setCaptchaToken, captchaResetSignal,
+  } = useAuthScreenController(auth, formatAuthError);
+  const isSignIn = mode === 'signin';
+  const words = WORDS[mode];
+  const captcha = <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaResetSignal} />;
 
-  return (
-    <div className="w-full flex justify-center bg-white">
-      <div className="w-full max-w-sm">
-        {/* Branding: ONLY "Craftly" in Pacifico font */}
-        <div className="text-center mb-4">
-          <h1 className="text-4xl sm:text-5xl font-normal text-black font-pacifico select-none">
-            Craftly
-          </h1>
+  if (step === 'waiting') {
+    return (
+      <SignInPage title="Waiting for approval" intro={SIGNUP_CREATED_MESSAGE}>
+        <div className="space-y-5">
+          <p className="break-words text-[16px] font-semibold">{email.trim()}</p>
+          {captcha}
+          <SmallLine label="Back to sign in" onClick={() => setStep('form')} />
         </div>
+      </SignInPage>
+    );
+  }
 
-        {/* Warning if Supabase is unconfigured */}
-        {!isConfigured && (
-          <div className="mb-6 p-4 rounded-lg bg-paper border border-zinc-300 text-zinc-800 text-xs leading-relaxed">
-            <div className="flex items-start space-x-2.5">
-              <AlertCircle className="w-4 h-4 text-black shrink-0 mt-0.5" />
-              <div>
-                <strong className="font-semibold block text-black mb-1">
-                  Supabase Config Required
-                </strong>
-                Please set <code className="bg-zinc-200 px-1.5 py-0.5 rounded text-black font-mono">VITE_SUPABASE_URL</code> and <code className="bg-zinc-200 px-1.5 py-0.5 rounded text-black font-mono">VITE_SUPABASE_ANON_KEY</code> in <code className="text-black font-mono">.env</code>.
-              </div>
-            </div>
+  if (step === 'sent') {
+    return (
+      <SignInPage title="Check your email" intro="If this address has an account, the link is on its way. Look in the spam folder too.">
+        <div className="space-y-3">
+          <p className="break-words text-[16px] font-semibold">{email.trim()}</p>
+          <SmallLine text="Nothing after a few minutes?" label="Send it again" onClick={() => setStep('form')} />
+          <SmallLine label="Back to sign in" onClick={() => switchMode('signin')} />
+        </div>
+      </SignInPage>
+    );
+  }
+
+  const notice = errorMessage ?? successMessage ?? (isSignIn ? auth.signedOutNotice : null);
+  return (
+    <SignInPage title={words.title} intro={words.intro}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {!isConfigured && <Notice kind="error">This copy of the workspace is not connected: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are missing.</Notice>}
+        {notice && <Notice kind={errorMessage ? 'error' : 'info'}>{notice}</Notice>}
+        <FieldBox>
+          {isSignUp && <Field id="auth-name" label="Full name" autoComplete="name" required autoFocus value={fullName} onValue={setFullName} />}
+          {!isUpdatePassword && (
+            <Field
+              id="auth-email" label="Email" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false}
+              required autoFocus={!isSignUp} placeholder="yourname@gmail.com" value={email} onValue={setEmail}
+            />
+          )}
+          {!isForgotPassword && (
+            <Field
+              id="auth-password" label={isUpdatePassword ? 'New password' : 'Password'} type="password"
+              autoComplete={isSignIn ? 'current-password' : 'new-password'} autoCapitalize="none" spellCheck={false}
+              required autoFocus={isUpdatePassword} value={password} onValue={setPassword} shown={showPassword} onShown={setShowPassword}
+            />
+          )}
+          {isUpdatePassword && (
+            <Field
+              id="auth-confirm" label="The same password again" type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false}
+              required value={confirmPassword} onValue={setConfirmPassword} shown={showPassword}
+            />
+          )}
+        </FieldBox>
+        {(isSignUp || isUpdatePassword) && <PasswordMeter length={password.length} needed={MIN_PASSWORD_LENGTH} />}
+        {isSignIn && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[15px] text-black">
+              <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} aria-describedby={shared ? 'auth-shared' : undefined} className="h-5 w-5 cursor-pointer accent-ink" />
+              Shared computer
+            </label>
+            <button type="button" onClick={() => switchMode('forgot_password')} className="min-h-[44px] cursor-pointer text-[15px] font-semibold text-black underline decoration-1 underline-offset-4">
+              Forgot password?
+            </button>
+            {shared && <p id="auth-shared" className="w-full pb-1 text-[14px] text-zinc-600">You are signed out when you close this tab.</p>}
           </div>
         )}
-
-        {/* Auth Card */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 shadow-sm">
-          {/* Tab Selector: Sign In vs Create Account */}
-          {!isForgotPassword && !isUpdatePassword && (
-            <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-lg border border-zinc-200 mb-6">
-              <button
-                type="button"
-                onClick={() => switchMode('signin')}
-                className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                  !isSignUp
-                    ? 'bg-black text-white shadow-sm'
-                    : 'text-zinc-600 hover:text-black'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('signup')}
-                className={`py-1.5 text-xs font-semibold rounded-md transition-all ${
-                  isSignUp
-                    ? 'bg-black text-white shadow-sm'
-                    : 'text-zinc-600 hover:text-black'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          )}
-
-          <div className="mb-5 pb-3 border-b border-zinc-200">
-            <h2 className="text-sm font-bold text-black tracking-tight">
-              {isUpdatePassword
-                ? 'Set New Password'
-                : isForgotPassword
-                ? 'Reset Your Password'
-                : isSignUp
-                ? 'Join Craftly'
-                : 'Sign In to Workspace'}
-            </h2>
-            <p className="text-xs text-zinc-600 mt-1">
-              {isUpdatePassword
-                ? 'Enter and confirm a new password for your account.'
-                : isForgotPassword
-                ? "Enter your email address and we'll send you a password reset link."
-                : isSignUp
-                ? 'Create your account to join the workspace.'
-                : 'Enter your email and password to continue.'}
-            </p>
-          </div>
-
-          {/* Feedback messages */}
-          {errorMessage && (
-            <div role="alert" className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 text-black" />
-              <span className="leading-snug">{errorMessage}</span>
-            </div>
-          )}
-
-          {successMessage && (
-            <div role="status" className="mb-4 p-3 rounded-lg bg-paper border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
-              <span className="leading-snug">{successMessage}</span>
-            </div>
-          )}
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {isSignUp && (
-              <div>
-                <label htmlFor="auth-name" className="block text-xs font-medium text-zinc-800 mb-1.5">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    id="auth-name"
-                    type="text"
-                    autoComplete="name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Alex Rivera"
-                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                  />
-                </div>
-              </div>
-            )}
-
-            {!isUpdatePassword && (
-              <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-zinc-800 mb-1.5">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="username"
-                    inputMode="email"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    autoFocus={!isSignUp}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="yourname@gmail.com"
-                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-3 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                  />
-                </div>
-              </div>
-            )}
-
-            {!isForgotPassword && (
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-zinc-800">
-                    {isUpdatePassword ? 'New Password' : 'Password'}
-                  </label>
-                  {mode === 'signin' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRequestedMode('forgot_password');
-                        setErrorMessage(null);
-                        setSuccessMessage(null);
-                        setPassword('');
-                      }}
-                      className="text-[11px] font-medium text-zinc-600 hover:text-black underline underline-offset-2 transition-colors"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={isSignUp || isUpdatePassword ? 'new-password' : 'current-password'}
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    autoFocus={isUpdatePassword}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                  />
-                  {/* Password Show / Hide Toggle Button */}
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-black transition-colors rounded focus:outline-none focus:ring-1 focus:ring-black"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {isUpdatePassword && (
-              <div>
-                <label htmlFor="auth-confirm" className="block text-xs font-medium text-zinc-800 mb-1.5">
-                  Confirm New Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    id="auth-confirm"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full bg-paper border border-zinc-300 focus:border-black focus:ring-1 focus:ring-black rounded-lg pl-9 pr-10 py-2.5 text-xs text-black placeholder-zinc-400 transition-colors"
-                  />
-                </div>
-              </div>
-            )}
-
-            {!isUpdatePassword && <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaResetSignal} />}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full mt-2 py-2.5 px-4 rounded-lg font-semibold text-xs bg-black text-white hover:bg-zinc-800 shadow-sm flex items-center justify-center space-x-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-white" />
-                  <span>
-                    {isUpdatePassword
-                      ? 'Updating Password...'
-                      : isForgotPassword
-                      ? 'Sending Reset Link...'
-                      : isSignUp
-                      ? 'Creating Account...'
-                      : 'Verifying Credentials...'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    {isUpdatePassword
-                      ? 'Save New Password'
-                      : isForgotPassword
-                      ? 'Send Reset Link'
-                      : isSignUp
-                      ? 'Create Account'
-                      : 'Sign In'}
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-
-            {(isForgotPassword || isUpdatePassword) && (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={async () => {
-                  if (isUpdatePassword) {
-                    await cancelPasswordReset();
-                  }
-                  switchMode('signin');
-                }}
-                className="w-full py-2 px-4 rounded-lg font-medium text-xs text-zinc-700 hover:text-black hover:bg-zinc-100 border border-zinc-200 flex items-center justify-center space-x-1.5 transition-colors disabled:opacity-50"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to Sign In</span>
-              </button>
-            )}
-          </form>
-        </div>
+        {!isUpdatePassword && captcha}
+        <BigButton primary type="submit" busy={loading} label={loading ? words.sending : words.send} />
+      </form>
+      <div className="mt-4">
+        {isSignIn && <SmallLine text="New to Craftly?" label="Create an account" disabled={loading} onClick={() => switchMode('signup')} />}
+        {isSignUp && <SmallLine text="Already a member?" label="Sign in" disabled={loading} onClick={() => switchMode('signin')} />}
+        {isForgotPassword && <SmallLine label="Back to sign in" disabled={loading} onClick={() => switchMode('signin')} />}
+        {isUpdatePassword && <SmallLine label="Keep the old password" disabled={loading} onClick={() => void cancelPasswordReset().then(() => switchMode('signin'))} />}
       </div>
-    </div>
+    </SignInPage>
   );
 };

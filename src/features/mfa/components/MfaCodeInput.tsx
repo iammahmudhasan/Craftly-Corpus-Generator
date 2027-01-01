@@ -31,9 +31,9 @@ export const MfaCodeInput: React.FC<MfaCodeInputProps> = ({ value, onChange, bus
           return (
             <span
               key={i}
-              className={`flex h-14 min-w-0 flex-1 items-center justify-center rounded-lg border bg-zinc-950 font-mono text-[22px] transition-shadow ${i === TOTP_CODE_LENGTH / 2 ? 'ml-4' : ''} ${active ? 'border-zinc-300 ring-[3px] ring-zinc-700' : 'border-zinc-800'} ${disabled ? 'opacity-50' : ''}`}
+              className={`flex h-[60px] min-w-0 flex-1 items-center justify-center rounded-xl border bg-white text-[24px] font-semibold tabular-nums text-black ${i === TOTP_CODE_LENGTH / 2 ? 'ml-3' : ''} ${active ? 'border-black ring-1 ring-black' : value[i] ? 'border-black' : 'border-zinc-500/75'} ${disabled ? 'opacity-50' : ''}`}
             >
-              {value[i] ?? (active ? <span className="h-5 w-px animate-pulse bg-white" /> : null)}
+              {value[i] ?? (active ? <span className="h-5 w-px animate-pulse bg-black" /> : null)}
             </span>
           );
         })}

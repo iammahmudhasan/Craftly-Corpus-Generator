@@ -9,6 +9,7 @@ import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { useAppUpdate } from './features/appUpdate';
 import { preloadLater } from './lib/lazyPage';
 import { useOwnLine } from './lib/live';
+import { useSharedComputer } from './lib/useSharedComputer';
 import { useNoZoom } from './lib/noZoom';
 import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
 import {
@@ -58,6 +59,7 @@ export const App: React.FC = () => {
   };
 
   useDeviceSeen(verified && user ? user.id : null);
+  useSharedComputer(user?.id ?? null, loading);
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
   // Only with the workspace open: signed in, second step done, conduct signed.
@@ -87,16 +89,10 @@ export const App: React.FC = () => {
     return <Page.ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onLeave={signOut} />;
   }
 
-  const isAuthView = !user || isPasswordRecovery;
-
   return (
-    <div
-      className={`${
-        isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'
-      } bg-white text-zinc-900 flex flex-col font-sans`}
-    >
+    <div className="min-h-screen bg-white text-zinc-900 flex flex-col font-sans">
       {!user || isPasswordRecovery ? (
-        <Page.SignedOut adminViewMode={adminViewMode} onAdminViewModeChange={setAdminViewMode} onOpenProfileModal={() => setShowProfileModal(true)} />
+        <Page.SignedOut />
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-w-0">
           <PromptUpdateWatcher />

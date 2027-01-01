@@ -92,6 +92,20 @@ export async function readSeed(userId: string): Promise<SeedRecord | null> {
 }
 export const writeSeed = async (userId: string, record: SeedRecord) => write('seeds', userId, { ...record, seed: await hide(record.seed) });
 
+/** After a shared computer: everything this device keeps of one person's chats. */
+export async function forgetKeys(userId: string): Promise<void> {
+  const identity = (await read<{ identity: string }>('seeds', userId))?.identity;
+  const tx = (await open()).transaction(STORES, 'readwrite');
+  const under = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  tx.objectStore('seeds').delete(userId);
+  tx.objectStore('people').delete(under(`${userId}|`));
+  if (identity) tx.objectStore('epochs').delete(under(`${identity}|`));
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Storage failed'));
+  });
+}
+
 /** Keys are kept for each identity, so two people on one browser never share them. */
 export async function readEpochKeys(identity: string, unitKey: string): Promise<Map<string, Bytes>> {
   const found = (await read<Record<string, Locked>>('epochs', `${identity}|${unitKey}`)) ?? {};

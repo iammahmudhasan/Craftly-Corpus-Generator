@@ -151,10 +151,10 @@ export async function runSecurityChecks(tempRoot) {
   assert.match(ctx, /invoke\('account-signup', \{\s+body: \{[^}]+captcha_token: captchaToken/);
   assert.match(ctx, /resetPasswordForEmail\(email\.trim\(\), \{ redirectTo, \.\.\.\(captchaToken \? \{ captchaToken \} : \{\}\) \}\)/);
   const authCtl = read('src/features/auth/auth.controller.ts');
-  assert.match(authCtl, /if \(!captchaToken\) \{\s+setErrorMessage\(CAPTCHA_REQUIRED_MESSAGE\);/);
-  assert.equal((authCtl.match(/renewCaptcha\(\);/g) || []).length, 2, 'a used token is replaced after every attempt');
+  assert.match(authCtl, /if \(!captchaToken\) return setErrorMessage\(CAPTCHA_REQUIRED_MESSAGE\);/);
+  assert.match(authCtl, /await send\(captchaToken\)\.finally\(captcha\.renew\);/, 'a used token is replaced after every attempt');
   assert.match(read('src/features/auth/captcha.constants.ts'), /'0x4AAAAAAG1pNbu6br5HwqYn'/);
-  assert.match(read('src/components/AuthScreen.tsx'), /\{!isUpdatePassword && <TurnstileWidget onToken=\{setCaptchaToken\} resetSignal=\{captchaResetSignal\} \/>\}/);
+  assert.match(read('src/components/AuthScreen.tsx'), /const captcha = <TurnstileWidget onToken=\{setCaptchaToken\} resetSignal=\{captchaResetSignal\} \/>;[\s\S]*\{!isUpdatePassword && captcha\}/);
 
   const out = path.join(tempRoot, 'cliModel.mjs');
   await esbuild({ entryPoints: [path.resolve('src/features/cli/cli.model.ts')], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { limitedFetch } from './askServer';
 import { isSession, watchSessionEnd } from './sessionEnd';
+import { endOldSharedTab, sessionStore } from './sharedComputer';
 import {
   createClockAwareAuthStorage,
   createClockCalibratedFetch,
@@ -36,8 +37,9 @@ const browserStorage =
 
 let cachedClockOffsetSec: number | null = readStoredClockOffsetSec(browserStorage);
 
+if (browserStorage) endOldSharedTab();
 const clockAwareStorage = browserStorage
-  ? createClockAwareAuthStorage(browserStorage, () => cachedClockOffsetSec)
+  ? createClockAwareAuthStorage(sessionStore, () => cachedClockOffsetSec)
   : undefined;
 
 const clockCalibratedFetch = createClockCalibratedFetch(limitedFetch, (offsetSec) => {

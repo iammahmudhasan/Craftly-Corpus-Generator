@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { KeyRound } from 'lucide-react';
 import { RECOVERY_CODES_FILE } from '../mfa.constants';
 import { formatRecoveryCode, isCompleteRecoveryCode } from '../mfa.model';
 import { useAction } from '../verification.controller';
 import { signInWithRecoveryCode } from '../verification.service';
-import { MfaButton, MfaError, MfaFrame, MfaSubmit } from './MfaFrame';
+import { MFA_FIELD, MfaButton, MfaError, MfaFrame, MfaLink, MfaSubmit } from './MfaFrame';
 import { MfaSetup } from './MfaSetup';
 
 interface MfaRecoveryLoginProps {
@@ -24,7 +23,7 @@ export const MfaRecoveryLogin: React.FC<MfaRecoveryLoginProps> = ({ onVerified, 
 
   if (codesLeft !== null) {
     return (
-      <MfaFrame title="You Are Signed In" intro={`That code is used up. ${codesLeft === 1 ? '1 recovery code is' : `${codesLeft} recovery codes are`} left. If you lost your phone, set up your authenticator app again now.`} icon={KeyRound}>
+      <MfaFrame title="You are signed in" intro={`That code is used up. ${codesLeft === 1 ? '1 recovery code is' : `${codesLeft} recovery codes are`} left. If you lost your phone, set up your authenticator app again now.`}>
         <div className="space-y-2">
           <MfaButton primary label="Continue to Craftly" busy={busy !== null} onClick={() => void run('done', async () => onVerified())} />
           <MfaButton label="Set up authenticator app again" onClick={() => setReplacing(true)} />
@@ -35,9 +34,8 @@ export const MfaRecoveryLogin: React.FC<MfaRecoveryLoginProps> = ({ onVerified, 
 
   return (
     <MfaFrame
-      title="Enter a Recovery Code"
-      intro={<>Enter an unused recovery code. Check your password manager or the <code className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[13px] text-white">{RECOVERY_CODES_FILE}</code> file you downloaded. Each code works once.</>}
-      icon={KeyRound}
+      title="Enter a recovery code"
+      intro={<>Enter an unused recovery code. Check your password manager or the <code className="rounded bg-field px-1.5 py-0.5 font-mono text-[14px] text-black">{RECOVERY_CODES_FILE}</code> file you downloaded. Each code works once.</>}
       onSignOut={onSignOut}
     >
       <form
@@ -57,13 +55,13 @@ export const MfaRecoveryLogin: React.FC<MfaRecoveryLoginProps> = ({ onVerified, 
           autoCapitalize="none"
           spellCheck={false}
           placeholder="e.g. a1b2c3d4-e5f6a7b8"
-          className="h-12 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-4 text-[16px] text-white outline-none transition-shadow placeholder:text-zinc-400 focus:border-zinc-300 focus:ring-[3px] focus:ring-zinc-700"
+          className={MFA_FIELD}
         />
         <MfaError message={error} />
-        <MfaSubmit disabled={!isCompleteRecoveryCode(code)} busy={busy !== null} label="Verify Recovery Code" />
+        <MfaSubmit disabled={!isCompleteRecoveryCode(code)} busy={busy !== null} label="Verify" />
       </form>
-      <div className="mt-2">
-        <MfaButton label="Use another method" disabled={busy !== null} onClick={onOther} />
+      <div className="mt-3">
+        <MfaLink label="Use another way" disabled={busy !== null} onClick={onOther} />
       </div>
     </MfaFrame>
   );

@@ -1,7 +1,7 @@
 /*
  * Dark theme (docs/decisions/0039). The same classes everywhere: the palette is turned over on
  * <html class="dark">. `theme-fixed` gives a part its light-theme palette back: screens that
- * are dark by design (calls, pictures, the second step) and paper that must stay white.
+ * are dark by design (calls, pictures) and paper that must stay white.
  * Written by hand for the greys; the tints are Tailwind's own, mirrored (50 <-> 950), the backgrounds and borders calmed.
  */
 @theme static {

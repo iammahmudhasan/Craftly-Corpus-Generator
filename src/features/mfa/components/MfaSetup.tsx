@@ -2,7 +2,7 @@ import React from 'react';
 import { useTotpSetup } from '../mfa.controller';
 import { MfaCodeInput } from './MfaCodeInput';
 import { MfaManualKey } from './MfaManualKey';
-import { MfaButton, MfaError, MfaFrame, MfaSubmit } from './MfaFrame';
+import { MfaButton, MfaError, MfaFrame, MfaLink, MfaSubmit } from './MfaFrame';
 
 interface MfaSetupProps {
   onVerified: () => void | Promise<void>;
@@ -17,48 +17,46 @@ export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut, repla
   const s = useTotpSetup(onVerified);
   return (
     <MfaFrame
-      title={replacing ? 'Replace Authenticator App' : 'Set Up Verification'}
+      title={replacing ? 'Move to a new phone' : 'Set up your code'}
       intro={
         replacing
           ? 'Add Craftly to the authenticator app on your new phone. Codes from the old one stop working once you verify.'
-          : 'Every Craftly account is protected by a code from an authenticator app. Install Google Authenticator, then add Craftly to it. You do this only once.'
+          : 'A code from your phone protects every Craftly account. Install Google Authenticator, then add Craftly to it. You do this only once.'
       }
       onSignOut={onSignOut}
     >
-      <ol className="space-y-7 text-[14px]">
+      <ol className="space-y-7 text-[16px]">
         <li>
-          <p className="font-medium">1. Add Craftly to the app</p>
+          <p className="font-semibold">1. Add Craftly to the app</p>
           {s.enrollment && (
             <a
               href={s.enrollment.uri}
-              className="mt-3 flex h-12 w-full items-center justify-center rounded-lg bg-zinc-100 text-[14px] font-medium text-black transition-colors hover:bg-white sm:hidden"
+              className="mt-3 flex min-h-[52px] w-full items-center justify-center rounded-xl bg-ink px-5 text-[16px] font-semibold text-white transition-colors hover:bg-zinc-800 sm:hidden"
             >
               Open in authenticator app
             </a>
           )}
-          <p className="mt-3 text-[13px] text-zinc-400">
+          <p className="mt-2 text-[15px] text-zinc-600">
             <span className="sm:hidden">On another device? Scan this with the app instead.</span>
             <span className="hidden sm:inline">In the app, tap + and scan this code.</span>
           </p>
-          <div className="mx-auto mt-3 flex h-[184px] w-[184px] items-center justify-center rounded-xl bg-white">
+          <div className="theme-fixed mt-3 flex h-[196px] w-[196px] items-center justify-center rounded-xl border border-zinc-200 bg-white">
             {s.enrollment ? (
-              <img src={s.enrollment.qrCode} alt="QR code for your authenticator app" className="h-[168px] w-[168px]" />
+              <img src={s.enrollment.qrCode} alt="QR code for your authenticator app" className="h-[176px] w-[176px]" />
             ) : (
-              <span className="text-[12px] text-zinc-400">{s.starting ? 'Loading…' : 'Not available'}</span>
+              <span className="text-[14px] text-zinc-500">{s.starting ? 'Loading…' : 'Not available'}</span>
             )}
           </div>
           {s.enrollment && <MfaManualKey secret={s.enrollment.secret} />}
           {!s.enrollment && !s.starting && (
             <>
               <MfaError message={s.error} />
-              <button type="button" onClick={() => void s.restart()} className="mx-auto mt-2 block cursor-pointer text-[13px] font-medium underline">
-                Try again
-              </button>
+              <MfaLink label="Try again" onClick={() => void s.restart()} />
             </>
           )}
         </li>
         <li>
-          <p className="font-medium">2. Enter the 6-digit code it shows</p>
+          <p className="font-semibold">2. Enter the 6-digit code it shows</p>
           <form
             className="mt-3"
             onSubmit={(e) => {
@@ -69,7 +67,7 @@ export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut, repla
             {/* No autofocus: on a phone the keyboard would cover step 1. */}
             <MfaCodeInput value={s.code} onChange={s.setCode} busy={s.busy} disabled={!s.enrollment} autoFocus={false} />
             {s.enrollment && <MfaError message={s.error} />}
-            <MfaSubmit disabled={!s.ready || !s.enrollment} busy={s.busy} label="Verify Code" />
+            <MfaSubmit disabled={!s.ready || !s.enrollment} busy={s.busy} label="Verify" />
           </form>
         </li>
       </ol>

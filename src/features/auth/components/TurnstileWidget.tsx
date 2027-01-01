@@ -11,7 +11,7 @@ interface TurnstileWidgetProps {
 
 const MAX_REBUILDS = 3;
 
-/** Cloudflare's bot check. Usually passes on its own; sometimes asks for one tap. */
+/** Cloudflare's bot check. Usually passes on its own and shows nothing; sometimes asks for one tap. */
 export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, resetSignal }) => {
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<TurnstileApi | null>(null);
@@ -41,7 +41,8 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
         widgetId.current = t.render(box.current, {
           sitekey: TURNSTILE_SITE_KEY,
           size: 'flexible',
-          theme: 'light',
+          theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+          appearance: 'interaction-only',
           callback: (token: string) => {
             tries.current = 0;
             setFailed(false);
@@ -78,9 +79,9 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ onToken, reset
 
   return (
     <div>
-      <div ref={box} className={failed ? '' : 'min-h-[65px]'} />
+      <div ref={box} />
       {failed && (
-        <p role="alert" className="mt-1 text-[12px] text-red-600">
+        <p role="alert" className="text-[14px] text-red-700">
           The security check could not load. Check your connection, then{' '}
           <button type="button" onClick={again} className="cursor-pointer font-semibold underline">try again</button>.
         </p>

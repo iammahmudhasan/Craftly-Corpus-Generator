@@ -2011,9 +2011,9 @@ async function runTests() {
     assert.equal(uploadZoneSrc.includes('FolderLock'), false);
     assert.equal(uploadZoneSrc.includes('or click to select multiple files'), true);
 
-    const navbarSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Navbar.tsx'), 'utf8');
-    assert.equal(navbarSrc.includes('/craftly-logo.png'), false);
-    assert.equal(navbarSrc.includes('font-pacifico'), true);
+    const signInPageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/signIn/SignInPage.tsx'), 'utf8');
+    assert.equal(signInPageSrc.includes('/craftly-logo.png'), false);
+    assert.equal(signInPageSrc.includes('font-pacifico'), true);
 
     const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
     assert.equal(appSrc.includes('Storage RLS: auth.uid() Isolated'), false);
@@ -2136,11 +2136,11 @@ async function runTests() {
     assert.equal(authScreenSrc.includes('Create Admin Account'), false);
     assert.equal(authScreenSrc.includes('setSelectedRole'), false);
     assert.equal(authScreenSrc.includes('Forgot password?'), true);
-    assert.equal(authScreenSrc.includes('Reset Your Password'), true);
-    assert.equal(authScreenSrc.includes('Send Reset Link'), true);
-    assert.equal(authScreenSrc.includes('Set New Password'), true);
-    assert.equal(authScreenSrc.includes('Save New Password'), true);
-    assert.equal(authScreenSrc.includes('Back to Sign In'), true);
+    assert.equal(authScreenSrc.includes('Reset your password'), true);
+    assert.equal(authScreenSrc.includes('Send the link'), true);
+    assert.equal(authScreenSrc.includes('Choose a new password'), true);
+    assert.equal(authScreenSrc.includes('Save the password'), true);
+    assert.equal(authScreenSrc.includes('Back to sign in'), true);
 
     const authContextSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
@@ -2152,7 +2152,9 @@ async function runTests() {
     assert.equal(authContextSrc.includes('role: selectedRole'), false);
 
     assert.equal(appSrc.includes('{!user || isPasswordRecovery ? ('), true);
-    assert.equal(appSrc.includes("isAuthView ? 'h-dvh overflow-hidden' : 'min-h-screen'"), true);
+    // It fills the window and may scroll: with the keyboard open, a phone is smaller than the form.
+    assert.equal(signInPageSrc.includes('min-h-dvh'), true);
+    assert.equal(appSrc.includes('h-dvh overflow-hidden'), false);
     assert.equal(authScreenSrc.includes('min-h-[calc(100vh-5rem)]'), false);
     assert.equal(authScreenSrc.includes('Encrypted session via Supabase Auth & RLS'), false);
 
@@ -4059,10 +4061,6 @@ async function runTests() {
       path.resolve(process.cwd(), 'src/context/AuthContext.tsx'),
       'utf8'
     );
-    const navbarLatestSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/Navbar.tsx'),
-      'utf8'
-    );
     const appLatestSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/App.tsx'),
       'utf8'
@@ -4077,8 +4075,7 @@ async function runTests() {
     );
     assert.equal(authContextLatestSrc2.includes('updateProfile'), true);
     assert.equal(authContextLatestSrc2.includes('avatar_url'), true);
-    assert.equal(navbarLatestSrc.includes('onOpenProfileModal'), true);
-    assert.equal(navbarLatestSrc.includes('UserAvatar'), true);
+    assert.equal(appLatestSrc.includes('onOpenProfileModal'), true);
     assert.equal(appLatestSrc.includes('ProfileModal'), true);
     assert.equal(profileModalSrc.includes('Profile Settings'), true);
     assert.equal(profileModalSrc.includes('Edit / Crop'), true);
@@ -5022,7 +5019,9 @@ async function runTests() {
     );
     assert.equal(signInBlock.includes('await fetchProfileSafely'), false);
     assert.equal(signInBlock.includes('void fetchProfileSafely(data.user)'), true);
-    assert.equal(latestAuthScreenSrc.includes('HTTP 522/544'), true);
+    // A server that is too slow is explained in a member's words, not in those of whoever runs it.
+    assert.equal(latestAuthScreenSrc.includes("'522', '544'"), true);
+    assert.doesNotMatch(latestAuthScreenSrc, /HTTP \d|Supabase (database|Dashboard)/);
 
     // -------------------------------------------------------------------------
     // 31. Account Profile, Security Credentials & Department Shift Verification
@@ -7776,6 +7775,7 @@ async function runTests() {
     await runReviewRecordChecks(tempRoot);
     await (await import(pathToFileURL(path.resolve('scripts/lib/second-step.checks.mjs')).href)).runSecondStepChecks(tempRoot);
     await (await import(pathToFileURL(path.resolve('scripts/lib/sessions.checks.mjs')).href)).runSessionsChecks(tempRoot);
+    await (await import(pathToFileURL(path.resolve('scripts/lib/sign-in-page.checks.mjs')).href)).runSignInPageChecks(tempRoot);
     const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);
     await runAppUpdateChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);

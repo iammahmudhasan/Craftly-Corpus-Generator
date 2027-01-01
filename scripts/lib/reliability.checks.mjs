@@ -81,9 +81,12 @@ async function boundaryChecks(tempRoot) {
 function signInChecks() {
   const form = read('src/components/AuthScreen.tsx');
   const fields = ['auth-name', 'auth-email', 'auth-password', 'auth-confirm'];
-  for (const id of fields) assert.ok(form.includes(`htmlFor="${id}"`) && form.includes(`id="${id}"`), `${id} has its label`);
+  const field = read('src/components/signIn/SignInFields.tsx');
+  assert.ok(field.includes('<label htmlFor={id}') && /<input\s+\{\.\.\.rest\}\s+id=\{id\}/.test(field), 'a field is tied to its label');
+  for (const id of fields) assert.match(form, new RegExp(`<Field\\s+id="${id}"\\s+label=`), `${id} has its label`);
   for (const word of ['"name"', '"username"', "'current-password'", "'new-password'"]) assert.ok(form.includes(word), `password managers are told ${word}`);
-  assert.match(form, /role="alert"/);
+  assert.match(form, /<Notice kind=\{errorMessage \? 'error' : 'info'\}>/);
+  assert.match(read('src/components/signIn/SignInPage.tsx'), /role=\{kind === 'error' \? 'alert' : 'status'\}/, 'an error is read out');
 }
 
 export async function runReliabilityChecks(tempRoot) {

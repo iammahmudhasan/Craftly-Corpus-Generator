@@ -3,11 +3,12 @@
  * Each part has a file here that nothing imports directly: a file that is also imported directly would be part of the first download.
  */
 import { lazyPage, preloadLater } from '../lib/lazyPage';
+import { hasSession } from '../lib/sharedComputer';
 import { resolveWorkspaceSectionFromHash, type WorkspaceSection } from '../lib/workspaceNav';
 
 const sections = () => import('./sections');
 
-export const SignedOut = lazyPage(() => import('./signedOut').then((m) => m.SignedOut));
+export const SignedOut = lazyPage(() => import('./signedOut').then((m) => m.AuthScreen));
 export const MfaGateScreen = lazyPage(() => import('./secondStep').then((m) => m.MfaGateScreen));
 export const ConductScreen = lazyPage(() => import('./conduct').then((m) => m.ConductScreen));
 export const ProfileModal = lazyPage(() => import('./profile').then((m) => m.ProfileModal), true);
@@ -49,14 +50,6 @@ const PAGE: Partial<Record<WorkspaceSection, { preload: () => Promise<unknown> }
 };
 /** The order in which the others are fetched once the first page is open: most used first. */
 export const LATER = [LiveCenter, HomePage, ChatPage, DepartmentPage, MeetingsPage, TrainingPage, PeoplePage, AccountPage, ProfileModal, FeedbackPage];
-
-const hasSession = (): boolean => {
-  try {
-    return Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key));
-  } catch {
-    return false;
-  }
-};
 
 /** Started with the first file, while the account is still being checked, so both are there together. */
 export const firstPart: Promise<unknown> = (hasSession() ? (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? PAGE.home!) : SignedOut).preload().then(
