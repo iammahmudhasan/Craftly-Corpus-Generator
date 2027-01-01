@@ -51,7 +51,7 @@
       `node -v` is 26.x.
 - [ ] **0.3 Reinstall dependencies from the lockfile** with `npm ci`; confirm
       `package.json` and `package-lock.json` are clean afterwards.
-- [ ] **0.4 Upgrade the outdated `@fontsource*` packages** to the latest
+- [x] **0.4 Upgrade the outdated `@fontsource*` packages** to the latest
       compatible versions in one dependency-only commit; run typecheck/build.
 - [ ] **0.5 Confirm all six existing CI checks pass locally**:
       `npm run typecheck`, `npm run build`, `npm run test:gate`,

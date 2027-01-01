@@ -21,15 +21,15 @@
     "maintain:corpus": "node scripts/maintain-corpus.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
-    "@fontsource/pacifico": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.2",
+    "@fontsource/pacifico": "^6.0.2",
     "@mediabunny/aac-encoder": "^1.66.8",
     "@noble/curves": "2.5.2",
-    "@noble/post-quantum": "0.8.1",
+    "@noble/post-quantum": "0.8.2",
     "@simplewebauthn/browser": "^14.2.0",
     "@supabase/supabase-js": "^2.121.0",
-    "lucide-react": "^1.96.0",
+    "lucide-react": "^1.98.0",
     "mediabunny": "^1.66.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
