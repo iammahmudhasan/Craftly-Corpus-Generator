@@ -61,6 +61,7 @@ Path of an archive:
 | Busy refusals are not written to `upload_diagnostics` (that would add a write per request at the busiest moment). A client reports a failure only after all its retries fail. | `isBackpressure` in `upload_failure_net.ts` |
 | Offload every minute, archives one minute old, up to 500 a run with 8 parallel copies and a 40 s budget (runs do not overlap). | `r2_offload.ts`, `list_r2_offload_candidates` |
 | Self-cleaning storage: the API no longer writes `corpus-staging` copies; each scheduled run copies `corpus-staging` objects older than an hour to R2 (`staging-archive/<name>`, verified), then deletes them from Supabase. Signed CLI `pending/` objects that never committed go after a day. | `storage_sweep.ts`, `list_storage_sweep_objects` |
+| Decided uploads do not wait (ADR 0058): a `.staging_` object older than 15 minutes does not count towards the 300; the sweep moves settled ones to R2. | `settled_staging` migration, `storage_sweep.ts` |
 | Per-account rate limit on API/CLI uploads: 300 a minute, 6,000 an hour (429 + `Retry-After`), admins exempt. | `take_upload_token` |
 
 ### Security

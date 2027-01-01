@@ -33,6 +33,9 @@ export async function runLoadSafetyChecks(tempRoot) {
     assert.match(doc, /cron\.schedule\('r2-archive-offload', '\* \* \* \* \*'/, 'the offload runs every minute');
     assert.match(doc, /FUNCTION public\.list_storage_sweep_objects/, 'stale staging objects can be listed for the sweep');
   }
+  // ADR 0058: what the server has decided about does not block the next upload.
+  const settled = read('supabase/migrations/20270101000000_settled_staging.sql');
+  assert.ok(schema.trimEnd().includes(settled.trim()), 'schema.sql carries the settled_staging migration');
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.refresh_upload_capacity\(\) TO service_role;/);
   // The 'mine' marker reads one trigger-kept row (0.2 ms), not every row of the caller (29 ms).
   const cheap = read('supabase/migrations/20261222030000_cheap_change_marker.sql');
@@ -109,6 +112,6 @@ export async function runLoadSafetyChecks(tempRoot) {
   assert.match(offload, /rpc\('refresh_upload_capacity'\)/);
   const sweep = read('supabase/functions/corpus-upload/storage_sweep.ts');
   const putAt = sweep.indexOf('r2PutVerified(');
-  const removeAt = sweep.indexOf("from('corpus-staging').remove(");
+  const removeAt = sweep.indexOf('from(bucket).remove(');
   assert.ok(putAt > 0 && removeAt > putAt, 'a staging object is removed only after its verified R2 copy');
 }

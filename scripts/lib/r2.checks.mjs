@@ -79,10 +79,11 @@ function installFakeR2(sig) {
 }
 
 /** Fake service client: corpus_r2_objects registry, a Supabase bucket, and the offload RPCs. */
-function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls, orphans = [] }) {
+function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls, orphans = [], sweep = {}, uploads = [] }) {
   const table = (name) => {
     const q = { _filters: [], _op: 'select', _patch: null };
     const run = () => {
+      if (name === 'corpus_uploads' && q._in) return { data: uploads.filter((u) => q._in.includes(u.storage_path)), error: null };
       if (name !== 'corpus_r2_objects') return { data: [], error: null, count: 0 };
       if (q._op === 'delete') { for (const [, v] of q._filters) registry.delete(v); return { error: null }; }
       if (q._op === 'update') { for (const [, v] of q._filters) if (registry.has(v)) registry.set(v, { ...registry.get(v), ...q._patch }); return { error: null }; }
@@ -93,6 +94,7 @@ function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls
       select: (_c, opts) => { if (opts?.head) q._head = true; return q; },
       in: (_c, v) => { q._in = v; return q; },
       eq: (c, v) => { q._filters.push([c, v]); return q; },
+      like: () => q, neq: () => q, lt: () => q, limit: () => q,
       delete: () => { q._op = 'delete'; return q; },
       update: (patch) => { q._op = 'update'; q._patch = patch; return q; },
       then: (res, rej) => Promise.resolve(q._head ? { count: 7, error: null } : run()).then(res, rej),
@@ -110,6 +112,7 @@ function fakeAdmin({ registry, bucket, candidates = [], markFails = false, calls
         return { data: args.p_items.map((it) => ({ upload_id: it.upload_id, ok: true })), error: null };
       }
       if (fn === 'list_orphaned_corpus_storage_objects') return { data: { total_orphans: orphans.length, objects: orphans.map((storage_path) => ({ storage_path })) }, error: null };
+      if (fn === 'list_storage_sweep_objects') return { data: (sweep[args.p_kind] ?? []).filter((n) => bucket.has(n)).map((name) => ({ name })), error: null };
       if (fn === 'list_r2_redundant_supabase_copies') return { data: [...bucket.keys()].filter((n) => registry.has(n)).map((name) => ({ name })), error: null };
       return { data: null, error: { message: `unexpected rpc ${fn}` } };
     },
@@ -202,6 +205,15 @@ async function runArchiveRoutingChecks(tempRoot, sig) {
     assert.deepEqual([...bucket3.keys()].sort(), [st, pC].sort(), 'only .staged_commit_ orphans are pruned');
     out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: new Map([[sc, enc.encode('x')]]), calls: [], orphans: [sc] }), { dry_run: false }, false);
     assert.equal(out.staged_orphans_removed, 0, 'admin runs never prune');
+
+    // Settled staged files (ADR 0058) go to R2 first; one an upload row points at stays.
+    const kept = `${owner}/.staging_kept.zip`;
+    const bucket4 = new Map([[st, enc.encode('refused twin')], [kept, enc.encode('sent again')]]);
+    out = await handleOffloadArchivesToR2(fakeAdmin({ registry: new Map(), bucket: bucket4, calls: [], sweep: { settled: [st, kept] }, uploads: [{ storage_path: kept }] }), {}, true, 10);
+    assert.equal(out.storage_sweep.error, undefined, JSON.stringify(out.storage_sweep));
+    assert.equal(out.storage_sweep.settled_archived, 1);
+    assert.deepEqual([...bucket4.keys()], [kept]);
+    assert.equal(new TextDecoder().decode(fake.objects.get(`staging-archive/${st}`)), 'refused twin');
 
     // Routing: R2 paths come from R2, the rest from Supabase.
     const store = archiveStorage(fakeAdmin({ registry, bucket, calls }));

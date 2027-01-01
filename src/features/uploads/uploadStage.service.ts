@@ -1,5 +1,5 @@
 import { BUCKET_NAME, supabase, supabaseUrl } from '../../lib/supabase';
-import { UPLOAD_BUSY_REASON } from './uploadBackpressure.model';
+import { UPLOAD_BUSY_REASON, UPLOAD_ROOM_TIMEOUT_REASON } from './uploadBackpressure.model';
 import { fetchUploadCapacity, waitForUploadRoom } from './uploadBackpressure.service';
 import { fetchWithNetworkRetry } from '../../lib/networkRetry';
 import {
@@ -92,6 +92,12 @@ export async function stageSingleQueueItem(params: {
     if (room === 'cancelled') {
       releaseFingerprints();
       updateItem(item.id, { status: 'cancelled', reason: 'Cancelled by user' });
+      return;
+    }
+    if (room === 'timeout') {
+      releaseFingerprints();
+      recordFailureBurst();
+      updateItem(item.id, { status: 'failed', reason: UPLOAD_ROOM_TIMEOUT_REASON });
       return;
     }
     updateItem(item.id, { status: 'uploading', reason: undefined });
