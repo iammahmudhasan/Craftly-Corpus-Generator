@@ -14,12 +14,12 @@ export const ErrorTagPicker: React.FC<{
     <fieldset>
       <legend className="mb-1.5 flex w-full items-baseline justify-between text-[13px] font-semibold text-black">
         Defects
-        <span className="text-[11px] font-normal text-zinc-400">{required ? 'Pick at least one' : 'Optional'}</span>
+        <span className="text-[11px] font-normal text-zinc-500">{required ? 'Pick at least one' : 'Optional'}</span>
       </legend>
       <div className="space-y-2">
         {ERROR_TAG_GROUPS.map((group) => (
           <div key={group.label}>
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{group.label}</p>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{group.label}</p>
             <div className="flex flex-wrap gap-1.5">
               {group.tags.map((t) => {
                 const on = value.includes(t.id);

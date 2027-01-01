@@ -23,7 +23,7 @@ export function renderStatusOptionIcon(value: string) {
     case 'completed':
       return <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />;
     case 'failed':
-      return <AlertCircle className="w-3.5 h-3.5 text-zinc-400 shrink-0" />;
+      return <AlertCircle className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;
     default:
       return <Layers className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;
   }
@@ -43,7 +43,7 @@ export function renderStatusBadge(
       <span
         className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[11px] font-mono font-medium bg-white text-zinc-500 border border-zinc-200 line-through whitespace-nowrap shrink-0 ${widthClass}`}
       >
-        <AlertCircle className="w-3 h-3 text-zinc-400 shrink-0" />
+        <AlertCircle className="w-3 h-3 text-zinc-500 shrink-0" />
         <span>Failed</span>
       </span>
     );

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Copy, Download, X } from 'lucide-react';
 import type { SecurityCredentialActionId } from '../../../lib/accountProfile';
+import { ModalBox } from '../../../components/ModalBox';
 
 interface AccountCredentialModalProps {
   activeModal: SecurityCredentialActionId;
@@ -32,14 +33,12 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
 }) => (
   <div
     className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-    onClick={onClose}
+    onClick={(e) => e.target === e.currentTarget && onClose()}
   >
-    <div
-      role="dialog"
-      aria-modal="true"
+    <ModalBox
+      onEscape={onClose}
       aria-labelledby="account-credential-modal-title"
       className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl space-y-5"
-      onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-4">
         <div>
@@ -65,25 +64,25 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
         <div className="space-y-4">
           <div className="rounded-xl border border-zinc-200 bg-paper p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 SIGNATORY
               </p>
               <p className="mt-0.5 font-semibold text-black">{displayName}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 POSITION
               </p>
               <p className="mt-0.5 font-semibold text-black">{roleTitle}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 {isCeo ? 'ORGANIZATION' : 'DEPARTMENT'}
               </p>
               <p className="mt-0.5 font-semibold text-black">{scopeLabel}</p>
             </div>
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 AGREEMENT STATUS
               </p>
               <p className="mt-0.5 font-semibold text-black">Executed & Active</p>
@@ -104,7 +103,7 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
       {activeModal === 'invitation' && (
         <div className="space-y-4">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
               PERSONAL INVITATION LINK
             </p>
             <div className="flex items-center gap-2">
@@ -130,6 +129,6 @@ export const AccountCredentialModal: React.FC<AccountCredentialModalProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </ModalBox>
   </div>
 );

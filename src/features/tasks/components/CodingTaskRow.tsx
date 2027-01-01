@@ -27,7 +27,7 @@ export const CodingTaskRow: React.FC<{ task: MyCodingTask }> = ({ task }) => {
         aria-expanded={open}
       >
         {canOpen ? (
-          open ? <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" /> : <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          open ? <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" /> : <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
         ) : (
           <span className="w-3.5 shrink-0" />
         )}

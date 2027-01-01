@@ -55,7 +55,7 @@ export const ExemplarLibraryCard: React.FC = () => {
                   {e.note && <span className="block truncate text-[12px] text-zinc-500">{e.note}</span>}
                 </span>
                 <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{e.overall.toFixed(1)}</span>
-                <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} />
               </button>
               {open && (
                 <div className="mt-3 max-h-[600px] overflow-y-auto rounded-xl border border-zinc-100 p-3">

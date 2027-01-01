@@ -121,7 +121,7 @@ export const MemberQualityPanel: React.FC = () => {
                   <span className="mt-1 flex items-center gap-2 sm:hidden"><Label member={m} /></span>
                 </span>
                 <span className="hidden sm:flex shrink-0 flex-col items-end gap-0.5"><Label member={m} /></span>
-                <ChevronDown className={`w-4 h-4 shrink-0 text-zinc-400 transition-transform ${open === m.user_id ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-4 h-4 shrink-0 text-zinc-500 transition-transform ${open === m.user_id ? 'rotate-180' : ''}`} />
               </button>
               {open === m.user_id && <Details member={m} />}
             </li>

@@ -5,7 +5,7 @@ import type { TrainingSummary } from '../training.types';
 
 const Stat: React.FC<{ label: string; value: string; sub?: string }> = ({ label, value, sub }) => (
   <div className="rounded-xl bg-zinc-50 px-3.5 py-3">
-    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{label}</p>
+    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{label}</p>
     <p className="mt-0.5 text-xl font-bold tabular-nums text-black">{value}</p>
     {sub && <p className="text-[11px] text-zinc-500">{sub}</p>}
   </div>
@@ -16,7 +16,7 @@ const ReasonList: React.FC<{ title: string; counts: Record<string, number> }> = 
   if (entries.length === 0) return null;
   return (
     <div>
-      <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{title}</p>
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{title}</p>
       <ul className="space-y-0.5 text-[12.5px]">
         {entries.map(([reason, n]) => (
           <li key={reason} className="flex justify-between gap-3">
@@ -42,7 +42,7 @@ export const TrainingPreviewCard: React.FC<{ summary: TrainingSummary | null; lo
     <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
       <div className="flex items-center justify-between">
         <h3 className="text-[14px] font-semibold text-black">Preview</h3>
-        {loading && <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />}
+        {loading && <Loader2 className="h-4 w-4 animate-spin text-zinc-500" />}
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <Stat

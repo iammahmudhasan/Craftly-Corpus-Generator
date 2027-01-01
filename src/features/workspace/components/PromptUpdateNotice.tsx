@@ -56,7 +56,7 @@ export const PromptUpdateNotice: React.FC<PromptUpdateNoticeProps> = ({
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
             </span>
           ) : (
-            <FileText className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+            <FileText className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
           )}
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold text-black" role={hasUpdate ? 'status' : undefined}>

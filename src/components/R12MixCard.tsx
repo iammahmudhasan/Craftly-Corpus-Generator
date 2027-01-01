@@ -206,7 +206,7 @@ export const R12MixCard: React.FC<R12MixCardProps> = ({ refreshTrigger = 0 }) =>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-black">{bucket.label}</span>
                   <span className="tabular-nums text-zinc-600">
-                    {actualPct.toFixed(1)}% <span className="text-zinc-400">/ {bucket.targetPct}%</span> ({count})
+                    {actualPct.toFixed(1)}% <span className="text-zinc-500">/ {bucket.targetPct}%</span> ({count})
                   </span>
                 </div>
                 <div className="mt-1.5 h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">

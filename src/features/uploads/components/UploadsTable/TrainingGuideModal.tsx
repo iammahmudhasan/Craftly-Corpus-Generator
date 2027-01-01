@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Copy, Key, Terminal, X } from 'lucide-react';
 import type { CliApiKey } from '../../../../types/database';
+import { ModalBox } from '../../../../components/ModalBox';
 
 export interface TrainingGuideModalProps {
   agentKeys: CliApiKey[];
@@ -35,10 +36,9 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
   onGenerateAgentKey,
   onCopyTrainingSnippet,
 }) => (
-  <div
+  <ModalBox
     className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-    role="dialog"
-    aria-modal="true"
+    onEscape={onClose}
     aria-labelledby="training-guide-modal-title"
   >
     <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl bg-white border border-zinc-300 shadow-xl p-6 space-y-4">
@@ -148,7 +148,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto max-h-60 overflow-y-auto leading-relaxed">
+        <pre tabIndex={0} className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto max-h-60 overflow-y-auto leading-relaxed">
           {trainingSnippets.notebookPython}
         </pre>
       </div>
@@ -181,7 +181,7 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+        <pre tabIndex={0} className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
           {trainingSnippets.cliWorkflow}
         </pre>
       </div>
@@ -211,10 +211,10 @@ export const TrainingGuideModal: React.FC<TrainingGuideModalProps> = ({
             )}
           </button>
         </div>
-        <pre className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
+        <pre tabIndex={0} className="p-3 rounded-md bg-paper border border-zinc-200 text-[11px] font-mono text-black overflow-x-auto leading-relaxed">
           {trainingSnippets.curlCheckAndComplete}
         </pre>
       </div>
     </div>
-  </div>
+  </ModalBox>
 );

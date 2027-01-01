@@ -8,7 +8,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 const Tile: React.FC<{ label: string; value: string; sub: string }> = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-zinc-200/90 bg-white px-4 py-3.5">
-    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{label}</p>
+    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{label}</p>
     <p className="mt-1 text-xl font-bold tabular-nums text-black">{value}</p>
     <p className="mt-0.5 text-[11.5px] text-zinc-500">{sub}</p>
   </div>
@@ -23,7 +23,7 @@ const PHASE_STYLE: Record<ReviewPriorityRow['phase'], string> = {
 
 const Row: React.FC<{ row: ReviewPriorityRow }> = ({ row }) => (
   <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-    <span className="w-8 text-[13px] font-semibold tabular-nums text-zinc-400">#{row.rank}</span>
+    <span className="w-8 text-[13px] font-semibold tabular-nums text-zinc-500">#{row.rank}</span>
     <div className="min-w-[9rem] flex-1">
       <p className="text-[13.5px] font-semibold text-black">
         {row.is_me ? 'Your uploads' : `Member ${row.rank}`}
@@ -48,7 +48,7 @@ const Row: React.FC<{ row: ReviewPriorityRow }> = ({ row }) => (
       </div>
       <span className="w-16 text-right text-[12px] tabular-nums text-zinc-600">
         {Math.min(row.reviewed, CALIBRATION_CASES)}/{CALIBRATION_CASES}
-        {row.in_progress > 0 && row.reviewed < CALIBRATION_CASES && <span className="text-zinc-400"> +{row.in_progress}</span>}
+        {row.in_progress > 0 && row.reviewed < CALIBRATION_CASES && <span className="text-zinc-500"> +{row.in_progress}</span>}
       </span>
     </div>
     <span className={`min-w-[9.5rem] rounded-full px-2 py-0.5 text-center text-[11px] font-semibold ${PHASE_STYLE[row.phase]}`}>

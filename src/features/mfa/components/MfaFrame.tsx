@@ -26,7 +26,7 @@ export const MfaFrame: React.FC<MfaFrameProps> = ({ title, intro, icon: Icon = S
       <div className="mt-2 text-center text-[14px] leading-relaxed text-zinc-400">{intro}</div>
       <div className="mt-7">{children}</div>
       {onSignOut && (
-        <button type="button" onClick={onSignOut} className="mx-auto mt-7 cursor-pointer text-[13px] text-zinc-500 transition-colors hover:text-white">
+        <button type="button" onClick={onSignOut} className="mx-auto mt-7 cursor-pointer text-[13px] text-zinc-400 transition-colors hover:text-white">
           Sign out
         </button>
       )}
@@ -35,7 +35,7 @@ export const MfaFrame: React.FC<MfaFrameProps> = ({ title, intro, icon: Icon = S
 );
 
 export const MfaOr: React.FC = () => (
-  <div className="my-6 flex items-center gap-3 text-[13px] text-zinc-500" aria-hidden="true">
+  <div className="my-6 flex items-center gap-3 text-[13px] text-zinc-400" aria-hidden="true">
     <span className="h-px flex-1 bg-zinc-800" />or<span className="h-px flex-1 bg-zinc-800" />
   </div>
 );

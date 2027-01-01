@@ -101,7 +101,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                 {roleTitle}
               </span>
 
-              <p className="mt-1.5 text-xs text-zinc-400">{scopeLabel}</p>
+              <p className="mt-1.5 text-xs text-zinc-500">{scopeLabel}</p>
 
               <button
                 type="button"
@@ -114,14 +114,14 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
 
             <div className="pt-6 space-y-4 text-left">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
                   REGISTERED PHONE
                 </p>
                 <p className="mt-1 text-xs font-medium text-black tabular-nums">{resolvedPhone}</p>
               </div>
 
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
                   WORKSPACE EMAIL
                 </p>
                 <p className="mt-1 text-xs font-medium text-black break-all">
@@ -169,7 +169,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
                 </button>
               );
             })}

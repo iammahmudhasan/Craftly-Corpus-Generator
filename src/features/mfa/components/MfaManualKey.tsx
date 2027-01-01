@@ -25,7 +25,7 @@ export const MfaManualKey: React.FC<{ secret: string }> = ({ secret }) => {
         className="flex w-full items-center justify-between px-4 py-3 text-left text-[13px] font-medium text-white cursor-pointer"
       >
         Can't scan? Add the key by hand
-        <span className="text-[12px] text-zinc-500">{open ? 'Hide' : 'Show'}</span>
+        <span className="text-[12px] text-zinc-400">{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
         <div className="border-t border-zinc-800 px-4 pb-4 pt-3">

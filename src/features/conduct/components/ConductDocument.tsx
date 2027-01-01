@@ -20,7 +20,7 @@ export const ConductDocument: React.FC<{ intro: readonly ConductBlock[]; parts: 
     {parts.map((p) => (
       <section key={p.id} id={p.id} tabIndex={-1} aria-labelledby={`${p.id}-title`} className="scroll-mt-14 border-t border-zinc-200 py-10 focus:outline-none lg:scroll-mt-0 lg:py-14">
         <h2 id={`${p.id}-title`} className="mb-6 flex items-baseline gap-4 text-[26px] font-bold leading-tight text-black lg:text-[32px]">
-          {p.number && <span className="shrink-0 font-medium tabular-nums text-zinc-400">{p.number}</span>}
+          {p.number && <span className="shrink-0 font-medium tabular-nums text-zinc-500">{p.number}</span>}
           <span className="min-w-0 break-words">{p.title}</span>
         </h2>
         <Blocks blocks={p.blocks} />

@@ -62,7 +62,7 @@ export const CliKeysPanel: React.FC<CliKeysPanelProps> = (p) => {
           placeholder={p.isAdmin ? 'Key name, e.g. Training agent' : 'Key name, e.g. My laptop'}
           maxLength={60}
           disabled={full}
-          className="h-10 w-full min-w-0 sm:flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-black placeholder:text-zinc-400 focus:border-black focus:outline-none disabled:bg-zinc-50"
+          className="h-10 w-full min-w-0 sm:flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-[13px] text-black placeholder:text-zinc-500 focus:border-black focus:outline-none disabled:bg-zinc-50"
         />
         {p.isAdmin && (
           <div role="radiogroup" aria-label="Access" className="flex h-10 shrink-0 rounded-lg bg-zinc-100 p-1">

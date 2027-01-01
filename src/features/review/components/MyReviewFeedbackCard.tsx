@@ -36,7 +36,7 @@ const FeedbackRow: React.FC<{ f: CaseFeedback }> = ({ f }) => {
         ) : (
           <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">Under review</span>
         )}
-        {hasDetail && <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />}
+        {hasDetail && <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} />}
       </button>
       {f.error_tags.length > 0 && (
         <p className="mt-1.5 flex flex-wrap gap-1">
@@ -113,7 +113,7 @@ export const MyReviewFeedbackCard: React.FC = () => {
           { label: 'Under review', value: summary.underReview, tone: 'text-violet-700' },
         ].map((t) => (
           <div key={t.label} className="bg-white px-4 py-3">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{t.label}</p>
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{t.label}</p>
             <p className={`mt-0.5 text-lg font-bold tabular-nums ${t.tone ?? 'text-black'}`}>{t.value}</p>
           </div>
         ))}
@@ -121,7 +121,7 @@ export const MyReviewFeedbackCard: React.FC = () => {
 
       {summary.topTags.length > 0 && (
         <div className="border-t border-zinc-100 px-4 py-3">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">Focus areas</p>
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">Focus areas</p>
           <ul className="mt-1.5 space-y-1.5">
             {focusAreas(summary.topTags).map((a) => (
               <li key={a.tag} className="text-[12px] leading-snug text-zinc-600">

@@ -16,7 +16,7 @@ export const HighlightList: React.FC<{
       {value.map((h, i) => (
         <li key={`${h.message_index}-${i}`} className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5">
           <div className="flex items-start gap-2">
-            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white">{i + 1}</span>
+            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-700 text-[9px] font-bold text-white">{i + 1}</span>
             <p className="min-w-0 flex-1 text-[11.5px] leading-snug text-zinc-800">
               <span className="text-zinc-500">{h.message_index < 0 ? 'Answer' : `Turn ${h.message_index + 1}`}: </span>
               “{h.quote.length > 140 ? `${h.quote.slice(0, 140)}…` : h.quote}”
@@ -25,7 +25,7 @@ export const HighlightList: React.FC<{
               type="button"
               aria-label="Remove flagged passage"
               onClick={() => onChange(value.filter((_, j) => j !== i))}
-              className="rounded p-0.5 text-zinc-400 hover:text-black cursor-pointer"
+              className="rounded p-0.5 text-zinc-500 hover:text-black cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

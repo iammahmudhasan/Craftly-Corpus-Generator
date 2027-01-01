@@ -19,7 +19,7 @@ const Rows: React.FC<{ rows: ReportRow[]; inbox: boolean; onOpen: (id: string) =
             {(r.priority === 'high' || r.priority === 'critical') && inbox && r.kind === 'bug_report' && !isFinished(r) && <span className="mt-0.5 block text-[13px] font-medium text-red-700">Cannot work</span>}
           </span>
           <StageBadge row={r} />
-          <ChevronRight className="hidden h-4 w-4 shrink-0 text-zinc-400 sm:block" aria-hidden="true" />
+          <ChevronRight className="hidden h-4 w-4 shrink-0 text-zinc-500 sm:block" aria-hidden="true" />
         </button>
       </li>
     ))}

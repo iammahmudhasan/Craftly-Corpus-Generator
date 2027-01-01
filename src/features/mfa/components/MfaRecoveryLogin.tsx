@@ -57,7 +57,7 @@ export const MfaRecoveryLogin: React.FC<MfaRecoveryLoginProps> = ({ onVerified, 
           autoCapitalize="none"
           spellCheck={false}
           placeholder="e.g. a1b2c3d4-e5f6a7b8"
-          className="h-12 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-4 text-[16px] text-white outline-none transition-shadow placeholder:text-zinc-500 focus:border-zinc-300 focus:ring-[3px] focus:ring-zinc-700"
+          className="h-12 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-4 text-[16px] text-white outline-none transition-shadow placeholder:text-zinc-400 focus:border-zinc-300 focus:ring-[3px] focus:ring-zinc-700"
         />
         <MfaError message={error} />
         <MfaSubmit disabled={!isCompleteRecoveryCode(code)} busy={busy !== null} label="Verify Recovery Code" />

@@ -46,7 +46,7 @@ export const MfaChallenge: React.FC<MfaChallengeProps> = ({ factorId, onVerified
           <MfaButton label="Back to Verification" disabled={passkeyBusy} onClick={() => go('code')} />
         </div>
         <MfaError message={passkey.error} />
-        <p className="mt-7 text-center text-[13px] text-zinc-500">
+        <p className="mt-7 text-center text-[13px] text-zinc-400">
           Can&rsquo;t use any of these methods?{' '}
           <button type="button" disabled={passkeyBusy} onClick={() => go('account')} className="cursor-pointer font-medium text-white underline underline-offset-4">
             Start account recovery

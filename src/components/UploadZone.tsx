@@ -353,7 +353,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
                       <button
                         type="button"
                         onClick={() => removeQueueItem(item.id)}
-                        className="p-1 text-zinc-400 hover:text-black rounded transition-colors"
+                        className="p-1 text-zinc-500 hover:text-black rounded transition-colors"
                         title="Remove from list"
                       >
                         <X className="w-3.5 h-3.5" />

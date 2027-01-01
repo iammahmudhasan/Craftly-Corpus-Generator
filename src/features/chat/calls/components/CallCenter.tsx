@@ -9,6 +9,7 @@ import { canCall } from '../../../../lib/frameStreams';
 import { ring } from '../tones';
 import { CallAvatar, Control } from './callUi';
 import { CallScreen } from './CallScreen';
+import { ModalBox } from '../../../../components/ModalBox';
 
 const Incoming: React.FC<{ call: CallView; busy: boolean; onDecline: () => void }> = ({ call, busy, onDecline }) => {
   const caller = call.people.find((p) => p.user_id === call.started_by);
@@ -20,7 +21,7 @@ const Incoming: React.FC<{ call: CallView; busy: boolean; onDecline: () => void 
     void answerCall(call, video);
   };
   return (
-    <div role="alertdialog" aria-modal="true" aria-label={`Incoming ${type} from ${name}`} className="theme-fixed fixed inset-0 z-[90] flex flex-col items-center justify-between bg-ink px-6 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(5rem,env(safe-area-inset-top))] text-white sm:inset-auto sm:right-6 sm:top-6 sm:w-[360px] sm:gap-8 sm:rounded-3xl sm:pb-8 sm:pt-7 sm:shadow-2xl">
+    <ModalBox role="alertdialog" aria-label={`Incoming ${type} from ${name}`} className="theme-fixed fixed inset-0 z-[90] flex flex-col items-center justify-between bg-ink px-6 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(5rem,env(safe-area-inset-top))] text-white sm:inset-auto sm:right-6 sm:top-6 sm:w-[360px] sm:gap-8 sm:rounded-3xl sm:pb-8 sm:pt-7 sm:shadow-2xl">
       <div className="flex flex-col items-center text-center">
         <p className="text-[15px] font-medium text-zinc-300">Incoming {type}{call.group_name ? ` in ${call.group_name}` : ''}</p>
         <span className="mt-14 sm:mt-10"><CallAvatar name={name} url={caller?.avatar_url} waves /></span>
@@ -33,7 +34,7 @@ const Incoming: React.FC<{ call: CallView; busy: boolean; onDecline: () => void 
         {canCall() && call.video && <Control large label="Voice only" onClick={() => answer(false)}><Phone className="h-7 w-7" aria-hidden="true" /></Control>}
         {canCall() && <Control large look="on" label={busy ? 'End and answer' : 'Answer'} onClick={() => answer(call.video)}>{call.video ? <Video className="h-7 w-7" aria-hidden="true" /> : <Phone className="h-7 w-7" aria-hidden="true" />}</Control>}
       </div>
-    </div>
+    </ModalBox>
   );
 };
 

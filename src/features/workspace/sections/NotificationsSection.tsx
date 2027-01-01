@@ -27,7 +27,7 @@ const Row: React.FC<{ icon: LucideIcon; title: string; detail: string; time: str
           <span className="mt-0.5 line-clamp-3 block text-[13px] leading-snug text-zinc-600 [overflow-wrap:anywhere]">{detail}</span>
           <span className="mt-1 block text-[12px] tabular-nums text-zinc-500">{fresh && <span className="mr-2 font-semibold text-black">New</span>}{time}</span>
         </span>
-        {onOpen && <ChevronRight className="mt-2.5 h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />}
+        {onOpen && <ChevronRight className="mt-2.5 h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />}
       </Tag>
     </li>
   );
@@ -59,7 +59,7 @@ export const NotificationsSection: React.FC<WorkspaceSectionSharedProps> = ({ ro
       <NotificationsOptInCard isAdmin={isAdmin} />
 
       {empty && !inbox.loading ? (
-        <p className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center text-[14px] text-zinc-600"><Bell className="h-6 w-6 text-zinc-400" aria-hidden="true" />{tab === 'alerts' ? 'Nothing has been sent to you yet.' : 'No uploads yet.'}</p>
+        <p className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center text-[14px] text-zinc-600"><Bell className="h-6 w-6 text-zinc-500" aria-hidden="true" />{tab === 'alerts' ? 'Nothing has been sent to you yet.' : 'No uploads yet.'}</p>
       ) : (
         <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
           {tab === 'alerts'

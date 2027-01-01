@@ -31,7 +31,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
             type="button"
             onClick={() => onSelectSection('menu')}
             className="-ml-2 inline-flex min-w-0 items-center gap-1 rounded-lg py-1.5 pl-1 pr-2 text-black cursor-pointer active:bg-zinc-100"
-            aria-label="Back to Profile"
+            aria-label={`${childTitle}, back to Profile`}
           >
             <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="truncate text-[16px] font-semibold tracking-tight">{childTitle}</span>
@@ -41,10 +41,10 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ activeSection, onSel
             type="button"
             onClick={() => onSelectSection('home')}
             className="flex items-baseline gap-2 select-none cursor-pointer"
-            aria-label="Craftly Workspace home"
           >
             <span className={`font-pacifico text-[22px] leading-none ${dark ? 'text-white' : 'text-black'}`}>Craftly</span>
             <span className={`text-[9.5px] font-medium uppercase tracking-[0.24em] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Workspace</span>
+            <span className="sr-only">home</span>
           </button>
         )}
         <button

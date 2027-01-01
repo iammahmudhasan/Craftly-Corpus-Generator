@@ -51,7 +51,7 @@ export const PeoplePanel: React.FC<{ room: RoomNow; isHost: boolean }> = ({ room
             <React.Fragment key={p.user_id}>
               <Row person={p} mine={mine}>
                 {p.hand_at && <Hand className="h-[18px] w-[18px] shrink-0 text-amber-300" aria-label="Hand raised" />}
-                {p.mic ? <Mic className="h-[18px] w-[18px] shrink-0 text-zinc-300" aria-label="Microphone on" /> : <MicOff className="h-[18px] w-[18px] shrink-0 text-zinc-500" aria-label="Microphone off" />}
+                {p.mic ? <Mic className="h-[18px] w-[18px] shrink-0 text-zinc-300" aria-label="Microphone on" /> : <MicOff className="h-[18px] w-[18px] shrink-0 text-zinc-400" aria-label="Microphone off" />}
                 {isHost && !mine && <button type="button" onClick={() => setMenu((m) => (m === p.user_id ? null : p.user_id))} aria-label={`Options for ${p.name}`} aria-expanded={menu === p.user_id} className="-mr-2 grid h-10 w-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-zinc-800"><MoreVertical className="h-[18px] w-[18px]" aria-hidden="true" /></button>}
               </Row>
               {menu === p.user_id && (

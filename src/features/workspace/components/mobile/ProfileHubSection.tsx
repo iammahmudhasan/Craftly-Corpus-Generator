@@ -76,7 +76,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-xl font-bold text-black">{displayName}</h1>
         <p className="truncate text-[13px] text-zinc-600">{roleTitle}</p>
-        {email && <p className="truncate text-[12px] text-zinc-400">{email}</p>}
+        {email && <p className="truncate text-[12px] text-zinc-500">{email}</p>}
         <button
           type="button"
           onClick={onEditProfile}
@@ -103,7 +103,7 @@ export const ProfileHubSection: React.FC<ProfileHubSectionProps> = ({
                   <span className="block truncate text-[12px] text-zinc-500">{detail}</span>
                 </span>
                 {section === 'people' && <NotificationCountBadge count={waitingSignups} placement="inline" what="sign-up" />}
-                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
               </button>
             </li>
           ))}

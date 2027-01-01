@@ -210,7 +210,7 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
                             {row.status}
                           </span>
                         )}
-                        <span className="text-zinc-400 tabular-nums">
+                        <span className="text-zinc-500 tabular-nums">
                           {new Date(row.last_seen_at).toLocaleString()}
                         </span>
                       </div>
@@ -252,7 +252,7 @@ export const UploadDiagnosticsCard: React.FC<UploadDiagnosticsCardProps> = ({
                       {reasonParts.length > 1 ? (
                         reasonParts.map((part, pIdx) => (
                           <div key={`${row.id}-part-${pIdx}`} className="flex items-start gap-1.5">
-                            <span className="text-zinc-400 select-none">•</span>
+                            <span className="text-zinc-500 select-none">•</span>
                             <span>{part}</span>
                           </div>
                         ))

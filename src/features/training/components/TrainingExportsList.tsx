@@ -56,7 +56,7 @@ export const TrainingExportsList: React.FC<{
                   {' · '}
                   {x.archive_count.toLocaleString()} archives · ~{x.summary.cases_estimated.toLocaleString()} cases · min {Number(x.policy.min_overall).toFixed(1)}
                 </p>
-                <p className="truncate font-mono text-[10.5px] text-zinc-400">{x.id}</p>
+                <p className="truncate font-mono text-[10.5px] text-zinc-500">{x.id}</p>
               </div>
               <button
                 type="button"

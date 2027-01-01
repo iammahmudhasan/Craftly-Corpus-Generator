@@ -12,7 +12,7 @@ interface CliGuideTabsProps {
 const CodeBlock: React.FC<{ step: CliGuideStep; copied: boolean; onCopy: () => void }> = ({ step, copied, onCopy }) => (
   <div className="theme-fixed overflow-hidden rounded-xl bg-[#0b0b0d]">
     <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
-      <span className="font-mono text-[11px] text-zinc-500">terminal</span>
+      <span className="font-mono text-[11px] text-zinc-400">terminal</span>
       <button
         type="button"
         onClick={onCopy}
@@ -22,7 +22,7 @@ const CodeBlock: React.FC<{ step: CliGuideStep; copied: boolean; onCopy: () => v
         {copied ? 'Copied' : 'Copy'}
       </button>
     </div>
-    <pre className="max-h-[420px] overflow-auto px-4 py-4 font-mono text-[12px] leading-relaxed text-zinc-100">{step.code}</pre>
+    <pre tabIndex={0} className="max-h-[420px] overflow-auto px-4 py-4 font-mono text-[12px] leading-relaxed text-zinc-100">{step.code}</pre>
   </div>
 );
 

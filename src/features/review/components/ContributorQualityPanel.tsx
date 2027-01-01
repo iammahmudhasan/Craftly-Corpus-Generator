@@ -11,7 +11,7 @@ const VERDICT_TEXT: Record<CaseReviewRow['verdict'], { label: string; className:
 };
 
 const scoreClass = (v: number | null) =>
-  v == null ? 'text-zinc-400' : v >= 4.2 ? 'text-emerald-700' : v < 3 ? 'text-rose-700' : 'text-black';
+  v == null ? 'text-zinc-500' : v >= 4.2 ? 'text-emerald-700' : v < 3 ? 'text-rose-700' : 'text-black';
 
 const ContributorRow: React.FC<{ s: ContributorReviewStat }> = ({ s }) => {
   const tier = TIER_LABELS[s.tier];
@@ -67,7 +67,7 @@ export const ContributorQualityPanel: React.FC<{ refreshKey: number }> = ({ refr
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           </button>
         </header>
-        <div className="hidden grid-cols-[minmax(0,1.6fr)_90px_90px_150px_110px] gap-x-3 border-b border-zinc-100 bg-paper px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 md:grid">
+        <div className="hidden grid-cols-[minmax(0,1.6fr)_90px_90px_150px_110px] gap-x-3 border-b border-zinc-100 bg-paper px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500 md:grid">
           <span>Member</span>
           <span>Avg score</span>
           <span>Reviewed</span>

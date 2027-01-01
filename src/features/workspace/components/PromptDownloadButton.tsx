@@ -47,7 +47,6 @@ export const PromptDownloadButton: React.FC<PromptDownloadButtonProps> = ({
           ? `New update available (${shortVersionTag || 'latest'}) — click to download ${PROMPT_DOWNLOAD_FILENAME}`
           : `Download ${PROMPT_DOWNLOAD_FILENAME}`
       }
-      aria-label={hasUpdate ? `${label} (${pillText} prompt update available)` : label}
     >
       {hasUpdate && (
         <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5" aria-hidden="true">
@@ -58,8 +57,9 @@ export const PromptDownloadButton: React.FC<PromptDownloadButtonProps> = ({
       <Download className="w-3.5 h-3.5 shrink-0" />
       <span>{label}</span>
       {hasUpdate && (
-        <span className="ml-0.5 inline-flex items-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+        <span className="ml-0.5 inline-flex items-center rounded-full bg-amber-700 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
           {pillText}
+          <span className="sr-only"> version of the prompt</span>
         </span>
       )}
     </a>

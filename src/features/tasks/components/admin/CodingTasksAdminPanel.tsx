@@ -32,7 +32,7 @@ const TaskRow: React.FC<{ t: AdminCodingTask; onOpen: () => void }> = ({ t, onOp
         </p>
         {t.rejection_reason && <p className="mt-0.5 truncate text-[11.5px] text-rose-700">{t.rejection_reason}</p>}
       </div>
-      <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+      <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" />
     </button>
   </li>
 );
@@ -74,7 +74,7 @@ export const CodingTasksAdminPanel: React.FC<{ refreshKey?: number }> = ({ refre
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 sm:grid-cols-3 lg:grid-cols-6">
         {tiles.map((t) => (
           <div key={t.label} className="bg-white px-4 py-3">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{t.label}</p>
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{t.label}</p>
             <p className={`mt-0.5 text-lg font-bold tabular-nums ${t.tone ?? 'text-black'}`}>{t.value ?? '—'}</p>
           </div>
         ))}
@@ -124,7 +124,7 @@ export const CodingTasksAdminPanel: React.FC<{ refreshKey?: number }> = ({ refre
               ))}
             </div>
             <label className="relative lg:ml-auto lg:w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
               <input
                 value={a.query}
                 onChange={(e) => a.setQuery(e.target.value)}

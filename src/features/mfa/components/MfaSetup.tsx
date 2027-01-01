@@ -44,7 +44,7 @@ export const MfaSetup: React.FC<MfaSetupProps> = ({ onVerified, onSignOut, repla
             {s.enrollment ? (
               <img src={s.enrollment.qrCode} alt="QR code for your authenticator app" className="h-[168px] w-[168px]" />
             ) : (
-              <span className="text-[12px] text-zinc-500">{s.starting ? 'Loading…' : 'Not available'}</span>
+              <span className="text-[12px] text-zinc-400">{s.starting ? 'Loading…' : 'Not available'}</span>
             )}
           </div>
           {s.enrollment && <MfaManualKey secret={s.enrollment.secret} />}

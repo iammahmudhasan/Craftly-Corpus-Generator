@@ -56,7 +56,7 @@ export const DefectTrendsSection: React.FC<{ weeks: number; refreshKey: number }
           { label: 'Last week vs before', value: change == null ? '—' : `${change > 0 ? '+' : ''}${Math.round(change * 100)} pts`, tone: change == null ? '' : change > 0 ? 'text-rose-700' : 'text-emerald-700' },
         ].map((t) => (
           <div key={t.label} className="rounded-2xl border border-zinc-200/90 bg-white px-4 py-3.5">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{t.label}</p>
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{t.label}</p>
             <p className={`mt-1 text-xl font-bold tabular-nums text-black ${t.tone ?? ''}`}>{t.value}</p>
           </div>
         ))}

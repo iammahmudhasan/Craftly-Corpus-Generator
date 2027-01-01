@@ -25,7 +25,7 @@ interface ReviewRubricFormProps {
 
 const VERDICT_ACTIVE: Record<ReviewVerdict, string> = {
   approved: 'border-emerald-600 bg-emerald-600 text-white',
-  needs_fix: 'border-amber-500 bg-amber-500 text-white',
+  needs_fix: 'border-amber-700 bg-amber-700 text-white',
   rejected: 'border-rose-600 bg-rose-600 text-white',
 };
 
@@ -133,7 +133,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, appr
       <label className="block">
         <span className="mb-1.5 flex items-baseline justify-between text-[13px] font-semibold text-black">
           Notes for the contributor
-          <span className="text-[11px] font-normal text-zinc-400">{needsDetail ? 'Required' : 'Optional'}</span>
+          <span className="text-[11px] font-normal text-zinc-500">{needsDetail ? 'Required' : 'Optional'}</span>
         </span>
         <textarea
           ref={notesRef}
@@ -141,7 +141,7 @@ export const ReviewRubricForm: React.FC<ReviewRubricFormProps> = ({ saving, appr
           onChange={(e) => setNotes(e.target.value.slice(0, REVIEW_NOTES_MAX))}
           rows={4}
           placeholder="What is wrong, and how should it be fixed?"
-          className="w-full resize-y rounded-xl border border-zinc-200 px-3 py-2.5 text-[13px] text-black placeholder:text-zinc-400 focus:border-black focus:outline-none"
+          className="w-full resize-y rounded-xl border border-zinc-200 px-3 py-2.5 text-[13px] text-black placeholder:text-zinc-500 focus:border-black focus:outline-none"
         />
       </label>
 

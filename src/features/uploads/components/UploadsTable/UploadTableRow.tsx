@@ -172,7 +172,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
                 {primaryFilename}
               </span>
             </div>
-            <div className="2xl:hidden text-[10px] font-mono text-zinc-400 truncate max-w-[155px] max-md:max-w-none mt-0.5">
+            <div className="2xl:hidden text-[10px] font-mono text-zinc-500 truncate max-w-[155px] max-md:max-w-none mt-0.5">
               <span className="xl:hidden">{formattedSize}</span>
               <span className={!datasetName || datasetName === 'default-corpus' ? 'max-md:hidden' : ''}>
                 <span className="xl:hidden"> · </span>
@@ -203,7 +203,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
               </div>
               {uploaderEmail && uploaderEmail !== uploaderName && (
                 <div
-                  className="text-[10px] text-zinc-400 font-mono truncate max-w-[104px] max-md:max-w-none xl:max-w-[128px]"
+                  className="text-[10px] text-zinc-500 font-mono truncate max-w-[104px] max-md:max-w-none xl:max-w-[128px]"
                   title={uploaderEmail}
                 >
                   {uploaderEmail}
@@ -273,7 +273,7 @@ export const UploadTableRow = React.memo<UploadTableRowProps>(function UploadTab
                     ? 'text-zinc-300'
                     : isStatusMenuOpen
                       ? 'rotate-180 text-black'
-                      : 'text-zinc-400'
+                      : 'text-zinc-500'
                 }`}
               />
             </button>

@@ -25,7 +25,7 @@ export const TodayNumbers: React.FC<{ today: WorkspaceToday | null; waiting: num
     ).map(([label, value]) => (
       <div key={label} className="flex min-w-0 flex-col-reverse justify-end">
         <dt className="mt-0.5 text-[13px] leading-snug text-zinc-600">{label}</dt>
-        <dd className="text-[26px] font-bold leading-tight tracking-tight tabular-nums text-black">{value != null ? value.toLocaleString('en-US') : coming ? <Coming className="my-[5px] h-[23px] w-12" /> : <span className="text-zinc-400">–</span>}</dd>
+        <dd className="text-[26px] font-bold leading-tight tracking-tight tabular-nums text-black">{value != null ? value.toLocaleString('en-US') : coming ? <Coming className="my-[5px] h-[23px] w-12" /> : <span className="text-zinc-500">–</span>}</dd>
       </div>
     ))}
   </dl>

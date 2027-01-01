@@ -76,7 +76,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
 }) => (
   <div className="pt-3.5 border-t border-zinc-100 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
     <div className="relative col-span-2 sm:flex-1 sm:min-w-[240px]">
-      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
       <input
         type="text"
         value={searchQuery}
@@ -89,7 +89,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
         <button
           type="button"
           onClick={() => onSearchChange('')}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-black transition-colors"
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-black transition-colors"
           title="Clear search"
           aria-label="Clear search"
         >
@@ -133,7 +133,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
         onClick={onToggleStatusMenu}
         aria-haspopup="listbox"
         aria-expanded={isStatusMenuOpen}
-        aria-label="Filter by status"
+        aria-label={`Filter by status: ${selectedStatusOption.label}`}
         className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[136px] ${
           isStatusMenuOpen || statusFilter !== 'all'
             ? 'border-black text-black'
@@ -182,7 +182,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
                   className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                     opt.count > 0
                       ? 'bg-zinc-100 text-zinc-800 border border-zinc-200 font-semibold'
-                      : 'text-zinc-400'
+                      : 'text-zinc-500'
                   }`}
                 >
                   {opt.count}
@@ -201,7 +201,7 @@ export const UploadsFilterBar: React.FC<UploadsFilterBarProps> = ({
           onClick={onToggleDatasetMenu}
           aria-haspopup="listbox"
           aria-expanded={isDatasetMenuOpen}
-          aria-label="Filter by dataset"
+          aria-label={`Filter by dataset: ${datasetFilter === 'all' ? 'All Datasets' : datasetFilter}`}
           className={`inline-flex w-full sm:w-auto items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors sm:min-w-[130px] sm:max-w-[200px] ${
             isDatasetMenuOpen || datasetFilter !== 'all'
               ? 'border-black text-black'

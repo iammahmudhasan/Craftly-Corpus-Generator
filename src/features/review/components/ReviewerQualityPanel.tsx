@@ -9,7 +9,7 @@ const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`
 
 const Tile: React.FC<{ label: string; value: string; sub?: string }> = ({ label, value, sub }) => (
   <div className="rounded-2xl border border-zinc-200/90 bg-white px-4 py-3.5">
-    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{label}</p>
+    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{label}</p>
     <p className="mt-1 text-xl font-bold tabular-nums text-black">{value}</p>
     {sub && <p className="mt-0.5 text-[11.5px] text-zinc-500">{sub}</p>}
   </div>

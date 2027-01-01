@@ -96,7 +96,7 @@ export const MyCodingTasksCard: React.FC = () => {
           { label: 'Waiting', value: by.pending ?? 0 },
         ].map((t) => (
           <div key={t.label} className="bg-white px-4 py-3">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{t.label}</p>
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{t.label}</p>
             <p className={`mt-0.5 text-lg font-bold tabular-nums ${t.tone ?? 'text-black'}`}>{t.value}</p>
           </div>
         ))}

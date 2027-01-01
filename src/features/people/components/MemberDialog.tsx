@@ -11,6 +11,7 @@ import { MemberInternship } from './MemberInternship';
 import { MemberSignaturePanel } from './MemberSignaturePanel';
 import { PositionPicker } from './PositionPicker';
 import { RemovedAccess, RemoveMember } from './MemberRemoval';
+import { ModalBox } from '../../../components/ModalBox';
 
 interface MemberDialogProps {
   member: MemberRow;
@@ -63,11 +64,6 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
       live = false;
     };
   }, [member.id]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const apply = async (work: () => Promise<unknown>) => {
     if (await action.run(work)) {
@@ -87,7 +83,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-shade/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={member.name} className="max-h-[92dvh] w-full max-w-[520px] overflow-y-auto overscroll-contain rounded-t-2xl bg-white sm:rounded-2xl">
+      <ModalBox onEscape={onClose} aria-label={member.name} className="max-h-[92dvh] w-full max-w-[520px] overflow-y-auto overscroll-contain rounded-t-2xl bg-white sm:rounded-2xl">
         <header className="flex items-center gap-4 px-5 py-5 sm:px-6">
           <UserAvatar name={member.name} avatarUrl={member.avatar_url} size="md" />
           <div className="min-w-0 flex-1">
@@ -148,7 +144,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
         {member.status !== 'dismissed' && !locked && (
           <Block title="Remove from the company"><RemoveMember member={member} busy={action.busy} apply={(work) => void apply(work)} /></Block>
         )}
-      </div>
+      </ModalBox>
     </div>
   );
 };

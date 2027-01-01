@@ -37,7 +37,7 @@ const Row: React.FC<{ chat: ChatEntry; open: boolean; userId: string; onOpen: ()
             {chat.pinned_at && <Pin className="h-4 w-4 shrink-0 text-zinc-500" aria-label="Pinned" />}
             {chat.mentioned && chat.unread > 0 && <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-violet-600 text-snow"><AtSign className="h-3 w-3" aria-label="You are mentioned" /></span>}
             {news && (
-              <span className={`grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[11.5px] font-bold tabular-nums ${chat.muted ? 'bg-zinc-500 text-snow' : 'bg-ink text-white'}`} aria-label={chat.unread ? `${chat.unread} new` : 'Marked as unread'}>{chat.unread > 99 ? '99+' : chat.unread || ''}</span>
+              <span className={`grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[11.5px] font-bold tabular-nums ${chat.muted ? 'bg-zinc-500 text-white' : 'bg-ink text-white'}`} aria-label={chat.unread ? `${chat.unread} new` : 'Marked as unread'}>{chat.unread > 99 ? '99+' : chat.unread || ''}</span>
             )}
           </span>
         </span>
@@ -98,7 +98,7 @@ export const ChatList: React.FC<{
           ))}
         </div>
       </header>
-      {note && <p className="px-4 py-6 text-center text-[13px] leading-relaxed text-zinc-600">{note}</p>}
+      {note && <p role="status" className="px-4 py-6 text-center text-[13px] leading-relaxed text-zinc-600">{note}</p>}
       {!note && shown.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-zinc-600">{wanted ? 'No chat with this name.' : filter === 'Unread' ? 'Nothing new.' : 'No chats yet.'}</p>}
       <ul className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
         {!wanted && archived.length > 0 && (

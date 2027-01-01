@@ -58,7 +58,7 @@ export const WorkAttendancePane: React.FC<{ ctrl: WorkSectionController }> = ({ 
                 aria-label={`${formatDay(day)}${state ? `, ${state}` : ''}`}
                 role="img"
                 className={`mx-auto grid h-9 w-9 place-items-center rounded-full text-[13px] tabular-nums ${
-                  entry ? 'bg-ink font-semibold text-white' : leave ? 'bg-amber-100 text-amber-900' : day > ctrl.todayKey ? 'text-zinc-400' : 'text-zinc-700'
+                  entry ? 'bg-ink font-semibold text-white' : leave ? 'bg-amber-100 text-amber-900' : day > ctrl.todayKey ? 'text-zinc-500' : 'text-zinc-700'
                 } ${day === ctrl.todayKey ? 'ring-2 ring-black ring-offset-2' : ''}`}
               >
                 {Number(day.slice(8))}

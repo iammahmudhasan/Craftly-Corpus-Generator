@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import { Banner } from '../../../components/formControls';
@@ -6,6 +6,7 @@ import { MessageButton, useCanStartChat } from '../../chat';
 import { memberNote } from '../departments.model';
 import type { MemberActivity, UnitMember } from '../departments.types';
 import { Stats } from './unitUi';
+import { ModalBox } from '../../../components/ModalBox';
 
 /** What a member did in the last 30 days. */
 export const ActivitySummary: React.FC<{ activity: MemberActivity }> = ({ activity }) => (
@@ -17,14 +18,9 @@ export const ActivitySummary: React.FC<{ activity: MemberActivity }> = ({ activi
 
 /** A dialog that closes with Escape and a tap outside, from the bottom on a phone. */
 export const Sheet: React.FC<{ label: string; onClose?: () => void; children: React.ReactNode }> = ({ label, onClose, children }) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose?.();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-shade/50 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div role="dialog" aria-modal="true" aria-label={label} className="flex max-h-[92dvh] w-full max-w-[520px] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl">{children}</div>
+      <ModalBox onEscape={onClose} aria-label={label} className="flex max-h-[92dvh] w-full max-w-[520px] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-2xl">{children}</ModalBox>
     </div>
   );
 };

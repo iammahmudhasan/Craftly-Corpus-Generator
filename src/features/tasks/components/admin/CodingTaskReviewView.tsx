@@ -16,7 +16,7 @@ interface CodingTaskReviewViewProps {
 
 const Meta: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
   <div>
-    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-400">{label}</p>
+    <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-zinc-500">{label}</p>
     <p className="mt-0.5 text-[13px] font-semibold text-black">{value}</p>
   </div>
 );
@@ -72,11 +72,11 @@ export const CodingTaskReviewView: React.FC<CodingTaskReviewViewProps> = ({ task
                 <Meta label="Tests" value={`${task.f2p_count ?? 0} f→p · ${task.p2p_count ?? 0} p→p · ${task.hidden_count ?? 0} hidden`} />
                 <Meta label="Repo" value={`${task.source_files ?? 0} files · ${task.source_lines ?? 0} lines`} />
               </div>
-              <h3 className="mt-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-400">
+              <h3 className="mt-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500">
                 Statement ({spec?.statement_language ?? task.statement_language ?? '—'})
               </h3>
               <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-black">{spec?.statement ?? 'task.json could not be read.'}</p>
-              {task.source_ref && <p className="mt-2 text-[11.5px] text-zinc-400">Source: {task.source_ref}</p>}
+              {task.source_ref && <p className="mt-2 text-[11.5px] text-zinc-500">Source: {task.source_ref}</p>}
             </section>
             <TaskFileBrowser files={v.files} />
           </div>

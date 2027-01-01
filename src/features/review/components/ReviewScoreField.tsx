@@ -20,7 +20,7 @@ export const ReviewScoreField: React.FC<{
     <fieldset>
       <legend className="flex w-full items-baseline justify-between gap-2">
         <span className="text-[13px] font-semibold text-black">{criterion.label}</span>
-        <span className="text-[11px] tabular-nums text-zinc-400">{value ?? '–'}/5</span>
+        <span className="text-[11px] tabular-nums text-zinc-500">{value ?? '–'}/5</span>
       </legend>
       <p className="mb-1.5 text-[11px] leading-snug text-zinc-500">{criterion.hint}</p>
       <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={criterion.label} onMouseLeave={() => setHover(null)}>
@@ -44,7 +44,7 @@ export const ReviewScoreField: React.FC<{
           );
         })}
       </div>
-      <p className={`mt-1 min-h-[16px] text-[11px] leading-snug ${shown ? 'text-zinc-700' : 'text-zinc-400'}`}>
+      <p className={`mt-1 min-h-[16px] text-[11px] leading-snug ${shown ? 'text-zinc-700' : 'text-zinc-500'}`}>
         {shown ? `${shown} — ${criterion.anchors[shown - 1]}` : 'Hover a score to see what it means.'}
       </p>
     </fieldset>

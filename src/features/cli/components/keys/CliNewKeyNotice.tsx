@@ -16,7 +16,7 @@ export const CliNewKeyNotice: React.FC<CliNewKeyNoticeProps> = ({ token, copied,
         <p className="text-[13px] font-semibold text-black">Your new key is ready</p>
         <p className="mt-0.5 text-[12px] text-zinc-500">Copy it into your terminal. Keep it private, like a password.</p>
       </div>
-      <button type="button" onClick={onDismiss} className="text-zinc-400 hover:text-black cursor-pointer" aria-label="Close">
+      <button type="button" onClick={onDismiss} className="text-zinc-500 hover:text-black cursor-pointer" aria-label="Close">
         <X className="h-4 w-4" />
       </button>
     </div>

@@ -114,7 +114,7 @@ export const AuditWorkbenchPanel: React.FC<AuditWorkbenchPanelProps> = ({
               <span className="text-zinc-500 ml-2">
                 {formatBytes(auditReference.file_size_bytes)}
               </span>
-              <span className="text-zinc-400 ml-2" title={auditReference.sha256}>
+              <span className="text-zinc-500 ml-2" title={auditReference.sha256}>
                 sha: {auditReference.sha256.slice(0, 8)}...
               </span>
             </div>
@@ -269,7 +269,7 @@ export const AuditWorkbenchPanel: React.FC<AuditWorkbenchPanelProps> = ({
     </div>
 
     {showAgentPromptPreview && (
-      <pre className="p-3 rounded-lg bg-white border border-zinc-200 text-[11px] font-mono text-zinc-800 overflow-x-auto max-h-56 overflow-y-auto leading-relaxed">
+      <pre tabIndex={0} className="p-3 rounded-lg bg-white border border-zinc-200 text-[11px] font-mono text-zinc-800 overflow-x-auto max-h-56 overflow-y-auto leading-relaxed">
         {previewAgentPromptText}
       </pre>
     )}

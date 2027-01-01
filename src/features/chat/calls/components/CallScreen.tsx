@@ -93,7 +93,7 @@ function useAtEar(on: boolean): [boolean, () => void] {
   return [on && covered, () => setCovered(false)];
 }
 const EarCover: React.FC<{ status: React.ReactNode; title: string; onWake: () => void }> = ({ status, title, onWake }) => (
-  <button type="button" onDoubleClick={onWake} onKeyDown={(e) => e.key === 'Enter' && onWake()} aria-label="Show the call buttons" className="theme-fixed fixed inset-0 z-[80] flex cursor-pointer touch-manipulation select-none flex-col items-center justify-center gap-1 bg-black text-[15px] text-zinc-500">
+  <button type="button" onDoubleClick={onWake} onKeyDown={(e) => e.key === 'Enter' && onWake()} aria-label="Show the call buttons" className="theme-fixed fixed inset-0 z-[80] flex cursor-pointer touch-manipulation select-none flex-col items-center justify-center gap-1 bg-black text-[15px] text-zinc-400">
     <span>{title}</span><span className="flex gap-2">{status}</span><span className="mt-6 text-[13px]">Tap twice for the buttons</span>
   </button>
 );

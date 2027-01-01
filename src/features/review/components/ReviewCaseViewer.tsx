@@ -26,7 +26,7 @@ const MessageBlock: React.FC<{ message: ReviewMessage; index: number } & Highlig
   const style = ROLE_STYLE[message.role] ?? { label: message.role, box: 'bg-white' };
   return (
     <div className={`rounded-xl border border-zinc-200 px-3.5 py-3 ${style.box}`}>
-      <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">{style.label}</p>
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">{style.label}</p>
       {message.content && (
         <HighlightableText
           text={message.content}
@@ -62,21 +62,21 @@ const ExhibitBlock: React.FC<{ exhibit: ReviewExhibit }> = ({ exhibit }) => {
         aria-expanded={open}
         className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left cursor-pointer"
       >
-        <FileText className="h-4 w-4 shrink-0 text-zinc-400" />
+        <FileText className="h-4 w-4 shrink-0 text-zinc-500" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold text-black">
             {exhibit.id}
             {exhibit.title && <span className="font-normal text-zinc-500"> · {exhibit.title}</span>}
           </span>
-          <span className="block truncate text-[11px] text-zinc-400">
+          <span className="block truncate text-[11px] text-zinc-500">
             {exhibit.text === null ? 'File not found in archive' : `${text.length.toLocaleString()} characters`}
           </span>
         </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && exhibit.text !== null && (
         <div className="border-t border-zinc-100 px-3.5 py-3">
-          <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-zinc-700">
+          <pre tabIndex={0} className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-zinc-700">
             {full || !long ? text : `${text.slice(0, EXHIBIT_PREVIEW_CHARS)}…`}
           </pre>
           {long && (
@@ -106,7 +106,7 @@ export const ReviewCaseViewer: React.FC<{ reviewCase: ReviewCase; gateFlags?: re
         <Chip className="bg-black text-white">{reviewCase.task}</Chip>
         <Chip>Lang: {reviewCase.language}</Chip>
         <Chip>Difficulty: {reviewCase.difficulty}</Chip>
-        <span className="ml-auto font-mono text-[11px] text-zinc-400">{reviewCase.caseId}</span>
+        <span className="ml-auto font-mono text-[11px] text-zinc-500">{reviewCase.caseId}</span>
       </div>
 
       {guidance && (

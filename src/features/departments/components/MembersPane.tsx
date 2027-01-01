@@ -50,7 +50,7 @@ export const MembersPane: React.FC<{ unit: UnitKey; userId: string; canOpenAll: 
               {canOpenAll || m.activity ? (
                 <button type="button" onClick={() => onOpen(m)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-zinc-50">
                   <Row member={m} self={m.id === userId} />
-                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
                 </button>
               ) : (
                 <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"><Row member={m} self={false} /></div>

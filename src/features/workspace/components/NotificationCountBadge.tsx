@@ -15,7 +15,7 @@ export const NotificationCountBadge: React.FC<NotificationCountBadgeProps> = ({ 
   const position = placement === 'corner' ? 'absolute -right-0.5 -top-0.5 ring-2 ring-white' : 'ml-auto';
   return (
     <span
-      className={`${position} inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[10.5px] font-semibold leading-none text-white tabular-nums`}
+      className={`${position} inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-600 px-1 text-[10.5px] font-semibold leading-none text-white tabular-nums`}
       aria-label={`${count} ${what}${count === 1 ? '' : 's'}`}
     >
       {label}

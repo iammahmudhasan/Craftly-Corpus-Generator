@@ -38,9 +38,9 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
       onClick={onToggleContributorMenu}
       aria-haspopup="listbox"
       aria-expanded={isContributorMenuOpen}
-      aria-label="Filter by contributor"
       className="inline-flex items-center justify-between gap-2 bg-paper hover:bg-zinc-100 border border-zinc-300 focus:border-black focus:outline-none text-zinc-800 rounded-lg px-2.5 h-9 sm:h-8 text-xs transition-colors w-full sm:w-auto sm:min-w-[200px] sm:max-w-[280px]"
     >
+      <span className="sr-only">Filter by contributor: </span>
       <span className="inline-flex items-center gap-2 min-w-0">
         {selectedContributor ? (
           renderSelectedAvatar(selectedContributor)
@@ -155,7 +155,7 @@ export const ContributorFilterDropdown: React.FC<ContributorFilterDropdownProps>
                       className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                         c.upload_count > 0
                           ? 'bg-zinc-100 text-zinc-800 border border-zinc-200 font-semibold'
-                          : 'text-zinc-400'
+                          : 'text-zinc-500'
                       }`}
                     >
                       {c.upload_count}

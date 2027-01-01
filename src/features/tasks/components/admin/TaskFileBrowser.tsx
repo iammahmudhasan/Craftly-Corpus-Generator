@@ -44,7 +44,7 @@ export const TaskFileBrowser: React.FC<{ files: TaskPackageFile[] }> = ({ files 
           >
             {s.id === 'hidden' && <EyeOff className="h-3 w-3" />}
             {s.label}
-            <span className={section === s.id ? 'text-zinc-300' : 'text-zinc-400'}>{grouped[s.id].length}</span>
+            <span className={section === s.id ? 'text-zinc-300' : 'text-zinc-500'}>{grouped[s.id].length}</span>
           </button>
         ))}
       </div>
@@ -60,7 +60,7 @@ export const TaskFileBrowser: React.FC<{ files: TaskPackageFile[] }> = ({ files 
                   file?.path === f.path ? 'bg-zinc-100 font-semibold text-black' : 'text-zinc-600 hover:bg-zinc-50'
                 }`}
               >
-                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                 <span className="truncate font-mono">{f.path}</span>
               </button>
             </li>
@@ -75,7 +75,7 @@ export const TaskFileBrowser: React.FC<{ files: TaskPackageFile[] }> = ({ files 
                   {file.bytes.toLocaleString()} bytes{file.truncated ? ' · truncated' : ''}
                 </span>
               </div>
-              <pre className="max-h-[560px] overflow-auto py-2 text-[12px] leading-[1.55]">
+              <pre tabIndex={0} className="max-h-[560px] overflow-auto py-2 text-[12px] leading-[1.55]">
                 {file.text.split('\n').map((line, i) => (
                   <div key={i} className={`flex px-3 ${lineClass(section, line)}`}>
                     <span className="w-9 shrink-0 select-none pr-3 text-right text-zinc-300">{i + 1}</span>

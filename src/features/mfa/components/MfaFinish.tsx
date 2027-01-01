@@ -41,7 +41,7 @@ export const MfaFinish: React.FC<{ email: string | null; onDone: () => void | Pr
       {codes ? (
         <RecoveryCodesList codes={codes} email={email} dark />
       ) : (
-        <p className="py-8 text-center text-[13px] text-zinc-500">{busy ? 'Creating your codes…' : 'The codes could not be created.'}</p>
+        <p className="py-8 text-center text-[13px] text-zinc-400">{busy ? 'Creating your codes…' : 'The codes could not be created.'}</p>
       )}
       <MfaError message={error} />
       <div className="mt-5 space-y-2">

@@ -44,23 +44,23 @@ const QuietRetry: React.FC<{ onAgain: () => void }> = ({ onAgain }) => {
 
 /** Without it, one fault while drawing leaves the whole workspace white (docs/decisions/0069). */
 export class ErrorBoundary extends React.Component<Props, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(error: unknown) {
+  override componentDidCatch(error: unknown) {
     notePageError(error);
   }
 
-  componentDidUpdate(before: Props) {
+  override componentDidUpdate(before: Props) {
     if (this.state.failed && before.resetKey !== this.props.resetKey) this.again();
   }
 
   again = () => this.setState({ failed: false });
 
-  render() {
+  override render() {
     if (!this.state.failed) return this.props.children;
     if (this.props.part === 'quiet') return <QuietRetry onAgain={this.again} />;
     return <Broken whole={this.props.part === 'app'} onAgain={this.again} />;

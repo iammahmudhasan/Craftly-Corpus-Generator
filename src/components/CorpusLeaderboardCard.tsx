@@ -86,7 +86,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
               ))}
             </div>
           )}
-          <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
+          <span className="text-[11px] text-zinc-500 tabular-nums hidden sm:inline">
             {formatUpdatedClock(lastSyncedAt)}
           </span>
           <button
@@ -104,7 +104,7 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
 
       {isCeo && showScores ? <MemberQualityPanel /> : <div className="p-5 space-y-5">
         {/* Total Corpus Generated Summary Card */}
-        <div className="rounded-xl border border-black bg-ink text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+        <div className="theme-fixed rounded-xl border border-black bg-ink dark:bg-[#1c1c20] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
           <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
               Total Corpus Generated
@@ -126,20 +126,20 @@ export const CorpusLeaderboardCard: React.FC<CorpusLeaderboardCardProps> = ({
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
                 Member Standings
               </span>
-              <span className="text-[11px] text-zinc-400 tabular-nums">
+              <span className="text-[11px] text-zinc-500 tabular-nums">
                 ({filteredEntries.length})
               </span>
             </div>
 
             {summary.entries.length > 4 && (
               <div className="relative w-full sm:w-56">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search contributor..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-lg text-black placeholder:text-zinc-400 focus:outline-none focus:border-black"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-lg text-black placeholder:text-zinc-500 focus:outline-none focus:border-black"
                 />
               </div>
             )}

@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ModalBox } from './ModalBox';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -58,10 +59,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   if (!isOpen || !user) return null;
 
   return (
-    <div
+    <ModalBox
       className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4 overscroll-contain"
-      role="dialog"
-      aria-modal="true"
       aria-labelledby="profile-settings-title"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !saving) {
@@ -266,6 +265,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </form>
         )}
       </div>
-    </div>
+    </ModalBox>
   );
 };

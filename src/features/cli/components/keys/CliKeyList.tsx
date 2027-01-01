@@ -20,7 +20,7 @@ const textBtn = 'text-[12px] font-medium text-zinc-500 hover:text-black transiti
 const pill = 'rounded-full px-2 py-0.5 text-[11px] font-medium';
 
 const KeyActions: React.FC<{ k: CliApiKey } & Omit<CliKeyListProps, 'keys' | 'loading' | 'showOwnerAndScope'>> = ({ k, ...p }) => {
-  if (k.is_owner === false) return <span className="text-[12px] text-zinc-400">Only the owner can change it</span>;
+  if (k.is_owner === false) return <span className="text-[12px] text-zinc-500">Only the owner can change it</span>;
   const busy = p.actionId === k.id;
   if (!k.is_active) {
     return (
@@ -53,7 +53,7 @@ const KeyActions: React.FC<{ k: CliApiKey } & Omit<CliKeyListProps, 'keys' | 'lo
 /** Keys as plain rows: name, prefix and dates, then copy / revoke (or delete once revoked). */
 export const CliKeyList: React.FC<CliKeyListProps> = ({ keys, loading, showOwnerAndScope, ...actions }) => {
   if (loading && keys.length === 0) {
-    return <p className="py-8 text-center text-[13px] text-zinc-400">Loading keys…</p>;
+    return <p className="py-8 text-center text-[13px] text-zinc-500">Loading keys…</p>;
   }
   if (keys.length === 0) {
     return <p className="py-8 text-center text-[13px] text-zinc-500">No keys yet. Create one above to get started.</p>;

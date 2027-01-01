@@ -32,8 +32,8 @@ export const ReviewSection: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
   if (!isAdmin) {
     return (
       <div className="mx-auto max-w-md rounded-2xl border border-zinc-200 bg-white px-6 py-12 text-center">
-        <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
-        <p className="text-[15px] font-semibold text-black">Not open to you</p>
+        <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-zinc-500" />
+        <h1 className="text-[15px] font-semibold text-black">Not open to you</h1>
         <p className="mt-1 text-[13px] text-zinc-500">Case review is open to those who run the workspace.</p>
       </div>
     );

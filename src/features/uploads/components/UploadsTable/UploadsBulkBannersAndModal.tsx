@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Loader2, Trash2, X } from 'lucide-react';
 import type { ChunkedDeleteProgress } from '../../../../lib/bulkDelete';
 import { BUCKET_NAME } from '../../../../lib/supabase';
 import { formatBulkProgressLabel, type BulkActionMode } from '../../uploadsBulk.types';
+import { ModalBox } from '../../../../components/ModalBox';
 
 export const DownloadAllProgressBanner: React.FC<{
   done: number;
@@ -140,10 +141,9 @@ export const PermanentDeleteModal: React.FC<{
   onCancel: () => void;
   onConfirm: () => void;
 }> = ({ pendingPermanentDeleteIds, selectedContributorBreakdown, onCancel, onConfirm }) => (
-  <div
+  <ModalBox
     className="fixed inset-0 z-50 bg-shade/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-    role="dialog"
-    aria-modal="true"
+    onEscape={onCancel}
     aria-labelledby="confirm-bulk-delete-title"
   >
     <div className="w-full max-w-md rounded-xl bg-white border border-zinc-300 shadow-xl p-6 space-y-4">
@@ -203,5 +203,5 @@ export const PermanentDeleteModal: React.FC<{
         </button>
       </div>
     </div>
-  </div>
+  </ModalBox>
 );

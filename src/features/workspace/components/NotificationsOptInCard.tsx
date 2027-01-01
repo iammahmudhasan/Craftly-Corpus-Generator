@@ -57,11 +57,11 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
   let title = 'Turn on notifications';
   let detail = 'Switch on Allow, and this phone or laptop gets every Craftly alert meant for you, even with the site closed.';
   if (unsupported) {
-    icon = <BellOff className="h-5 w-5 text-zinc-400" />;
+    icon = <BellOff className="h-5 w-5 text-zinc-500" />;
     title = 'This browser can’t show notifications';
     detail = unsupportedHelp(browser);
   } else if (blocked) {
-    icon = <BellOff className="h-5 w-5 text-zinc-400" />;
+    icon = <BellOff className="h-5 w-5 text-zinc-500" />;
     title = 'Notifications are blocked';
     detail = 'This browser was told to refuse them. Change it here, and the switch turns on by itself:';
   } else if (on) {
@@ -108,7 +108,7 @@ export const NotificationsOptInCard: React.FC<{ isAdmin: boolean }> = ({ isAdmin
       <ul className="mt-3 space-y-1 pl-8">
         {items.map((item) => (
           <li key={item} className="flex items-start gap-2 text-[12px] text-zinc-700">
-            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
             {item}
           </li>
         ))}

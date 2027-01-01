@@ -80,7 +80,7 @@ export const MfaAccountRecovery: React.FC<MfaAccountRecoveryProps> = ({ onReset,
             inputMode="numeric"
             autoComplete="one-time-code"
             placeholder="Code from your email"
-            className="h-12 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-4 text-center text-[18px] tracking-[0.2em] text-white outline-none transition-shadow placeholder:text-[15px] placeholder:tracking-normal placeholder:text-zinc-500 focus:border-zinc-300 focus:ring-[3px] focus:ring-zinc-700"
+            className="h-12 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-4 text-center text-[18px] tracking-[0.2em] text-white outline-none transition-shadow placeholder:text-[15px] placeholder:tracking-normal placeholder:text-zinc-400 focus:border-zinc-300 focus:ring-[3px] focus:ring-zinc-700"
           />
           <MfaSubmit disabled={code.length < 6 || busy !== null} busy={busy === 'code'} label={recovery ? 'Reset My Verification' : 'Start Recovery'} />
         </form>

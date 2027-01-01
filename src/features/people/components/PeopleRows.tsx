@@ -33,7 +33,7 @@ export const PeopleRows: React.FC<{ people: ReturnType<typeof usePeople>; onOpen
                   <span className="block text-[12px] text-zinc-600">{m.signed_version !== null ? 'Signed' : 'Not signed yet'}</span>
                 )}
               </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
             </button>
           </li>
         ))}

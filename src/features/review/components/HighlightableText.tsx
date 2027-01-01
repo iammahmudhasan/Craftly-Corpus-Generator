@@ -50,7 +50,7 @@ export const HighlightableText: React.FC<HighlightableTextProps> = ({ text, mess
             setPending(null);
             window.getSelection()?.removeAllRanges();
           }}
-          className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[12px] font-semibold text-white shadow-sm cursor-pointer"
+          className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-700 px-3 text-[12px] font-semibold text-white shadow-sm cursor-pointer"
         >
           <Flag className="h-3.5 w-3.5" /> Flag passage
         </button>

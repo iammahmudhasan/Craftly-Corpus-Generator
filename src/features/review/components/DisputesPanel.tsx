@@ -75,7 +75,7 @@ export const DisputesPanel: React.FC<{ refreshKey: number; onResolved: () => voi
   if (d.disputes.length === 0) {
     return (
       <div className={`${cardClass} py-12 text-center`}>
-        <Scale className="mx-auto mb-3 h-8 w-8 text-zinc-400" />
+        <Scale className="mx-auto mb-3 h-8 w-8 text-zinc-500" />
         <p className="text-[15px] font-semibold text-black">No disputes</p>
         <p className="mt-1 text-[13px] text-zinc-500">When two reviewers disagree on a case, it appears here.</p>
         {d.error && <p className="mt-2 text-[13px] text-rose-700">{d.error}</p>}

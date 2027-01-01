@@ -51,7 +51,7 @@ export const SignaturesPane: React.FC<{ onOpen: (member: MemberRow) => void }> =
                   </span>
                   <span className="mt-1 block text-[13px] sm:mt-0 sm:shrink-0 sm:text-right"><Note row={m} /></span>
                 </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
               </button>
             </li>
           ))}

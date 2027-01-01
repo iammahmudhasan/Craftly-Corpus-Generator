@@ -56,7 +56,7 @@ export const AddPeopleDialog: React.FC<AddPeopleDialogProps> = ({ area, version,
                   <span className="block truncate text-[13px] text-zinc-600">{m.status === 'placed' ? m.title : m.email}</span>
                   {m.signed_version === null && <span className="block text-[13px] text-amber-800">Code of Conduct not signed</span>}
                 </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
               </button>
             </li>
           ))}

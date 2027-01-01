@@ -191,7 +191,7 @@ export const RowStatusPopoverPortal: React.FC<{
       }}
       className="fixed z-50 w-48 rounded-xl bg-white border border-zinc-200 shadow-lg ring-1 ring-black/5 p-1.5"
     >
-      <div className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+      <div className="px-2 py-1 text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-500">
         Update Status
       </div>
       <div className="space-y-0.5 mt-0.5">
@@ -224,7 +224,7 @@ export const RowStatusPopoverPortal: React.FC<{
                   >
                     {opt.label}
                   </span>
-                  <span className="block text-[10px] text-zinc-400 leading-tight mt-0.5">
+                  <span className="block text-[10px] text-zinc-500 leading-tight mt-0.5">
                     {opt.hint}
                   </span>
                 </span>
