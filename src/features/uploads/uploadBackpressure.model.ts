@@ -31,11 +31,11 @@ export function retryAfterMs(seconds: unknown, random: () => number = Math.rando
 }
 
 export const UPLOAD_BUSY_REASON: Record<string, string> = {
-  storage_busy: 'সার্ভার ব্যস্ত: আগের আর্কাইভগুলো স্থায়ী স্টোরেজে যাচ্ছে, একটু পরে নিজে থেকেই আবার চেষ্টা করবে…',
-  queue_full: 'আপনার অনেক আর্কাইভ স্টোর হওয়ার অপেক্ষায়, একটু পরে নিজে থেকেই আবার চেষ্টা করবে…',
-  commit_busy: 'ডেটাবেস ব্যস্ত, কয়েক সেকেন্ড পরে নিজে থেকেই আবার চেষ্টা করবে…',
+  storage_busy: 'The server is busy: earlier archives are still moving to permanent storage. It tries again by itself in a moment…',
+  queue_full: 'Many of your archives are still waiting to be stored. It tries again by itself in a moment…',
+  commit_busy: 'The database is busy. It tries again by itself in a few seconds…',
 };
 
 /** After fifteen minutes without room: nothing was sent, and the reason is the server, not the file. */
 export const UPLOAD_ROOM_TIMEOUT_REASON =
-  'সার্ভারে এখনও জায়গা হয়নি, ফাইলটা পাঠানো হয়নি। ফাইলে কোনো ভুল নেই; কিছুক্ষণ পরে Retry Failed চাপুন।';
+  'The server had no room yet, so the file was not sent. Nothing is wrong with the file; press Retry Failed in a little while.';

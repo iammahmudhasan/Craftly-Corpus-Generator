@@ -16,7 +16,7 @@ SUPABASE_ACCESS_TOKEN=… node scripts/auth-emails.mjs --apply
 
 `--apply` sends `PATCH /v1/projects/<ref>/config/auth` with:
 
-- all 13 subjects and bodies: Bangla first, then English. They have no images
+- all 13 subjects and bodies: in English. They have no images
   or remote assets, a button plus a plain fallback link, a hidden preheader, and
   a footer naming the receiving address and warning never to share the link or
   code;

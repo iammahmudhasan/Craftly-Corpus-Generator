@@ -24,7 +24,7 @@ export const HandbookEditor: React.FC<Props> = ({ bookKey, lang, part, parts, so
   const editor = useHandbookEditor(bookKey, lang, part, source, onPublished);
   const [looking, setLooking] = useState(false);
   const [asking, setAsking] = useState<'publish' | 'discard' | null>(null);
-  const words = EDITOR_WORDS[lang];
+  const words = EDITOR_WORDS;
   if (!editor.ready) return <div className="pt-4">{editor.error ? <Banner banner={{ kind: 'err', text: editor.error }} /> : <p className="text-[13px] text-zinc-600">…</p>}</div>;
   const changed = editor.changed.length > 0;
 

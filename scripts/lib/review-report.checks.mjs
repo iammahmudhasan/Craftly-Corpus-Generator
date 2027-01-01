@@ -76,22 +76,22 @@ export async function runReviewReportChecks(tempRoot) {
   let p = m.buildReviewReportPayload(zero);
   assert.equal(p.tag, 'craftly-review-week');
   assert.equal(p.url, '/#review', 'the notification opens the Review page');
-  assert.match(p.body, /কোনো কেস রিভিউ হয়নি/);
-  assert.match(p.body, /0\/12 জনের \(0% ডেটা\)/);
-  assert.match(p.body, /আরও 120টি রিভিউ/);
-  assert.match(p.body, /0টি রিভিউ, 202টি অপেক্ষায়/);
-  assert.doesNotMatch(p.body, /মতভেদ/, 'no dispute line without open disputes');
+  assert.match(p.body, /No case was reviewed/);
+  assert.match(p.body, /0\/12 contributors \(0% of the data\)/);
+  assert.match(p.body, /still needed to set every tier: 120/);
+  assert.match(p.body, /0 reviewed this week, 202 waiting/);
+  assert.doesNotMatch(p.body, /Disputes/, 'no dispute line without open disputes');
 
   p = m.buildReviewReportPayload(m.parseReviewReport({
     reviews_week: 34, reviews_prev_week: 12, contributors: 12, calibrated: 3, newly_calibrated: 2,
     calibrated_share: 0.5052, reviews_needed: 90, tasks_reviewed_week: 10, tasks_waiting: 193, disputes_open: 2,
   }));
-  assert.match(p.body, /34টি কেস রিভিউ হয়েছে \(আগের সপ্তাহে 12, বেড়েছে\)/);
-  assert.match(p.body, /3\/12 জনের \(51% ডেটা\), এই সপ্তাহে নতুন 2জন/);
-  assert.match(p.body, /2টি মতভেদ/);
+  assert.match(p.body, /reviewed this week: 34 \(up from 12 the week before\)/);
+  assert.match(p.body, /3\/12 contributors \(51% of the data\), 2 new this week/);
+  assert.match(p.body, /Disputes waiting for a decision: 2/);
   const allDone = m.buildReviewReportPayload(m.parseReviewReport({ reviews_week: 5, reviews_prev_week: 5, contributors: 2, calibrated: 2, calibrated_share: 1 }));
-  assert.doesNotMatch(allDone.body, /আরও/, 'no "reviews to go" line once every tier is set');
-  assert.match(allDone.body, /আগের সপ্তাহের সমান/);
+  assert.doesNotMatch(allDone.body, /still needed/, 'no "reviews to go" line once every tier is set');
+  assert.match(allDone.body, /same as the week before/);
 
   // Handler: claims once, sends only to admin devices, records the result.
   const realFetch = globalThis.fetch;
@@ -114,7 +114,7 @@ export async function runReviewReportChecks(tempRoot) {
     const r = await h.handleReviewReport(admin, vapid);
     assert.equal(r.kind, 'sent');
     assert.deepEqual(pushed.map((x) => x.url), ['https://push.example/a'], 'only admin devices get the report');
-    assert.equal(pushed[0].body.title, 'Craftly: সাপ্তাহিক রিভিউ রিপোর্ট');
+    assert.equal(pushed[0].body.title, 'Craftly: weekly review report');
     assert.equal(admin.db.results.length, 1);
     const again = await h.handleReviewReport(admin, vapid);
     assert.equal(again.kind, 'idle', 'a second call in the same run sends nothing');

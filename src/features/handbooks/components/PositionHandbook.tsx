@@ -32,7 +32,7 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
   const entry = list.find((h) => h.key === picked) ?? firstHandbook(list, mine ?? null);
   const { book, source, error, take } = useHandbook(entry?.key ?? null, lang);
   const { drafts, refresh, published } = useHandbookDrafts(seesAll);
-  const words = WORDS[lang];
+  const words = WORDS;
 
   if (!department && !entry) return null;
   if (mine === undefined) return <p className="text-[13px] text-zinc-600">Loading…</p>;
@@ -43,7 +43,7 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
   const writing = editing && seesAll;
   const hasDraft = (key: string) => LANGS.some((l) => drafts.has(draftDoc(key, l.id)));
   const stopWriting = () => { setEditing(false); refresh(); };
-  const updated = source?.savedAt ? new Date(source.savedAt).toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : book?.updated;
+  const updated = source?.savedAt ? new Date(source.savedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : book?.updated;
   const shown = book?.parts[Math.min(part, book.parts.length - 1)];
   return (
     <section aria-label={entry.title} className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6">

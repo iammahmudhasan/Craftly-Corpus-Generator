@@ -23,7 +23,7 @@ export function useMyPosition() {
 }
 
 export function useHandbookLang(userId: string) {
-  const [lang, setLangState] = useState<HandbookLang>(() => lastSeen<HandbookLang>(LANG_KEY, userId) ?? 'bn');
+  const [lang, setLangState] = useState<HandbookLang>(() => lastSeen<HandbookLang>(LANG_KEY, userId) ?? 'en');
   const setLang = (next: HandbookLang) => {
     keepSeen(LANG_KEY, userId, next);
     setLangState(next);

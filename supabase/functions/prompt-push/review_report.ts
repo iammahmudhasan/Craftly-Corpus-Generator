@@ -33,9 +33,9 @@ const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 function trend(now: number, before: number): string {
   if (before === 0) return '';
-  if (now > before) return ` (আগের সপ্তাহে ${before}, বেড়েছে)`;
-  if (now < before) return ` (আগের সপ্তাহে ${before}, কমেছে)`;
-  return ' (আগের সপ্তাহের সমান)';
+  if (now > before) return ` (up from ${before} the week before)`;
+  if (now < before) return ` (down from ${before} the week before)`;
+  return ' (same as the week before)';
 }
 
 /** The notification: one line per topic, the tier line first because it sets training weights. */
@@ -43,17 +43,17 @@ export function buildReviewReportPayload(r: ReviewWeeklyReport) {
   const lines: string[] = [];
   lines.push(
     r.reviews_week > 0
-      ? `• এই সপ্তাহে ${r.reviews_week}টি কেস রিভিউ হয়েছে${trend(r.reviews_week, r.reviews_prev_week)}`
-      : '• এই সপ্তাহে কোনো কেস রিভিউ হয়নি'
+      ? `• Cases reviewed this week: ${r.reviews_week}${trend(r.reviews_week, r.reviews_prev_week)}`
+      : '• No case was reviewed this week'
   );
   if (r.contributors > 0) {
-    const fresh = r.newly_calibrated > 0 ? `, এই সপ্তাহে নতুন ${r.newly_calibrated}জন` : '';
-    lines.push(`• টিয়ার ঠিক হয়েছে ${r.calibrated}/${r.contributors} জনের (${pct(r.calibrated_share)} ডেটা)${fresh}`);
-    if (r.reviews_needed > 0) lines.push(`• সবার টিয়ার ঠিক করতে আরও ${r.reviews_needed}টি রিভিউ লাগবে`);
+    const fresh = r.newly_calibrated > 0 ? `, ${r.newly_calibrated} new this week` : '';
+    lines.push(`• Tiers set for ${r.calibrated}/${r.contributors} contributors (${pct(r.calibrated_share)} of the data)${fresh}`);
+    if (r.reviews_needed > 0) lines.push(`• Reviews still needed to set every tier: ${r.reviews_needed}`);
   }
   if (r.tasks_reviewed_week > 0 || r.tasks_waiting > 0) {
-    lines.push(`• কোডিং টাস্ক: এই সপ্তাহে ${r.tasks_reviewed_week}টি রিভিউ, ${r.tasks_waiting}টি অপেক্ষায়`);
+    lines.push(`• Coding tasks: ${r.tasks_reviewed_week} reviewed this week, ${r.tasks_waiting} waiting`);
   }
-  if (r.disputes_open > 0) lines.push(`• ${r.disputes_open}টি মতভেদ সিদ্ধান্তের অপেক্ষায়`);
-  return { title: 'Craftly: সাপ্তাহিক রিভিউ রিপোর্ট', body: lines.join('\n'), tag: 'craftly-review-week', url: '/#review' };
+  if (r.disputes_open > 0) lines.push(`• Disputes waiting for a decision: ${r.disputes_open}`);
+  return { title: 'Craftly: weekly review report', body: lines.join('\n'), tag: 'craftly-review-week', url: '/#review' };
 }

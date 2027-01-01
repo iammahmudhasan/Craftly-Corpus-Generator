@@ -83,20 +83,20 @@ export function decideAlert(state: AlertState, current: string, nowMs: number): 
 }
 
 const LABELS: Record<string, string> = {
-  cron_failed: 'নির্ধারিত কাজ ব্যর্থ',
-  cron_silent: 'নির্ধারিত কাজ চলছে না',
-  job_http_errors: 'স্বয়ংক্রিয় কাজে error',
-  archives_missing: 'আর্কাইভ পাওয়া যাচ্ছে না',
-  index_status: 'ইনডেক্স অসম্পূর্ণ',
-  db_size: 'ডাটাবেস সীমার কাছে',
-  storage_size: 'ফাইল স্টোরেজ সীমার কাছে',
-  edge_errors: 'সার্ভারে error (5xx)',
-  edge_boot: 'Edge function চালু হচ্ছে না',
-  upload_system_errors: 'আপলোডে সিস্টেম error',
-  staged_needs_attention: 'আপলোড উদ্ধার আটকে আছে',
-  backup_fresh: 'নাইটলি ব্যাকআপ পাওয়া যায়নি',
-  vault_lag: 'দ্বিতীয় (লকড) বাকেটে কপি পিছিয়ে আছে',
-  bulk_downloads: 'এক ঘণ্টায় অনেক আর্কাইভ ডাউনলোড',
+  cron_failed: 'A scheduled job failed',
+  cron_silent: 'A scheduled job is not running',
+  job_http_errors: 'Errors in automatic jobs',
+  archives_missing: 'Archives cannot be found',
+  index_status: 'The index is incomplete',
+  db_size: 'The database is near its limit',
+  storage_size: 'File storage is near its limit',
+  edge_errors: 'Server errors (5xx)',
+  edge_boot: 'An edge function does not start',
+  upload_system_errors: 'System errors in uploads',
+  staged_needs_attention: 'Upload recovery is stuck',
+  backup_fresh: 'The nightly backup is missing',
+  vault_lag: 'The copy to the second (locked) bucket is behind',
+  bulk_downloads: 'Many archive downloads within an hour',
 };
 
 /** A check may carry a short `detail.summary` (e.g. who downloaded how much) to show after its label. */
@@ -111,10 +111,10 @@ export function checkLabel(id: string): string {
 
 export function buildAlertPayload(kind: Exclude<AlertKind, 'none'>, checks: HealthCheck[]) {
   if (kind === 'recovered') {
-    return { title: 'Craftly: সব ঠিক আছে', body: 'আগের সমস্যাগুলো আর নেই। সব চেক স্বাভাবিক।', tag: 'craftly-ops', url: '/' };
+    return { title: 'Craftly: all clear', body: 'The earlier problems are gone. Every check is fine.', tag: 'craftly-ops', url: '/' };
   }
   const bad = checks.filter((c) => c.status !== 'ok');
-  const level = bad.some((c) => c.status === 'fail') ? 'সমস্যা' : 'সতর্কতা';
+  const level = bad.some((c) => c.status === 'fail') ? 'problem' : 'warning';
   const lines = bad
     .map((c) => {
       const summary = checkSummary(c);
@@ -122,7 +122,7 @@ export function buildAlertPayload(kind: Exclude<AlertKind, 'none'>, checks: Heal
     })
     .join('\n');
   return {
-    title: `Craftly ${level}${kind === 'reminder' ? ' (এখনো আছে)' : ''}: ${bad.length}টি চেক`,
+    title: `Craftly ${level}${kind === 'reminder' ? ' (still there)' : ''}: ${bad.length} ${bad.length === 1 ? 'check' : 'checks'}`,
     body: lines,
     tag: 'craftly-ops',
     url: '/',

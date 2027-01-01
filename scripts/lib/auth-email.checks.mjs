@@ -23,7 +23,7 @@ export async function runAuthEmailChecks() {
   assert.deepEqual(Object.keys(AUTH_EMAILS).sort(), [...KEYS].sort(), 'every Supabase auth email has a template');
   for (const [key, { subject, html }] of Object.entries(AUTH_EMAILS)) {
     assert.ok(subject.includes('Craftly') && subject.length <= 90, `${key}: branded, short subject`);
-    assert.ok(/[\u0980-\u09FF]/.test(html) && /lang="en"/.test(html), `${key}: Bangla and English text`);
+    assert.ok(!/[\u0980-\u09FF]/.test(subject + html) && /<html lang="en">/.test(html), `${key}: in English`);
     assert.doesNotMatch(html, /<(img|script|link|iframe)\b/i, `${key}: no remote images or scripts`);
     assert.doesNotMatch(html.replace(/\{\{[^}]+\}\}/g, ''), /https?:\/\//, `${key}: no hard-coded URLs`);
     assert.match(html, /\{\{ \.Email \}\}/, `${key}: footer names the receiving address`);

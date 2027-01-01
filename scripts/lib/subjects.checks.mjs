@@ -17,11 +17,11 @@ export async function runSubjectChecks(tempRoot) {
   const outfile = path.join(tempRoot, 'subjectsModel.mjs');
   await build({ entryPoints: [path.resolve('src/features/subjects/subjects.model.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
   const { neediestFirst, subjectLine } = await import(pathToFileURL(outfile).href);
-  const subject = (key, people, archives) => ({ key, name: 'Law and rights', name_bn: 'আইন ও অধিকার', covers: 'Acts, rules', people: Array(people).fill({ id: 'x', name: 'X' }), archives });
+  const subject = (key, people, archives) => ({ key, name: 'Law and rights', covers: 'Acts, rules', people: Array(people).fill({ id: 'x', name: 'X' }), archives });
   const list = [subject('a', 2, 0), subject('b', 0, 9), subject('c', 0, 3), subject('d', 0, 3)];
   assert.deepEqual(neediestFirst(list).map((s) => s.key), ['c', 'd', 'b', 'a']);
   const line = subjectLine(list[0]);
-  assert.equal(line, 'Subject: Law and rights (আইন ও অধিকার). It covers: Acts, rules.');
+  assert.equal(line, 'Subject: Law and rights. It covers: Acts, rules.');
   const prompt = read('public/Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md');
   assert.ok(prompt.includes('a line that starts with `Subject:`') && line.startsWith('Subject:'), 'the prompt knows the line members paste');
 }

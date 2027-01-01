@@ -106,10 +106,10 @@ export async function runHealthChecks(tempRoot) {
   assert.equal(h.decideAlert({ alert_fingerprint: 'x:fail', last_alert_at: t0 }, 'y:warn', t0), 'problem');
   assert.equal(h.decideAlert({ alert_fingerprint: 'x:fail', last_alert_at: null }, '', t0), 'recovered');
   const p = h.buildAlertPayload('problem', [{ id: 'archives_missing', status: 'fail' }, { id: 'db_size', status: 'ok' }]);
-  assert.match(p.title, /সমস্যা.*1টি/);
+  assert.match(p.title, /problem.*1 check$/);
   assert.equal(p.body.includes(h.checkLabel('archives_missing')), true);
   assert.equal(p.body.includes(h.checkLabel('db_size')), false, 'healthy checks are not listed');
-  assert.match(h.buildAlertPayload('reminder', bad).title, /এখনো আছে/);
+  assert.match(h.buildAlertPayload('reminder', bad).title, /still there/);
   const bulk = h.buildAlertPayload('problem', [{ id: 'bulk_downloads', status: 'warn', detail: { summary: 'Rahim: 350' } }]);
   assert.equal(bulk.body, `• ${h.checkLabel('bulk_downloads')}: Rahim: 350`, 'the alert says who downloaded how much');
   assert.notEqual(h.checkLabel('bulk_downloads'), 'bulk_downloads');

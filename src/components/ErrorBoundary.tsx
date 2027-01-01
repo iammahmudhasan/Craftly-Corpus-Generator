@@ -20,7 +20,6 @@ const Broken: React.FC<{ whole: boolean; onAgain: () => void }> = ({ whole, onAg
       <p className="mt-1 max-w-sm text-[13px] text-zinc-500">
         {whole ? 'Your work on the server is safe. Load the page again.' : 'Your work on the server is safe. Try again, or load the page again.'}
       </p>
-      <p lang="bn" className="mt-1 max-w-sm text-[13px] text-zinc-500">এখানে একটা সমস্যা হয়েছে। সার্ভারে জমা হওয়া কাজ ঠিক আছে। পেজটা আবার লোড করুন।</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {!whole && (
           <button type="button" onClick={onAgain} className={`${button} border border-zinc-300 text-black`}>Try again</button>

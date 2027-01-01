@@ -6,7 +6,6 @@ export interface SubjectPerson {
 export interface Subject {
   key: string;
   name: string;
-  name_bn: string;
   covers: string;
   people: SubjectPerson[];
   /** Archives uploaded while their uploader had this subject. */

@@ -53,7 +53,7 @@ export const SubjectsCard: React.FC = () => {
               <li key={s.key} className="py-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[14px] font-semibold text-black">{s.name} <span className="font-normal text-zinc-600">{s.name_bn}</span></p>
+                    <p className="text-[14px] font-semibold text-black">{s.name}</p>
                     <p className="mt-0.5 text-[12px] leading-relaxed text-zinc-600">{s.covers}</p>
                     <p className="mt-0.5 text-[12px] text-zinc-600">{s.people.length ? count(s.people.length, 'member') : 'Nobody yet'} · {count(s.archives, 'ZIP')}</p>
                   </div>
