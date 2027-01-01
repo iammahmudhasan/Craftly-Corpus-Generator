@@ -11,6 +11,7 @@ const TRANSIENT_NETWORK_PATTERNS = [
   /fetch failed/i,
   /connection reset/i,
   /socket hang up/i,
+  /no connection to the server/i,
 ];
 
 const DATABASE_TIMEOUT_PATTERNS = [

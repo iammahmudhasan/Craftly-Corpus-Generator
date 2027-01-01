@@ -1,13 +1,14 @@
 import { showBoot } from '../boot';
 import { APP_VERSION_URL } from './appUpdate.constants';
 import { mayLoadVersion } from './appUpdate.model';
+import { askServer } from '../../lib/askServer';
 
 const LOADED_KEY = 'craftly_version_loaded';
 
 /** The build id the live site serves now, or null when it can't be read (offline, dev). */
 export async function fetchLiveBuildId(): Promise<string | null> {
   try {
-    const res = await fetch(`${APP_VERSION_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await askServer(`${APP_VERSION_URL}?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const body = (await res.json()) as { build?: unknown };
     return typeof body.build === 'string' && body.build.trim() ? body.build.trim() : null;

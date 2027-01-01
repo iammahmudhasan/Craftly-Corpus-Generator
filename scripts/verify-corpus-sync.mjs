@@ -7733,6 +7733,8 @@ async function runTests() {
     await runReliabilityChecks(tempRoot);
     const { runEnglishChecks } = await import(pathToFileURL(path.resolve('scripts/lib/english.checks.mjs')).href);
     runEnglishChecks();
+    const { runTimeLimitChecks } = await import(pathToFileURL(path.resolve('scripts/lib/time-limits.checks.mjs')).href);
+    await runTimeLimitChecks(tempRoot);
     const { runTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/tasks.checks.mjs')).href);
     await runTaskChecks(tempRoot);
     const { runUploadScopeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-scope.checks.mjs')).href);

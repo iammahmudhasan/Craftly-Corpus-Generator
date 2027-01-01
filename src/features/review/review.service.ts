@@ -3,6 +3,7 @@ import { createArchiveLink } from '../uploads';
 import { extractNormalizedZipEntries } from '../../lib/zipContentInspect';
 import { describeReviewError, parseArchiveCases } from './review.model';
 import type { GateFlagRow, ReviewAssignmentRef, ReviewCase, ReviewSubmission, ReviewTask } from './review.types';
+import { askServer } from '../../lib/askServer';
 
 /** Throws a readable error for a database error code. */
 export const fail = (message: string): never => {
@@ -43,7 +44,7 @@ export async function loadArchiveCases(storagePath: string): Promise<ReviewCase[
   } catch (err) {
     fail(err instanceof Error ? err.message : 'Could not open the archive.');
   }
-  const response = await fetch(signedUrl);
+  const response = await askServer(signedUrl);
   if (!response.ok) fail(`HTTP ${response.status} while downloading the archive.`);
   const entries = await extractNormalizedZipEntries(new Uint8Array(await response.arrayBuffer()));
   if (!entries) fail('The archive could not be unzipped.');

@@ -1,3 +1,4 @@
+import { askServer } from '../../lib/askServer';
 import type {
   DeleteBatchApiResponse,
   QualityStatusBatchApiResponse,
@@ -29,7 +30,7 @@ export async function postBulkTrashChunk(params: {
   }
 > {
   const actionName = params.isTrashed ? 'trash' : 'restore';
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=${actionName}`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=${actionName}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${params.accessToken}`,
@@ -63,7 +64,7 @@ export async function postBulkTrainingChunk(params: {
   chunk: string[];
   trainingStatus: TrainingStatus;
 }): Promise<TrainingStatusBatchApiResponse> {
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${params.accessToken}`,
@@ -97,7 +98,7 @@ export async function postBulkQualityChunk(params: {
   inQualityQueue: boolean | null;
   qualityStatus: QualityStatus | null;
 }): Promise<QualityStatusBatchApiResponse> {
-  const res = await fetch(
+  const res = await askServer(
     `${supabaseUrl}/functions/v1/corpus-upload?action=${params.endpointAction}`,
     {
       method: 'POST',
@@ -137,7 +138,7 @@ export async function postBulkDeleteChunk(params: {
     remainingNonCanonical: number;
   }
 > {
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=delete`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=delete`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${params.accessToken}`,

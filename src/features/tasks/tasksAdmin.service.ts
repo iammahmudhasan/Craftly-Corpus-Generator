@@ -1,9 +1,10 @@
 import { accessToken, uploadUrl } from './tasks.service';
 import { compactChecklist, reviewErrorMessage } from './tasksAdmin.model';
 import type { AdminTaskList, CodingTaskVerdict, ReviewChecklist, TaskPackageView } from './tasksAdmin.types';
+import { askServer } from '../../lib/askServer';
 
 async function getJson<T>(params: Record<string, string>): Promise<T> {
-  const res = await fetch(`${uploadUrl()}?${new URLSearchParams(params)}`, {
+  const res = await askServer(`${uploadUrl()}?${new URLSearchParams(params)}`, {
     headers: { Authorization: `Bearer ${await accessToken()}` },
   });
   const payload = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
@@ -29,7 +30,7 @@ export async function submitTaskReview(input: {
   checklist: ReviewChecklist;
   note: string;
 }): Promise<void> {
-  const res = await fetch(`${uploadUrl()}?action=task_review`, {
+  const res = await askServer(`${uploadUrl()}?action=task_review`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await accessToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

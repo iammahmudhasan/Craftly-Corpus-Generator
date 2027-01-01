@@ -1,6 +1,7 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { recentPageErrors } from './pageErrors';
 import type { Draft, OpenedReport, ReportRow, ReportStatus, Shot } from './feedback.types';
+import { askServer } from '../../lib/askServer';
 
 const FIELDS = 'id, kind, title, area, priority, status, admin_note, shots, submitted_by, submitter_name, submitter_role_title, reviewed_at, created_at';
 
@@ -16,12 +17,10 @@ async function call<T>(action: string, body: FormData | Record<string, unknown>)
   const token = data.session?.access_token;
   if (!token) throw new Error('Your session has expired. Sign in again.');
   const form = body instanceof FormData;
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=${action}`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=${action}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, ...(form ? {} : { 'Content-Type': 'application/json' }) },
     body: form ? body : JSON.stringify(body),
-  }).catch(() => {
-    throw new Error('No connection. Try again in a moment.');
   });
   const answer = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(answer.error || `The server answered ${res.status}. Try again in a moment.`);

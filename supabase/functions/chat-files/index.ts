@@ -65,14 +65,15 @@ async function sweep(admin: Client): Promise<Response> {
   return json({ deleted: gone.length, left: ids.length - gone.length });
 }
 
+const CHECK_LIMIT_MS = 20_000;
 async function check(): Promise<Response> {
   const key = `chat/check-${crypto.randomUUID()}`;
   const bytes = crypto.getRandomValues(new Uint8Array(1024));
-  const put = await fetch(await r2SignedPut(key, bytes.length, 60), { method: 'PUT', body: bytes });
+  const put = await fetch(await r2SignedPut(key, bytes.length, 60), { method: 'PUT', body: bytes, signal: AbortSignal.timeout(CHECK_LIMIT_MS) });
   await put.body?.cancel();
-  const wrong = await fetch(await r2SignedPut(`${key}-wrong`, 10, 60), { method: 'PUT', body: bytes });
+  const wrong = await fetch(await r2SignedPut(`${key}-wrong`, 10, 60), { method: 'PUT', body: bytes, signal: AbortSignal.timeout(CHECK_LIMIT_MS) });
   await wrong.body?.cancel();
-  const got = await fetch(await r2SignedUrl(key, 60));
+  const got = await fetch(await r2SignedUrl(key, 60), { signal: AbortSignal.timeout(CHECK_LIMIT_MS) });
   const same = new Uint8Array(await got.arrayBuffer()).every((b, i) => b === bytes[i]);
   await Promise.all([r2Delete(key), r2Delete(`${key}-wrong`)]);
   return json({ put: put.status, wrong_size: wrong.status, get: got.status, same, ok: put.ok && !wrong.ok && got.ok && same });

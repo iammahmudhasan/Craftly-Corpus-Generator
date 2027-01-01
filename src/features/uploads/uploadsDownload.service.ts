@@ -3,6 +3,7 @@ import { supabase, supabaseUrl } from '../../lib/supabase';
 import { createArchiveLink, createArchiveLinks } from './archiveLinks.service';
 import { buildStoreZipBlob, type ZipBundleEntry } from '../../lib/zipBundle';
 import type { CorpusUpload, TrainingStatus } from '../../types/database';
+import { askServer } from '../../lib/askServer';
 
 export function triggerArchiveBlobDownload(blob: Blob, filename: string): void {
   const safeFilename = (filename || 'corpus.zip')
@@ -38,7 +39,7 @@ export async function downloadSingleCorpusArchive(params: {
 
   const signedUrl = await createArchiveLink(storagePath, 60);
 
-  const response = await fetch(signedUrl);
+  const response = await askServer(signedUrl);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} while downloading archive`);
   }
@@ -168,7 +169,7 @@ export async function downloadAllMatchingCorpusArchives(params: {
         continue;
       }
       try {
-        const res = await fetch(url, { signal });
+        const res = await askServer(url, { signal });
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
@@ -275,7 +276,7 @@ export async function updateSingleUploadTrainingStatus(params: {
       : newValue === 'completed'
         ? 'completed'
         : 'none';
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=training_status`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,

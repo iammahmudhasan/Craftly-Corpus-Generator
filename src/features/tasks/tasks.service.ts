@@ -1,6 +1,7 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { uploadErrorMessage, uploadSuccessMessage } from './tasks.model';
 import type { MyCodingTasksResponse, TaskUploadResult } from './tasks.types';
+import { askServer } from '../../lib/askServer';
 
 export const uploadUrl = () => `${supabaseUrl}/functions/v1/corpus-upload`;
 
@@ -13,7 +14,7 @@ export async function accessToken(): Promise<string> {
 
 /** The signed-in contributor's own coding tasks with their validator checks. */
 export async function fetchMyCodingTasks(): Promise<MyCodingTasksResponse> {
-  const res = await fetch(`${uploadUrl()}?action=task_mine`, {
+  const res = await askServer(`${uploadUrl()}?action=task_mine`, {
     headers: { Authorization: `Bearer ${await accessToken()}` },
   });
   const payload = (await res.json().catch(() => ({}))) as Partial<MyCodingTasksResponse> & { error?: string };
@@ -23,7 +24,7 @@ export async function fetchMyCodingTasks(): Promise<MyCodingTasksResponse> {
 
 /** Upload one craftly-task/1 ZIP with the website session. */
 export async function uploadCodingTask(file: File): Promise<TaskUploadResult> {
-  const res = await fetch(`${uploadUrl()}?action=task_upload`, {
+  const res = await askServer(`${uploadUrl()}?action=task_upload`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await accessToken()}`, 'Content-Type': 'application/zip' },
     body: file,

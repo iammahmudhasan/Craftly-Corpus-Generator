@@ -8,6 +8,7 @@ import {
   getBuiltPromptHash,
   resolvePromptUpdateState,
 } from './promptVersion.model';
+import { askServer } from '../../lib/askServer';
 
 const PROMPT_SYNC_EVENT = 'craftly:prompt-downloaded';
 const LIVE_CHECK_THROTTLE_MS = 2 * 60 * 1000;
@@ -51,7 +52,7 @@ export function usePromptUpdateStatus(): PromptUpdateHookResult {
     if (now - lastFetchAtRef.current < LIVE_CHECK_THROTTLE_MS) return;
     lastFetchAtRef.current = now;
     try {
-      const res = await fetch(PROMPT_DOWNLOAD_URL, { cache: 'no-store' });
+      const res = await askServer(PROMPT_DOWNLOAD_URL, { cache: 'no-store' });
       if (!res.ok) return;
       const text = await res.text();
       if (!text.trim()) return;

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { limitedFetch } from './askServer';
 import {
   createClockAwareAuthStorage,
   createClockCalibratedFetch,
@@ -38,9 +39,7 @@ const clockAwareStorage = browserStorage
   ? createClockAwareAuthStorage(browserStorage, () => cachedClockOffsetSec)
   : undefined;
 
-const baseFetch: typeof fetch = (...args) => globalThis.fetch(...args);
-
-const clockCalibratedFetch = createClockCalibratedFetch(baseFetch, (offsetSec) => {
+const clockCalibratedFetch = createClockCalibratedFetch(limitedFetch, (offsetSec) => {
   cachedClockOffsetSec = offsetSec;
   writeStoredClockOffsetSec(browserStorage, offsetSec);
 });

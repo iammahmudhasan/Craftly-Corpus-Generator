@@ -1,4 +1,5 @@
 import { supabase, supabaseUrl } from '../../../lib/supabase';
+import { askServer } from '../../../lib/askServer';
 
 interface FileLink {
   id: string;
@@ -12,12 +13,10 @@ async function call(action: 'upload' | 'open', body: Record<string, unknown>): P
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('Your session has expired. Sign in again.');
-  const res = await fetch(`${supabaseUrl}/functions/v1/chat-files?action=${action}`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/chat-files?action=${action}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  }).catch(() => {
-    throw new Error('No connection.');
   });
   const answer = (await res.json().catch(() => ({}))) as { files?: FileLink[]; error?: string };
   if (!res.ok || !answer.files) throw new Error(answer.error || `The server answered ${res.status}.`);

@@ -6,6 +6,7 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import { getPromptServiceWorker } from './promptNotify.service';
 import { PUSH_SERVICE_REFUSED } from './notifyHelp.model';
+import { askServer } from '../../lib/askServer';
 
 const OPT_OUT_KEY = 'craftly.prompt.pushOptOut.v1';
 const FUNCTION_PATH = '/functions/v1/prompt-push';
@@ -34,7 +35,7 @@ let configPromise: Promise<PushConfig> | null = null;
 export function fetchPushConfig(): Promise<PushConfig> {
   configPromise ??= (async () => {
     try {
-      const res = await fetch(functionUrl('config'), { cache: 'no-store' });
+      const res = await askServer(functionUrl('config'), { cache: 'no-store' });
       if (!res.ok) return { enabled: false, vapidPublicKey: null };
       const body = (await res.json()) as { enabled?: boolean; vapid_public_key?: string | null };
       const key = typeof body.vapid_public_key === 'string' ? body.vapid_public_key : null;
@@ -180,7 +181,7 @@ export async function sendPromptPushTest(): Promise<{ ok: boolean; message: stri
   const token = data.session?.access_token;
   if (!token) return { ok: false, message: 'Please sign in again.' };
   try {
-    const res = await fetch(functionUrl('test'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const res = await askServer(functionUrl('test'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
     const body = (await res.json().catch(() => ({}))) as { sent?: number; error?: string };
     if (!res.ok) return { ok: false, message: body.error ?? `Could not send the test (${res.status}).` };
     return { ok: (body.sent ?? 0) > 0, message: `Test notification sent to ${body.sent ?? 0} device${body.sent === 1 ? '' : 's'}.` };

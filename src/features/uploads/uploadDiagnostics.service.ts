@@ -6,6 +6,7 @@ import type {
   UploadDiagnosticRow,
   UploadDiagnosticStatus,
 } from './uploadDiagnostics.types';
+import { askServer } from '../../lib/askServer';
 
 const DIAGNOSTIC_SELECT =
   'id, fingerprint, user_id, contributor_name, contributor_email, source, stage, error_code, file_name, file_size_bytes, file_sha256, batch_id, case_id, error_message, failed_count, occurrence_count, sample_items, diagnostics, status, resolution_note, resolved_by, resolved_at, first_seen_at, last_seen_at, created_at, updated_at';
@@ -51,7 +52,7 @@ export async function sendUploadDiagnosticGroups(
       if (!rpcErr) continue;
 
       if (accessToken) {
-        const res = await fetch(endpoint, {
+        const res = await askServer(endpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,

@@ -1,5 +1,6 @@
 import { supabase, supabaseUrl } from '../../lib/supabase';
 import type { AuditReferenceArchive, CliApiKey } from '../../types/database';
+import { askServer } from '../../lib/askServer';
 
 async function getAccessTokenOrNull(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
@@ -19,7 +20,7 @@ export async function fetchAuditReferenceArchive(): Promise<AuditReferenceArchiv
   if (!supabaseUrl) return null;
   const accessToken = await getAccessTokenOrNull();
   if (!accessToken) return null;
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return null;
@@ -31,7 +32,7 @@ export async function fetchAdminCliKeys(): Promise<CliApiKey[]> {
   if (!supabaseUrl) return [];
   const accessToken = await getAccessTokenOrNull();
   if (!accessToken) return [];
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return [];
@@ -41,7 +42,7 @@ export async function fetchAdminCliKeys(): Promise<CliApiKey[]> {
 
 export async function uploadAuditReferenceZip(file: File): Promise<AuditReferenceArchive> {
   const accessToken = await requireAccessToken();
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -62,7 +63,7 @@ export async function uploadAuditReferenceZip(file: File): Promise<AuditReferenc
 
 export async function deleteAuditReferenceZip(): Promise<void> {
   const accessToken = await requireAccessToken();
-  const res = await fetch(
+  const res = await askServer(
     `${supabaseUrl}/functions/v1/corpus-upload?action=audit_reference_delete`,
     {
       method: 'POST',
@@ -79,7 +80,7 @@ export async function createAdminAgentKey(
   label: string
 ): Promise<{ key: CliApiKey; token: string }> {
   const accessToken = await requireAccessToken();
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_create`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_create`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -101,7 +102,7 @@ export async function createAdminAgentKey(
 export async function copyAdminAgentKeyToken(keyId: string): Promise<string | null> {
   const accessToken = await getAccessTokenOrNull();
   if (!accessToken) return null;
-  const res = await fetch(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_copy`, {
+  const res = await askServer(`${supabaseUrl}/functions/v1/corpus-upload?action=cli_keys_copy`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,

@@ -54,7 +54,7 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
   // Optional external Python static-suite sidecar bridge if configured
   const staticWorkerUrl = Deno.env.get('CRAFTLY_STATIC_WORKER_URL')?.trim();
   if (staticWorkerUrl) {
-    await fetch(`${staticWorkerUrl.replace(/\/+$/, '')}/health`).catch(() => null);
+    await fetch(`${staticWorkerUrl.replace(/\/+$/, '')}/health`, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
   }
 
   // What corpus_check.py left in the ZIP, read before the screen repairs anything.
