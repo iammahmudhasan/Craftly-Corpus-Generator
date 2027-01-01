@@ -6,6 +6,7 @@ import { handleOffloadArchivesToR2 } from './r2_offload.ts';
 import { handleVaultSync } from './r2_vault.ts';
 import { corsHeaders, jsonResponse } from './upload_http.ts';
 import { authenticateCaller } from './caller_auth.ts';
+import { freshCodeGate } from './fresh_code_gate.ts';
 import { sweepUnscreenedUploads } from './server_screen.ts';
 import { finalizeForRecovery } from './status_adapters.ts';
 import { type RouteContext } from './route_context.ts';
@@ -166,6 +167,9 @@ async function handleRequest(req: Request, state: RequestState): Promise<Respons
         405
       );
     }
+
+    const unconfirmed = await freshCodeGate(ctx);
+    if (unconfirmed) return unconfirmed;
 
     // Coding-task packages (ADR 0014): admin upload, status and queue.
     if (TASK_ACTIONS.includes(action)) {

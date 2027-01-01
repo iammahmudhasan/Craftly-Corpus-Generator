@@ -10,6 +10,8 @@ const sections = () => import('./sections');
 
 export const SignedOut = lazyPage(() => import('./signedOut').then((m) => m.AuthScreen));
 export const MfaGateScreen = lazyPage(() => import('./secondStep').then((m) => m.MfaGateScreen));
+/** "Confirm that it is you", over an open page. */
+export const ConfirmDialog = lazyPage(() => import('./secondStep').then((m) => m.ConfirmDialog), true);
 export const ConductScreen = lazyPage(() => import('./conduct').then((m) => m.ConductScreen));
 export const ProfileModal = lazyPage(() => import('./profile').then((m) => m.ProfileModal), true);
 /** Chat keys, calls and meetings on every page. */
@@ -49,7 +51,7 @@ const PAGE: Partial<Record<WorkspaceSection, { preload: () => Promise<unknown> }
   account: AccountPage,
 };
 /** The order in which the others are fetched once the first page is open: most used first. */
-export const LATER = [LiveCenter, HomePage, ChatPage, DepartmentPage, MeetingsPage, TrainingPage, PeoplePage, AccountPage, ProfileModal, FeedbackPage];
+export const LATER = [LiveCenter, HomePage, ChatPage, DepartmentPage, MeetingsPage, TrainingPage, PeoplePage, AccountPage, ProfileModal, ConfirmDialog, FeedbackPage];
 
 /** Started with the first file, while the account is still being checked, so both are there together. */
 export const firstPart: Promise<unknown> = (hasSession() ? (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? PAGE.home!) : SignedOut).preload().then(

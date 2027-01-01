@@ -5,6 +5,8 @@
  * says "Saving…" all that time. The limits are longer than the server itself needs in the worst case, so an
  * answer that is still on its way is never cut off.
  */
+import { repeatWhenConfirmed } from './confirmIdentity';
+
 /** The database gives up after 45 seconds at most, and may wait 10 for a free connection. */
 export const TABLE_LIMIT_MS = 60_000;
 /** The platform ends an edge function that has not answered after 150 seconds. */
@@ -50,9 +52,12 @@ export const limitedFetch: typeof fetch = async (input, init) => {
   }
 };
 
+/** The limit counts for each of the two tries, not for the time a person needs to find their phone. */
+const confirmedFetch = repeatWhenConfirmed(limitedFetch);
+
 /** For calls that show their error to a person: a lost connection is said in words, not as "Failed to fetch". */
 export const askServer: typeof fetch = (input, init) =>
-  limitedFetch(input, init).catch((err: unknown) => {
+  confirmedFetch(input, init).catch((err: unknown) => {
     if (err instanceof TypeError) throw Object.assign(new Error(NO_CONNECTION, { cause: err }), { name: 'NetworkError' });
     throw err;
   });

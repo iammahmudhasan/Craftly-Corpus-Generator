@@ -39,6 +39,12 @@ export async function loadMfaStatus(): Promise<MfaStatus> {
   };
 }
 
+/** The authenticator whose code confirms an action. */
+export const ownFactorId = async (): Promise<string | null> => ((await keptMfaStatus()) ?? (await loadMfaStatus())).factorId;
+
+/** After a code or a passkey the session has a new token. */
+export const currentToken = async (): Promise<string | null> => (await supabase.auth.getSession()).data.session?.access_token ?? null;
+
 /** Starts a new authenticator setup, removing any earlier setup that was never finished. */
 export async function startTotpEnrollment(): Promise<TotpEnrollment> {
   const existing = await supabase.auth.mfa.listFactors();

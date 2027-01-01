@@ -4,6 +4,7 @@ import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
 import { useConductGate } from './features/conduct';
 import { useDeviceSeen } from './features/devices';
 import { useWaitingSignups } from './features/signups';
+import { ConfirmHost } from './components/ConfirmHost';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { useAppUpdate } from './features/appUpdate';
@@ -193,6 +194,7 @@ export const App: React.FC = () => {
             </div>
           </main>
           <ErrorBoundary part="quiet"><Page.LiveCenter userId={user.id} /></ErrorBoundary>
+          <ConfirmHost />
           <MobileTabBar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

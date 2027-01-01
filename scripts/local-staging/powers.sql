@@ -62,6 +62,7 @@ BEGIN
       ('the Chairman with a password only', 'authenticated', 'aal1', 'chairman', 'admin'),
       ('nobody', 'anon', 'aal1', NULL, NULL)) w(name, role, aal, pos, prole) LOOP
     v_id := gen_random_uuid();
+    PERFORM set_config('request.jwt.claims', '', true); -- the test sets up, not the person before
     IF v_who.role = 'authenticated' THEN
       INSERT INTO auth.users(id, email, email_confirmed_at) VALUES (v_id, v_id || '@example.org', now());
       INSERT INTO public.profiles(id, email) VALUES (v_id, v_id || '@example.org') ON CONFLICT DO NOTHING;

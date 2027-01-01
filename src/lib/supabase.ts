@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { limitedFetch } from './askServer';
+import { repeatWhenConfirmed } from './confirmIdentity';
 import { isSession, watchSessionEnd } from './sessionEnd';
 import { endOldSharedTab, sessionStore } from './sharedComputer';
 import {
@@ -66,7 +67,7 @@ export const supabase = createClient(fallbackUrl, fallbackKey, {
     ...(clockAwareStorage ? { storage: clockAwareStorage } : {}),
   },
   global: {
-    fetch: watchSessionEnd(clockCalibratedFetch, leave),
+    fetch: repeatWhenConfirmed(watchSessionEnd(clockCalibratedFetch, leave)),
   },
 });
 

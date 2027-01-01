@@ -1,4 +1,5 @@
 export { useMfaGate } from './mfa.controller';
+export { ConfirmDialog } from './components/ConfirmDialog';
 export { MfaGateScreen } from './components/MfaGateScreen';
 export { VerificationMethodsCard } from './components/VerificationMethodsCard';
 export { AccountRecoveryNotice } from './components/AccountRecoveryNotice';

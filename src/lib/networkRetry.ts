@@ -1,3 +1,5 @@
+import { repeatWhenConfirmed } from './confirmIdentity';
+
 export const DEFAULT_FETCH_TIMEOUT_MS = 20_000;
 export const DEFAULT_RETRY_DELAYS_MS = [400, 1000] as const;
 
@@ -157,7 +159,11 @@ export interface FetchRetryOptions {
  * Executes a `fetch` call with per-attempt timeout and automatic retry on transient
  * browser network failures (e.g. `Failed to fetch` after sleep/network switch) or 502/503/504 responses.
  */
-export async function fetchWithNetworkRetry(
+export const fetchWithNetworkRetry = (url: string, init: RequestInit = {}, options: FetchRetryOptions = {}): Promise<Response> =>
+  // Outside the attempts: their limit must not run while a person looks for their code.
+  repeatWhenConfirmed((_url, again) => fetchWithAttempts(url, again, options))(url, init);
+
+async function fetchWithAttempts(
   url: string,
   init: RequestInit = {},
   options: FetchRetryOptions = {}

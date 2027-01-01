@@ -20,6 +20,7 @@ BEGIN
   ASSERT EXISTS (SELECT 1 FROM public.list_corpus_uploads_page()), 'the list of the uploads answers';
   PERFORM * FROM public.next_review_task();
   RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '', true);
 
   -- A failed upload has no number.
   INSERT INTO public.corpus_uploads(batch_id, uploaded_by, original_filename, storage_path, file_size_bytes, status)

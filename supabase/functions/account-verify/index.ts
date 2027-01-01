@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { freshCodeRefusal } from '../_shared/fresh_code.ts';
 import { nearDatabase } from '../_shared/near_database.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
 import { finishRecovery, recoveryState, startRecovery, stopRecovery } from './account_recovery.ts';
@@ -34,6 +35,15 @@ async function resolveCaller(req: Request): Promise<Caller> {
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new VerifyError(401, 'sign_in', 'Your session has ended. Sign in again.');
   return { admin, user: data.user, token, verified: sessionAssuranceLevel(token) === 'aal2' };
+}
+
+/**
+ * Another way into the account is a big action (docs/decisions/0074). It also sets up the server's authenticator, which
+ * renews the code of this session: without this, an open screen could confirm itself.
+ */
+async function requireFreshCode(c: Caller): Promise<void> {
+  const refusal = await freshCodeRefusal(c.admin, c.user.id, c.token);
+  if (refusal) throw new VerifyError(refusal.status, refusal.code, refusal.error);
 }
 
 const tell = (c: Caller, title: string, body: string) => notify(c.admin, [c.user.id], title, body);
@@ -102,7 +112,9 @@ async function handle(req: Request): Promise<Response> {
     await checkMailCode(c, body?.code);
     return json({ email_verified: true });
   }
+  if (['recovery_create', 'passkey_add_options', 'passkey_remove'].includes(action)) await requireFreshCode(c);
   if (action === 'recovery_create') return json(await recoveryCreate(c));
+  // Only passkey_add_options gives out the challenge that passkey_add needs, so the code is asked for once.
   if (action === 'passkey_add_options') {
     const options = await registerOptions(c, site());
     // Done first: it renews the session, which must reach the browser even if the passkey is then refused.

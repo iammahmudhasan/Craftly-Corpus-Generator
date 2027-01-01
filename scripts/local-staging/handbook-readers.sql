@@ -16,6 +16,7 @@ BEGIN
       ('marketing_head', 'aal1', ' / 1 0'),
       ('marketing_member', 'aal2', 'marketing_member / 1 1')) w(pos, aal, expected) LOOP
     v_id := gen_random_uuid();
+    PERFORM set_config('request.jwt.claims', '', true); -- the test sets up, not the person before
     INSERT INTO auth.users(id, email, email_confirmed_at) VALUES (v_id, v_id || '@example.org', now());
     INSERT INTO public.profiles(id, email) VALUES (v_id, v_id || '@example.org') ON CONFLICT DO NOTHING;
     INSERT INTO public.org_members(user_id, position_key) VALUES (v_id, v_who.pos)

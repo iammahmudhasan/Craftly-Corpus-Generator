@@ -1,1 +1,1 @@
-export { MfaGateScreen } from '../features/mfa';
+export { ConfirmDialog, MfaGateScreen } from '../features/mfa';
