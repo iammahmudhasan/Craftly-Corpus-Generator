@@ -177,10 +177,8 @@ export async function executeUploadPipeline(params: {
 
   const dbLoopPromise = (async () => {
     while (!storageDone || stagedForDb.length > 0) {
-      if (
-        stagedForDb.length >= config.dbCommitBatchSize ||
-        (storageDone && stagedForDb.length > 0)
-      ) {
+      // Commit what is there: files that arrive during a commit form the next batch.
+      if (stagedForDb.length > 0) {
         const batch = stagedForDb.splice(0, config.dbCommitBatchSize);
         if (cancelRequestedRef.current) {
           const patches = new Map<string, Partial<QueueItem>>();
@@ -210,7 +208,7 @@ export async function executeUploadPipeline(params: {
           });
         }
       } else {
-        await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 15));
       }
     }
   })().finally(() => {
@@ -246,11 +244,13 @@ export async function executeUploadPipeline(params: {
     await Promise.all(finalizePromises);
   })();
 
-  await Promise.all([storageWorkersPromise, dbLoopPromise, finalizeLoopPromise]);
+  await Promise.all([storageWorkersPromise, dbLoopPromise]);
 
-  if (storageCleanupBuffer.length > 0) {
-    await cleanupStagedStorageObjects(storageCleanupBuffer.splice(0));
-  }
+  // The files are stored and numbered now. Their final names and the removal of refused copies
+  // follow in the background; the server does both itself if this tab closes first.
+  void finalizeLoopPromise
+    .then(() => cleanupStagedStorageObjects(storageCleanupBuffer.splice(0)))
+    .catch((err) => console.warn('Upload housekeeping is left to the server:', err));
 
   return { anyUploaded };
 }

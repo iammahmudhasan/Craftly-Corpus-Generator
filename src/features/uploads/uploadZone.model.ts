@@ -14,12 +14,13 @@ export function withUploadTimeout<T>(
   ms: number,
   label: string
 ): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.resolve(promise),
     new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(label)), ms);
+      timer = setTimeout(() => reject(new Error(label)), ms);
     }),
-  ]);
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** Aggregate per-status counts and completion percentage for the upload queue. */

@@ -7710,6 +7710,8 @@ async function runTests() {
     await runCaseShapeChecks(tempRoot);
     const { runBatchLabelChecks } = await import(pathToFileURL(path.resolve('scripts/lib/batch-label.checks.mjs')).href);
     await runBatchLabelChecks(tempRoot);
+    const { runUploadSpeedChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-speed.checks.mjs')).href);
+    await runUploadSpeedChecks(tempRoot);
     const { runBackupChecks } = await import(pathToFileURL(path.resolve('scripts/lib/backup.checks.mjs')).href);
     await runBackupChecks();
     const { runHardeningChecks } = await import(pathToFileURL(path.resolve('scripts/lib/hardening.checks.mjs')).href);

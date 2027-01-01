@@ -16,6 +16,7 @@ import {
   streamPrepareQueueItems,
 } from './uploadDuplicate.service';
 import { holdAppReload } from '../appUpdate';
+import { sharedUploadCapacity } from './uploadBackpressure.service';
 import { executeUploadPipeline } from './uploadPipeline.service';
 import { useUploadFailureReporter } from './useUploadDiagnosticsController';
 import type { QueueFilterTab, QueueItem, UploadQueueConfig } from './uploadZone.types';
@@ -79,6 +80,7 @@ export function useUploadQueue(params: {
       const validCount = provisional.filter((p) => p.status === 'queued').length;
       if (validCount === 0) return;
 
+      if (user) void sharedUploadCapacity();
       setIsCheckingDuplicates(true);
       setPrepProgress({ done: 0, total: validCount });
       const dupChecker = createPipelinedServerDuplicateChecker({

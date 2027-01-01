@@ -6,6 +6,8 @@
 
 /** Longest a file waits for room before it fails with a busy message. */
 export const UPLOAD_ROOM_MAX_WAIT_MS = 15 * 60 * 1000;
+/** How long one "there is room" answer serves every file; the storage policy checks each file itself. */
+export const UPLOAD_ROOM_FRESH_MS = 15_000;
 /** Busy commit retries, on top of the normal three attempts: with the 30 s cap about 11 minutes, enough for a burst of 1,000 uploads to drain through six commit slots. */
 export const COMMIT_BUSY_MAX_RETRIES = 24;
 

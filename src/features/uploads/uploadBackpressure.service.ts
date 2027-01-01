@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import { UPLOAD_ROOM_MAX_WAIT_MS, retryAfterMs } from './uploadBackpressure.model';
+import { UPLOAD_ROOM_FRESH_MS, UPLOAD_ROOM_MAX_WAIT_MS, retryAfterMs } from './uploadBackpressure.model';
 
 export interface UploadCapacity {
   ok: boolean;
@@ -23,6 +23,22 @@ export async function fetchUploadCapacity(): Promise<UploadCapacity> {
   }
 }
 
+let shared: { at: number; answer: Promise<UploadCapacity> } | null = null;
+
+/**
+ * One question for all files of a batch instead of a round trip per file. Asked when files are
+ * added, so the answer is usually there when Upload is pressed. "Busy" is never kept.
+ */
+export function sharedUploadCapacity(now: number = Date.now()): Promise<UploadCapacity> {
+  if (shared && now - shared.at < UPLOAD_ROOM_FRESH_MS) return shared.answer;
+  const mine = { at: now, answer: fetchUploadCapacity() };
+  shared = mine;
+  void mine.answer.then((cap) => {
+    if (!cap.ok && shared === mine) shared = null;
+  });
+  return mine.answer;
+}
+
 /**
  * Waits until the server has room for another staged archive. Returns 'ok', 'cancelled',
  * or 'timeout' after UPLOAD_ROOM_MAX_WAIT_MS. onWait is told the reason while waiting.
@@ -34,7 +50,7 @@ export async function waitForUploadRoom(params: {
   const started = Date.now();
   for (;;) {
     if (params.isCancelled()) return 'cancelled';
-    const cap = await fetchUploadCapacity();
+    const cap = await sharedUploadCapacity();
     if (cap.ok) return 'ok';
     if (Date.now() - started > UPLOAD_ROOM_MAX_WAIT_MS) return 'timeout';
     params.onWait(cap.reason || 'storage_busy');
