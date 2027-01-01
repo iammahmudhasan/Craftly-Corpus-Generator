@@ -124,9 +124,6 @@ export async function streamPrepareQueueItems(params: {
     activeItems.map((i) => i.contentSha256).filter((h): h is string => typeof h === 'string' && h.length === 64)
   );
   const seenCaseRawHashes = new Set<string>(activeItems.flatMap((i) => i.v21CaseRawHashes ?? []));
-  const seenBatchIds = new Set<string>(
-    activeItems.map((i) => i.v21BatchId?.toLowerCase()).filter((b): b is string => Boolean(b))
-  );
 
   const readyQueued: QueueItem[] = [];
   const snapLimit = createConcurrencyLimiter(10);
@@ -155,8 +152,7 @@ export async function streamPrepareQueueItems(params: {
       seenHashes,
       maxFileSizeBytes,
       seenContentHashes,
-      seenCaseRawHashes,
-      seenBatchIds
+      seenCaseRawHashes
     );
     const patches = new Map<string, Partial<QueueItem>>();
     for (const cls of classified) {
@@ -180,7 +176,6 @@ export async function streamPrepareQueueItems(params: {
         readyQueued.push(cls as QueueItem);
         if (cls.sha256) seenHashes.add(cls.sha256);
         if (cls.contentSha256) seenContentHashes.add(cls.contentSha256);
-        if (cls.v21BatchId) seenBatchIds.add(cls.v21BatchId.toLowerCase());
         for (const h of cls.v21CaseRawHashes ?? []) seenCaseRawHashes.add(h);
       }
     }

@@ -6,12 +6,12 @@ import type {
   ScreenedR12Archive,
 } from './r12_worker.ts';
 import { publicSummary, TEMPLATED_CODE, TEMPLATED_NEXT_ACTION } from './case_shapes.ts';
+import { ownBatchKey, SAFE_BATCH_ID_REGEX } from './upload_http.ts';
 import { corpusSizeError, MAX_CORPUS_ZIP_BYTES } from './upload_size.ts';
 
 export const MAX_SIGNED_CLI_UPLOAD_BYTES = 209_715_200; // 200 MB Downstream r12.1-zip/1 limit
 export const MAX_SERVER_SCREEN_SIGNED_BYTES = 26_214_400; // 25 MB in-isolate full screen cap
 
-const SAFE_BATCH_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
 const PENDING_PATH_REGEX = /^pending\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.zip$/i;
 
@@ -25,7 +25,6 @@ export interface SignedCliUploadAdapter {
     published_corpus_seq: number | null;
   } | null>;
   findDuplicateUpload: (params: {
-    batchId: string;
     sourceSha: string;
     contentSha?: string | null;
     caseRawHashes?: string[];
@@ -137,9 +136,10 @@ export async function handleCliPrepareSignedUpload(
     };
   }
 
+  // Another batch with the same batch_id is not this one (ADR 0060); the same file is.
   const existingBatch = await adapter.findIndexedBatch(batchId, sourceSha);
-  if (existingBatch) {
-    if (existingBatch.batch_id === batchId && existingBatch.source_sha256 === sourceSha) {
+  if (existingBatch?.source_sha256 === sourceSha) {
+    if ([batchId, ownBatchKey(batchId, sourceSha)].includes(existingBatch.batch_id)) {
       return {
         httpStatus: 200,
         body: {
@@ -157,7 +157,7 @@ export async function handleCliPrepareSignedUpload(
     };
   }
 
-  const dupReason = await adapter.findDuplicateUpload({ batchId, sourceSha, contentSha, caseRawHashes });
+  const dupReason = await adapter.findDuplicateUpload({ sourceSha, contentSha, caseRawHashes });
   if (dupReason) {
     return { httpStatus: 409, body: { code: 'skipped_duplicate', error: dupReason } };
   }
@@ -290,9 +290,10 @@ export async function handleCliCommitSignedUpload(
   }
 
   const existingBatch = await adapter.findIndexedBatch(screened.batch_id, screened.source_sha256);
-  if (existingBatch) {
+  const ownKey = ownBatchKey(screened.batch_id, screened.source_sha256);
+  if (existingBatch?.source_sha256 === screened.source_sha256) {
     await adapter.removeObject(pendingPath);
-    if (existingBatch.batch_id === screened.batch_id && existingBatch.source_sha256 === screened.source_sha256) {
+    if ([screened.batch_id, ownKey].includes(existingBatch.batch_id)) {
       return {
         httpStatus: 200,
         body: {
@@ -306,10 +307,10 @@ export async function handleCliCommitSignedUpload(
     }
     return { httpStatus: 409, body: { code: 'identity_conflict', error: 'Batch identity conflict.' } };
   }
+  if (existingBatch) screened.batch_id = ownKey;
 
   // Re-check against live uploads with the screened (authoritative) hashes before commit.
   const commitDup = await adapter.findDuplicateUpload({
-    batchId: screened.batch_id,
     sourceSha: screened.source_sha256,
     contentSha: screened.content_sha256 ?? null,
     caseRawHashes: screened.cases.map((c) => c.raw_sha256).filter((h) => typeof h === 'string' && h.length > 0),

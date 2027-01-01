@@ -53,13 +53,12 @@ export interface StagedRecoveryAdapter {
   sha256Hex: (bytes: Uint8Array) => Promise<string>;
   findActiveBySha: (sha: string) => Promise<{ upload_id: string; corpus_seq: number | null } | null>;
   findOriginalFilename: (sha: string) => Promise<string | null>;
-  /** Manifest batch_id and member-content hash, read without running the gate. */
-  identify: (bytes: Uint8Array) => Promise<{ batch_id: string | null; content_sha256: string | null }>;
-  /** Active upload with the same manifest batch_id or member content, if any. */
+  /** Member-content hash, read without running the gate. */
+  identify: (bytes: Uint8Array) => Promise<{ content_sha256: string | null }>;
+  /** Active upload with the same member content, if any. A shared batch_id says nothing (ADR 0060). */
   findActiveByIdentity: (identity: {
-    batch_id: string | null;
     content_sha256: string | null;
-  }) => Promise<{ upload_id: string; corpus_seq: number | null; match: 'batch_id' | 'content' } | null>;
+  }) => Promise<{ upload_id: string; corpus_seq: number | null } | null>;
   /** Throws with the gate's message when the archive does not pass. */
   screen: (bytes: Uint8Array) => Promise<ScreenedIdentity>;
   submit: (item: Record<string, unknown>) => Promise<SubmitRow>;
@@ -209,13 +208,12 @@ async function recoverOne(
   }
   seenInRun.add(sha);
 
-  // A re-zipped or edited copy of an archive the corpus already holds is not a lost
-  // upload, even if it fails today's gate: the contributor re-uploaded it.
-  const identity = await adapter.identify(bytes).catch(() => ({ batch_id: null, content_sha256: null }));
+  // A re-zipped copy of an archive the corpus already holds is not a lost upload, even if
+  // it fails today's gate: the contributor re-uploaded it.
+  const identity = await adapter.identify(bytes).catch(() => ({ content_sha256: null }));
   const sameContent = await adapter.findActiveByIdentity(identity).catch(() => null);
   if (sameContent) {
-    const how = sameContent.match === 'batch_id' ? `same manifest batch_id ${identity.batch_id}` : 'same archive contents';
-    return finish('duplicate_copy', `Already archive #${sameContent.corpus_seq ?? '?'} (${how})`, sha, fileName, sameContent.upload_id, sameContent.corpus_seq);
+    return finish('duplicate_copy', `Already archive #${sameContent.corpus_seq ?? '?'} (same archive contents)`, sha, fileName, sameContent.upload_id, sameContent.corpus_seq);
   }
 
   let screened: ScreenedIdentity;
@@ -252,6 +250,7 @@ async function recoverOne(
     return finish('failed', `Commit failed: ${errText(err)}`, sha, fileName);
   }
 
+  // Also templated work (ADR 0019): the reason says so, and nobody here can repair it.
   if (row.status === 'skipped_duplicate') {
     return finish('duplicate_copy', row.reason || 'Already in the corpus', sha, fileName);
   }

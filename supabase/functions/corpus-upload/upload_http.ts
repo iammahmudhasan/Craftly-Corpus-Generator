@@ -25,6 +25,12 @@ export function formatSerialFilename(seq: number | null | undefined): string | n
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * A batch_id is a label its author typed; two batches may share one (docs/decisions/0060). The case
+ * index needs a unique key, so the second gets the start of its file hash behind it.
+ */
+export const ownBatchKey = (batchId: string, sourceSha: string): string => `${batchId.slice(0, 118)}-${sourceSha.slice(0, 8)}`;
+
 export const SAFE_BATCH_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /** SQLSTATEs where the rolled-back commit may succeed if tried again. */

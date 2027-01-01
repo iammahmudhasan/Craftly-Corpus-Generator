@@ -8,7 +8,7 @@ import { assessDiversityAgainstIndex, type ExistingCaseIndexRecord, GENERATION_T
 import { loadCoverageContext } from './storage_inventory.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
 import { uploadCapacityRefusal } from './upload_capacity.ts';
-import { formatSerialFilename, jsonResponse, SAFE_BATCH_ID_REGEX } from './upload_http.ts';
+import { formatSerialFilename, jsonResponse, ownBatchKey, SAFE_BATCH_ID_REGEX } from './upload_http.ts';
 
 export type ScreenedR12Archive = Awaited<ReturnType<typeof screenR12Archive>>;
 
@@ -121,11 +121,13 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       .eq('indexed_active', true)
       .maybeSingle(),
   ]);
-  const existingBatch = existingByBatchId ?? existingBySha;
+  // Another batch with the same batch_id is not this one (ADR 0060); the same file is.
+  const ownKey = ownBatchKey(screened.batch_id, screened.source_sha256);
+  const existingBatch = existingBySha;
 
   if (existingBatch) {
     if (
-      existingBatch.batch_id === screened.batch_id &&
+      [screened.batch_id, ownKey].includes(existingBatch.batch_id) &&
       existingBatch.source_sha256 === screened.source_sha256 &&
       existingBatch.projection_hash === screened.projection_hash
     ) {
@@ -156,6 +158,7 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
       409
     );
   }
+  if (existingByBatchId) screened.batch_id = ownKey;
 
   const caseHashes = screened.cases.map((c) => c.raw_sha256).filter((h) => typeof h === 'string' && h.length > 0);
   if (caseHashes.length > 0) {

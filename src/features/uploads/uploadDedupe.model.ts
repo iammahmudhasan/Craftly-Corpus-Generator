@@ -70,7 +70,8 @@ export function isValidZipFileMeta(name: string, mimeType: string): boolean {
 
 /**
  * Classifies incoming upload files, deduplicating by outer SHA-256, canonical inner ZIP
- * content hash, and inner case hashes rather than filename.
+ * content hash, and inner case hashes rather than filename or batch_id: two different
+ * batches may carry the same batch_id (docs/decisions/0060).
  */
 export function classifyIncomingFilesByHash<T>(
   candidates: IncomingHashCandidate<T>[],
@@ -78,13 +79,11 @@ export function classifyIncomingFilesByHash<T>(
   maxBytes: number = MAX_UPLOAD_ZIP_BYTES,
   existingActiveContentHashes: Iterable<string> = [],
   existingActiveCaseRawHashes: Iterable<string> = [],
-  existingActiveBatchIds: Iterable<string> = [],
   minBytes = 0
 ): ClassifiedQueueCandidate<T>[] {
   const seenHashes = new Set<string>(existingActiveHashes);
   const seenContentHashes = new Set<string>(existingActiveContentHashes);
   const seenCaseRawHashes = new Set<string>(existingActiveCaseRawHashes);
-  const seenBatchIds = new Set<string>(existingActiveBatchIds);
 
   return candidates.map((cand) => {
     if (!isValidZipFileMeta(cand.name, cand.type)) {
@@ -147,19 +146,9 @@ export function classifyIncomingFilesByHash<T>(
         ...baseHashes,
       };
     }
-    if (cand.v21BatchId && seenBatchIds.has(cand.v21BatchId.toLowerCase())) {
-      return {
-        id: cand.id,
-        file: cand.file,
-        status: 'skipped_duplicate',
-        reason: `Duplicate manifest batch_id ("${cand.v21BatchId}") — generate a unique batch_id per ZIP`,
-        ...baseHashes,
-      };
-    }
 
     if (cand.sha256) seenHashes.add(cand.sha256);
     if (cand.contentSha256) seenContentHashes.add(cand.contentSha256);
-    if (cand.v21BatchId) seenBatchIds.add(cand.v21BatchId.toLowerCase());
     if (cand.v21CaseRawHashes) {
       for (const h of cand.v21CaseRawHashes) {
         seenCaseRawHashes.add(h);

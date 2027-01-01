@@ -47,22 +47,17 @@ export function createStagedRecoveryAdapter(
     },
     identify: (bytes) => readArchiveIdentity(bytes, MAX_RECOVERY_BYTES),
     async findActiveByIdentity(identity) {
-      const lookups: { column: string; value: string; match: 'batch_id' | 'content' }[] = [];
-      if (identity.batch_id) lookups.push({ column: 'v21_batch_id', value: identity.batch_id, match: 'batch_id' });
-      if (identity.content_sha256) lookups.push({ column: 'content_sha256', value: identity.content_sha256, match: 'content' });
-      for (const l of lookups) {
-        const { data } = await supabaseAdmin
-          .from('corpus_uploads')
-          .select('id, corpus_seq')
-          .eq(l.column, l.value)
-          .eq('is_trashed', false)
-          .neq('status', 'failed')
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .maybeSingle();
-        if (data) return { upload_id: String(data.id), corpus_seq: data.corpus_seq ?? null, match: l.match };
-      }
-      return null;
+      if (!identity.content_sha256) return null;
+      const { data } = await supabaseAdmin
+        .from('corpus_uploads')
+        .select('id, corpus_seq')
+        .eq('content_sha256', identity.content_sha256)
+        .eq('is_trashed', false)
+        .neq('status', 'failed')
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      return data ? { upload_id: String(data.id), corpus_seq: data.corpus_seq ?? null } : null;
     },
     async findOriginalFilename(sha) {
       const { data } = await supabaseAdmin

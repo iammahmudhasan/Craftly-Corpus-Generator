@@ -41,12 +41,16 @@ export function classifyFailureStage(reason: string): UploadDiagnosticStage {
   return 'preflight';
 }
 
+/** The database's answer to a ZIP whose cases repeat one wording (ADR 0019). */
+export const isTemplatedRefusal = (reason: string | undefined): boolean => Boolean(reason?.startsWith('Templated cases'));
+
 /**
  * Classify recurring R12/upload failures into a short stable error code. A combined
  * reason ("A | B | C") is classified by its first part, so one message gets one code.
  */
 export function classifyFailureCode(reason: string): string {
   const lower = String(reason || '').split('|')[0].toLowerCase();
+  if (isTemplatedRefusal(reason)) return 'templated_cases';
   if (lower.includes('review.verdict is')) return 'needs_fix_verdict';
   if (lower.includes('human review object') || /\breview\.(reviewer|date|verdict)\b/.test(lower)) return 'review_record_invalid';
   if (lower.includes('must be an array (evidence grounding layer)')) return 'grounding_not_array';
@@ -103,6 +107,7 @@ function normalizeReasonBucket(reason: string): string {
     .replace(/\b[a-f0-9]{4,8}-\d{4}\b/gi, '<case_id>')
     .replace(/\b\d+(?:\.\d+)?x\b/g, '<N>x')
     .replace(/\b\d+\s*\/\s*\d+\b/g, '<n>/<total>')
+    .replace(/^templated cases:.*/, 'templated cases')
     .replace(/\bmin\s+\d+\b/g, 'min <n>')
     .replace(/"[^"\n]{1,64}"/g, '"<val>"')
     .replace(/\s+/g, ' ')
@@ -144,7 +149,9 @@ export function groupFailedQueueItems(
   const buckets = new Map<string, GroupedFailurePayload>();
 
   for (const item of items) {
-    if (item.status !== 'failed') continue;
+    // Templated work is refused inside the commit, as a skip; it is a rule rejection like the others.
+    const templated = item.status === 'skipped_duplicate' && isTemplatedRefusal(item.reason);
+    if (item.status !== 'failed' && !templated) continue;
     const rawReason = redactUploadDiagnosticText(item.reason || 'Upload failed');
     if (IGNORED_NOISE_REASONS.has(rawReason)) continue;
     const itemKey = `${epochKey}:${item.id}:${rawReason.slice(0, 140)}`;
@@ -153,7 +160,7 @@ export function groupFailedQueueItems(
     const stage = classifyFailureStage(rawReason);
     const errorCode = classifyFailureCode(rawReason);
     // 'content': the upload rules refused the ZIP and the contributor saw why; 'system': something broke.
-    const kind = item.failureKind ?? 'system';
+    const kind = item.failureKind ?? (templated ? 'content' : 'system');
     const normBucket = `${stage}|${errorCode}|${kind}|${item.checker ?? ''}|${normalizeReasonBucket(rawReason)}`;
     const caseId = extractCaseIdFromReason(rawReason) ?? item.v21CaseIds?.[0] ?? null;
 

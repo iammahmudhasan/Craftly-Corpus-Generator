@@ -25,8 +25,8 @@ function fakeAdapter(objects, opts = {}) {
     sha256Hex: async (b) => `sha:${new TextDecoder().decode(b)}`,
     findActiveBySha: async (sha) => opts.active?.[sha] ?? null,
     findOriginalFilename: async (sha) => opts.names?.[sha] ?? null,
-    identify: async (b) => ({ batch_id: `m-${new TextDecoder().decode(b)}`, content_sha256: null }),
-    findActiveByIdentity: async (id) => opts.sameBatch?.[id.batch_id] ?? null,
+    identify: async (b) => ({ content_sha256: `m-${new TextDecoder().decode(b)}` }),
+    findActiveByIdentity: async (id) => opts.sameContent?.[id.content_sha256] ?? null,
     removeUnreferenced: async (p) => {
       removed.push(p);
       return true;
@@ -39,7 +39,7 @@ function fakeAdapter(objects, opts = {}) {
     submit: async (item) => {
       submitted.push(item);
       if (item.storage_path.includes('throw')) throw new Error('timeout');
-      if (item.storage_path.includes('dupcontent')) return { status: 'skipped_duplicate', reason: 'Already uploaded (duplicate batch ID)', upload_id: null, corpus_seq: null };
+      if (item.storage_path.includes('dupcontent')) return { status: 'skipped_duplicate', reason: 'Already uploaded (duplicate case data)', upload_id: null, corpus_seq: null };
       return { status: 'uploaded', reason: null, upload_id: `u-${item.storage_path}`, corpus_seq: 9000 + submitted.length };
     },
     finalize: async (id) => ({ ok: !id.includes('nofin'), corpus_seq: null, error: id.includes('nofin') ? 'occupied' : undefined }),
@@ -59,12 +59,12 @@ export async function runRecoveryChecks(tempRoot) {
   const opts = { dryRun: false, minAgeMinutes: 20, limit: 10, budgetMs: 1000, recheck: false };
 
   // Happy path, retry copy in the same run, copy of a committed archive, gate failure, failed commit.
-  // An edited re-zip of an archive already in the corpus (same manifest batch_id) that fails today's gate.
+  // A re-zip of an archive already in the corpus (same contents) that fails today's gate.
   const objects = [obj('a'), obj('a2'), obj('c'), obj('bad'), obj('throw'), obj('dupcontent'), obj('nofin'), obj('badedit')];
   const f = fakeAdapter(objects, {
     bytes: { [objects[1].storage_path]: objects[0].storage_path },
     active: { [`sha:${objects[2].storage_path}`]: { upload_id: 'u-old', corpus_seq: 42 } },
-    sameBatch: { [`m-${objects[7].storage_path}`]: { upload_id: 'u-7', corpus_seq: 7651, match: 'batch_id' } },
+    sameContent: { [`m-${objects[7].storage_path}`]: { upload_id: 'u-7', corpus_seq: 7651 } },
     names: { [`sha:${objects[0].storage_path}`]: 'corpus (462).zip' },
   });
   const s = await m.recoverStagedUploads(f.adapter, opts);
@@ -78,8 +78,8 @@ export async function runRecoveryChecks(tempRoot) {
   assert.equal(by['c.zip'].corpus_seq, 42);
   assert.match(by['c.zip'].detail, /extra copy removed/);
   assert.deepEqual(f.removed, [objects[2].storage_path], 'only a byte-identical copy of an active archive is deleted');
-  assert.equal(by['badedit.zip'].status, 'duplicate_copy', 'edited copy of an archive in the corpus is not a lost upload');
-  assert.match(by['badedit.zip'].detail, /#7651 \(same manifest batch_id/);
+  assert.equal(by['badedit.zip'].status, 'duplicate_copy', 're-zipped copy of an archive in the corpus is not a lost upload');
+  assert.match(by['badedit.zip'].detail, /#7651 \(same archive contents\)/);
   assert.equal(by['bad.zip'].status, 'needs_attention');
   assert.match(by['bad.zip'].detail, /untraced number/);
   assert.equal(by['throw.zip'].status, 'failed');

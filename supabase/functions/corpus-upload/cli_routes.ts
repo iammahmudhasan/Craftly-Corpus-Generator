@@ -116,18 +116,14 @@ export async function handleCliSignedUpload(ctx: RouteContext): Promise<Response
         supabaseAdmin.from('corpus_index_batches').select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq').eq('batch_id', batchId).eq('indexed_active', true).maybeSingle(),
         supabaseAdmin.from('corpus_index_batches').select('batch_id, source_sha256, projection_hash, receipt, published_corpus_seq').eq('source_sha256', sourceSha).eq('indexed_active', true).maybeSingle(),
       ]);
-      return (byId ?? bySha ?? null) as ReturnType<SignedCliUploadAdapter['findIndexedBatch']> extends Promise<infer R> ? R : never;
+      return (bySha ?? byId ?? null) as ReturnType<SignedCliUploadAdapter['findIndexedBatch']> extends Promise<infer R> ? R : never;
     },
-    async findDuplicateUpload({ batchId, sourceSha, contentSha, caseRawHashes }) {
+    async findDuplicateUpload({ sourceSha, contentSha, caseRawHashes }) {
       const { data: shaHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('sha256', sourceSha).limit(1).maybeSingle();
       if (shaHit) return `Duplicate file content (SHA-256) matching #${shaHit.corpus_seq}`;
       if (contentSha) {
         const { data: contHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('content_sha256', contentSha).limit(1).maybeSingle();
         if (contHit) return `Duplicate inner archive data matching #${contHit.corpus_seq}`;
-      }
-      if (batchId) {
-        const { data: bHit } = await supabaseAdmin.from('corpus_uploads').select('corpus_seq').eq('is_trashed', false).neq('status', 'failed').eq('v21_batch_id', batchId).limit(1).maybeSingle();
-        if (bHit) return `Duplicate batch ID matching #${bHit.corpus_seq}`;
       }
       if (caseRawHashes && caseRawHashes.length > 0) {
         // Btree lookup table (fast_intake_lookups); the GIN overlap index is gone.

@@ -66,7 +66,7 @@ export const UploadProgressCard: React.FC<UploadProgressCardProps> = ({
           Uploaded: {counts.uploaded}
         </span>
         <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
-          Skipped (dup): {counts.skipped}
+          Skipped/Rejected: {counts.skipped}
         </span>
         <span className="px-2.5 py-1 rounded-md bg-white border border-zinc-200 text-zinc-700">
           Rejected (size): {counts.rejected}

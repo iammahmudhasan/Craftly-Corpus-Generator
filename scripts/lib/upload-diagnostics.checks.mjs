@@ -46,7 +46,7 @@ export async function runUploadDiagnosticsChecks(tempRoot) {
   assert.match(read('src/features/uploads/uploadDedupe.model.ts'), /failureKind: 'content'/, 'browser rule rejections must be marked content');
   assert.match(read('src/features/uploads/uploadQueuePrep.model.ts'), /failureKind: cls\.failureKind/, 'the queue patch must keep the failure kind of a rule rejection');
   assert.match(read('src/features/uploads/uploadZone.model.ts'), /failureKind: defect\.startsWith\('Could not read file'\) \? 'system' : 'content'/, 'preflight R12 defects must be marked content');
-  assert.match(read('src/features/uploads/uploadDiagnostics.model.ts'), /item\.failureKind \?\? 'system'/, 'diagnostics must carry the failure kind');
+  assert.match(read('src/features/uploads/uploadDiagnostics.model.ts'), /item\.failureKind \?\? \(templated \? 'content' : 'system'\)/, 'diagnostics must carry the failure kind');
   assert.match(read('supabase/functions/corpus-upload/api_zip_screen.ts'), /kind: 'content'/, 'API ZIP rule rejections must be marked content');
   assert.match(read('supabase/functions/corpus-upload/index.ts'), /kind: 'system'/, 'unexpected server errors must be marked system');
 

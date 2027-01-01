@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { problemsForAi } from '../../refusedProblems.model';
+import { isTemplatedRefusal } from '../../uploadDiagnostics.model';
 import type { QueueItem } from '../../uploadZone.types';
 
 /** On a refused ZIP: copies every problem at once, worded for the AI that made it. */
 export function RefusedProblems({ item }: { item: QueueItem }) {
   const [copied, setCopied] = useState(false);
-  const problems = item.status === 'failed' ? item.problems ?? [] : [];
+  const problems = item.status === 'failed' ? item.problems ?? [] : isTemplatedRefusal(item.reason) ? [item.reason ?? ''] : [];
   if (problems.length === 0) return null;
   const copy = () =>
     navigator.clipboard?.writeText(problemsForAi(item.file.name, problems)).then(() => {
