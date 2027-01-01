@@ -7,6 +7,7 @@ import { readSignup } from './validate.ts';
  * sign-up fails when its confirmation email cannot be sent. The account is held by the
  * on_auth_user_hold_signup trigger until an admin approves it.
  *   POST { email, password, full_name, captcha_token }
+ *   POST { action: 'state', email, captcha_token } says why an account cannot sign in (docs/decisions/0064)
  */
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,7 +22,8 @@ const MAX_PER_HOUR = 1000;
 
 /** Said only after the captcha, so addresses cannot be tested in bulk. */
 const REFUSED: Record<string, { code: string; error: string }> = {
-  used: { code: 'already_used', error: 'This email already has an account or a request that is waiting. Sign in with the password you chose. If you have just applied, wait for approval first.' },
+  used: { code: 'already_used', error: 'You already have an account or a waiting request with this email. Do not create a second one. Sign in with the password you chose; if you have just applied, wait for approval first.' },
+  name: { code: 'name_used', error: 'An account with this name already exists. If it is yours, do not create a second one: sign in with the email you used before. If you are a different person, write your full name with your middle or family name.' },
   closed: { code: 'closed', error: 'This email cannot be used to join Craftly. If you think this is a mistake, talk to the person who invited you.' },
 };
 
@@ -47,13 +49,19 @@ Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   try {
     const body = await req.json().catch(() => null);
-    const input = readSignup(body);
+    const asksState = body?.action === 'state';
+    const input = asksState ? { email: String(body.email ?? '').trim().slice(0, 254), password: '', fullName: '' } : readSignup(body);
     if (typeof input === 'string') return json({ code: 'invalid', error: input }, 400);
     if (!(await captchaPassed(body.captcha_token))) return json({ code: 'captcha', error: 'The security check did not pass. Please try again.' }, 400);
 
     const admin = createClient<any>(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    if (asksState) {
+      const { data, error } = await admin.rpc('signup_state', { p_email: input.email });
+      if (error) throw new Error(error.message);
+      return json({ state: data });
+    }
     const recent = await admin.from('signup_requests').select('user_id', { count: 'exact', head: true })
       .gt('requested_at', new Date(Date.now() - 3_600_000).toISOString());
     if (recent.error) throw new Error(recent.error.message);
@@ -61,9 +69,9 @@ Deno.serve(withEdgeErrorLog('account-signup', async (req: Request) => {
 
     /** Also frees the address of a removed member who may apply again (docs/decisions/0033). */
     const refusal = async () => {
-      const { data, error } = await admin.rpc('claim_signup_email', { p_email: input.email });
+      const { data, error } = await admin.rpc('claim_signup', { p_email: input.email, p_name: input.fullName });
       if (error) throw new Error(error.message);
-      return data === 'free' ? null : REFUSED[data === 'closed' ? 'closed' : 'used'];
+      return data === 'free' ? null : REFUSED[String(data)] ?? REFUSED.used;
     };
     const refused = await refusal();
     if (refused) return json(refused, 409);

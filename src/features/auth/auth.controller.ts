@@ -8,7 +8,7 @@ import {
   validateNewPasswordPair,
   MIN_PASSWORD_LENGTH,
 } from '../../lib/authHelpers';
-import { SIGNUP_CREATED_MESSAGE } from '../signups';
+import { isPendingApprovalError, SIGNUP_CREATED_MESSAGE, useAccountWatch } from '../signups';
 import { CAPTCHA_REQUIRED_MESSAGE } from './captcha.constants';
 
 /** Manages authentication mode switching, validation, HIBP checks, and form submission. */
@@ -40,12 +40,22 @@ export function useAuthScreenController(
   const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
   const renewCaptcha = () => setCaptchaResetSignal((n) => n + 1);
 
+  // An account that cannot sign in yet: says why, and says it here when it is approved.
+  const accountWatch = useAccountWatch({
+    email, captchaToken, busy: loading, renewCaptcha,
+    onAnswer: (message, good) => {
+      setErrorMessage(good ? null : message);
+      setSuccessMessage(good ? message : null);
+    },
+  });
+
   const mode = resolveAuthScreenMode({ isPasswordRecovery, requestedMode });
   const isSignUp = mode === 'signup';
   const isForgotPassword = mode === 'forgot_password';
   const isUpdatePassword = mode === 'update_password';
 
   const switchMode = (nextMode: 'signin' | 'signup' | 'forgot_password') => {
+    accountWatch.stop();
     setRequestedMode(nextMode);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -56,6 +66,7 @@ export function useAuthScreenController(
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    accountWatch.stop();
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -147,12 +158,14 @@ export function useAuthScreenController(
           setErrorMessage(formatAuthError(error, 'Failed to create account.'));
         } else {
           setSuccessMessage(SIGNUP_CREATED_MESSAGE);
+          accountWatch.start(email, 'later');
           setRequestedMode('signin');
         }
       } else {
         const { error } = await signIn(email.trim(), password, captchaToken);
         if (error) {
           setErrorMessage(formatAuthError(error, 'Invalid email or password.'));
+          if (isPendingApprovalError(error)) accountWatch.start(email, 'now');
         }
       }
     } catch (err) {

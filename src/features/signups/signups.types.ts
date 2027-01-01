@@ -5,6 +5,9 @@ export interface SignupWaiting {
   marker: string;
 }
 
+/** Why an account can or cannot sign in, as signup_state says it. */
+export type SignupState = 'waiting' | 'open' | 'rejected' | 'closed' | 'reapply' | 'none';
+
 export type SignupDecision = 'approve' | 'reject';
 
 /** One self-service sign-up, as list_signup_requests returns it (admins only). */

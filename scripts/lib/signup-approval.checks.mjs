@@ -71,6 +71,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   const signupFn = read('supabase/functions/account-signup/index.ts');
   assert.match(signupFn, /email_confirm: false/, 'the account stays held');
   assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf('createUser('), 'captcha first');
+  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('signup_state'"), 'captcha before an account state too');
   const vOut = path.join(tempRoot, 'signup-validate.mjs');
   await build({ entryPoints: [path.resolve('supabase/functions/account-signup/validate.ts')], outfile: vOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
   const { readSignup } = await import(pathToFileURL(vOut).href);
@@ -83,7 +84,7 @@ export async function runSignupApprovalChecks(tempRoot) {
   const once = read('supabase/migrations/20261222200000_one_signup_per_email.sql');
   assert.match(fnBody(once, 'public.hold_new_signup'), /pg_advisory_xact_lock[\s\S]*private\.email_key\(NEW\.email\)[\s\S]*banned_until := /);
   assert.match(once, /GRANT EXECUTE ON FUNCTION public\.signup_email_taken\(TEXT\) TO service_role;/);
-  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('claim_signup_email'"), 'nobody tests addresses without the captcha');
+  assert.ok(signupFn.indexOf('await captchaPassed(') < signupFn.indexOf("rpc('claim_signup'"), 'nobody tests addresses without the captcha');
   const bulk = fnBody(read('supabase/migrations/20261222100000_signup_without_email.sql'), 'public.decide_signup_requests');
   assert.match(bulk, /private\.is_current_user_admin\(\)/);
   assert.match(bulk, /r\.status = 'pending'/);
@@ -100,4 +101,23 @@ export async function runSignupApprovalChecks(tempRoot) {
   assert.match(read('src/features/people/components/PeopleSection.tsx'), /usePeople\(canManage, 'waiting'\)/, 'earlier contributors without a position are listed too');
   assert.doesNotMatch(read('src/features/review/components/ReviewSection.tsx'), /signups|SignupRequestsPanel/i);
   assert.match(read('supabase/schema.sql'), /CREATE TRIGGER on_auth_user_hold_signup/, 'schema.sql records the hold');
+  // One account per person, and the true reason of a refused sign-in (docs/decisions/0064).
+  const person = read('supabase/migrations/20270101040000_one_account_per_name.sql');
+  assert.ok(read('supabase/schema.sql').includes(person.trim()), 'schema.sql has the migration');
+  assert.match(fnBody(person, 'public.hold_new_signup'), /email_blocked[\s\S]*private\.name_taken\(v_name\)[\s\S]*banned_until := /);
+  for (const fn of ['signup_state(TEXT)', 'claim_signup(TEXT, TEXT)']) {
+    assert.ok(person.includes(`REVOKE ALL ON FUNCTION public.${fn} FROM PUBLIC, anon, authenticated;`), `${fn} is for the server only`);
+  }
+  assert.match(signupFn, /rpc\('claim_signup', \{ p_email: input\.email, p_name: input\.fullName \}\)/);
+  assert.match(signupFn, /An account with this name already exists/);
+  const cOut = path.join(tempRoot, 'signups-constants.mjs');
+  await build({ entryPoints: [path.resolve('src/features/signups/signups.constants.ts')], outfile: cOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
+  const { SIGNUP_STATE_MESSAGE } = await import(pathToFileURL(cOut).href);
+  const states = [...new Set([...fnBody(person, 'public.signup_state').matchAll(/(?:THEN|ELSE|,) '(\w+)'/g)].map((m) => m[1]))].filter((s) => s !== 'pending');
+  assert.deepEqual(states.sort(), Object.keys(SIGNUP_STATE_MESSAGE).sort(), 'every state has words');
+  assert.match(SIGNUP_STATE_MESSAGE.closed, /not waiting for approval/);
+  const { readSignupState } = await import(pathToFileURL(outfile).href);
+  assert.equal(readSignupState({ state: 'closed' }), 'closed');
+  for (const odd of [null, {}, { state: 'toString' }, { state: 3 }]) assert.equal(readSignupState(odd), null);
+  assert.match(read('src/features/auth/auth.controller.ts'), /if \(isPendingApprovalError\(error\)\) accountWatch\.start\(email, 'now'\);/);
 }

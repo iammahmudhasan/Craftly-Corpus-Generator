@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase';
-import type { SignupDecision, SignupRequest, SignupWaiting } from './signups.types';
+import { readSignupState } from './signups.model';
+import type { SignupDecision, SignupRequest, SignupState, SignupWaiting } from './signups.types';
 
 /** Pending sign-ups first, then the last 30 days of decisions (admins only). */
 export async function fetchSignupRequests(): Promise<SignupRequest[]> {
@@ -11,6 +12,12 @@ export async function fetchSignupRequests(): Promise<SignupRequest[]> {
 export async function fetchSignupWaiting(): Promise<SignupWaiting | null> {
   const { data, error } = await supabase.rpc('signup_waiting');
   return error || !data ? null : (data as SignupWaiting);
+}
+
+/** Why this account cannot sign in. Uses up the captcha token; null when it could not be asked. */
+export async function fetchSignupState(email: string, captchaToken: string): Promise<SignupState | null> {
+  const { data, error } = await supabase.functions.invoke('account-signup', { body: { action: 'state', email, captcha_token: captchaToken } });
+  return error ? null : readSignupState(data);
 }
 
 /** Approve (lifts the hold, creates the profile) or reject (keeps the hold). */
