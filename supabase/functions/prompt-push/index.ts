@@ -14,6 +14,7 @@ import { handleMeetingNotice } from './meeting_notice.ts';
 import { handleCallNotice, handleCallRang } from './call_notice.ts';
 import { handleChatNotice } from './chat_notice.ts';
 import { handleSignupNotice } from './signup_notice.ts';
+import { handleDeviceNotice } from './device_notice.ts';
 import { handleReviewReport } from './review_report_handler.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
@@ -171,7 +172,7 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
   }
 
   try {
-    if ((action === 'test_user' || action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice' || action === 'chat_notice' || action === 'call_notice' || action === 'meeting_notice') && req.method === 'POST') {
+    if ((action === 'device_notice' || action === 'test_user' || action === 'dispatch' || action === 'health' || action === 'review_report' || action === 'signup_notice' || action === 'chat_notice' || action === 'call_notice' || action === 'meeting_notice') && req.method === 'POST') {
       const secret = req.headers.get('x-dispatch-secret') ?? '';
       const { data: valid } = await admin.rpc('verify_prompt_push_dispatch_secret', { p_secret: secret });
       if (valid !== true) return json({ error: 'Forbidden' }, 403);
@@ -185,6 +186,7 @@ Deno.serve(withEdgeErrorLog('prompt-push', async (req: Request) => {
       if (action === 'meeting_notice') return json(await handleMeetingNotice(admin, vapid, await req.json().catch(() => ({}))));
       if (action === 'chat_notice') return json(await handleChatNotice(admin, vapid));
       if (action === 'signup_notice') return json(await handleSignupNotice(admin, vapid));
+      if (action === 'device_notice') return json(await handleDeviceNotice(admin, vapid));
       return json(action === 'health' ? await handleHealth(admin, vapid) : await handleReviewReport(admin, vapid));
     }
     if (action === 'test' && req.method === 'POST') return await sendTest(admin, vapid, req);

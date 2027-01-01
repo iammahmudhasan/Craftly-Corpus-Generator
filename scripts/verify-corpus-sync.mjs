@@ -7775,6 +7775,7 @@ async function runTests() {
     const { runReviewRecordChecks } = await import(pathToFileURL(path.resolve('scripts/lib/review-record.checks.mjs')).href);
     await runReviewRecordChecks(tempRoot);
     await (await import(pathToFileURL(path.resolve('scripts/lib/second-step.checks.mjs')).href)).runSecondStepChecks(tempRoot);
+    await (await import(pathToFileURL(path.resolve('scripts/lib/sessions.checks.mjs')).href)).runSessionsChecks(tempRoot);
     const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);
     await runAppUpdateChecks(tempRoot);
     assert.equal(workspaceSectionsSrc.includes('Craftly-Alphabet-R12.1-Corpus-Generator-Prompt.md'), true);

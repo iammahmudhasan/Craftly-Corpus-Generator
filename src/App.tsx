@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useBootScreen } from './features/boot';
 import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
 import { useConductGate } from './features/conduct';
+import { useDeviceSeen } from './features/devices';
 import { useWaitingSignups } from './features/signups';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
@@ -23,6 +24,7 @@ import * as Page from './pages';
 export const App: React.FC = () => {
   const {
     user,
+    verified,
     profile,
     loading,
     isResolvingProfile,
@@ -55,6 +57,7 @@ export const App: React.FC = () => {
     window.scrollTo(0, 0);
   };
 
+  useDeviceSeen(verified && user ? user.id : null);
   const mfa = useMfaGate(user?.id ?? null, isPasswordRecovery, !isResolvingProfile);
   const conduct = useConductGate(user?.id ?? null, !isPasswordRecovery && !mfa.loading && !mfa.failed && mfa.gate === 'none');
   // Only with the workspace open: signed in, second step done, conduct signed.

@@ -48,13 +48,6 @@ export function recoveryCodesFile(codes: string[], email: string | null): string
   return ['Craftly recovery codes', ...(email ? [email] : []), 'Each code signs you in once when your authenticator app is not at hand.', '', ...codes, ''].join('\n');
 }
 
-/** "Chrome on Android", so a member can tell their passkeys apart. */
-export function deviceName(userAgent: string): string {
-  const os = /iPhone|iPad/.test(userAgent) ? 'iPhone or iPad' : /Android/.test(userAgent) ? 'Android' : /Windows/.test(userAgent) ? 'Windows' : /Mac OS X/.test(userAgent) ? 'Mac' : /CrOS/.test(userAgent) ? 'Chromebook' : /Linux/.test(userAgent) ? 'Linux' : 'this device';
-  const browser = /Edg\//.test(userAgent) ? 'Edge' : /SamsungBrowser/.test(userAgent) ? 'Samsung Internet' : /Firefox\//.test(userAgent) ? 'Firefox' : /Chrome\/|CriOS/.test(userAgent) ? 'Chrome' : /Safari\//.test(userAgent) ? 'Safari' : 'Browser';
-  return `${browser} on ${os}`;
-}
-
 /** Plain-language message for a failed verify call. */
 export function describeMfaError(err: unknown): string {
   const raw = err instanceof Error ? err.message : err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';

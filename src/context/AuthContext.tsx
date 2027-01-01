@@ -296,7 +296,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) return { error };
       clearRecoveryUrlParams();
-      await signOut();
+      // Whoever had the old password must not stay in.
+      await leave('global');
       return { error: null };
     } catch (err) {
       return { error: err as Error };
@@ -309,11 +310,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else setIsPasswordRecovery(false);
   };
 
-  const signOut = async () => {
+  const leave = async (scope: 'local' | 'global') => {
     isExplicitSignOutRef.current = true;
     const prevUserId = activeUserIdRef.current;
     try {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope });
     } catch (err) {
       console.warn('Sign out warning:', err);
     } finally {
@@ -321,6 +322,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsPasswordRecovery(false);
     }
   };
+
+  /** This device only; the others are under Account Profile, My Devices. */
+  const signOut = () => leave('local');
 
   const refreshProfile = async () => {
     if (user) {

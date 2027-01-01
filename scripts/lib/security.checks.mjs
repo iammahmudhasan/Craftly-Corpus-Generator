@@ -104,7 +104,6 @@ export async function runSecurityChecks(tempRoot) {
   assert.equal(mfa.formatRecoveryCode(' A1B2C3D4 e5f6A7B8zz'), 'a1b2c3d4-e5f6a7b8');
   assert.equal(mfa.isCompleteRecoveryCode('a1b2c3d4-e5f6a7b'), false);
   assert.match(mfa.recoveryCodesFile(['a1b2c3d4-e5f6a7b8'], null), /^a1b2c3d4-e5f6a7b8$/m);
-  assert.equal(mfa.deviceName('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36'), 'Chrome on Android');
   const bundleEdge = async (name) => {
     const out = path.join(tempRoot, `${name}.mjs`);
     await esbuild({ entryPoints: [path.resolve(`supabase/functions/account-verify/${name}.ts`)], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });

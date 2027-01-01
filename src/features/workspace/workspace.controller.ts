@@ -146,6 +146,7 @@ export function useWorkspaceAppController() {
 
   return {
     user,
+    verified,
     profile,
     loading,
     isResolvingProfile,

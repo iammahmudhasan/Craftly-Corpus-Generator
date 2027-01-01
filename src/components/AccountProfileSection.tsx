@@ -14,6 +14,7 @@ import { SignOutCard } from './SignOutCard';
 import { ThemeSwitch } from './ThemeSwitch';
 import { UserAvatar } from './UserAvatar';
 import { useAccountProfileController } from '../features/profile/accountProfile.controller';
+import { DevicesCard } from '../features/devices';
 import { VerificationMethodsCard } from '../features/mfa';
 import { AccountCredentialModal } from '../features/profile/components/AccountCredentialModal';
 import type { UserProfile } from '../types/database';
@@ -175,6 +176,7 @@ export const AccountProfileSection: React.FC<AccountProfileSectionProps> = ({
             })}
           </div>
           <VerificationMethodsCard email={userEmail ?? null} />
+          <DevicesCard onSignOut={onSignOut} />
         </div>
       </div>
 

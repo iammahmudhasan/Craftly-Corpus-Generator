@@ -7,6 +7,7 @@ import { supabase, supabaseUrl } from '../../lib/supabase';
 import { getPromptServiceWorker } from './promptNotify.service';
 import { PUSH_SERVICE_REFUSED } from './notifyHelp.model';
 import { askServer } from '../../lib/askServer';
+import { deviceId } from '../../lib/device';
 
 const OPT_OUT_KEY = 'craftly.prompt.pushOptOut.v1';
 const FUNCTION_PATH = '/functions/v1/prompt-push';
@@ -77,21 +78,6 @@ export async function getBrowserSubscription(): Promise<PushSubscription | null>
   const reg = await getPromptServiceWorker();
   try {
     return (await reg?.pushManager.getSubscription()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-const DEVICE_KEY = 'craftly.push.device';
-
-/** Names this browser, so the server replaces its earlier registration instead of ringing twice. */
-function deviceId(): string | null {
-  try {
-    const known = window.localStorage.getItem(DEVICE_KEY);
-    if (known) return known;
-    const id = crypto.randomUUID();
-    window.localStorage.setItem(DEVICE_KEY, id);
-    return id;
   } catch {
     return null;
   }

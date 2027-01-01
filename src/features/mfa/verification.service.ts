@@ -1,6 +1,6 @@
 import { startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { supabase } from '../../lib/supabase';
-import { deviceName } from './mfa.model';
+import { deviceName } from '../../lib/device';
 import type { AccountRecovery, MemberPasskey, VerificationMethods } from './mfa.types';
 
 interface SessionTokens { access_token: string; refresh_token: string }
