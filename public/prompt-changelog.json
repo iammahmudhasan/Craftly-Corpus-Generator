@@ -2,6 +2,21 @@
   "version": 1,
   "entries": [
     {
+      "hash": "aafaa0dbd19d",
+      "date": "2027-01-01",
+      "title": "Prompt update — Jan 1, 2027",
+      "changes": [
+        "Better batches, and a checker that catches more",
+        "Download corpus_check.py again. It now finds mistakes that only the website found before, such as a quoted page that is not real.",
+        "Your source pages are kept word for word. Names like Claude Monet were changed on upload before; that is fixed. If a ZIP was refused with \"must quote the exhibit text word for word\", upload it again.",
+        "New section R11: use one page in at most three cases, and take at most 45% of the real pages from Wikipedia.",
+        "Answers after a break say what was settled, what was worked out now and what it means.",
+        "Do not repeat the same closing words or the same sentence before tool calls. BETTER lines show where it happens."
+      ],
+      "source": "commit",
+      "commit": "ee7af04"
+    },
+    {
       "hash": "15c7343da080",
       "date": "2026-12-24",
       "title": "The website now sees whether the checker was run",
