@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useHoldReload } from '../appUpdate';
 import type { VerificationMethods } from './mfa.types';
 import { addPasskey, createRecoveryCodes, loadVerificationMethods, removePasskey, sendEmailCode, verifyEmailCode } from './verification.service';
 
@@ -30,6 +31,8 @@ export function useVerificationMethods() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [emailSent, setEmailSent] = useState(false);
   const { busy, error, run } = useAction();
+  // The codes are shown once, and a code from the mail is typed in here.
+  useHoldReload(codes !== null || emailSent || busy !== null);
 
   const load = useCallback(() => run('load', async () => setMethods(await loadVerificationMethods())), [run]);
   useEffect(() => {

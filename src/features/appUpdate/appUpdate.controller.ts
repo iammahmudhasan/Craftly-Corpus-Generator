@@ -1,45 +1,66 @@
-import { useCallback, useEffect, useState } from 'react';
-import { APP_VERSION_POLL_MS } from './appUpdate.constants';
+import { useEffect } from 'react';
+import { startPoll } from '../../lib/poll';
+import { AWAY_MS, ENTRY_MS, IDLE_MS, LOOK_MS, TRY_MS } from './appUpdate.constants';
 import { currentBuildId, isAppReloadHeld, isStaleBuild } from './appUpdate.model';
-import { fetchLiveBuildId } from './appUpdate.service';
+import { fetchLiveBuildId, loadVersion } from './appUpdate.service';
+import { hasUnsavedWork, watchUnsaved } from './unsaved.service';
 
 /**
- * Notices a new deploy in a tab that stays open for hours. Checks every few minutes and when
- * the tab comes back; once stale, reloads by itself as soon as the tab is hidden and no upload
- * queue is on screen, so the next visit runs the new rules and screens.
+ * Loads a new version of the workspace by itself (docs/decisions/0066), behind the loading screen: when the
+ * page is opened or come back to, while it is out of sight, or after some minutes without a touch. Never
+ * while an upload, a call, a typed text or an open dialog would be lost; then at the next of these moments.
  */
-export function useAppUpdate(): { stale: boolean; reload: () => void } {
-  const [stale, setStale] = useState(false);
-  const reload = useCallback(() => window.location.reload(), []);
-
+export function useAppUpdate(enabled: boolean): void {
   useEffect(() => {
     const current = currentBuildId();
-    if (!current) return;
-    let cancelled = false;
-    let known = false;
-    const check = async () => {
-      if (known) return;
-      const live = await fetchLiveBuildId();
-      if (!cancelled && isStaleBuild(current, live)) {
-        known = true;
-        setStale(true);
-      }
+    if (!enabled || !current) return;
+    let over = false;
+    let waiting: string | null = null;
+    let entered = Date.now();
+    let touched = Date.now();
+    let left = Infinity;
+    const load = () => {
+      if (waiting && !isAppReloadHeld() && !hasUnsavedWork()) loadVersion(waiting);
     };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') void check();
-      else if (known && !isAppReloadHeld()) window.location.reload();
+    const poll = startPoll(
+      async () => {
+        if (!waiting) {
+          const live = await fetchLiveBuildId();
+          if (over || !isStaleBuild(current, live)) return live !== null;
+          waiting = live;
+        }
+        const now = Date.now();
+        if (document.visibilityState === 'hidden' || now - entered < ENTRY_MS || now - touched > IDLE_MS) load();
+        return true;
+      },
+      { every: () => (waiting ? TRY_MS : LOOK_MS) }
+    );
+    const onEntry = () => {
+      entered = Date.now();
+      load();
+      poll.soon();
     };
-    void check();
-    const timer = window.setInterval(() => void check(), APP_VERSION_POLL_MS);
+    const onVisibility = () => (document.visibilityState === 'visible' ? onEntry() : load());
+    const onBlur = () => (left = Date.now());
+    const onFocus = () => {
+      if (Date.now() - left > AWAY_MS) onEntry();
+      left = Infinity;
+    };
+    const onTouch = () => (touched = Date.now());
+    const stopUnsaved = watchUnsaved();
+    const touches = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const;
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    for (const type of touches) window.addEventListener(type, onTouch, { passive: true, capture: true });
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+      over = true;
+      poll.stop();
+      stopUnsaved();
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      for (const type of touches) window.removeEventListener(type, onTouch, { capture: true });
     };
-  }, []);
-
-  return { stale, reload };
+  }, [enabled]);
 }

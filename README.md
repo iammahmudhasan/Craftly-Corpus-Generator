@@ -346,8 +346,10 @@ Checks in `scripts/lib/workspace-entry.checks.mjs`. Setup and design:
 
 A tab left open for hours used to keep the old checks after a deploy, so uploads failed on rules
 that had already changed. Every build now carries an id (`app-version.json`); an open tab checks it
-every few minutes, shows **Craftly was updated → Reload**, and reloads by itself once it is hidden
-with no upload queue on screen (`src/features/appUpdate/`).
+every few minutes and when somebody comes back to it, and loads the new version by itself behind the
+loading screen. Nobody has to click. It waits while an upload, a call, typed text, chosen files or an
+open dialog would be lost (`src/features/appUpdate/`,
+[`docs/decisions/0066-updates-load-by-themselves.md`](docs/decisions/0066-updates-load-by-themselves.md)).
 
 Long exhibits (30 KB or more) are still refused at a 5x compression ratio, but the ratio is
 measured with one byte per Bangla letter and layout whitespace folded. On raw UTF-8, genuine

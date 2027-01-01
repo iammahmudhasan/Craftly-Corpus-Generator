@@ -1,6 +1,7 @@
 # 0054: "Craftly" is written while the workspace opens
 
-Date: 24 December 2026
+Date: 24 December 2026. Since 1 January 2027 the word is not written any more: a loading ring took its place
+([0066](0066-updates-load-by-themselves.md)). What is said here about Android's own screen and the icons still holds.
 
 - The opening screen is white (dark in the dark theme) and writes "Craftly" in Pacifico, stroke by stroke in the order of a pen, in 1.6 s.
   The word then moves to its place on the page: the phone header, the sidebar, the sign-in page or the Code of Conduct (`data-wordmark`).

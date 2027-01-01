@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { supabaseUrl } from '../../lib/supabase';
 import { buildTrainingGuideSnippets } from '../../lib/agentGuides';
+import { useHoldReload } from '../appUpdate';
 import type { CliApiKey } from '../../types/database';
 import { buildAdminTabs, buildContributorTabs } from './cli.constants';
 import { fetchAdminCliKeys } from './cli.service';
@@ -40,6 +41,8 @@ export function useCliAccessController({
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // A new key stays on the page until it has been copied.
+  useHoldReload(generatedToken !== null || isGenerating);
 
   const baseSupabaseOrigin = (
     supabaseUrl || 'https://your-project-id.supabase.co'

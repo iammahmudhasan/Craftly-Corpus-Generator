@@ -4,7 +4,7 @@ import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
 import { useConductGate } from './features/conduct';
 import { useWaitingSignups } from './features/signups';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
-import { AppUpdateBanner } from './features/appUpdate';
+import { useAppUpdate } from './features/appUpdate';
 import { preloadLater } from './lib/lazyPage';
 import { useOwnLine } from './lib/live';
 import { useNoZoom } from './lib/noZoom';
@@ -65,7 +65,9 @@ export const App: React.FC = () => {
   const [partHere, setPartHere] = useState(false);
   useEffect(() => void Page.firstPart.finally(() => setPartHere(true)), []);
   const booting = loading || mfa.loading || conduct.loading || !partHere;
-  useBootScreen(booting, insideId);
+  useBootScreen(booting);
+  // Not between two sign-in steps: a new load there would throw away the key somebody is typing in.
+  useAppUpdate(inside || (!user && !booting && !isPasswordRecovery));
   if (booting) return null;
   if (mfa.failed) {
     return <MfaRetry message={mfa.failed} onRetry={() => void mfa.refresh()} onSignOut={signOut} />;
@@ -94,7 +96,6 @@ export const App: React.FC = () => {
       ) : (
         <div className="flex-1 flex flex-col lg:flex-row min-w-0">
           <PromptUpdateWatcher />
-          <AppUpdateBanner />
           <WorkspaceSidebar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

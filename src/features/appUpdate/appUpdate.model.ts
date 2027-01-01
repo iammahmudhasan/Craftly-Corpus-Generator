@@ -1,3 +1,5 @@
+import { SAME_VERSION_MS } from './appUpdate.constants';
+
 /** The build this tab is running, baked in at build time (vite.config.ts). Empty in dev. */
 export function currentBuildId(): string {
   return typeof __APP_BUILD_ID__ === 'string' ? __APP_BUILD_ID__.trim() : '';
@@ -15,4 +17,10 @@ export function holdAppReload(hold: boolean): void {
 }
 export function isAppReloadHeld(): boolean {
   return busyHolds > 0;
+}
+
+/** `last` is what this tab noted when it loaded a version by itself: "<build> <time>". */
+export function mayLoadVersion(build: string, last: string | null, now: number): boolean {
+  const [id, at] = (last ?? '').split(' ');
+  return id !== build || now - Number(at) > SAME_VERSION_MS;
 }
