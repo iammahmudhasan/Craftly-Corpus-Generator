@@ -23,8 +23,12 @@ export async function screenApiZip(ctx: RouteContext, body: ApiZipBody): Promise
   const { rawBytes, originalFilename, datasetName, modelVersion } = body;
   // Check reconciliation gate before staging/admitting
   await auditStorageAndIndexReadOnly(supabaseAdmin);
-  const { stateRow: preState } = await loadCoverageContext(supabaseAdmin);
-  if (preState.index_status !== 'ready') {
+  const { data: preState } = await supabaseAdmin
+    .from('corpus_reconciliation_state')
+    .select('index_status, last_reconciled_at')
+    .eq('id', 'primary')
+    .maybeSingle();
+  if (preState && preState.index_status !== 'ready') {
     return jsonResponse(
       {
         code: 'index_incomplete',

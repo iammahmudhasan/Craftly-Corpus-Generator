@@ -241,7 +241,8 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
     await afterResponse(copyUploadToR2(supabaseAdmin, rpcResult.upload_id, targetPublishPath, screened.repaired_bytes));
   }
 
-  const { coverage } = await loadCoverageContext(supabaseAdmin);
+  // No coverage here: this commit has just emptied its cache, and counting again took up to ten
+  // seconds of every upload. GET answers with it.
   return jsonResponse(
     {
       ...receiptBase,
@@ -251,7 +252,6 @@ export async function publishApiZip(ctx: RouteContext, body: ApiZipBody, gate: A
       next_generation_hint: GENERATION_TIP,
       // R12.5 replay check: cases it would refuse once enforced (r12_replay_gate.ts).
       replay: screened.summary?.replay ?? null,
-      coverage,
     },
     201
   );

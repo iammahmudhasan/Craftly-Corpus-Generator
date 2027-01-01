@@ -47,6 +47,7 @@ import {
   handleRecoverStaged,
   handleDiscardStaged,
 } from './storage_ops_routes.ts';
+import { nearDatabase } from '../_shared/near_database.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { TASK_ACTIONS, TASK_RUNNER_ACTIONS, handleTaskQueue, handleTaskRoute } from './coding_task_routes.ts';
 import { looksLikeGithubOidc, verifyGithubOidc } from './github_oidc.ts';
@@ -66,14 +67,14 @@ interface RequestState {
 }
 
 // Every error response to an upload that no route recorded goes to upload_diagnostics.
-Deno.serve(withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
+Deno.serve(nearDatabase('corpus-upload', withEdgeErrorLog('corpus-upload', async (req: Request): Promise<Response> => {
   const state: RequestState = { admin: null, caller: null, action: '' };
   const response = await drainRefusedBody(req, await handleRequest(req, state));
   if (state.admin && state.caller) {
     return await recordUnreportedUploadFailure(state.admin, state.caller, req, state.action, response);
   }
   return response;
-}));
+})));
 
 async function handleRequest(req: Request, state: RequestState): Promise<Response> {
   if (req.method === 'OPTIONS') {

@@ -57,7 +57,7 @@ export async function runEdgeErrorChecks(tempRoot) {
   // Every function is wrapped.
   for (const fn of ['corpus-api', 'corpus-cli', 'corpus-upload', 'prompt-push']) {
     const src = read(`supabase/functions/${fn}/index.ts`);
-    assert.match(src, new RegExp(`Deno\\.serve\\(withEdgeErrorLog\\('${fn}', async \\(req: Request\\)`), `${fn} records its 5xx responses`);
+    assert.match(src, new RegExp(`Deno\\.serve\\((?:nearDatabase\\('${fn}', )?withEdgeErrorLog\\('${fn}', async \\(req: Request\\)`), `${fn} records its 5xx responses`);
     assert.match(src, /import \{ withEdgeErrorLog \} from '\.\.\/_shared\/edge_errors\.ts';/);
   }
 
