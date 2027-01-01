@@ -13,14 +13,15 @@ BEGIN
   FOR v_who IN SELECT * FROM (VALUES
       ('marketing_head', 'aal2', 'marketing_member operations_data_engineer / 2 2'),
       ('finance_chief', 'aal2', 'marketing_member operations_data_engineer / 2 2'),
-      ('marketing_head', 'aal1', ' / 1 1'),
+      ('marketing_head', 'aal1', ' / 1 0'),
       ('marketing_member', 'aal2', 'marketing_member / 1 1')) w(pos, aal, expected) LOOP
     v_id := gen_random_uuid();
     INSERT INTO auth.users(id, email, email_confirmed_at) VALUES (v_id, v_id || '@example.org', now());
     INSERT INTO public.profiles(id, email) VALUES (v_id, v_id || '@example.org') ON CONFLICT DO NOTHING;
     INSERT INTO public.org_members(user_id, position_key) VALUES (v_id, v_who.pos)
     ON CONFLICT (user_id) DO UPDATE SET position_key = EXCLUDED.position_key;
-    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_id, 'role', 'authenticated', 'aal', v_who.aal)::TEXT, true);
+    INSERT INTO auth.sessions(id, user_id, aal) VALUES (v_id, v_id, v_who.aal);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_id, 'session_id', v_id, 'role', 'authenticated', 'aal', v_who.aal)::TEXT, true);
     PERFORM set_config('request.jwt.claim.sub', v_id::TEXT, true);
     SET LOCAL ROLE authenticated;
     SELECT COALESCE(string_agg(k, ' ' ORDER BY k), '') INTO v_seen

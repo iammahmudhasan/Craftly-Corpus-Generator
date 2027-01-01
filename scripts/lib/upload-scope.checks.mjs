@@ -63,7 +63,7 @@ export async function runUploadScopeChecks(tempRoot) {
   assert.match(auth, /\.select\('id, created_by, is_active, expires_at, scope, last_used_at'\)/);
   assert.match(auth, /const uploadOnly = keyRow\.scope === 'upload';\n\s+if \(uploadOnly \? !profile : !isProfileAdminOrCeo\(profile\)\) \{/);
   assert.match(auth, /return \{ userId: keyRow\.created_by, isAdmin: !uploadOnly, authMethod: 'cli_key', uploadOnly \};/);
-  assert.match(auth, /return \{ userId: authData\.user\.id, isAdmin, authMethod: 'jwt', uploadOnly: false \};/);
+  assert.match(auth, /return \{ userId: authData\.user\.id, isAdmin: isProfileAdminOrCeo\(profile\), authMethod: 'jwt', uploadOnly: false \};/);
 
   // corpus-api and corpus-cli refuse upload keys before routing.
   for (const fn of ['corpus-api', 'corpus-cli']) {

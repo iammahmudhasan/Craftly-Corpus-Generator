@@ -14,6 +14,10 @@ export interface AuthContextType {
   loading: boolean;
   isProfileLoading: boolean;
   isPasswordRecovery: boolean;
+  /** The second sign-in step is done: only then the database answers. */
+  verified: boolean;
+  /** This device was signed out by the server, not by a tap on "Sign out": what to say on the sign-in page. */
+  signedOutNotice: string | null;
   role: UserRole;
   isConfigured: boolean;
   signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: Error | null }>;

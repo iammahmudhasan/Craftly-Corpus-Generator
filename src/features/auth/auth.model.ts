@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import { isRecoveryCallbackUrl } from '../../lib/authHelpers';
+import { decodeJwtPayload } from '../../lib/sessionClock';
 import { normalizeDepartmentId } from '../../lib/workspaceDepartments';
 import type { DepartmentId, UserProfile, UserRole } from '../../types/database';
 import type { ProfileRowRecord } from './auth.types';
@@ -17,6 +18,16 @@ export function isUndefinedColumnError(err: unknown): boolean {
   const code = String((err as { code?: unknown }).code || '').trim();
   const msg = String((err as { message?: unknown }).message || '').toLowerCase();
   return code === '42703' || (msg.includes('column') && msg.includes('does not exist'));
+}
+
+/** The database answers nothing before the second step (docs/decisions/0072), so the page does not ask it either. */
+export function secondStepDone(session: { access_token: string } | null | undefined): boolean {
+  return decodeJwtPayload(session?.access_token)?.aal === 'aal2';
+}
+
+/** What the sign-in page says when the server ended the session of this device. */
+export function signedOutNotice(profile: Pick<UserProfile, 'role'> | null): string {
+  return profile?.role === 'admin' ? 'Admins sign in again every 7 days. Please sign in.' : 'Your sign-in on this device has ended. Please sign in again.';
 }
 
 /** Race a promise-like value against a named timeout duration. */

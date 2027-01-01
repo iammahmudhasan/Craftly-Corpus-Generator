@@ -7,6 +7,8 @@ export {
   clearRecoveryUrlParams,
   extractMetaAvatarUrl,
   normalizeRole,
+  secondStepDone,
+  signedOutNotice,
   withTimeout,
 } from './auth.model';
 export {

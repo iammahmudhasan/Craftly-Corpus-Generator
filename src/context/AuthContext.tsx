@@ -20,6 +20,8 @@ import {
   normalizeRole,
   persistProfileChanges,
   readCachedProfile,
+  secondStepDone,
+  signedOutNotice as noticeFor,
   withTimeout,
   type AuthContextType,
   type UpdateProfileParams,
@@ -40,12 +42,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     typeof window !== 'undefined' ? isRecoveryCallbackUrl(window.location.href) : false
   );
 
+  const [verified, setVerified] = useState<boolean>(false);
+  const [signedOutNotice, setSignedOutNotice] = useState<string | null>(null);
+
   const isMounted = useRef(true);
+  const verifiedRef = useRef(false);
   const isSigningInRef = useRef(false);
   const isExplicitSignOutRef = useRef(false);
   const activeUserIdRef = useRef<string | null>(null);
   const profileRef = useRef<UserProfile | null>(null);
   const inFlightProfileFetchRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
+
+  const keepSession = (next: Session | null) => {
+    verifiedRef.current = secondStepDone(next);
+    setVerified(verifiedRef.current);
+    setSession(next);
+  };
 
   const updateProfileState = (nextProfile: UserProfile | null) => {
     profileRef.current = nextProfile;
@@ -60,15 +72,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     inFlightProfileFetchRef.current = null;
     activeUserIdRef.current = null;
     setUser(null);
-    setSession(null);
+    keepSession(null);
     updateProfileState(null);
     setIsProfileLoading(false);
   };
 
   const hydrateSessionUser = (sessionUser: User, nextSession: Session | null): boolean => {
     activeUserIdRef.current = sessionUser.id;
-    setSession(nextSession);
+    keepSession(nextSession);
     setUser(sessionUser);
+    setSignedOutNotice(null);
 
     const metaAvatarUrl = extractMetaAvatarUrl(sessionUser);
     const activeProfile =
@@ -85,12 +98,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (metaAvatarUrl) void warmAvatarCache(metaAvatarUrl);
     updateProfileState(null);
-    setIsProfileLoading(true);
+    // Before the second step there is nothing to wait for.
+    setIsProfileLoading(verifiedRef.current);
     return false;
   };
 
   // Always fetch public.profiles (id, full_name, avatar_url, role) as the single source of truth
   const fetchProfileSafely = async (currentUser: User) => {
+    if (!verifiedRef.current) return;
     if (inFlightProfileFetchRef.current?.userId === currentUser.id) {
       return inFlightProfileFetchRef.current.promise;
     }
@@ -175,14 +190,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return;
             }
             if (!isMounted.current) return;
+            setSignedOutNotice(noticeFor(profileRef.current));
             resetAuthState();
             setLoading(false);
           }, 0);
           return;
         }
 
-        if (event === 'TOKEN_REFRESHED' && newSession?.user && activeUserIdRef.current === newSession.user.id) {
-          setSession(newSession);
+        const verifiedBefore = verifiedRef.current;
+        if (event === 'TOKEN_REFRESHED' && verifiedBefore && newSession?.user && activeUserIdRef.current === newSession.user.id) {
+          keepSession(newSession);
           setLoading(false);
           return;
         }
@@ -192,7 +209,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const isSameUser = activeUserIdRef.current === sessionUser.id;
           hydrateSessionUser(sessionUser, newSession);
           setLoading(false);
-          if (!isSameUser || !profileRef.current || profileRef.current.id !== sessionUser.id) {
+          if (!isSameUser || !verifiedBefore || !profileRef.current || profileRef.current.id !== sessionUser.id) {
             setTimeout(() => {
               if (isMounted.current) void fetchProfileSafely(sessionUser);
             }, 0);
@@ -330,7 +347,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider
       value={{
-        user, profile, session, loading, isProfileLoading, isPasswordRecovery, role,
+        user, profile, session, loading, isProfileLoading, isPasswordRecovery, verified, signedOutNotice, role,
         isConfigured: isSupabaseConfigured,
         signIn, signUp, requestPasswordReset, completePasswordReset, cancelPasswordReset,
         signOut, refreshProfile, updateProfile,

@@ -38,15 +38,24 @@ function decodeBase64UrlToUtf8(segment: string): string | null {
   }
 }
 
-export function decodeJwtTimestamps(accessToken: unknown): JwtTimestamps | null {
+/** What a session token says. Only for showing the right page: the server checks the signature. */
+export function decodeJwtPayload(accessToken: unknown): Record<string, unknown> | null {
   if (typeof accessToken !== 'string' || !accessToken) return null;
   const parts = accessToken.split('.');
   if (parts.length < 2) return null;
   const jsonText = decodeBase64UrlToUtf8(parts[1]);
   if (!jsonText) return null;
-
   try {
-    const payload = JSON.parse(jsonText) as Record<string, unknown>;
+    return JSON.parse(jsonText) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function decodeJwtTimestamps(accessToken: unknown): JwtTimestamps | null {
+  const payload = decodeJwtPayload(accessToken);
+  if (!payload) return null;
+  try {
     const iat =
       typeof payload.iat === 'number' && Number.isFinite(payload.iat)
         ? payload.iat

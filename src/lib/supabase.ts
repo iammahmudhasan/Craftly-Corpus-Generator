@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { limitedFetch } from './askServer';
+import { isSession, watchSessionEnd } from './sessionEnd';
 import {
   createClockAwareAuthStorage,
   createClockCalibratedFetch,
@@ -44,6 +45,17 @@ const clockCalibratedFetch = createClockCalibratedFetch(limitedFetch, (offsetSec
   writeStoredClockOffsetSec(browserStorage, offsetSec);
 });
 
+/** Only this device: the server has already ended the session, and the others keep theirs. */
+const leave = (sessionId: unknown) => {
+  // Not inside the request that was refused: the client may hold its lock.
+  setTimeout(() => {
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => (isSession(data.session?.access_token, sessionId) ? supabase.auth.signOut({ scope: 'local' }) : null))
+      .catch(() => undefined);
+  }, 0);
+};
+
 export const supabase = createClient(fallbackUrl, fallbackKey, {
   auth: {
     persistSession: true,
@@ -52,7 +64,7 @@ export const supabase = createClient(fallbackUrl, fallbackKey, {
     ...(clockAwareStorage ? { storage: clockAwareStorage } : {}),
   },
   global: {
-    fetch: clockCalibratedFetch,
+    fetch: watchSessionEnd(clockCalibratedFetch, leave),
   },
 });
 

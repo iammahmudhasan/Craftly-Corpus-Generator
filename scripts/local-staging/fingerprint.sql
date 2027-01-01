@@ -26,6 +26,8 @@ lines AS (
   SELECT format('trigger %s %s %s', t.tgrelid::regclass, t.tgname, t.tgenabled)
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN ours n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal
   UNION ALL
+  SELECT format('in front of every request: %s', (SELECT c FROM pg_roles r, unnest(r.rolconfig) c WHERE r.rolname = 'authenticator' AND c LIKE 'pgrst.db_pre_request=%'))
+  UNION ALL
   SELECT format('rows %s.%s protected=%s', n.nspname, c.relname, c.relrowsecurity) FROM pg_class c JOIN ours n ON n.oid = c.relnamespace WHERE c.relkind = 'r'
 )
 SELECT line FROM lines ORDER BY line COLLATE "C";

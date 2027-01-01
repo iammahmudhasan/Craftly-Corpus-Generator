@@ -28,7 +28,7 @@ Chairman without the second step and signed out. All of them refuse.
 
 Still open, and not decided here:
 
-- **Password without the second step.** Somebody who has the password of a member, but not the authenticator, gets a
+- **Password without the second step** (closed by ADR 0072). Somebody who has the password of a member, but not the authenticator, gets a
   session that the website and the upload function refuse. Asking the database directly, it still reads the member's own rows and
   the locked messages of their rooms. Nothing with power answers it. Refusing such a session for every table is one
   check in front of every request of everybody, so it is a change of its own.

@@ -72,6 +72,7 @@ function fakeAdmin({ dbChecks, adminIds, subs }) {
     rpc: async (name) => {
       if (name === 'get_ops_health_report') return { data: { checks: dbChecks() }, error: null };
       if (name === 'list_ops_alert_user_ids') return { data: adminIds, error: null };
+      if (name === 'second_step_enforced') return { data: db.secondStep ?? true, error: null };
       return { data: null, error: { message: `unknown rpc ${name}` } };
     },
   };
@@ -203,6 +204,8 @@ export async function runHealthChecks(tempRoot) {
     assert.deepEqual(boot.detail.down.map((p) => [p.fn, p.status]), [['corpus-upload', 503]]);
     assert.equal(r.alert.kind, 'problem');
     assert.equal(pushed[0].body.body.includes(h.checkLabel('edge_boot')), true, 'the alert names the check');
+    assert.deepEqual([true, false, null].map((v) => h.secondStepCheck(v).status), ['ok', 'fail', 'warn'], 'a database without the check in front of it is an alert');
+    assert.ok(h.checkLabel('second_step').includes('second sign-in step'));
     bootStatus['corpus-upload'] = [204];
     r = await handler.handleHealth(admin, vapid, night + 13_000_000);
     assert.equal(r.alert.kind, 'recovered');

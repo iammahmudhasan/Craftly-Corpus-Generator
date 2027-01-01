@@ -91,6 +91,8 @@ For a full disaster recovery into a new Supabase project:
 3. Re-create the vault secrets: `staged_recovery_secret` (migration `durable_upload_intake`), the
    Web Push keys and `backup_role_password`.
 4. Re-run the `schedule_*` functions.
+5. Put the check of the second sign-in step back in front of every request; a dump does not hold it (ADR 0072):
+   `ALTER ROLE authenticator SET pgrst.db_pre_request = 'public.check_session'; NOTIFY pgrst, 'reload config';`
 
 The archives are already in R2 and their keys do not change.
 

@@ -69,7 +69,9 @@ export async function runSecurityChecks(tempRoot) {
   const mfaSql = migration('20261218018000_admin_requires_mfa.sql');
   assert.match(mfaSql, /CREATE OR REPLACE FUNCTION private\.is_current_user_admin\(\)/);
   assert.match(mfaSql, /SELECT COALESCE\(\(SELECT auth\.jwt\(\) ->> 'aal'\), 'aal1'\) = 'aal2'\s+AND EXISTS/);
-  assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /const isAdmin = isProfileAdminOrCeo\(profile\) && sessionAssuranceLevel\(token\) === 'aal2';/);
+  const callerAuth = read('supabase/functions/corpus-upload/caller_auth.ts');
+  assert.match(callerAuth, /if \(sessionAssuranceLevel\(token\) !== 'aal2'\) \{\s+return jsonResponse\(\{ code: 'mfa_required'/, 'nobody, and no admin, gets in with the password alone');
+  assert.ok(callerAuth.indexOf("!== 'aal2'") < callerAuth.indexOf("authMethod: 'jwt'"));
   const aalOut = path.join(tempRoot, 'sessionAal.mjs');
   await esbuild({ entryPoints: [path.resolve('supabase/functions/_shared/session_aal.ts')], outfile: aalOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
   const { sessionAssuranceLevel } = await import(pathToFileURL(aalOut).href);
@@ -96,7 +98,6 @@ export async function runSecurityChecks(tempRoot) {
   const app = read('src/App.tsx');
   assert.match(app, /useMfaGate\(user\?\.id \?\? null, isPasswordRecovery, !isResolvingProfile\)/);
   assert.match(app, /if \(mfa\.failed\) \{\s+return <MfaRetry/, 'an unread state keeps the workspace closed');
-  assert.match(read('supabase/functions/corpus-upload/caller_auth.ts'), /if \(hasAuthenticator && sessionAssuranceLevel\(token\) !== 'aal2'\)/);
   assert.match(app, /if \(mfa\.gate !== 'none'\) \{\s+return <Page\.MfaGateScreen/);
 
   // Passkeys and recovery codes (docs/decisions/0020).

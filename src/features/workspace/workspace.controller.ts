@@ -13,7 +13,8 @@ import { canReviewWork } from './workSection.model';
 
 /** Coordinates workspace navigation, summary sync, the work lists, and role resolution. */
 export function useWorkspaceAppController() {
-  const { user, profile, loading, isProfileLoading, isPasswordRecovery, signOut } = useAuth();
+  const { user, profile, loading, isProfileLoading, isPasswordRecovery, verified, signOut } = useAuth();
+  const open = verified && !isPasswordRecovery;
   const isResolvingProfile = isProfileLoading && !profile;
   const isCeoProfile = Boolean(profile?.is_ceo) || isCeoPosition(profile?.position_title);
   const isAdmin =
@@ -74,7 +75,7 @@ export function useWorkspaceAppController() {
   }, []);
 
   useEffect(() => {
-    if (!user || isPasswordRecovery || isResolvingProfile) return;
+    if (!user || !open || isResolvingProfile) return;
     let cancelled = false;
     setSummaryLoading(true);
 
@@ -99,9 +100,9 @@ export function useWorkspaceAppController() {
     return () => {
       cancelled = true;
     };
-  }, [user, isPasswordRecovery, isResolvingProfile, isAdmin, adminViewMode, refreshKey]);
+  }, [user, open, isResolvingProfile, isAdmin, adminViewMode, refreshKey]);
 
-  const work = useWorkLists(user && !isPasswordRecovery && !isResolvingProfile ? user.id : null, reviewsUnit, refreshKey, activeSection === 'work');
+  const work = useWorkLists(user && open && !isResolvingProfile ? user.id : null, reviewsUnit, refreshKey, activeSection === 'work');
 
   const handleUploadSuccess = () => {
     setRefreshKey((prev) => prev + 1);

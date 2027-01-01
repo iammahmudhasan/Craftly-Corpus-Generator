@@ -64,6 +64,11 @@ export function edgeBootCheck(probes: BootProbe[]): HealthCheck {
   return { id: 'edge_boot', status: down.length > 0 ? 'fail' : 'ok', detail: { probed: probes.map((p) => p.fn), down } };
 }
 
+/** Whether the database still asks for the second step in front of every request (docs/decisions/0072). A restored copy forgets it. */
+export function secondStepCheck(enforced: boolean | null): HealthCheck {
+  return { id: 'second_step', status: enforced === true ? 'ok' : enforced === false ? 'fail' : 'warn', detail: { enforced } };
+}
+
 export function overallStatus(checks: HealthCheck[]): CheckStatus {
   if (checks.some((c) => c.status === 'fail')) return 'fail';
   if (checks.some((c) => c.status === 'warn')) return 'warn';
@@ -92,6 +97,7 @@ const LABELS: Record<string, string> = {
   storage_size: 'File storage is near its limit',
   edge_errors: 'Server errors (5xx)',
   edge_boot: 'An edge function does not start',
+  second_step: 'The database answers without the second sign-in step',
   upload_system_errors: 'System errors in uploads',
   staged_needs_attention: 'Upload recovery is stuck',
   backup_fresh: 'The nightly backup is missing',

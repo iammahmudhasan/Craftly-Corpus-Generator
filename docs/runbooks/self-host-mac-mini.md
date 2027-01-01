@@ -437,6 +437,12 @@ docker exec -i supabase-db psql -U postgres -d postgres -At < scripts/local-stag
 diff old.txt new.txt
 ```
 
+**সাইন-ইনের দ্বিতীয় ধাপের পাহারা:** এটা role-এর setting, তাই dump-এ আসে না। না বসালে শুধু password দিয়েই database উত্তর দেবে (`docs/decisions/0072`)। নতুন সার্ভারে একবার চালান:
+
+```bash
+docker exec -i supabase-db psql -U supabase_admin -d postgres -c "ALTER ROLE authenticator SET pgrst.db_pre_request = 'public.check_session'; NOTIFY pgrst, 'reload config';"
+```
+
 ### 8.3 Storage-এর ফাইল কপি
 
 Database-এ ফাইলের তালিকা (`storage.objects`) এসেছে, কিন্তু আসল ফাইল আসেনি। নিচের ধাপগুলো তালিকা মুছে ফাইলসহ নতুন করে কপি করে।

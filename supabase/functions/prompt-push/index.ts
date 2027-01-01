@@ -16,6 +16,7 @@ import { handleChatNotice } from './chat_notice.ts';
 import { handleSignupNotice } from './signup_notice.ts';
 import { handleReviewReport } from './review_report_handler.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
+import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
 
 /**
  * prompt-push: Web Push for prompt updates.
@@ -133,7 +134,7 @@ async function sendTest(admin: Admin, vapid: VapidConfig, req: Request): Promise
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return json({ error: 'Sign in required' }, 401);
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data?.user) return json({ error: 'Sign in required' }, 401);
+  if (error || !data?.user || sessionAssuranceLevel(token) !== 'aal2') return json({ error: 'Sign in required' }, 401);
   return await sendTestTo(admin, vapid, data.user.id);
 }
 

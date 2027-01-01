@@ -13,6 +13,7 @@ import {
   overallStatus,
   PROBED_FUNCTIONS,
   probeIsDown,
+  secondStepCheck,
   type AlertState,
   type BootProbe,
   type HealthCheck,
@@ -64,8 +65,8 @@ export async function handleHealth(admin: Admin, vapid: VapidConfig, nowMs = Dat
   const dbChecks: HealthCheck[] = error
     ? [{ id: 'health_report', status: 'fail', detail: { error: error.message } }]
     : ((report?.checks ?? []) as HealthCheck[]);
-  const [backup, edgeBoot] = await Promise.all([checkBackup(nowMs), checkEdgeBoot()]);
-  const checks = [...dbChecks, backup, edgeBoot];
+  const [backup, edgeBoot, secondStep] = await Promise.all([checkBackup(nowMs), checkEdgeBoot(), admin.rpc('second_step_enforced')]);
+  const checks = [...dbChecks, backup, edgeBoot, secondStepCheck(secondStep.error ? null : secondStep.data === true)];
   const status = overallStatus(checks);
   const current = fingerprint(checks);
 

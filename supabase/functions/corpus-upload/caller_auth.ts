@@ -79,9 +79,8 @@ export async function authenticateCaller(
     return jsonResponse({ error: 'Invalid or expired authentication session.' }, 401);
   }
 
-  // Whoever has an authenticator must have entered its code: a stolen password alone opens nothing here.
-  const hasAuthenticator = (authData.user.factors ?? []).some((f: { status?: string }) => f.status === 'verified');
-  if (hasAuthenticator && sessionAssuranceLevel(token) !== 'aal2') {
+  // A stolen password alone opens nothing here, nor in the database (docs/decisions/0072).
+  if (sessionAssuranceLevel(token) !== 'aal2') {
     return jsonResponse({ code: 'mfa_required', error: 'Reload the page and enter the code from your authenticator app.' }, 403);
   }
 
@@ -90,7 +89,5 @@ export async function authenticateCaller(
     .select('role, is_ceo, position_title')
     .eq('id', authData.user.id)
     .maybeSingle();
-  // Same rule as private.is_current_user_admin(): admin powers need two-step sign-in.
-  const isAdmin = isProfileAdminOrCeo(profile) && sessionAssuranceLevel(token) === 'aal2';
-  return { userId: authData.user.id, isAdmin, authMethod: 'jwt', uploadOnly: false };
+  return { userId: authData.user.id, isAdmin: isProfileAdminOrCeo(profile), authMethod: 'jwt', uploadOnly: false };
 }
