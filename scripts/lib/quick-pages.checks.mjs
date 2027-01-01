@@ -94,6 +94,12 @@ async function pollChecks({ pollDelay, startPoll, POLL_LONGEST_MS }) {
   poll.soon();
   await rest(30);
   assert.equal(asked, 3);
+
+  let tries = 0;
+  const lost = startPoll(() => (++tries === 1 ? new Promise(() => {}) : Promise.resolve()), { every: () => [20, 20], answerMs: 40 });
+  await rest(150);
+  lost.stop();
+  assert.ok(tries > 1, 'an answer that never comes does not end the questions');
 }
 
 /** The database says what changed; no page follows a table any more. */

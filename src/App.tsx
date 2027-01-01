@@ -3,6 +3,7 @@ import { useBootScreen } from './features/boot';
 import { AccountRecoveryNotice, MfaRetry, useMfaGate } from './features/mfa';
 import { useConductGate } from './features/conduct';
 import { useWaitingSignups } from './features/signups';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { useAppUpdate } from './features/appUpdate';
 import { preloadLater } from './lib/lazyPage';
@@ -110,6 +111,7 @@ export const App: React.FC = () => {
           <main className="flex-1 min-w-0 bg-white">
             <div className="w-full max-w-[1260px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:pt-8 lg:py-10 min-w-0 animate-in fade-in duration-200">
               <AccountRecoveryNotice />
+              <ErrorBoundary part="page" resetKey={activeSection}>
               {activeSection === 'menu' && (
                 <ProfileHubSection
                   displayName={displayName}
@@ -188,9 +190,10 @@ export const App: React.FC = () => {
                   onOpenDepartment={() => handleSelectSection('department')}
                 />
               )}
+              </ErrorBoundary>
             </div>
           </main>
-          <Page.LiveCenter userId={user.id} />
+          <ErrorBoundary part="quiet"><Page.LiveCenter userId={user.id} /></ErrorBoundary>
           <MobileTabBar
             activeSection={activeSection}
             onSelectSection={handleSelectSection}

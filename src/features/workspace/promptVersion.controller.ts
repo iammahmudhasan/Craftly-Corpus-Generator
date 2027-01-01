@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { startPoll } from '../../lib/poll';
 import {
   PROMPT_DOWNLOAD_URL,
   PROMPT_VERSION_STORAGE_KEY,
@@ -10,7 +11,7 @@ import {
 
 const PROMPT_SYNC_EVENT = 'craftly:prompt-downloaded';
 const LIVE_CHECK_THROTTLE_MS = 2 * 60 * 1000;
-const LIVE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const LIVE_CHECK_EVERY_MS = [5 * 60 * 1000, 6 * 60 * 1000] as const;
 
 function readStoredDownloadedHash(): string | null {
   try {
@@ -44,10 +45,10 @@ export function usePromptUpdateStatus(): PromptUpdateHookResult {
   const [downloadedHash, setDownloadedHash] = useState<string | null>(() => readStoredDownloadedHash());
   const lastFetchAtRef = useRef<number>(0);
 
-  const checkLivePromptHash = useCallback(async (force = false) => {
+  const checkLivePromptHash = useCallback(async () => {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return;
     const now = Date.now();
-    if (!force && now - lastFetchAtRef.current < LIVE_CHECK_THROTTLE_MS) return;
+    if (now - lastFetchAtRef.current < LIVE_CHECK_THROTTLE_MS) return;
     lastFetchAtRef.current = now;
     try {
       const res = await fetch(PROMPT_DOWNLOAD_URL, { cache: 'no-store' });
@@ -64,7 +65,6 @@ export function usePromptUpdateStatus(): PromptUpdateHookResult {
   }, []);
 
   useEffect(() => {
-    void checkLivePromptHash(true);
     const handleSync = () => setDownloadedHash(readStoredDownloadedHash());
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === PROMPT_VERSION_STORAGE_KEY) {
@@ -73,23 +73,20 @@ export function usePromptUpdateStatus(): PromptUpdateHookResult {
     };
     const handleFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void checkLivePromptHash(false);
+      void checkLivePromptHash();
     };
 
     window.addEventListener(PROMPT_SYNC_EVENT, handleSync);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
-    const intervalId = window.setInterval(() => {
-      void checkLivePromptHash(false);
-    }, LIVE_CHECK_INTERVAL_MS);
+    // Asks now, and after that only while the page is in front.
+    const poll = startPoll(() => checkLivePromptHash(), { every: () => LIVE_CHECK_EVERY_MS });
 
     return () => {
       window.removeEventListener(PROMPT_SYNC_EVENT, handleSync);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
-      window.clearInterval(intervalId);
+      poll.stop();
     };
   }, [checkLivePromptHash]);
 

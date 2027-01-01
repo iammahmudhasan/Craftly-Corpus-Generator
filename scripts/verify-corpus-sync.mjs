@@ -7729,6 +7729,8 @@ async function runTests() {
     await runEdgeErrorChecks(tempRoot);
     const { runNearDatabaseChecks } = await import(pathToFileURL(path.resolve('scripts/lib/near-database.checks.mjs')).href);
     await runNearDatabaseChecks(tempRoot);
+    const { runReliabilityChecks } = await import(pathToFileURL(path.resolve('scripts/lib/reliability.checks.mjs')).href);
+    await runReliabilityChecks(tempRoot);
     const { runTaskChecks } = await import(pathToFileURL(path.resolve('scripts/lib/tasks.checks.mjs')).href);
     await runTaskChecks(tempRoot);
     const { runUploadScopeChecks } = await import(pathToFileURL(path.resolve('scripts/lib/upload-scope.checks.mjs')).href);

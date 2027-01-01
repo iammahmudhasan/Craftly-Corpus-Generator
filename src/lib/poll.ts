@@ -10,6 +10,8 @@ export interface PollOptions {
   every: () => readonly [number, number];
   /** Also asks right now. Default: true. */
   now?: boolean;
+  /** How long to wait for an answer. Default: POLL_ANSWER_MS. */
+  answerMs?: number;
 }
 
 export interface Poll {
@@ -19,6 +21,8 @@ export interface Poll {
 }
 
 const SLOW_TIMES = 8;
+/** An answer that has not come by now is not coming: a phone that changed networks can leave a request open for minutes. */
+export const POLL_ANSWER_MS = 45_000;
 /** The wait after a first failure, also where the usual rhythm is much slower. */
 const RETRY_MS = 6_000;
 export const POLL_LONGEST_MS = 300_000;
@@ -30,6 +34,14 @@ export function pollDelay(range: readonly [number, number], tookMs: number, fail
   const slow = tookMs > 1_000 ? tookMs * SLOW_TIMES : 0;
   const wanted = failures ? Math.min(usual, RETRY_MS * (1 + random() / 2)) * 2 ** Math.min(failures - 1, 6) : usual;
   return Math.round(Math.min(Math.max(POLL_LONGEST_MS, usual), Math.max(wanted, slow)));
+}
+
+function inTime(answer: Promise<unknown>, ms: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -56,7 +68,7 @@ export function startPoll(run: () => Promise<unknown>, options: PollOptions): Po
     busy = true;
     const began = Date.now();
     try {
-      failures = (await run()) === false ? failures + 1 : 0;
+      failures = (await inTime(run(), options.answerMs ?? POLL_ANSWER_MS)) === false ? failures + 1 : 0;
     } catch {
       failures++;
     }

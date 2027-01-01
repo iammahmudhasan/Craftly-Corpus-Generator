@@ -18,6 +18,8 @@ export const SCREEN_MAX_BYTES = 6 * 1024 * 1024;
 export const SCREEN_SINCE = '2026-12-19T15:00:00Z';
 /** A run has two seconds of processor time; the fourth archive of 0.5 MB went over it (23 December, status 546). */
 export const SCREEN_BATCH = 2;
+/** Two archives of 0.9 MB together went over it as well (1 January, status 546): the second one then waits for the next minute. */
+export const SCREEN_RUN_BYTES = 700 * 1024;
 const SCREEN_BUDGET_MS = 60_000;
 
 export interface ScreenRow {
@@ -138,6 +140,20 @@ export async function screenStoredUpload(admin: any, row: ScreenRow): Promise<Sc
   return outcome;
 }
 
+/**
+ * A run that the platform stops leaves no result, and the same archive would be first in line every
+ * minute, with all later uploads behind it. So it is written down as 'error' before the work starts:
+ * tried again in an hour, out of training until then.
+ */
+// deno-lint-ignore no-explicit-any
+async function markStarted(admin: any, uploadId: string): Promise<void> {
+  const { error } = await admin.from('corpus_upload_screens').upsert(
+    { upload_id: uploadId, screened_at: new Date().toISOString(), via: 'sweep', outcome: 'error', reason: 'the check did not finish' },
+    { onConflict: 'upload_id' }
+  );
+  if (error) console.error('[corpus-upload] screen start not recorded:', error.message);
+}
+
 /** One cron run: screen up to SCREEN_BATCH unscreened uploads, one at a time. */
 // deno-lint-ignore no-explicit-any
 export async function sweepUnscreenedUploads(admin: any): Promise<Record<string, unknown>> {
@@ -145,8 +161,12 @@ export async function sweepUnscreenedUploads(admin: any): Promise<Record<string,
   const { data, error } = await admin.rpc('list_unscreened_corpus_uploads', { p_since: SCREEN_SINCE, p_limit: SCREEN_BATCH });
   if (error) return { ok: false, error: error.message };
   const counts: Record<ScreenOutcome, number> = { passed: 0, rejected: 0, error: 0 };
+  let bytes = 0;
   for (const row of (data ?? []) as ScreenRow[]) {
-    if (Date.now() - started > SCREEN_BUDGET_MS) break;
+    bytes += Number(row.file_size_bytes || 0);
+    const screened = counts.passed + counts.rejected + counts.error;
+    if (screened && (bytes > SCREEN_RUN_BYTES || Date.now() - started > SCREEN_BUDGET_MS)) break;
+    await markStarted(admin, row.id);
     counts[await screenStoredUpload(admin, row)] += 1;
   }
   return { ok: true, screened: counts.passed + counts.rejected + counts.error, ...counts };
