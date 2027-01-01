@@ -2,6 +2,21 @@
   "version": 1,
   "entries": [
     {
+      "hash": "ad66fed82c5e",
+      "date": "2027-01-01",
+      "title": "Prompt update — Jan 1, 2027",
+      "changes": [
+        "Fewer refused ZIPs: no more \"Templated cases\"",
+        "Download the prompt and corpus_check.py again. The checker now names every pair of cases that only differ in names or numbers, before you upload.",
+        "New part \"Plan first\" in section O10: the AI plans 60 different situations before it writes a case. One question with other numbers is not a new case.",
+        "The AI writes ten cases at a time and runs the checker after each group.",
+        "If a ZIP was refused as Templated, give the refusal to the AI and have the named cases written new. Uploading the same file again does not help.",
+        "To check many ZIPs at once: python corpus_check.py FOLDER"
+      ],
+      "source": "commit",
+      "commit": "93d7151"
+    },
+    {
       "hash": "aafaa0dbd19d",
       "date": "2027-01-01",
       "title": "Prompt update — Jan 1, 2027",
