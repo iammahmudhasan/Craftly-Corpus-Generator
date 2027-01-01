@@ -150,6 +150,14 @@ class Checks(unittest.TestCase):
         for word in ("licence", "authors", "tools_used", "rights_status", "version", "issued_at"):
             self.assertIn(word, text)
 
+    def test_the_team_is_not_a_tool(self):
+        team = [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]
+        def change(c):
+            c["ref-srq-01"]["tools_used"] = team
+        def manifest(f):
+            f["manifest.json"] = json.dumps({**json.loads(f["manifest.json"]), "tools_used": team})
+        self.assertEqual(sum("names the team" in t for t in problems(finished(change, edit_files=manifest))), 2)
+
     def test_advice_never_blocks(self):
         def change(c):
             c["ref-explain-02"]["conflicts"] = [{"conflict_id": "cf1", "topic": "nothing"}]

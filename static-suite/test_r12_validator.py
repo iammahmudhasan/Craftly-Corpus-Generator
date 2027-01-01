@@ -1406,7 +1406,7 @@ class R12ValidatorTests(unittest.TestCase):
         self.assertFalse(res_comp["ok"])
         self.assertIn("compresses", res_comp["defects"][0])
 
-        # 2) Placeholder Craftly name in tools_used rejected
+        # 2) Placeholder Craftly name in tools_used rejected (an upload repairs it first, r12_attribution.py)
         ph_cases = json.loads(json.dumps(base_cases))
         ph_cases[0]["tools_used"] = [{"name": "Developed by Craftly's Development Team", "purpose": "drafting"}]
         res_ph = r12.validate_r12_zip_bytes(_make_r12_zip_bytes(cases=ph_cases, exhibits=base_ex, programs=base_progs))

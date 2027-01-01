@@ -131,7 +131,14 @@ def sanitize_attribution_text(text: str, mode: str = "all", sources: str = "") -
     return (text, False) if out == text else (unicodedata.normalize("NFC", out), True)
 
 
+# The team's credit is not a tool; which tool it was is not known here (r12.attribution.ts).
+UNRECORDED_TOOL = "unrecorded-tool"
+_TEAM_AS_TOOL_RE = re.compile(r"^\s*(?:developed\s+by\s+craftly|craftly['\u2019]?s?\s+development\s+team)", re.IGNORECASE)
+
+
 def _normalize_tool_label(raw_name: str) -> str:
+    if _TEAM_AS_TOOL_RE.match(raw_name):
+        return UNRECORDED_TOOL
     return re.sub(
         r"^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+",
         "",
@@ -162,6 +169,8 @@ def _sanitize_tools_used_list(raw_tools: list[object]) -> tuple[list[object], bo
                 if next_name != obj["name"]:
                     obj["name"] = next_name
                     changed = True
+                    if next_name == UNRECORDED_TOOL and not str(obj.get("purpose") or "").strip():
+                        obj["purpose"] = "drafting"
             sig = json.dumps(obj, sort_keys=True, ensure_ascii=False)
             if sig not in seen_tools:
                 seen_tools.add(sig)

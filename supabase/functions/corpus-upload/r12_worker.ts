@@ -21,6 +21,7 @@ import {
   checkExhibitCompressionRatio,
 } from './r12_anti_repetition.ts';
 import { sanitizeR12AttributionMembers } from './r12_attribution.ts';
+import { sanitizeToolsUsedList } from './r12_attribution_text.ts';
 import { csvCompanionError } from './r12_csv_companion.ts';
 import { findSelfCitationError } from './r12_self_citation.ts';
 import { validateCaseRubricItems } from './r12_rubric.ts';
@@ -672,9 +673,11 @@ export async function screenR12Archive(
   if (!Array.isArray(manifest.authors) || manifest.authors.length === 0 || manifest.authors.some((a) => typeof a !== 'string' || !a.trim())) {
     throw new IntakeError('manifest.json: authors must be a non-empty array of pseudonym strings');
   }
+  // Read as it will be stored: the team named as a tool is repaired below, not refused (ADR 0057).
+  const toolsUsed = Array.isArray(manifest.tools_used) ? sanitizeToolsUsedList(manifest.tools_used).tools : null;
   if (
-    !Array.isArray(manifest.tools_used) ||
-    manifest.tools_used.some(
+    !toolsUsed ||
+    toolsUsed.some(
       (t) =>
         !t ||
         typeof t !== 'object' ||
@@ -699,15 +702,6 @@ export async function screenR12Archive(
     }
     if (!targetMixTag) {
       throw new IntakeError('manifest.json: target_mix_tag is required (use "r12.5-intake")');
-    }
-    if (
-      (manifest.tools_used as Record<string, unknown>[]).some((t) =>
-        /^(?:developed\s+by\s+craftly|craftly'?s?\s+development\s+team)/i.test(String(t.name || '').trim())
-      )
-    ) {
-      throw new IntakeError(
-        'manifest.json: tools_used must name real drafting tool(s) (e.g. "gemini-2.5-pro", "claude-sonnet"), not "Developed by Craftly\'s Development Team"'
-      );
     }
   }
   const caseCount = manifest.case_count;

@@ -98,10 +98,17 @@ export function sanitizeAttributionText(
   return out === input ? { text: input, changed: false } : { text: out.normalize('NFC'), changed: true };
 }
 
-const toolLabel = (raw: string) =>
-  raw.replace(/^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+/i, '').trim() || raw;
+/**
+ * The team's credit is not a tool. Which tool it was is not known here, so the entry says that
+ * instead of naming one (the same honest mark old archives got).
+ */
+export const UNRECORDED_TOOL = 'unrecorded-tool';
+const TEAM_AS_TOOL_RE = /^\s*(?:developed\s+by\s+craftly|craftly['\u2019]?s?\s+development\s+team)/i;
 
-/** Keeps the real tools, drops "written by" in front of them and repeated entries. */
+const toolLabel = (raw: string) =>
+  TEAM_AS_TOOL_RE.test(raw) ? UNRECORDED_TOOL : raw.replace(/^\s*(?:written|developed|generated|created|authored|drafted|edited|reviewed)\s+by\s+/i, '').trim() || raw;
+
+/** Keeps the real tools, marks the team's credit as unrecorded, drops "written by" in front of them and repeated entries. */
 export function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; changed: boolean } {
   let changed = false;
   const tools: unknown[] = [];
@@ -111,7 +118,11 @@ export function sanitizeToolsUsedList(rawTools: unknown[]): { tools: unknown[]; 
     if (typeof entry === 'string') next = toolLabel(entry);
     else if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const obj = entry as Record<string, unknown>;
-      if (typeof obj.name === 'string' && toolLabel(obj.name) !== obj.name) next = { ...obj, name: toolLabel(obj.name) };
+      if (typeof obj.name === 'string' && toolLabel(obj.name) !== obj.name) {
+        const name = toolLabel(obj.name);
+        const purpose = typeof obj.purpose === 'string' && obj.purpose.trim() ? obj.purpose : 'drafting';
+        next = name === UNRECORDED_TOOL ? { ...obj, name, purpose } : { ...obj, name };
+      }
     } else {
       tools.push(entry);
       continue;

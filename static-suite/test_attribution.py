@@ -32,6 +32,13 @@ class AttributionTests(unittest.TestCase):
                 self.assertEqual(sanitize_attribution_text(row["in"], row["mode"])[0], row["out"])
                 self.assertEqual(sanitize_attribution_text(row["out"], row["mode"]), (row["out"], False))
 
+    def test_the_team_is_not_a_tool(self) -> None:
+        tools = [{"name": "Developed by Craftly's Development Team", "purpose": "editing"}, {"name": "Craftly\u2019s Development Team"}, {"name": "human", "purpose": "reviewed"}]
+        got, changed = _sanitize_json_value({"tools_used": tools})
+        self.assertTrue(changed)
+        self.assertEqual([(t["name"], t["purpose"]) for t in got["tools_used"]], [("unrecorded-tool", "editing"), ("unrecorded-tool", "drafting"), ("human", "reviewed")])
+        self.assertFalse(_sanitize_json_value(got)[1])
+
     def test_cases_keep_pages_quotes_and_results(self) -> None:
         for row in FIXTURE["cases"]:
             with self.subTest(row["name"]):

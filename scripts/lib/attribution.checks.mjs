@@ -45,6 +45,14 @@ export async function runAttributionChecks(tempRoot) {
     const manifest = { authors: ['Claude Shannon', 'Gemini 2.5 Pro', 'claude'], tools_used: [{ name: 'claude-sonnet' }], checker: { program: 'gpt-4' } };
     mod.sanitizeManifestAttribution(manifest);
     assert.deepEqual(manifest, { authors: ['Claude Shannon', "Developed by Craftly's Development Team"], tools_used: [{ name: 'claude-sonnet' }], checker: { program: 'gpt-4' } });
+    const own = { tools_used: [{ name: "Developed by Craftly's Development Team", purpose: 'editing' }, { name: 'Craftly\u2019s Development Team' }, { name: 'human', purpose: 'reviewed' }] };
+    mod.sanitizeManifestAttribution(own);
+    assert.deepEqual(
+      own.tools_used,
+      [{ name: 'unrecorded-tool', purpose: 'editing' }, { name: 'unrecorded-tool', purpose: 'drafting' }, { name: 'human', purpose: 'reviewed' }],
+      `${name}: the team is not a tool, and no tool is made up for it`
+    );
+    assert.equal(mod.sanitizeManifestAttribution(own), false);
   }
 
   const spans = await load(tempRoot, 'src/features/r12/r12.answerSpan.ts', 'answer-span');

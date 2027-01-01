@@ -54,3 +54,10 @@ mixed digits; a bare number is still prose. A `claim.statement` follows the mess
   (`r12.libraryFields.ts`), before any rule reads the case.
 - The Python `round()` worked on 17 digits and said 28.13 where the website and the exact replay say
   28.12. It uses 15 digits now, as the website does.
+
+## Addition, 1 January 2027: the team is not a tool
+
+Some AIs write "Developed by Craftly's Development Team" in `tools_used`, in the manifest and in every
+case, and the whole ZIP was refused for it. The upload now records `unrecorded-tool` there: it says that
+the tool is not known and names none. Real tools beside it stay. `corpus_check.py` reports the entry, so
+the AI that still knows the tool writes its name before it hands the ZIP over.

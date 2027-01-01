@@ -3306,6 +3306,8 @@ from fractions import Fraction
 BN = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 META_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{1,127}")
+TEAM_TOOL = re.compile(r"(?i)\s*(developed\s+by\s+craftly|craftly['\u2019]?s?\s+development\s+team)")
+TEAM_TOOL_TEXT = "tools_used names the team; name the model or program that wrote the work, or \"human\" (the team belongs in authors)"
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})")
 HIDDEN = re.compile("[\ufeff\u00ad\u200b\u2060\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
@@ -3499,6 +3501,8 @@ def check_case(c, files, library, bad):
         bad('review must be {"reviewer", "date": "YYYY-MM-DD", "verdict": "approved"}; leave the field out and "finish" writes it')
     if not rows(c.get("tools_used")) or any(not filled(t.get("name")) or not filled(t.get("purpose")) for t in rows(c.get("tools_used"))):
         bad('tools_used must be a list of {"name", "purpose"}')
+    elif any(TEAM_TOOL.match(t["name"]) for t in rows(c.get("tools_used"))):
+        bad(TEAM_TOOL_TEXT)
     for name in ("exhibits", "passages", "citations", "facts", "claims", "conflicts", "hypotheses", "noise", "obligations"):
         if not isinstance(c.get(name), list) or len(rows(c[name])) != len(c[name]):
             bad(f"{name} must be a list of objects ([] when empty)")
@@ -3921,6 +3925,8 @@ def check_zip(raw):
         bad("authors must be a list of pseudonyms")
     if not rows(man.get("tools_used")) or any(not filled(t.get("name")) or not filled(t.get("purpose")) for t in rows(man.get("tools_used"))):
         bad('tools_used must be a list of {"name", "purpose"}')
+    elif any(TEAM_TOOL.match(t["name"]) for t in rows(man.get("tools_used"))):
+        bad(TEAM_TOOL_TEXT)
     hashes = man.get("sha256") if isinstance(man.get("sha256"), dict) else {}
     for p, b in files.items():
         if p != "manifest.json" and hashes.get(p) != sha(b):

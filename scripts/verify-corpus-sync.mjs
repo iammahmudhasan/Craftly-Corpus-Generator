@@ -7268,12 +7268,15 @@ async function runTests() {
       return buildMultiZip([['manifest.json', JSON.stringify(mObj, null, 2) + '\n'], ...mFiles.entries()]);
     };
 
-    // 1) Ban placeholder Craftly team string in tools_used under requireCourseCorrection
+    // 1) The team named as a tool is marked as unrecorded instead of refusing the archive (ADR 0057)
     const phManifestZip = repackWithCases(dec15BaseCases, (m) => {
       m.tools_used = [{ name: "Developed by Craftly's Development Team", purpose: 'drafting' }];
     });
-    assert.equal((await r12ClientMod.validateR12ArchiveBytes(phManifestZip, { requireCourseCorrection: true })).valid, false);
-    await assert.rejects(() => r12WorkerMod.screenR12Archive(phManifestZip, 5_242_880, { requireCourseCorrection: true }));
+    const toolErrors = (await r12ClientMod.validateR12ArchiveBytes(phManifestZip, { requireCourseCorrection: true })).errors;
+    assert.deepEqual(toolErrors ?? [], []);
+    const toolScreen = await r12WorkerMod.screenR12Archive(phManifestZip, 5_242_880, { requireCourseCorrection: true });
+    const storedManifest = (await attrZipInspectMod.extractNormalizedZipEntries(toolScreen.repaired_bytes, 10 * 1024 * 1024)).get('manifest.json');
+    assert.deepEqual(JSON.parse(Buffer.from(storedManifest).toString('utf8')).tools_used, [{ name: 'unrecorded-tool', purpose: 'drafting' }]);
 
     // 2) Reject documents.create citing a deliverable exhibit
     const delivCases = JSON.parse(JSON.stringify(dec15BaseCases));
