@@ -2,6 +2,16 @@
   "version": 1,
   "entries": [
     {
+      "hash": "90bc866894a7",
+      "date": "2027-01-02",
+      "title": "Prompt update — Jan 2, 2027",
+      "changes": [
+        "Updated section: O10. The finished output, and the check before you hand it over"
+      ],
+      "source": "auto",
+      "commit": "0f79b40"
+    },
+    {
       "hash": "ad66fed82c5e",
       "date": "2027-01-01",
       "title": "Prompt update — Jan 1, 2027",
