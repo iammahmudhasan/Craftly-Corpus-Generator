@@ -157,6 +157,29 @@ class Checks(unittest.TestCase):
         self.assertEqual(problems(raw), [])
         self.assertTrue(any("nothing disagrees" in t for t in corpus_check.advice(raw)))
 
+    def test_rules_the_website_has_and_the_checker_lacked(self):
+        def change(c):
+            c["ref-srq-01"]["answer_span"][0]["quote"] = "not the page"
+            for e in c["ref-srq-02"]["exhibits"]:
+                e["invented"], e["source_url"] = True, "https://a.example/p"
+            c["ref-state-01"]["split"] = "sealed"
+            c["ref-state-01"]["answer"] = "x" * 201
+        text = "\n".join(problems(finished(change)))
+        for words in ("answer_span.quote is not", "that page must be real", "sealed case is one exact value"):
+            self.assertIn(words, text)
+
+    def test_advice_names_what_the_newest_archives_lack(self):
+        def change(c):
+            c["ref-resume-01"]["messages"][-1]["content"] = "মোট ৭৫০০, মানে 7500 টাকা।"
+            c["ref-resume-01"]["language"] = "bn"
+            page = next(e for e in c["ref-srq-01"]["exhibits"] if e["invented"] is False)
+            for cid in ("ref-hold-01", "ref-hold-02", "ref-state-01", "ref-ask-01"):
+                c[cid]["exhibits"].append({**page, "exhibit_id": "again", "source_url": "https://en.wikipedia.org/wiki/Tide"})
+        raw = finished(change)
+        text = "\n".join(corpus_check.advice(raw))
+        for words in ("answer after the break", "mixes 0-9", "4 cases use the page", "are Wikipedia"):
+            self.assertIn(words, text)
+
     def test_unusual_calc_results_print_like_the_gate(self):
         for expr, want in (("round(2.675, 2)", "2.68"), ("round(2.5)", "2"), ("400 * 1.15", "460"), ("(1800*28+4500)*12", "658800")):
             self.assertEqual(corpus_check.calc_text(corpus_check.calc(expr)), want)

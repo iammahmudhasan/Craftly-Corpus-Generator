@@ -343,7 +343,9 @@ function countUserTurns(c: Record<string, unknown>): number {
 }
 
 function normalizeDupKey(val: unknown): string {
-  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // An object answer is compared by its contents; String() would call every one "[object Object]".
+  const text = val && typeof val === 'object' ? JSON.stringify(val) : String(val ?? '');
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 const STANDARD_TOOLS = new Set(['web.search', 'web.fetch', 'doc.read', 'python.run', 'calc', 'search', 'read']);

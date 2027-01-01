@@ -21,7 +21,9 @@ export function countUserTurns(c: Record<string, unknown>): number {
 
 /** Normalizes task/answer keys for exact primary duplicate detection. */
 export function normalizeDupKey(val: unknown): string {
-  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // An object answer is compared by its contents; String() would call every one "[object Object]".
+  const text = val && typeof val === 'object' ? JSON.stringify(val) : String(val ?? '');
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function hasCustomOrSearchReadTool(c: Record<string, unknown>, declaredTools?: Set<string>): boolean {

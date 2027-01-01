@@ -60,4 +60,8 @@ export async function runAttributionChecks(tempRoot) {
   const check = { type: 'exact', expected: '12 দিন', value: '13 দিন' };
   assert.equal(spans.followExactAnswer(check, '12 দিন', '১২ দিন', toBn), true);
   assert.deepEqual(check, { type: 'exact', expected: '১২ দিন', value: '13 দিন' }, 'a wrong value is not made right');
+
+  const mix = await load(tempRoot, 'src/features/r12/r12.wave2Mix.ts', 'dup-key');
+  assert.notEqual(mix.normalizeDupKey({ fee: 1 }), mix.normalizeDupKey({ fee: 2 }), 'two object answers are two answers');
+  assert.equal(mix.normalizeDupKey('  A  b '), 'a b');
 }

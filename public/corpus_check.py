@@ -45,6 +45,7 @@ NOT_PROSE = re.compile(r"```[\s\S]*?```|`[^`]*`|\[[A-Za-z0-9][A-Za-z0-9._-]{0,63
 ORDINAL = re.compile(r"(?:^|\n)\s*(?:[-*•]\s*)?(?:#{1,3}\s*)?(?:\*{1,2})?(?:(?:Step|ধাপ|Slide|স্লাইড)\s*[-#:]?\s*[0-9]{1,3}|[0-9]{1,3}[.):])(?=\s|\*)", re.I)
 GROUPED = re.compile(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]+)?")
 CLARIFY = re.compile(r"\b(?:or|which)\b|নাকি|অথবা|জানালে|জানাবেন|জানান|বলবেন|বলুন", re.I)
+OPTIONS = re.compile(r"\b(?:options|choices|choose one|which of the following)\b|বিকল্প(?:গুলো|সমূহ)?\s*[:ঃ]|নিচের কোনটি", re.I)
 CORRECTION = re.compile(r"\b(?:actually|wait|correction|instead)\b|আসলে|সংশোধন|ভুল\s*বলেছি|বদলে|পরিবর্তে", re.I)
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 ROLE = re.compile(r"(?:ietf|python|w3c|public)-[a-z0-9-]+@(?:[a-z0-9-]+\.)+org|(?:info|contact|support|help|admin|webmaster|abuse|no-?reply|press|media|office|editors?|iesg|iab|iana|ietf|chairs?|feedback|legal|privacy|security|sales|library|[a-z0-9.]+-(?:chairs|ads|request|editors?|announce|discuss|owner))@.*", re.I)
@@ -215,7 +216,7 @@ def check_case(c, files, library, bad):
             bad(f"{name} belongs to another behaviour; leave it out")
 
     # exhibits
-    ex, by_url, fvt = {}, {}, {}
+    ex, by_url, fvt, real = {}, {}, {}, set()
     turns = sum(m.get("role") == "user" for m in msgs)
     for e in rows(c.get("exhibits")):
         i, path = str(e.get("exhibit_id")), e.get("path") or library.get(e.get("doc_id"), {}).get("path")
@@ -232,6 +233,8 @@ def check_case(c, files, library, bad):
         url = e.get("source_url") or lib.get("source_url")
         if e.get("invented") is not True and not (filled(url) and filled(e.get("retrieved_at") or lib.get("first_public_at")) and filled(e.get("licence") or lib.get("licence"))):
             bad(f"exhibit {i}: a real page needs source_url, retrieved_at and licence (a page you wrote needs invented: true)")
+        if e.get("invented") is False and filled(url) and filled(e.get("retrieved_at") or lib.get("first_public_at")) and filled(e.get("licence") or lib.get("licence")):
+            real.add(i)
         host = re.sub(r"^\w+://([^/:]+).*$", r"\1", str(url or "")).lower()
         if url and (e.get("invented") is True) != bool(re.search(r"(?:^|\.)example(?:\.(?:com|org|net))?$", host)):
             bad(f"exhibit {i}: invented: true goes with an .example address and only with one")
@@ -364,6 +367,8 @@ def check_case(c, files, library, bad):
                 part = pages(ex[page], args.get("pages")) if page in ex else None
                 if part is None or set(args) - {"exhibit_id", "pages"} or (fvt[page] or 99) > at_turn:
                     bad(f'messages[{n}]: doc.read takes {{"exhibit_id", "pages": "1"}} for pages that exist, on an exhibit whose first_visible_turn is not later')
+                elif len(ex[page]) > 2500 and len(text) > max(12000, int(len(ex[page]) * 0.58)):
+                    bad(f"messages[{n}]: doc.read returned {len(text)} characters of {page}; give the file [Page N] lines and read fewer pages at once (12,000 characters at most)")
                 elif text.rstrip() != part.rstrip():
                     bad(f"messages[{n}]: the doc.read result is not the page text of {page} (pages {args.get('pages')})")
                 shown.add(page)
@@ -450,6 +455,14 @@ def check_case(c, files, library, bad):
     if task != "output.structured" and re.fullmatch(r"\s*\{[\s\S]*\}\s*", final):
         bad("the final answer is a JSON object; answer in plain sentences")
 
+    # a sealed case is a test question
+    if c.get("split") == "sealed":
+        for m in msgs:
+            if m.get("role") == "user" and (OPTIONS.search(str(m.get("content"))) or len(set(re.findall(r"(?m)^\s*\(?([A-Ea-eকখগঘঙ]|[1-5])[).:]\s+\S", str(m.get("content"))))) > 1):
+                bad("a sealed question offers no choices; ask for the exact answer")
+        if not hold and ("\n" in str(ans).strip() or len(str(ans).strip()) > 200):
+            bad("the answer of a sealed case is one exact value on one line, 200 characters or fewer")
+
     # the behaviour record
     rec, role = c.get(record), lambda n, r: is_int(n) and 0 <= n < len(msgs) and msgs[n].get("role") == r
     if record in KEYS:
@@ -504,7 +517,11 @@ def check_case(c, files, library, bad):
         got = []
         for s in spans:
             t, a, b = ex.get(str(s.get("exhibit_id")), ""), s.get("char_start"), s.get("char_end")
+            if str(s.get("exhibit_id")) not in real:
+                bad(f"answer_span quotes {s.get('exhibit_id')!r}; that page must be real: invented: false with source_url, retrieved_at and licence")
             if is_int(a) and is_int(b):
+                if s.get("quote") is not None and s["quote"] != t[a:b]:
+                    bad("answer_span.quote is not page[char_start:char_end]; copy it out of the file with code")
                 got.append(squash(t[a:b]) in squash(both))
                 if "occurrence" in s and s["occurrence"] != sum(t.startswith(t[a:b], p) for p in range(a)) + 1:
                     bad("answer_span.occurrence counts the copies of that text from 1; it does not match char_start")
@@ -645,12 +662,17 @@ def check_zip(raw):
     return out
 
 
+def start_of(text):
+    return re.sub(r"[0-9\u09e6-\u09ef]+", "#", " ".join(str(text).split()))
+
+
 def advice(raw):
     """What a good batch does better. Nothing here stops an upload."""
     z = zipfile.ZipFile(io.BytesIO(raw))
     names = set(z.namelist())
     cases = [json.loads(x) for x in z.read("cases.jsonl").decode("utf-8").split("\n") if x.strip()]
-    where = {d.get("doc_id"): d.get("path") for d in json.loads(z.read("library/index.json"))["documents"]} if "library/index.json" in names else {}
+    docs = json.loads(z.read("library/index.json"))["documents"] if "library/index.json" in names else []
+    where = {d.get("doc_id"): d.get("path") for d in docs}
     out, first, lines, sums, long_sums, real, shown, thirds = [], {}, {}, 0, 0, 0, 0, [0, 0, 0]
     for c in cases:
         cid, msgs = c["case_id"], c["messages"]
@@ -679,8 +701,32 @@ def advice(raw):
         sums, long_sums = sums + (steps > 0), long_sums + (steps >= 3)
         for m in msgs:
             if m.get("tool_calls") and str(m.get("content")).strip():
-                lines.setdefault(m["content"].strip(), set()).add(cid)
+                lines.setdefault(start_of(m["content"]), set()).add(cid)
     n = max(1, len(cases))
+    urls = {}
+    for c in cases:
+        for e in c["exhibits"]:
+            url = str(e.get("source_url") or next((d.get("source_url") for d in docs if d.get("doc_id") == e.get("doc_id")), ""))
+            if url and e.get("invented") is not True:
+                urls.setdefault(url_key(url), set()).add(c["case_id"])
+        text = "\n".join(str(m["content"]) for m in c["messages"] if m["role"] == "assistant" and not m.get("tool_calls"))
+        bare = re.sub(r"```[\s\S]*?```|`[^`]*`|\[[^\]]*\]|https?://\S+", " ", text)
+        if c.get("language") == "bn" and re.search("[০-৯]", bare) and re.search(r"(?<![A-Za-z0-9_\-/:.])[0-9]+(?![A-Za-z0-9_])", bare):
+            out.append(f"{c['case_id']}: Bangla prose mixes 0-9 with ০-৯; write its numbers in Bangla digits (codes and names keep theirs)")
+        if c.get("behaviour") == "resume_after_days" and len(c["messages"][-1]["content"].strip()) < 80:
+            out.append(f"{c['case_id']}: the answer after the break is {len(c['messages'][-1]['content'].strip())} characters; say what was settled before, what was worked out now and what it means (80 or more, 120 is a good answer)")
+    wiki = sum(len(v) for u, v in urls.items() if re.search(r"(^|[/.])wiki(pedia|source|books|data|voyage|quote|news)\.", u))
+    uses = sum(map(len, urls.values()))
+    if uses and wiki > 0.45 * uses:
+        out.append(f"batch: {wiki} of {uses} uses of real pages are Wikipedia; keep it to 45% and take the rest from laws, regulators, standards, documentation and open papers")
+    out += [f"batch: {len(v)} cases use the page {u}; use one page in at most three" for u, v in urls.items() if len(v) > 3]
+    for what, pick in (("end their first question with", lambda t: t[-45:]), ("start the last answer with", lambda t: t[:30])):
+        same_words = {}
+        for c in cases:
+            users = [m["content"] for m in c["messages"] if m["role"] == "user"]
+            t = start_of(users[0] if "question" in what else c["messages"][-1]["content"])
+            same_words.setdefault(pick(t), set()).add(c["case_id"])
+        out += [f"batch: {len(v)} cases {what} {k!r}; write each one for its own case" for k, v in same_words.items() if len(v) > max(3, n // 12)]
     if long_sums * 2 < sums:
         out.append(f"batch: only {long_sums} of {sums} calculation cases need three or more steps; aim for half (R10 point 4)")
     if real * 2 < shown:
@@ -723,7 +769,7 @@ def finish(folder, target):
             c["review"] = {"reviewer": AUTO_CHECK, "date": dt.date.today().isoformat(), "verdict": "approved"}
         used |= {e.get("path") for e in rows(c["exhibits"])}
         page = {e.get("exhibit_id"): files.get(e.get("path") or where.get(e.get("doc_id")), b"").decode("utf-8") for e in rows(c["exhibits"])}
-        for q in rows(c["passages"]) + rows(c["citations"]):
+        for q in rows(c["passages"]) + rows(c["citations"]) + rows(c.get("answer_span")):
             t, s = page.get(q.get("exhibit_id"), ""), q.get("quote")
             if filled(s) and t.count(s) == 1:
                 q["char_start"], q["char_end"] = t.index(s), t.index(s) + len(s)
@@ -755,13 +801,13 @@ def finish(folder, target):
             z.writestr(p, files[p])
 
 
-def stamp(raw, passed):
+def stamp(raw, passed, full=False):
     """The ZIP with the result of this check in its manifest, and a hash of the files the result is about."""
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
     man = json.loads(files["manifest.json"].decode("utf-8"))
     lines = "".join(f"{p}\t{sha(b)}\n" for p, b in sorted(files.items()) if p != "manifest.json")
-    man["checker"] = {"program": "corpus_check.py", "result": "pass" if passed else "fail", "date": dt.date.today().isoformat(),
+    man["checker"] = {"program": "corpus_check.py", "result": "pass" if passed else "fail", "gate": "full" if full else "short", "date": dt.date.today().isoformat(),
                       "files_sha256": sha(lines)}
     files["manifest.json"] = json.dumps(man, ensure_ascii=False, indent=1).encode()
     out = io.BytesIO()
@@ -791,7 +837,7 @@ def main(argv):
     except Exception:
         pass  # a broken archive: the problems above come first
     try:
-        marked = stamp(raw, not found)
+        marked = stamp(raw, not found, "full_check" in globals())
         if found or 200 * 1024 <= len(marked) <= 800 * 1024:  # the mark never pushes a good ZIP over the limit
             with open(argv[0], "wb") as f:
                 f.write(marked)
