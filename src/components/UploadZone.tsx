@@ -210,7 +210,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadSuccess }) => {
             <strong className="block font-semibold text-black mb-0.5">Upload Error</strong>
             <p className="leading-relaxed text-zinc-700">{globalError}</p>
           </div>
-          <button onClick={() => setGlobalError(null)} className="text-zinc-500 hover:text-black">
+          <button type="button" aria-label="Close this message" onClick={() => setGlobalError(null)} className="text-zinc-500 hover:text-black">
             <X className="w-4 h-4" />
           </button>
         </div>

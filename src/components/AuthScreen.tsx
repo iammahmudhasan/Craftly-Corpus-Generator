@@ -143,14 +143,14 @@ export const AuthScreen: React.FC = () => {
 
           {/* Feedback messages */}
           {errorMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
+            <div role="alert" className="mb-4 p-3 rounded-lg bg-zinc-100 border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 text-black" />
               <span className="leading-snug">{errorMessage}</span>
             </div>
           )}
 
           {successMessage && (
-            <div className="mb-4 p-3 rounded-lg bg-paper border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
+            <div role="status" className="mb-4 p-3 rounded-lg bg-paper border border-zinc-300 text-black text-xs flex items-center space-x-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
               <span className="leading-snug">{successMessage}</span>
             </div>
@@ -160,13 +160,15 @@ export const AuthScreen: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
               <div>
-                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+                <label htmlFor="auth-name" className="block text-xs font-medium text-zinc-800 mb-1.5">
                   Full Name
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-name"
                     type="text"
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Alex Rivera"
@@ -178,13 +180,18 @@ export const AuthScreen: React.FC = () => {
 
             {!isUpdatePassword && (
               <div>
-                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+                <label htmlFor="auth-email" className="block text-xs font-medium text-zinc-800 mb-1.5">
                   Email Address
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-email"
                     type="email"
+                    autoComplete="username"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     required
                     autoFocus={!isSignUp}
                     value={email}
@@ -199,7 +206,7 @@ export const AuthScreen: React.FC = () => {
             {!isForgotPassword && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-zinc-800">
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-zinc-800">
                     {isUpdatePassword ? 'New Password' : 'Password'}
                   </label>
                   {mode === 'signin' && (
@@ -220,7 +227,11 @@ export const AuthScreen: React.FC = () => {
                 <div className="relative">
                   <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete={isSignUp || isUpdatePassword ? 'new-password' : 'current-password'}
+                    autoCapitalize="none"
+                    spellCheck={false}
                     required
                     autoFocus={isUpdatePassword}
                     value={password}
@@ -231,7 +242,7 @@ export const AuthScreen: React.FC = () => {
                   {/* Password Show / Hide Toggle Button */}
                   <button
                     type="button"
-                    aria-label="Toggle password visibility"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-2.5 top-2.5 p-1 text-zinc-500 hover:text-black transition-colors rounded focus:outline-none focus:ring-1 focus:ring-black"
                   >
@@ -247,13 +258,17 @@ export const AuthScreen: React.FC = () => {
 
             {isUpdatePassword && (
               <div>
-                <label className="block text-xs font-medium text-zinc-800 mb-1.5">
+                <label htmlFor="auth-confirm" className="block text-xs font-medium text-zinc-800 mb-1.5">
                   Confirm New Password
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-confirm"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
