@@ -7730,6 +7730,7 @@ async function runTests() {
     await runNearDatabaseChecks(tempRoot);
     const { runReliabilityChecks } = await import(pathToFileURL(path.resolve('scripts/lib/reliability.checks.mjs')).href);
     await runReliabilityChecks(tempRoot);
+    await (await import(pathToFileURL(path.resolve('scripts/lib/old-uploads.checks.mjs')).href)).runOldUploadsChecks(tempRoot);
     const { runEnglishChecks } = await import(pathToFileURL(path.resolve('scripts/lib/english.checks.mjs')).href);
     runEnglishChecks();
     const { runTimeLimitChecks } = await import(pathToFileURL(path.resolve('scripts/lib/time-limits.checks.mjs')).href);

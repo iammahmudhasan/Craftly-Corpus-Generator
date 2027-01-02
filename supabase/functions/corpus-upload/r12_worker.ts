@@ -537,7 +537,7 @@ function validateSimpleJsonSchema(value: unknown, schema: Record<string, unknown
   return null;
 }
 
-function unwrapR12Members(rawMembers: Map<string, Uint8Array>): {
+export function unwrapR12Members(rawMembers: Map<string, Uint8Array>): {
   members: Map<string, Uint8Array>;
   wrapperPrefix: string | null;
 } {

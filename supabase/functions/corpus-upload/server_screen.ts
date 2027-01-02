@@ -9,12 +9,13 @@
 // diagnostic (`server_screen_rejected`) and the upload leaves the corpus: its status
 // becomes 'failed' (hold_rejected_upload, docs/decisions/0023). Nothing is deleted.
 import { archiveStorage } from '../_shared/archive_storage.ts';
+import { sweepOldUploads } from './old_upload_check.ts';
 import { screenR12Archive } from './r12_worker.ts';
 import { IntakeError, sha256Hex } from './static_worker.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
 
 export const SCREEN_MAX_BYTES = 6 * 1024 * 1024;
-/** Uploads committed from this release on are screened; older ones were grandfathered. */
+/** Uploads committed from this release on are screened; older ones get the check in old_upload_check.ts. */
 export const SCREEN_SINCE = '2026-12-19T15:00:00Z';
 /** A run has two seconds of processor time; the fourth archive of 0.5 MB went over it (23 December, status 546). */
 export const SCREEN_BATCH = 2;
@@ -154,12 +155,16 @@ async function markStarted(admin: any, uploadId: string): Promise<void> {
   if (error) console.error('[corpus-upload] screen start not recorded:', error.message);
 }
 
-/** One cron run: screen up to SCREEN_BATCH unscreened uploads, one at a time. */
+/** One cron run: screen up to SCREEN_BATCH unscreened uploads, one at a time. With none waiting, older ones. */
 // deno-lint-ignore no-explicit-any
 export async function sweepUnscreenedUploads(admin: any): Promise<Record<string, unknown>> {
   const started = Date.now();
   const { data, error } = await admin.rpc('list_unscreened_corpus_uploads', { p_since: SCREEN_SINCE, p_limit: SCREEN_BATCH });
   if (error) return { ok: false, error: error.message };
+  if (!data?.length) {
+    const old = await sweepOldUploads(admin);
+    return { ok: true, screened: 0, passed: 0, rejected: 0, error: 0, old };
+  }
   const counts: Record<ScreenOutcome, number> = { passed: 0, rejected: 0, error: 0 };
   let bytes = 0;
   for (const row of (data ?? []) as ScreenRow[]) {

@@ -23,6 +23,7 @@ async function screenChecks(tempRoot) {
         b.onLoad({ filter: /.*/, namespace: 'stand-in' }, () => ({
           contents: `export const archiveStorage = (admin) => ({ download: async (p) => (admin.seen.push(p), { data: new Blob(['zip']), error: null }) });
             export const screenR12Archive = async () => ({ summary: {} });
+            export const unwrapR12Members = (members) => ({ members });
             export const captureServerUploadFailure = async () => {};`,
         }));
       },
