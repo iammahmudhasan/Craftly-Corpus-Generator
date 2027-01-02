@@ -28,6 +28,13 @@ export async function runTrainingChecks(tempRoot) {
   assert.deepEqual(m.toggleIn(['a'], 'b'), ['a', 'b']);
   assert.equal(m.describeReason('flagged_archive'), 'Flagged by review');
   assert.equal(m.describeReason('some_new_reason'), 'some new reason');
+  // Archives held back as a whole (docs/decisions/0085): each once, and the plan says why.
+  const held = fs.readFileSync('supabase/migrations/20270103140000_training_held_archives.sql', 'utf8');
+  const numbers = [...held.matchAll(/ARRAY\[\s([\d,\s]+)\]/g)].flatMap((g) => g[1].split(',').map(Number));
+  assert.equal(numbers.length, 380);
+  assert.equal(new Set(numbers).size, 380);
+  assert.match(held, /WHEN b\.held THEN 'held_for_quality'/);
+  assert.equal(m.describeReason('held_for_quality'), 'Held back for quality');
   assert.equal(m.manifestFilename({ name: 'SFT run #3!', created_at: '2026-12-17T04:30:00Z' }), 'training-manifest-2026-12-17-sft-run-3.json');
   const doc = m.buildManifestDocument(
     { id: 'e1', name: 'n', created_at: 't', policy: ok, archive_count: 2, summary: {} },
