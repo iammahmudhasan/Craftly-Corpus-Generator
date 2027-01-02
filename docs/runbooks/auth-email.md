@@ -24,6 +24,7 @@ SUPABASE_ACCESS_TOKEN=… node scripts/auth-emails.mjs --apply
 - secure email change on (both the old and the new address confirm);
 - a new password needs the old one (`security_update_password_require_current_password`), except
   after a reset link, which is the only way the website changes one (`docs/decisions/0077`);
+- `security_sb_forwarded_for_enabled`: our function names the member's address, so nobody uses up the sign-ins of all (`docs/decisions/0081`);
 - the addresses a link in an email may lead to (`uri_allow_list`);
 - security notices on: password changed, email changed, two-step method added
   or removed, sign-in method linked or unlinked.

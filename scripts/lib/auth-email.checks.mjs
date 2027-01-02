@@ -40,6 +40,7 @@ export async function runAuthEmailChecks() {
     assert.equal(AUTH_EMAIL_SETTINGS[`mailer_notifications_${k}_enabled`], true, `${k} notification on`);
   }
   assert.equal(AUTH_EMAIL_SETTINGS.mailer_secure_email_change_enabled, true, 'both addresses confirm an email change');
+  assert.equal(AUTH_EMAIL_SETTINGS.security_sb_forwarded_for_enabled, true, 'one member never uses up the sign-ins of all');
   assert.equal(AUTH_EMAIL_SETTINGS.security_update_password_require_current_password, true, 'an open screen cannot set a new password');
   assert.deepEqual(AUTH_EMAIL_SETTINGS.uri_allow_list.split(',').map((u) => new URL(u).host), Array(2).fill('workspace.craftlyrobot.com'), 'links lead to the workspace only');
   const patch = authConfigPatch();

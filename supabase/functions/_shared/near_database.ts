@@ -2,6 +2,8 @@
 // United States to the database in Sydney one step takes most of a second and an API upload has a
 // dozen, so the request goes there once instead of every step (docs/decisions/0068).
 
+import { passAddressOn } from './client_address.ts';
+
 /** The region of the database. Only Supabase sets SB_REGION, so on our own servers nothing is passed on. An empty value turns it off. */
 const DATABASE_REGION = Deno.env.get('CRAFTLY_DATABASE_REGION') ?? 'ap-southeast-2';
 const PASSED_ON = 'x-craftly-passed-on';
@@ -32,6 +34,7 @@ export function nearDatabase(name: string, handler: Handler, call: typeof fetch 
       const value = req.headers.get(h);
       if (value !== null) headers.set(h, value);
     }
+    await passAddressOn(req.headers, headers);
     try {
       const res = await call(`${base}/functions/v1/${name}${new URL(req.url).search}`, {
         method: req.method,

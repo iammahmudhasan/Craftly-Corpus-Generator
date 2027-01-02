@@ -1,22 +1,15 @@
 // Codes sent to the member's email, for account recovery and for verifying the address.
+import { askAuth } from './auth_calls.ts';
 import { type Caller, must, VerifyError } from './context.ts';
 
-/** Mail and code checks go through Supabase Auth, which owns the mail server and the codes. */
-async function auth(path: string, body: unknown, bearer = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''): Promise<{ status: number; data: any }> {
-  const res = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1${path}`, {
-    method: 'POST',
-    headers: { apikey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
-  });
-  return { status: res.status, data: await res.json().catch(() => ({})) };
-}
+/** Mail and code checks go through Supabase Auth, which owns the mail server and the codes. As the server: nobody solves a captcha here. */
+const auth = (c: Caller, path: string, body: unknown, bearer = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '') => askAuth(c.side, path, body, bearer);
 
 export async function sendMailCode(c: Caller): Promise<void> {
   if (!must(await c.admin.rpc('claim_recovery_mail', { p_user_id: c.user.id }))) {
     throw new VerifyError(429, 'rate_limited', 'A code was sent already. Wait a minute; you can ask for five codes a day.');
   }
-  const { status, data } = await auth('/otp', { email: c.user.email, create_user: false });
+  const { status, data } = await auth(c, '/otp', { email: c.user.email, create_user: false });
   if (status < 300) return;
   must(await c.admin.rpc('release_recovery_mail', { p_user_id: c.user.id }));
   console.error('[account-verify] recovery mail:', status, data?.error_code ?? data?.msg ?? '');
@@ -31,11 +24,11 @@ export async function checkMailCode(c: Caller, input: unknown): Promise<void> {
   if (!must(await c.admin.rpc('claim_recovery_try', { p_user_id: c.user.id }))) {
     throw new VerifyError(429, 'too_many', 'This code has expired or was tried too often. Ask for a new one.');
   }
-  const { status, data } = await auth('/verify', { type: 'email', email: c.user.email, token });
+  const { status, data } = await auth(c, '/verify', { type: 'email', email: c.user.email, token });
   if (status >= 500) throw new Error(`auth verify ${status}`);
   if (status >= 300 || data?.user?.id !== c.user.id) throw refused;
   // Checking a code also opens a session; it is not needed.
-  await auth('/logout?scope=local', {}, data.access_token);
+  await auth(c, '/logout?scope=local', {}, data.access_token);
   must(await c.admin.from('member_verified_emails').upsert({ user_id: c.user.id, email: String(c.user.email).toLowerCase(), verified_at: new Date().toISOString() }));
 }
 

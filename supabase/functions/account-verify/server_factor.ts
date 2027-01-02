@@ -2,6 +2,7 @@
 // factor and no recovery codes. So the server keeps one authenticator of its own per member. Once
 // this function has checked a passkey or a recovery code, it enters that authenticator's code, and
 // Supabase Auth issues the verified (aal2) session. Every existing aal2 rule stays as it is.
+import { askAuth } from './auth_calls.ts';
 import { type Caller, must, type SessionTokens, VerifyError } from './context.ts';
 import { totpCode } from './totp.ts';
 
@@ -15,22 +16,16 @@ class AuthCallError extends Error {
 }
 
 async function authCall(caller: Caller, path: string, body: unknown): Promise<any> {
-  const res = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1${path}`, {
-    method: 'POST',
-    headers: { apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '', Authorization: `Bearer ${caller.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 429) throw new VerifyError(429, 'rate_limited', 'Too many tries. Wait a minute and try again.');
-  if (!res.ok) throw new AuthCallError(data?.error_code ?? data?.code, `auth ${path.replace(/[0-9a-f-]{36}/, ':id')} ${res.status}: ${data?.msg ?? data?.message ?? ''}`);
+  const { status, data } = await askAuth(caller.side, path, body, caller.token);
+  if (status === 429) throw new VerifyError(429, 'rate_limited', 'Too many tries. Wait a minute and try again.');
+  if (status >= 300) throw new AuthCallError(data?.error_code ?? data?.code, `auth ${path.replace(/[0-9a-f-]{36}/, ':id')} ${status}: ${data?.msg ?? data?.message ?? ''}`);
   return data;
 }
 
 async function enterCode(caller: Caller, factorId: string, secret: string): Promise<SessionTokens> {
   let s: any;
-  // Supabase Auth wants the challenge and its answer from one IP address, and the platform may send
-  // two calls of this function from different ones. Then it starts over with a new challenge.
+  // Supabase Auth wants the challenge and its answer from one IP address. Where it does not hear the
+  // member's own (auth_calls.ts), two calls of this function may come from different ones: start over.
   for (let attempt = 1; !s; attempt++) {
     const challenge = await authCall(caller, `/factors/${factorId}/challenge`, {});
     try {

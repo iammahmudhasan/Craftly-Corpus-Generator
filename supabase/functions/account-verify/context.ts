@@ -1,4 +1,5 @@
 import type { createClient, User } from 'npm:@supabase/supabase-js@2.121.0';
+import type { Side } from './auth_calls.ts';
 
 export type Admin = ReturnType<typeof createClient<any>>;
 
@@ -7,6 +8,8 @@ export interface Caller {
   user: User;
   /** The caller's access token; Supabase Auth calls are made as the caller. */
   token: string;
+  /** From where the request came, for Supabase Auth. */
+  side: Side;
   /** The session was verified with a second step. */
   verified: boolean;
 }

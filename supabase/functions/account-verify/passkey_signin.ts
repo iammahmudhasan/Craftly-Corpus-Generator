@@ -1,4 +1,6 @@
 import { generateAuthenticationOptions } from 'npm:@simplewebauthn/server@14.2.1';
+import { sessionClaims } from '../_shared/session_aal.ts';
+import { askAuth, type Side } from './auth_calls.ts';
 import { type Admin, must, type SessionTokens, VerifyError } from './context.ts';
 import { answeredChallenge, checkAnswer, fromBase64Url, type Site } from './passkeys.ts';
 import { hasServerFactor, verifySession } from './server_factor.ts';
@@ -16,7 +18,7 @@ export async function signinOptions(site: Site) {
   return await generateAuthenticationOptions({ rpID: site.rpId, userVerification: 'required', challenge: await newChallenge(secret(), site.rpId) });
 }
 
-export async function passkeySignin(admin: Admin, site: Site, response: any, userAgent: string | null): Promise<SessionTokens> {
+export async function passkeySignin(admin: Admin, side: Side, site: Site, response: any, userAgent: string | null): Promise<SessionTokens> {
   const challenge = answeredChallenge(response);
   const madeAt = challenge && await challengeTime(secret(), site.rpId, fromBase64Url(challenge));
   if (!challenge || !madeAt) throw new VerifyError(400, 'expired', 'That took too long. Please try again.');
@@ -38,9 +40,12 @@ export async function passkeySignin(admin: Admin, site: Site, response: any, use
   // Before the session exists, so a refusal leaves none behind.
   if (!(await hasServerFactor(admin, user))) throw new VerifyError(409, 'not_set_up', 'This passkey is not ready for signing in. Use your password once.');
 
-  const half = await openSession(admin, user.email, userAgent);
+  const half = await openSession(admin, side, user.email);
+  // My Devices names a session by its browser, and for Supabase Auth that was this function.
+  const named = await admin.rpc('name_session', { p_user: user.id, p_session: sessionClaims(half.access_token)?.session_id ?? null, p_user_agent: userAgent });
+  if (named.error) console.warn('[account-verify] session without a name:', named.error.message);
   try {
-    return await verifySession({ admin, user, token: half.access_token, verified: false });
+    return await verifySession({ admin, user, token: half.access_token, side, verified: false });
   } catch (err) {
     await admin.auth.admin.signOut(half.access_token, 'local').catch(() => undefined);
     throw err;
@@ -48,19 +53,12 @@ export async function passkeySignin(admin: Admin, site: Site, response: any, use
 }
 
 /** Supabase Auth has no "sign this member in". A link of its own, never sent, opened here at once, is the same. */
-async function openSession(admin: Admin, email: string, userAgent: string | null): Promise<SessionTokens> {
+async function openSession(admin: Admin, side: Side, email: string): Promise<SessionTokens> {
   const link = await admin.auth.admin.generateLink({ type: 'magiclink', email });
   const token_hash = link.data?.properties?.hashed_token;
   if (link.error || !token_hash) throw new Error(`passkey sign-in: no link (${link.error?.message ?? 'empty'})`);
-  const res = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/verify`, {
-    method: 'POST',
-    // My Devices names a session by its browser.
-    headers: { apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '', 'Content-Type': 'application/json', ...(userAgent ? { 'User-Agent': userAgent } : {}) },
-    body: JSON.stringify({ type: 'magiclink', token_hash }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  const s = await res.json().catch(() => ({}));
-  if (res.status === 429) throw new VerifyError(429, 'rate_limited', 'Too many tries. Wait a few minutes, or sign in with your password.');
-  if (!res.ok || !s?.access_token || !s?.refresh_token) throw new Error(`passkey sign-in: verify ${res.status} ${s?.msg ?? s?.message ?? ''}`);
+  const { status, data: s } = await askAuth(side, '/verify', { type: 'magiclink', token_hash });
+  if (status === 429) throw new VerifyError(429, 'rate_limited', 'Too many tries. Wait a few minutes, or sign in with your password.');
+  if (status >= 300 || !s?.access_token || !s?.refresh_token) throw new Error(`passkey sign-in: verify ${status} ${s?.msg ?? s?.message ?? ''}`);
   return { access_token: s.access_token, refresh_token: s.refresh_token };
 }

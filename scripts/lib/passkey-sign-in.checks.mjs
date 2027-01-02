@@ -18,6 +18,9 @@ const sha256 = (data) => createHash('sha256').update(data).digest();
 const SITE = { origin: 'https://workspace.craftlyrobot.com', rpId: 'workspace.craftlyrobot.com' };
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'nadia@example.com', factors: [{ id: 'f1', status: 'verified' }] };
 
+const SESSION = '22222222-2222-4222-8222-222222222222';
+const HALF = `h.${Buffer.from(JSON.stringify({ session_id: SESSION })).toString('base64url')}.s`;
+
 async function challengeChecks(tempRoot) {
   const { newChallenge, challengeTime } = await bundle('supabase/functions/account-verify/signin_challenge.ts', path.join(tempRoot, 'signin_challenge.mjs'));
   const now = 1_800_000_000_000;
@@ -70,7 +73,7 @@ async function signinChecks(tempRoot) {
       };
       const admin = {
         from: table,
-        rpc: async (name, args) => (did.push([name, args]), { data: w.taken, error: null }),
+        rpc: async (name, args) => (did.push([name, args]), name === 'name_session' ? { data: null, error: w.unnamed ? { message: 'no' } : null } : { data: w.taken, error: null }),
         auth: { admin: {
           getUserById: async () => ({ data: { user: w.user }, error: null }),
           generateLink: async (a) => (did.push(['link', a]), { data: { properties: { hashed_token: 'h' } }, error: null }),
@@ -81,10 +84,10 @@ async function signinChecks(tempRoot) {
         const { pathname } = new URL(url);
         did.push([pathname, JSON.parse(init.body), init.headers]);
         if (pathname.endsWith('/verify') && pathname.includes('/factors/')) return Response.json(w.code === 200 ? { access_token: 'full', refresh_token: 'r2' } : { msg: 'no' }, { status: w.code });
-        return Response.json(pathname.endsWith('/challenge') ? { id: 'c1' } : { access_token: 'half', refresh_token: 'r1' });
+        return Response.json(pathname.endsWith('/challenge') ? { id: 'c1' } : { access_token: HALF, refresh_token: 'r1' });
       };
       const { challenge } = await signinOptions(SITE);
-      return passkeySignin(admin, SITE, change(phone.answer(challenge, how)), 'Firefox on a phone');
+      return passkeySignin(admin, { address: '203.0.113.7', patience: 0 }, SITE, change(phone.answer(challenge, how)), 'Firefox on a phone');
     };
     const refused = (code, text) => (err) => err.code === code && (!text || text.test(err.message));
     const opened = () => did.some(([what]) => what === 'link' || String(what).startsWith('/auth'));
@@ -93,7 +96,9 @@ async function signinChecks(tempRoot) {
     assert.deepEqual(await attempt(), { access_token: 'full', refresh_token: 'r2' });
     const verify = did.find(([what]) => what === '/auth/v1/verify');
     assert.deepEqual(verify[1], { type: 'magiclink', token_hash: 'h' });
-    assert.equal(verify[2]['User-Agent'], 'Firefox on a phone', 'My Devices can name the session');
+    const named = did.find(([what]) => what === 'name_session')[1];
+    assert.deepEqual([named.p_user, named.p_session, named.p_user_agent], [USER.id, SESSION, 'Firefox on a phone'], 'My Devices can name the session');
+    assert.equal(verify[2]['User-Agent'], undefined, 'the gateway refuses a secret key from a browser');
     assert.ok(did.findIndex(([w]) => w === 'take_passkey_signin') < did.findIndex(([w]) => w === 'link'), 'used up before a session exists');
 
     await assert.rejects(attempt({}, { flags: 0x01 }), refused('passkey_refused'), 'a touch without fingerprint, face or PIN');
@@ -110,12 +115,79 @@ async function signinChecks(tempRoot) {
     assert.equal(opened(), false);
     await assert.rejects(attempt({ factor: null }), refused('not_set_up'));
     assert.equal(opened(), false, 'refused before a session exists');
+    assert.equal((await attempt({ unnamed: true })).access_token, 'full', 'a session without a name is still a session');
     await assert.rejects(attempt({ code: 500 }));
-    assert.deepEqual(did.at(-1), ['signOut', 'half', 'local'], 'no half session stays behind');
+    assert.deepEqual(did.at(-1), ['signOut', HALF, 'local'], 'no half session stays behind');
   } finally {
     Object.assign(globalThis, before);
     if (!before.Deno) delete globalThis.Deno;
   }
+}
+
+/** Supabase Auth hears whose request it is, and a busy moment is waited out (docs/decisions/0081). */
+async function authCallChecks(tempRoot) {
+  const before = { Deno: globalThis.Deno, fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, now: Date.now, warn: console.warn };
+  const env = { SUPABASE_URL: 'https://db', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_SECRET_KEYS: '{"default":"sb_secret_x"}' };
+  globalThis.Deno = { env: { get: (k) => env[k] } };
+  let [now, asked, waited, answers] = [1_800_000_000_000, [], [], []];
+  Date.now = () => now;
+  console.warn = () => {};
+  globalThis.setTimeout = (fn, ms) => (waited.push(ms), fn(), 0);
+  globalThis.fetch = async (_url, { headers, signal }) => {
+    assert.ok(signal);
+    asked.push([headers.apikey, headers['Sb-Forwarded-For'], headers.Authorization]);
+    const [status, body] = answers.shift() ?? [200, { ok: true }];
+    return Response.json(body, { status });
+  };
+  try {
+    const { askAuth, sideOf } = await bundle('supabase/functions/account-verify/auth_calls.ts', path.join(tempRoot, 'auth_calls.mjs'));
+    const run = async (side, given = []) => {
+      [asked, waited, answers] = [[], [], given];
+      return (await askAuth(side, '/verify', {}, 'token')).status;
+    };
+    const member = () => ({ address: '203.0.113.7', patience: 12_000 });
+    assert.deepEqual(await sideOf(new Request('https://f', { headers: { 'cf-connecting-ip': '203.0.113.7' } })), member());
+    const OWN = ['sb_secret_x', '203.0.113.7', 'Bearer token'];
+    const OLD = ['anon', undefined, 'Bearer token'];
+    assert.equal(await run(member()), 200);
+    assert.deepEqual(asked, [OWN]);
+    assert.equal(await run({ address: null, patience: 0 }), 200);
+    assert.deepEqual(asked, [OLD], 'without an address as before');
+
+    const busy = [429, { error_code: 'over_request_rate_limit' }];
+    assert.equal(await run(member(), [busy, busy]), 200);
+    assert.ok(waited.length === 2 && waited[0] >= 1500 && waited[0] <= 2000 && waited[1] >= 3000 && waited[1] <= 4000, `${waited}`);
+    const side = member();
+    assert.equal(await run(side, Array(9).fill(busy)), 429, 'it gives up');
+    assert.ok(waited.reduce((a, b) => a + b, 0) <= 12_000);
+    assert.equal(await run(side, [busy]), 429);
+    assert.deepEqual(waited, [], 'all calls of one request share its patience');
+
+    assert.equal(await run(member(), [[429, { error_code: 'over_email_send_rate_limit' }]]), 429);
+    assert.deepEqual(waited, [], 'the emails of an hour do not come back by waiting');
+
+    assert.equal(await run(member(), [[403, { error_code: 'otp_expired' }]]), 403);
+    assert.equal(asked.length, 1, 'a refusal of Auth itself is the answer; a link works once');
+    assert.equal(await run(member(), [[401, { message: 'Unregistered API key' }]]), 200, 'a refused key never locks anybody out');
+    assert.deepEqual(asked, [OWN, OLD]);
+    await run(member());
+    assert.deepEqual(asked, [OLD], 'and is left alone for ten minutes');
+    now += 10 * 60_000;
+    await run(member());
+    assert.deepEqual(asked, [OWN]);
+    for (const keys of ['', 'broken', '[]', 'null', '{"default":"legacy"}']) {
+      env.SUPABASE_SECRET_KEYS = keys;
+      await run(member());
+      assert.deepEqual(asked, [OLD], keys);
+    }
+  } finally {
+    Object.assign(globalThis, { fetch: before.fetch, setTimeout: before.setTimeout, Deno: before.Deno });
+    if (!before.Deno) delete globalThis.Deno;
+    Date.now = before.now;
+    console.warn = before.warn;
+  }
+  for (const f of fs.readdirSync('supabase/functions/account-verify')) if (f !== 'auth_calls.ts') assert.ok(!read(`supabase/functions/account-verify/${f}`).includes('/auth/v1'), `${f} asks Supabase Auth past auth_calls.ts`);
+  assert.ok(read('supabase/schema.sql').includes(read('supabase/migrations/20270103100000_name_session.sql').trim()), 'schema.sql holds the migration');
 }
 
 async function pageChecks(tempRoot) {
@@ -151,10 +223,11 @@ async function pageChecks(tempRoot) {
 export async function runPasskeySignInChecks(tempRoot) {
   await challengeChecks(tempRoot);
   await signinChecks(tempRoot);
+  await authCallChecks(tempRoot);
   await pageChecks(tempRoot);
   const router = read('supabase/functions/account-verify/index.ts');
   const handle = router.slice(router.indexOf('async function handle('));
-  const open = [...handle.slice(0, handle.indexOf('await resolveCaller(req)')).matchAll(/action === '(\w+)'/g)].map((m) => m[1]);
+  const open = [...handle.slice(0, handle.indexOf('await resolveCaller(req, ')).matchAll(/action === '(\w+)'/g)].map((m) => m[1]);
   assert.deepEqual(open, ['passkey_signin_options', 'passkey_signin'], 'nothing else answers somebody who is not signed in');
   assert.match(read('supabase/functions/account-verify/passkeys.ts'), /residentKey: 'required', userVerification: 'required'/, 'a new passkey can be found without an email');
   assert.ok(read('supabase/schema.sql').includes(read('supabase/migrations/20270101120000_passkey_sign_in.sql').trim()), 'schema.sql holds the migration');

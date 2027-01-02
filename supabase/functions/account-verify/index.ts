@@ -4,6 +4,7 @@ import { freshCodeRefusal } from '../_shared/fresh_code.ts';
 import { nearDatabase } from '../_shared/near_database.ts';
 import { sessionAssuranceLevel } from '../_shared/session_aal.ts';
 import { finishRecovery, recoveryState, startRecovery, stopRecovery } from './account_recovery.ts';
+import { type Side, sideOf } from './auth_calls.ts';
 import { type Caller, must, VerifyError } from './context.ts';
 import { checkMailCode, emailVerified, sendMailCode } from './mail_code.ts';
 import { notify } from './notify.ts';
@@ -31,13 +32,13 @@ const json = (body: unknown, status = 200) =>
 const serviceClient = () =>
   createClient<any>(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 
-async function resolveCaller(req: Request): Promise<Caller> {
+async function resolveCaller(req: Request, side: Side): Promise<Caller> {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   if (!token) throw new VerifyError(401, 'sign_in', 'Sign in first.');
   const admin = serviceClient();
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) throw new VerifyError(401, 'sign_in', 'Your session has ended. Sign in again.');
-  return { admin, user: data.user, token, verified: sessionAssuranceLevel(token) === 'aal2' };
+  return { admin, user: data.user, token, side, verified: sessionAssuranceLevel(token) === 'aal2' };
 }
 
 /**
@@ -88,9 +89,9 @@ async function handle(req: Request): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const site = () => siteOf(req.headers.get('origin'));
   if (action === 'passkey_signin_options') return json({ options: await signinOptions(site()) });
-  if (action === 'passkey_signin') return json({ session: await passkeySignin(serviceClient(), site(), body?.response, req.headers.get('user-agent')) });
+  if (action === 'passkey_signin') return json({ session: await passkeySignin(serviceClient(), await sideOf(req), site(), body?.response, req.headers.get('user-agent')) });
 
-  const c = await resolveCaller(req);
+  const c = await resolveCaller(req, await sideOf(req));
   if (action === 'passkey_login_options') return json({ options: await loginOptions(c, site()) });
   if (action === 'passkey_login') {
     await loginVerify(c, site(), body?.response);

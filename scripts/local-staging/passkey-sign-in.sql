@@ -16,7 +16,16 @@ BEGIN
   IF public.take_passkey_signin(gen_random_uuid(), v_at, 1) THEN RAISE EXCEPTION 'an unknown passkey passed'; END IF;
   FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF has_function_privilege(v_role, 'public.take_passkey_signin(uuid, timestamptz, bigint)', 'EXECUTE') THEN RAISE EXCEPTION '% may call it', v_role; END IF;
+    IF has_function_privilege(v_role, 'public.name_session(uuid, uuid, text)', 'EXECUTE') THEN RAISE EXCEPTION '% may name a session', v_role; END IF;
   END LOOP;
+
+  -- The session it opens carries the name of the member's browser (docs/decisions/0081).
+  INSERT INTO auth.sessions(id, user_id, created_at, user_agent) VALUES (v_key, v_user, now(), 'Deno'), (v_user, v_user, now() - interval '3 minutes', 'Old');
+  IF public.name_session(gen_random_uuid(), v_key, 'Firefox') THEN RAISE EXCEPTION 'the session of somebody else was named'; END IF;
+  IF public.name_session(v_user, v_user, 'Firefox') THEN RAISE EXCEPTION 'an older session was named again'; END IF;
+  IF public.name_session(v_user, v_key, ' ') OR public.name_session(v_user, v_key, NULL) THEN RAISE EXCEPTION 'an empty name was written'; END IF;
+  IF NOT public.name_session(v_user, v_key, repeat('F', 900)) THEN RAISE EXCEPTION 'the new session was not named'; END IF;
+  IF (SELECT string_agg(left(user_agent, 1) || length(user_agent), ' ' ORDER BY created_at) FROM auth.sessions WHERE user_id = v_user) <> 'O3 F400' THEN RAISE EXCEPTION 'names are wrong'; END IF;
 END $$;
 ROLLBACK;
 \echo passkey sign-in ok

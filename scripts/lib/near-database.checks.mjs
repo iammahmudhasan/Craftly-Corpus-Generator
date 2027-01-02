@@ -16,7 +16,7 @@ const EDGE = 'supabase/functions/corpus-upload';
 export async function runNearDatabaseChecks(tempRoot) {
   const outfile = path.join(tempRoot, 'near_database.mjs');
   await build({ entryPoints: [path.resolve('supabase/functions/_shared/near_database.ts')], bundle: true, format: 'esm', platform: 'neutral', outfile, logLevel: 'silent' });
-  const env = { SUPABASE_URL: 'https://x.test', SB_REGION: 'us-east-1' };
+  const env = { SUPABASE_URL: 'https://x.test', SB_REGION: 'us-east-1', SUPABASE_SERVICE_ROLE_KEY: 'service' };
   const before = globalThis.Deno;
   const warn = console.warn;
   globalThis.Deno = { env: { get: (k) => env[k] } };
@@ -45,6 +45,20 @@ export async function runNearDatabaseChecks(tempRoot) {
     assert.equal(sent.get('x-original-filename'), 'a.zip');
     assert.equal(sent.get('cf-connecting-ip'), null, 'headers of the gateway stay behind');
     assert.equal(new TextDecoder().decode(calls[0].init.body), 'zip bytes', 'the whole body travels');
+
+    // The address of the caller travels under our own seal (docs/decisions/0081).
+    const addressFile = path.join(tempRoot, 'client_address.mjs');
+    await build({ entryPoints: [path.resolve('supabase/functions/_shared/client_address.ts')], bundle: true, format: 'esm', platform: 'neutral', outfile: addressFile, logLevel: 'silent' });
+    const { clientAddress } = await import(pathToFileURL(addressFile).href);
+    const gateway = (headers) => clientAddress(new Headers({ 'cf-connecting-ip': '9.9.9.9', ...headers }));
+    const passed = sent.get('x-craftly-address');
+    assert.equal(await gateway({ 'x-craftly-address': passed }), '1.2.3.4');
+    for (const forged of ['5.6.7.8', '5.6.7.8 00', passed.replace('1.2.3.4', '5.6.7.8'), `${passed}0`]) assert.equal(await gateway({ 'x-craftly-address': forged }), '9.9.9.9', `not believed: ${forged}`);
+    assert.equal(await clientAddress(new Headers({ 'x-forwarded-for': '2001:db8::1, 10.0.0.1' })), '2001:db8::1');
+    assert.equal(await clientAddress(new Headers({ 'x-forwarded-for': 'nonsense' })), null);
+    env.SUPABASE_SERVICE_ROLE_KEY = '';
+    assert.equal(await gateway({ 'x-craftly-address': passed }), '9.9.9.9', 'without a secret nothing that arrives is believed');
+    env.SUPABASE_SERVICE_ROLE_KEY = 'service';
 
     await handler(new Request('http://inside/corpus-upload', { method: 'POST', body: 'z', headers: sent }));
     assert.equal(here, 1, 'a request that was passed on is handled, never passed on again');

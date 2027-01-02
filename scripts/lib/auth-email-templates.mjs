@@ -176,6 +176,8 @@ export const AUTH_EMAIL_SETTINGS = {
   mailer_secure_email_change_enabled: true,
   // Whoever finds an open screen cannot set a password of their own. A reset link is not asked (docs/decisions/0077).
   security_update_password_require_current_password: true,
+  // Our function says whose request it is, so the limits of Supabase Auth count per member (docs/decisions/0081).
+  security_sb_forwarded_for_enabled: true,
   // Where a link in an email may lead. Nothing under vercel.app: anybody can register a name there.
   uri_allow_list: 'https://workspace.craftlyrobot.com,https://workspace.craftlyrobot.com/**',
   mailer_notifications_password_changed_enabled: true,
