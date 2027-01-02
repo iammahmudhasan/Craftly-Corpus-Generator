@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
 import shlex
-import subprocess
 import sys
 import tempfile
+
+try:
+    import r12_program_lock
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_program_lock
 
 _ERROR_OUT_RE = re.compile(r"(?:not_found|target_not_found|ambiguous_target|no such file)", re.I)
 _PYTHON_UNIT_CMD_RE = re.compile(r"^\s*(?:python3|python)\s+([^|;&<>]+?)(?:\s+2>&1)?\s*$")
@@ -130,17 +134,10 @@ def verify_repo_execution_grounding(
                         dest = root / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         dest.write_text(reconstructed[rel], encoding="utf-8") if rel in reconstructed else dest.write_bytes(raw)
-                    env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+                    env = {"PYTHONPATH": str(root)}
                     m_pre = _PYTHON_UNIT_CMD_RE.match(pre_py_cmds[-1])
                     assert m_pre is not None
-                    pre_proc = subprocess.run(
-                        [sys.executable, *shlex.split(m_pre.group(1))],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                    pre_proc = r12_program_lock.run([sys.executable, *shlex.split(m_pre.group(1))], work=root, timeout=timeout_sec, env=env)
                     if pre_proc.returncode == 0:
                         return (
                             f"Case {cid}: replayed pre-edit repo passed '{pre_py_cmds[-1]}' (expected failing test before file.edit)",
@@ -154,14 +151,7 @@ def verify_repo_execution_grounding(
                         fp.write_text(txt.replace(target, repl, 1), encoding="utf-8")
                     m_post = _PYTHON_UNIT_CMD_RE.match(post_py_cmds[-1])
                     assert m_post is not None
-                    post_proc = subprocess.run(
-                        [sys.executable, *shlex.split(m_post.group(1))],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                    post_proc = r12_program_lock.run([sys.executable, *shlex.split(m_post.group(1))], work=root, timeout=timeout_sec, env=env)
                     if post_proc.returncode != 0:
                         return (
                             f"Case {cid}: replayed post-edit '{post_py_cmds[-1]}' failed (exit_code={post_proc.returncode})",

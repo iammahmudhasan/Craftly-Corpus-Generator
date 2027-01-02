@@ -1851,6 +1851,234 @@ def validate_own_check(cid: str, c: dict) -> str | None:
     return (f"Case {cid}: check.value {shown} is not written in the final assistant message; write the checked "
             "number whole (no backticks or spaces inside it) in the last answer (check.answer_fails_own_check)")
 '''
+GATE['r12_program_lock'] = r'''
+"""Runs a Python program that came out of an archive, locked in (docs/decisions/0078).
+
+Whoever made the archive wrote the program, so it is treated as hostile. It runs in namespaces of
+its own: it sees the Python installation (read only), its own work folder and an empty /tmp, and
+nothing else of the computer: no home folder, no other process, no network. It holds no rights and
+can make no namespaces of its own; processor time, memory and file size are limited, and when its
+time is over everything it started is killed.
+
+Before the first program runs, a probe tries to break out (`_PROBE`). Where the lock does not hold
+(macOS, Windows, most containers), nothing runs: `run` raises `ProgramLockUnavailable`. Only
+`allow_unlocked()` changes that, for a program the person at the computer made themselves.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None  # type: ignore[assignment]
+
+MEMORY_BYTES = 2 * 1024 * 1024 * 1024
+FILE_BYTES = 64 * 1024 * 1024
+OUTPUT_BYTES = 8 * 1024 * 1024
+PROCESSES = 128
+_TOOLS = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Runs as "root" of a user namespace, which is nobody outside it. Builds a small file tree, makes it
+# the whole world of the process, drops every right and starts the program.
+_SETUP = f"""
+set -eu
+keep=$PATH; PATH={_TOOLS}
+new=$1 work=$2 cwd=$3; shift 3
+mount -t tmpfs -o mode=755,size=4m tmpfs "$new"
+show() {{
+  mkdir -p "$new$1"
+  mount --rbind "$1" "$new$1"
+  while read -r a b c d at opts rest; do
+    case "$at" in "$new$1"|"$new$1"/*) mount -o "remount,bind,ro,${{opts#r[ow]}}" "$at";; esac
+  done < /proc/self/mountinfo
+}}
+for d in /usr /bin /sbin /lib /lib32 /lib64; do
+  if [ -L "$d" ]; then ln -s "$(readlink "$d")" "$new$d"; elif [ -d "$d" ]; then show "$d"; fi
+done
+mkdir -p "$new/etc" "$new/dev" "$new/proc" "$new/tmp" "$new/.old"
+for f in /etc/ld.so.cache /etc/localtime /dev/null /dev/zero /dev/urandom /dev/random; do
+  if [ -e "$f" ]; then : > "$new$f"; mount --bind "$f" "$new$f"; fi
+done
+mount -t tmpfs -o mode=1777,size=64m,nosuid,nodev tmpfs "$new/tmp"
+while [ "$1" != -- ]; do show "$1"; shift; done
+shift
+mount -t proc -o nosuid,nodev,noexec proc "$new/proc" 2>/dev/null || true
+echo 0 > /proc/sys/user/max_user_namespaces 2>/dev/null || true
+mkdir -p "$new$work"
+mount --bind "$work" "$new$work"
+cd "$new"
+mount -o remount,bind,ro "$new"
+pivot_root . .old
+cd /
+umount -l /.old
+cd "$cwd"
+ulimit -u {PROCESSES} 2>/dev/null || ulimit -p {PROCESSES} 2>/dev/null || true
+drop=$(command -v setpriv)
+PATH=$keep
+exec "$drop" --bounding-set=-all --inh-caps=-all --no-new-privs "$@"
+"""
+
+# What a hostile program would try first. It prints "locked" only when all of it failed.
+_PROBE = r"""
+import os, socket, sys
+secret, port, parent = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+done = []
+def tried(name, act):
+    try:
+        act()
+    except Exception:
+        return
+    done.append(name)
+tried("read a file outside", lambda: open(secret).read())
+tried("read the old file tree", lambda: open("/.old" + secret).read())
+tried("write into the Python installation", lambda: open(os.path.join(os.path.dirname(os.__file__), "craftly_probe"), "w").close())
+tried("use the network", lambda: socket.create_connection(("127.0.0.1", port), 2).close())
+tried("see who started it", lambda: open("/proc/" + parent + "/stat").read())
+tried("use the rights of root", lambda: os.chroot("/"))
+open("inside", "w").close()
+try:
+    open(secret + ".new", "w").close()  # lands in its own /tmp; the other side looks whether it came out
+except OSError:
+    pass
+print("locked" if not done else "it could " + ", ".join(done))
+"""
+
+_state: dict[str, object] = {"why": None, "asked": False, "told": False, "unlocked": False}
+
+
+class ProgramLockUnavailable(RuntimeError):
+    """This computer cannot lock a program in, so it was not run."""
+
+
+def allow_unlocked() -> None:
+    """Only for programs the person at this computer made themselves; CRAFTLY_REQUIRE_SANDBOX=1 refuses it."""
+    if os.environ.get("CRAFTLY_REQUIRE_SANDBOX") == "1":
+        raise ProgramLockUnavailable("CRAFTLY_REQUIRE_SANDBOX=1 forbids running an archive's program without the lock")
+    _state["unlocked"] = True
+
+
+def why_not() -> str | None:
+    """None when programs are locked in on this computer, else what is missing. Found out once."""
+    if not _state["asked"]:
+        _state["why"], _state["asked"] = _try_the_lock(), True
+    return _state["why"]  # type: ignore[return-value]
+
+
+def can_run() -> bool:
+    return why_not() is None or bool(_state["unlocked"])
+
+
+def may_run() -> bool:
+    """can_run(), and a line for the person at the computer, once, when it is no."""
+    if can_run():
+        return True
+    if not _state["told"]:
+        _state["told"] = True
+        print(f"The Python programs of the cases were NOT run: {why_not()}. Use a Linux computer, or r12_validator.py "
+              "with --trust-programs for archives you made yourself.", file=sys.stderr)
+    return False
+
+
+def run(argv: list[str], *, work: str | Path, cwd: str | Path | None = None, timeout: float = 10, stdin: str | bytes | None = None,
+        env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """Like subprocess.run with text output. The program can write to `work` and /tmp only."""
+    work, cwd = os.path.realpath(work), os.path.realpath(cwd or work)
+    locked = why_not() is None
+    if not locked and not _state["unlocked"]:
+        raise ProgramLockUnavailable(f"an archive's program was not run: {why_not()}")
+    if not locked:
+        return _start(argv, cwd, env, stdin, timeout, strict=False)
+    with tempfile.TemporaryDirectory(prefix="craftly-root-") as new:
+        return _start(_locked(argv, new, work, cwd), cwd, env, stdin, timeout, strict=True)
+
+
+def _try_the_lock() -> str | None:
+    if not sys.platform.startswith("linux"):
+        return f"programs can be locked in on Linux only, this is {sys.platform}"
+    missing = [t for t in ("unshare", "mount", "umount", "pivot_root", "setpriv") if not shutil.which(t, path=_TOOLS)]
+    if missing:
+        return f"not installed: {', '.join(missing)}"
+    with tempfile.TemporaryDirectory(prefix="craftly-lock-") as root, socket.socket() as ear:
+        secret, work, new = Path(root, "secret"), Path(root, "work"), Path(root, "new")
+        secret.write_text("secret")
+        work.mkdir()
+        new.mkdir()
+        ear.bind(("127.0.0.1", 0))
+        ear.listen(1)
+        probe = [sys.executable, "-I", "-c", _PROBE, str(secret), str(ear.getsockname()[1]), str(os.getpid())]
+        where = os.path.realpath(work)
+        try:
+            p = _start(_locked(probe, str(new), where, where), where, None, None, 20, strict=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return f"the lock does not start here ({exc})"
+        if Path(root, "secret.new").exists():
+            return "the lock does not hold here (it could write outside)"
+        if p.returncode == 0 and p.stdout.strip() == "locked" and Path(work, "inside").exists():
+            return None
+        return f"the lock does not hold here ({(p.stdout.strip() or p.stderr.strip() or f'exit {p.returncode}')[-200:]})"
+
+
+def _python_folders() -> list[str]:
+    """The installation this Python belongs to, also behind a virtual environment. /usr is there already."""
+    found = [str(Path(exe).parent.parent) for exe in (sys.executable, os.path.realpath(sys.executable))] + [sys.prefix, sys.base_prefix]
+    found = [f for f in dict.fromkeys(found) if f != "/" and not (f + "/").startswith(("/usr/", "/bin/", "/lib/"))]
+    return [f for f in found if not any(f != g and f.startswith(g + "/") for g in found)]
+
+
+def _locked(argv: list[str], new: str, work: str, cwd: str) -> list[str]:
+    unshare = shutil.which("unshare", path=_TOOLS) or "unshare"
+    return [unshare, "--user", "--map-root-user", "--mount", "--net", "--pid", "--ipc", "--uts", "--fork", "--kill-child",
+            "/bin/sh", "-c", _SETUP, "sh", new, work, cwd, *_python_folders(), "--", *argv]
+
+
+def _start(argv: list[str], cwd: str, env: dict[str, str] | None, stdin: str | bytes | None, timeout: float, *, strict: bool) -> subprocess.CompletedProcess[str]:
+    here = {"PATH": f"{os.path.dirname(sys.executable)}{os.pathsep}/usr/bin{os.pathsep}/bin", "LANG": "C.UTF-8",
+            "HOME": cwd, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+    if os.name == "nt":
+        here["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
+    posix = os.name == "posix"
+    data = stdin.encode("utf-8") if isinstance(stdin, str) else (stdin or b"")
+    # Into files, which the size limit holds down: a program that prints without end would fill our memory.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(argv, cwd=cwd, env={**here, **(env or {})}, stdin=subprocess.PIPE, stdout=out, stderr=err,
+                                start_new_session=posix, **({"preexec_fn": _limits(int(timeout) + 5, strict)} if posix else {}))
+        try:
+            proc.communicate(data, timeout=timeout)
+        finally:
+            # Also what the program left running.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL) if posix else proc.kill()
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+        texts = []
+        for f in (out, err):
+            f.seek(0)
+            texts.append(f.read(OUTPUT_BYTES).decode("utf-8", "replace").replace("\r\n", "\n"))
+    return subprocess.CompletedProcess(argv, proc.returncode, texts[0], texts[1])
+
+
+def _limits(cpu_seconds: int, strict: bool):
+    def apply() -> None:
+        for kind, value in (
+            (resource.RLIMIT_CPU, cpu_seconds), (resource.RLIMIT_AS, MEMORY_BYTES), (resource.RLIMIT_FSIZE, FILE_BYTES),
+            (resource.RLIMIT_NOFILE, 256), (resource.RLIMIT_CORE, 0),
+        ):
+            try:
+                resource.setrlimit(kind, (value, value))
+            except (ValueError, OSError):
+                if strict:  # macOS refuses some of them; there a program runs only when it is the person's own
+                    raise
+    return apply
+'''
 GATE['r12_traceback'] = r'''
 """Compare python.run outputs that end in a traceback across Python versions.
 
@@ -1909,16 +2137,17 @@ import hashlib
 import math
 import operator
 import re
-import subprocess
 import sys
 import tempfile
 import unicodedata
 from pathlib import Path
 
 try:
+    import r12_program_lock
     from r12_traceback import same_traceback_output
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_program_lock
     from r12_traceback import same_traceback_output
 
 VALID_SPLITS = frozenset({"train", "evaluation", "sealed"})
@@ -2070,17 +2299,10 @@ def safe_eval_calc(expr: str) -> float:
 
 
 def run_python_code_sandbox(code: str, cwd: str | None = None, timeout_sec: int = 8) -> dict:
-    """Execute Python snippet in an isolated subprocess and return an execution receipt."""
+    """Run a Python snippet locked in (r12_program_lock) and return an execution receipt."""
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     with tempfile.TemporaryDirectory(prefix="r12_pyrun_") as tmpdir:
-        run_dir = cwd or tmpdir
-        proc = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=run_dir,
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-        )
+        proc = r12_program_lock.run([sys.executable, "-c", code], work=cwd or tmpdir, timeout=timeout_sec)
         stdout = (proc.stdout or "").replace("\r\n", "\n")
         stderr = (proc.stderr or "").replace("\r\n", "\n")
         combined = stdout
@@ -3073,13 +3295,17 @@ GATE['r12_repo_grounding'] = r'''
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
 import shlex
-import subprocess
 import sys
 import tempfile
+
+try:
+    import r12_program_lock
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_program_lock
 
 _ERROR_OUT_RE = re.compile(r"(?:not_found|target_not_found|ambiguous_target|no such file)", re.I)
 _PYTHON_UNIT_CMD_RE = re.compile(r"^\s*(?:python3|python)\s+([^|;&<>]+?)(?:\s+2>&1)?\s*$")
@@ -3201,17 +3427,10 @@ def verify_repo_execution_grounding(
                         dest = root / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         dest.write_text(reconstructed[rel], encoding="utf-8") if rel in reconstructed else dest.write_bytes(raw)
-                    env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+                    env = {"PYTHONPATH": str(root)}
                     m_pre = _PYTHON_UNIT_CMD_RE.match(pre_py_cmds[-1])
                     assert m_pre is not None
-                    pre_proc = subprocess.run(
-                        [sys.executable, *shlex.split(m_pre.group(1))],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                    pre_proc = r12_program_lock.run([sys.executable, *shlex.split(m_pre.group(1))], work=root, timeout=timeout_sec, env=env)
                     if pre_proc.returncode == 0:
                         return (
                             f"Case {cid}: replayed pre-edit repo passed '{pre_py_cmds[-1]}' (expected failing test before file.edit)",
@@ -3225,14 +3444,7 @@ def verify_repo_execution_grounding(
                         fp.write_text(txt.replace(target, repl, 1), encoding="utf-8")
                     m_post = _PYTHON_UNIT_CMD_RE.match(post_py_cmds[-1])
                     assert m_post is not None
-                    post_proc = subprocess.run(
-                        [sys.executable, *shlex.split(m_post.group(1))],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                    post_proc = r12_program_lock.run([sys.executable, *shlex.split(m_post.group(1))], work=root, timeout=timeout_sec, env=env)
                     if post_proc.returncode != 0:
                         return (
                             f"Case {cid}: replayed post-edit '{post_py_cmds[-1]}' failed (exit_code={post_proc.returncode})",
@@ -3852,7 +4064,6 @@ import argparse
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -3873,6 +4084,7 @@ try:
     from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
+    import r12_program_lock
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -3890,6 +4102,7 @@ except ModuleNotFoundError:  # pragma: no cover
     from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
+    import r12_program_lock
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -4251,7 +4464,7 @@ def _verify_python_run_calls(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+        env = {"PYTHONPATH": str(root)}
         for idx, (tc, rec) in enumerate(py_calls):
             try:
                 parsed_err = json.loads(rec)
@@ -4260,14 +4473,7 @@ def _verify_python_run_calls(
             except Exception:
                 pass
             code = str((tc.get("arguments") or {}).get("code") or "")
-            proc = subprocess.run(
-                [sys.executable, "-c", code],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
+            proc = r12_program_lock.run([sys.executable, "-c", code], work=root, timeout=timeout_sec, env=env)
             real_combined = _norm_unittest_timing((proc.stdout or "") + "\n" + (proc.stderr or ""))
             rec_obj = None
             try:
@@ -4527,17 +4733,10 @@ def _run_case_programs(
         if not py_files:
             raise R12ValidationError(f"Case {case_id}: no .py files found under {prog_prefix}")
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+        env = {"PYTHONPATH": str(root)}
         if test_files:
             for tf in test_files:
-                proc = subprocess.run(
-                    [sys.executable, tf],
-                    cwd=str(root),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_sec,
-                    env=env,
-                )
+                proc = r12_program_lock.run([sys.executable, tf], work=root, timeout=timeout_sec, env=env)
                 if proc.returncode != 0:
                     stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                     raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
@@ -4552,14 +4751,7 @@ def _run_case_programs(
                 entrypoint = py_files[0]
             if entrypoint not in prog_files:
                 raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
-            proc = subprocess.run(
-                [sys.executable, entrypoint],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
+            proc = r12_program_lock.run([sys.executable, entrypoint], work=root, timeout=timeout_sec, env=env)
             if proc.returncode != 0:
                 stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                 raise R12ValidationError(f"Case {case_id}: program '{entrypoint}' exited {proc.returncode}: {stderr}")
@@ -4571,14 +4763,9 @@ def _run_case_programs(
         if task == "discovery.search" and check_obj.get("_witness") is not None:
             checker_rel = next((f for f in py_files if Path(f).name == "checker.py"), None)
             if checker_rel:
-                w_proc = subprocess.run(
-                    [sys.executable, checker_rel],
-                    input=json.dumps(check_obj["_witness"], ensure_ascii=False),
-                    cwd=str(root),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_sec,
-                    env=env,
+                w_proc = r12_program_lock.run(
+                    [sys.executable, checker_rel], work=root, timeout=timeout_sec, env=env,
+                    stdin=json.dumps(check_obj["_witness"], ensure_ascii=False),
                 )
                 if w_proc.returncode != 0:
                     raise R12ValidationError(f"Case {case_id}: checker.py witness verification failed (exit {w_proc.returncode})")
@@ -4615,6 +4802,7 @@ def validate_r12_zip_bytes(
     (case-count range, skill/approach mix, batch tool-reasoning share) and accepts the
     unreviewed_legacy review marker that r12_legacy_backfill.py writes.
     """
+    run_programs = run_programs and r12_program_lock.may_run()
     try:
         members, wrapper_prefix = _read_zip_members(raw, max_bytes=max_bytes)
 
@@ -5451,6 +5639,7 @@ def validate_r12_zip_bytes(
                 "noise_cases": noise_cases,
                 "noise_late_correction": noise_late_correction,
                 "program_test_cases": program_test_cases,
+                "programs_run": run_programs,
                 "long_doc_cases": long_doc_cases,
                 "repo_agent_cases": repo_agent_cases,
                 "repo_grounded_cases": repo_grounded_cases,
@@ -5477,6 +5666,8 @@ def validate_r12_zip_bytes(
         }
     except R12ValidationError as exc:
         return {"ok": False, "batch_id": None, "defects": [str(exc)], "case_hashes": [], "summary": None}
+    except subprocess.TimeoutExpired as exc:
+        return {"ok": False, "batch_id": None, "defects": [f"a program of a case ran longer than {exc.timeout:g} seconds"], "case_hashes": [], "summary": None}
 
 
 def validate_r12_path(
@@ -5599,8 +5790,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate r12.1-zip/1 corpus ZIPs and run Python program_tests.")
     parser.add_argument("target", help="Path to a single .zip or directory of .zip batches")
     parser.add_argument("--no-run-programs", action="store_true", help="Skip executing programs/<case_id>/ Python tests")
+    parser.add_argument("--trust-programs", action="store_true", help="these are your own archives: run their programs also where they cannot be locked in")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     args = parser.parse_args(argv)
+    if args.trust_programs:
+        r12_program_lock.allow_unlocked()
 
     report = validate_r12_path(args.target, run_programs=not args.no_run_programs)
     if args.json:
@@ -5660,6 +5854,10 @@ def full_check(raw):
     """Runs the upload gate itself; when it refuses, runs it case by case so that every case is named."""
     for name in GATE:
         _load_gate(name)
+    try:
+        sys.modules["r12_program_lock"].allow_unlocked()  # your own ZIP: where a lock is not possible its programs run as they are
+    except RuntimeError:
+        pass
     validate = sys.modules["r12_validator"].validate_r12_zip_bytes
     whole = validate(raw)
     if whole.get("ok"):

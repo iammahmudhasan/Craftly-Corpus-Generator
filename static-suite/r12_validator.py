@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,6 +25,7 @@ try:
     from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
+    import r12_program_lock
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -43,6 +43,7 @@ except ModuleNotFoundError:  # pragma: no cover
     from r12_own_check import validate_own_check
     import r12_grounding
     import r12_library
+    import r12_program_lock
     import r12_reasoning
     import r12_repo_grounding
     import r12_rubric
@@ -404,7 +405,7 @@ def _verify_python_run_calls(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+        env = {"PYTHONPATH": str(root)}
         for idx, (tc, rec) in enumerate(py_calls):
             try:
                 parsed_err = json.loads(rec)
@@ -413,14 +414,7 @@ def _verify_python_run_calls(
             except Exception:
                 pass
             code = str((tc.get("arguments") or {}).get("code") or "")
-            proc = subprocess.run(
-                [sys.executable, "-c", code],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
+            proc = r12_program_lock.run([sys.executable, "-c", code], work=root, timeout=timeout_sec, env=env)
             real_combined = _norm_unittest_timing((proc.stdout or "") + "\n" + (proc.stderr or ""))
             rec_obj = None
             try:
@@ -680,17 +674,10 @@ def _run_case_programs(
         if not py_files:
             raise R12ValidationError(f"Case {case_id}: no .py files found under {prog_prefix}")
 
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+        env = {"PYTHONPATH": str(root)}
         if test_files:
             for tf in test_files:
-                proc = subprocess.run(
-                    [sys.executable, tf],
-                    cwd=str(root),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_sec,
-                    env=env,
-                )
+                proc = r12_program_lock.run([sys.executable, tf], work=root, timeout=timeout_sec, env=env)
                 if proc.returncode != 0:
                     stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                     raise R12ValidationError(f"Case {case_id}: program test '{tf}' failed (exit {proc.returncode}): {stderr}")
@@ -705,14 +692,7 @@ def _run_case_programs(
                 entrypoint = py_files[0]
             if entrypoint not in prog_files:
                 raise R12ValidationError(f"Case {case_id}: program entrypoint '{entrypoint}' not found")
-            proc = subprocess.run(
-                [sys.executable, entrypoint],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
+            proc = r12_program_lock.run([sys.executable, entrypoint], work=root, timeout=timeout_sec, env=env)
             if proc.returncode != 0:
                 stderr = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:240]
                 raise R12ValidationError(f"Case {case_id}: program '{entrypoint}' exited {proc.returncode}: {stderr}")
@@ -724,14 +704,9 @@ def _run_case_programs(
         if task == "discovery.search" and check_obj.get("_witness") is not None:
             checker_rel = next((f for f in py_files if Path(f).name == "checker.py"), None)
             if checker_rel:
-                w_proc = subprocess.run(
-                    [sys.executable, checker_rel],
-                    input=json.dumps(check_obj["_witness"], ensure_ascii=False),
-                    cwd=str(root),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_sec,
-                    env=env,
+                w_proc = r12_program_lock.run(
+                    [sys.executable, checker_rel], work=root, timeout=timeout_sec, env=env,
+                    stdin=json.dumps(check_obj["_witness"], ensure_ascii=False),
                 )
                 if w_proc.returncode != 0:
                     raise R12ValidationError(f"Case {case_id}: checker.py witness verification failed (exit {w_proc.returncode})")
@@ -768,6 +743,7 @@ def validate_r12_zip_bytes(
     (case-count range, skill/approach mix, batch tool-reasoning share) and accepts the
     unreviewed_legacy review marker that r12_legacy_backfill.py writes.
     """
+    run_programs = run_programs and r12_program_lock.may_run()
     try:
         members, wrapper_prefix = _read_zip_members(raw, max_bytes=max_bytes)
 
@@ -1604,6 +1580,7 @@ def validate_r12_zip_bytes(
                 "noise_cases": noise_cases,
                 "noise_late_correction": noise_late_correction,
                 "program_test_cases": program_test_cases,
+                "programs_run": run_programs,
                 "long_doc_cases": long_doc_cases,
                 "repo_agent_cases": repo_agent_cases,
                 "repo_grounded_cases": repo_grounded_cases,
@@ -1630,6 +1607,8 @@ def validate_r12_zip_bytes(
         }
     except R12ValidationError as exc:
         return {"ok": False, "batch_id": None, "defects": [str(exc)], "case_hashes": [], "summary": None}
+    except subprocess.TimeoutExpired as exc:
+        return {"ok": False, "batch_id": None, "defects": [f"a program of a case ran longer than {exc.timeout:g} seconds"], "case_hashes": [], "summary": None}
 
 
 def validate_r12_path(
@@ -1752,8 +1731,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate r12.1-zip/1 corpus ZIPs and run Python program_tests.")
     parser.add_argument("target", help="Path to a single .zip or directory of .zip batches")
     parser.add_argument("--no-run-programs", action="store_true", help="Skip executing programs/<case_id>/ Python tests")
+    parser.add_argument("--trust-programs", action="store_true", help="these are your own archives: run their programs also where they cannot be locked in")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     args = parser.parse_args(argv)
+    if args.trust_programs:
+        r12_program_lock.allow_unlocked()
 
     report = validate_r12_path(args.target, run_programs=not args.no_run_programs)
     if args.json:

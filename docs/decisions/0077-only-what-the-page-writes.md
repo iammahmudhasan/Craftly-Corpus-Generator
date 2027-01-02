@@ -35,8 +35,8 @@ it failed since 0072.
 
 Known and left as it is:
 
-- **Python programs inside archives** run on the computer of whoever runs `r12_batch_gate.py` or the validator. For other
-  people's archives use `--no-programs`, or a computer with nothing on it. The server never runs them.
+- Python programs inside archives ran on the computer of whoever ran `r12_batch_gate.py` or the validator. Since
+  `0078` they run locked in, or not at all. The server never runs them.
 - GitHub Actions are pinned by version, not by commit.
 - Typing signs and passing lines in a meeting have no limit of their own; only people inside can send them.
 

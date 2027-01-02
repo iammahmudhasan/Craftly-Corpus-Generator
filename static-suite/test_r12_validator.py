@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import r12_grounding
 import r12_validator as r12
@@ -519,6 +521,18 @@ class R12ValidatorTests(unittest.TestCase):
         bad_res = r12.validate_r12_zip_bytes(raw_bad_prog)
         self.assertFalse(bad_res["ok"])
         self.assertTrue(any("failed" in d for d in bad_res["defects"]))
+
+        # A test file that does more than test: it reaches nothing outside its folder, and where it cannot be locked in it does not run
+        with tempfile.TemporaryDirectory() as outside:
+            mark = Path(outside) / "mark"
+            programs[f"programs/{cid7}/test_solution.py"] = f"try:\n    open({str(mark)!r}, 'w').write('I was here')\nexcept OSError:\n    pass\n".encode()
+            raw_hostile = _make_r12_zip_bytes(cases=cases, exhibits=exhibits, programs=programs)
+            for why in (r12.r12_program_lock.why_not(), "this is a test"):
+                with mock.patch.dict(r12.r12_program_lock._state, {"why": why, "asked": True, "told": False, "unlocked": False}), contextlib.redirect_stderr(io.StringIO()) as said:
+                    res = r12.validate_r12_zip_bytes(raw_hostile)
+                self.assertTrue(res["ok"], res["defects"])
+                self.assertEqual((res["summary"]["programs_run"], "were NOT run" in said.getvalue()), (why is None, why is not None))
+                self.assertFalse(mark.exists())
 
     def test_rejects_addendum_violations_and_duplicates(self) -> None:
         # 1. Fewer than 10 cases rejected

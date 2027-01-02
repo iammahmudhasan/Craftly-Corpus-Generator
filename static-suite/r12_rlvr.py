@@ -5,22 +5,22 @@ import argparse
 from collections import Counter
 import hashlib
 import json
-import os
 from pathlib import Path
 import random
 import re
-import subprocess
 import sys
 import tempfile
 import zipfile
 
 try:
     import r12_golden_eval
+    import r12_program_lock
     import r12_rubric
     import r12_validator as r12
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r12_golden_eval
+    import r12_program_lock
     import r12_rubric
     import r12_validator as r12
 
@@ -203,19 +203,12 @@ def score_rlvr_rollout(
                     dest = root / rel
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_text(code, encoding="utf-8")
-                env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(root)}
+                env = {"PYTHONPATH": str(root)}
                 runnable = sorted(tf for tf in test_files if _is_test_file(tf))
                 if not runnable:
                     reasons.append("program_tests has no test_*.py file to run")
                 for tf in runnable:
-                    proc = subprocess.run(
-                        [sys.executable, tf],
-                        cwd=str(root),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_sec,
-                        env=env,
-                    )
+                    proc = r12_program_lock.run([sys.executable, tf], work=root, timeout=timeout_sec, env=env)
                     if proc.returncode != 0:
                         msg = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:]
                         reasons.append(f"test '{tf}' failed (exit {proc.returncode}): {''.join(msg)[:160]}")

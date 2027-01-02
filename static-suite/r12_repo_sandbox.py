@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
 import shlex
-import subprocess
 import sys
 import tempfile
 import unicodedata
+
+try:
+    import r12_program_lock
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_program_lock
 
 _BLOCKED_CMD_RE = re.compile(
     r"(?:^|[;&|\s])(?:rm\s+-rf\s+/|curl\b|wget\b|nc\b|ssh\b|scp\b|mkfs\b|dd\s+if=|shutdown\b|reboot\b)",
@@ -179,21 +183,7 @@ class RepoSandbox:
         """Run a real command inside the sandbox workspace and record exact stdout/stderr/exit_code."""
         if _BLOCKED_CMD_RE.search(command):
             raise ValueError(f"Blocked unsafe shell command in sandbox: {command!r}")
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUTF8": "1",
-            "PYTHONPATH": str(self.root),
-            "HOME": str(self.root),
-        }
-        proc = subprocess.run(
-            ["/bin/sh", "-c", command],
-            cwd=str(self.root),
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec or self.timeout_sec,
-            env=env,
-        )
+        proc = r12_program_lock.run(["/bin/sh", "-c", command], work=self.root, timeout=timeout_sec or self.timeout_sec, env={"PYTHONPATH": str(self.root)})
         parts = [p for p in (proc.stdout.strip(), proc.stderr.strip()) if p]
         body = "\n".join(parts)
         if f"exit_code={proc.returncode}" not in body:
@@ -214,14 +204,7 @@ class RepoSandbox:
                 dest = hroot / _norm_rel(rel)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(_norm_nfc_lf(raw).encode("utf-8") if isinstance(raw, str) else raw)
-            proc = subprocess.run(
-                shlex.split(command),
-                cwd=str(hroot),
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_sec,
-                env={"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": str(hroot)},
-            )
+            proc = r12_program_lock.run(shlex.split(command), work=hroot, timeout=self.timeout_sec, env={"PYTHONPATH": str(hroot)})
             return proc.returncode, ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
 
     def export_program_files(self) -> dict[str, bytes]:

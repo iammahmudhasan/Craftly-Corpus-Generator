@@ -1,7 +1,7 @@
 """Batch gate for r12.1-zip/1 archives: the check before every upload (CORPUS-NOTE-20DEC-NIGHT §10).
 
     python3 -I static-suite/r12_batch_gate.py <folder|zip>... [--report report.json]
-        [--fixlist DIR] [--prior-hashes FILE] [--write-hashes FILE] [--no-programs]
+        [--fixlist DIR] [--prior-hashes FILE] [--write-hashes FILE] [--no-programs | --trust-programs]
         [--review-sample DIR] [--review-sheet review-sheet.csv]
 
 Reads every archive, measures the batch against the scorecard targets and exits 1
@@ -14,8 +14,9 @@ question that is malformed or overlaps training, or no passing human review shee
 filled sheet. The other targets are reported as pass / below target so the batch can be
 steered. --fixlist writes CSVs that name the exact cases.
 
-The validator runs the Python programs of a case on this computer, with your rights. Over
-archives that other people made, pass --no-programs (docs/decisions/0077).
+The Python programs of a case run locked in: they see no file, process or network of this
+computer. Where that is not possible (macOS, Windows) they are not run, and the gate says so;
+--trust-programs runs them there too, for archives you made yourself (docs/decisions/0078).
 """
 from __future__ import annotations
 
@@ -399,6 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prior-hashes", default="")
     ap.add_argument("--write-hashes", default="")
     ap.add_argument("--no-programs", action="store_true", help="do not run the cases' program tests")
+    ap.add_argument("--trust-programs", action="store_true", help="these are your own archives: run their programs also where they cannot be locked in")
     ap.add_argument("--skip-validator", action="store_true", help="measure only; do not run the R12 validator")
     ap.add_argument("--review-sample", default="", help="write the blind 200-case review sample (review-sheet.csv, reading.csv, key.csv, sources/) here")
     ap.add_argument("--review-sheet", default="", help="the filled review sheet to check")
@@ -406,8 +408,11 @@ def main(argv: list[str] | None = None) -> int:
     prior = set()
     if a.prior_hashes:
         prior = {ln.strip() for ln in open(a.prior_hashes, encoding="utf-8") if re.fullmatch(r"[0-9a-f]{64}", ln.strip())}
+    import r12_program_lock
     import r12_validator
 
+    if a.trust_programs:
+        r12_program_lock.allow_unlocked()
     batch = Batch(prior)
     archives = _archives(a.targets)
     for zp in archives:
@@ -437,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         count = r12_review_sheet.write_sample(batch.sample_entries, pathlib.Path(a.review_sample), read_exhibit)
         print(f"[gate] review sample: {count} cases in {a.review_sample}/review-sheet.csv (read with reading.csv)", file=sys.stderr)
     rep = batch.report()
+    rep["programs_run"] = not (a.no_programs or a.skip_validator) and r12_program_lock.can_run()
     text = json.dumps(rep, ensure_ascii=False, indent=2)
     if a.report:
         pathlib.Path(a.report).write_text(text, encoding="utf-8")

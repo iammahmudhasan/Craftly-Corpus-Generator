@@ -7,16 +7,17 @@ import hashlib
 import math
 import operator
 import re
-import subprocess
 import sys
 import tempfile
 import unicodedata
 from pathlib import Path
 
 try:
+    import r12_program_lock
     from r12_traceback import same_traceback_output
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import r12_program_lock
     from r12_traceback import same_traceback_output
 
 VALID_SPLITS = frozenset({"train", "evaluation", "sealed"})
@@ -168,17 +169,10 @@ def safe_eval_calc(expr: str) -> float:
 
 
 def run_python_code_sandbox(code: str, cwd: str | None = None, timeout_sec: int = 8) -> dict:
-    """Execute Python snippet in an isolated subprocess and return an execution receipt."""
+    """Run a Python snippet locked in (r12_program_lock) and return an execution receipt."""
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     with tempfile.TemporaryDirectory(prefix="r12_pyrun_") as tmpdir:
-        run_dir = cwd or tmpdir
-        proc = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=run_dir,
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-        )
+        proc = r12_program_lock.run([sys.executable, "-c", code], work=cwd or tmpdir, timeout=timeout_sec)
         stdout = (proc.stdout or "").replace("\r\n", "\n")
         stderr = (proc.stderr or "").replace("\r\n", "\n")
         combined = stdout
