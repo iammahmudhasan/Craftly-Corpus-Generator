@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
     branches: [main]
 
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install --require-hashes --only-binary :all: -r scripts/local-staging/requirements.txt
+      - run: "pip install --require-hashes --only-binary :all: -r scripts/local-staging/requirements.txt"
       - run: scripts/local-staging/up.sh "$RUNNER_TEMP/staging"
       - run: psql -h "$RUNNER_TEMP/staging" -p 5499 -U postgres -q -v ON_ERROR_STOP=1 -f scripts/local-staging/case-shapes.sql
       - run: psql -h "$RUNNER_TEMP/staging" -p 5499 -U postgres -q -v ON_ERROR_STOP=1 -f scripts/local-staging/training-copies.sql

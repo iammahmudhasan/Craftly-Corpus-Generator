@@ -177,7 +177,7 @@ and faster to try. What matters is that every request is checked on the server.
 `scripts/local-staging/up.sh` starts an empty PostgreSQL with stand-ins for Supabase's own
 schemas, loads `supabase/schema.sql`, then runs the newest migration a second time. If either
 step fails, the migration is not ready for production. Run it as a normal user (PostgreSQL
-refuses root) before applying any migration; CI runs it on every push (job `schema`).
+refuses root) before applying any migration; CI runs it on every push to `main` and to a `claude/**` branch (job `schema`).
 
 ```bash
 scripts/local-staging/up.sh                       # ./.local/staging, port 5499

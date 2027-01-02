@@ -21,4 +21,8 @@ update of `@supabase/supabase-js`, change the version in `supabase/functions` to
 The client of PostgreSQL in the backup comes from the signed package source of PostgreSQL itself and is not pinned: it
 must not be older than the server.
 
+A workflow GitHub cannot read runs none of its checks and says so nowhere near the commit: this happened with the change
+above, where a value with a colon lacked its quotes. The check now reads the workflows for it, and CI also runs on the
+`claude/**` branches, so that it answers before something goes live.
+
 Checks: `scripts/lib/action-pins.checks.mjs`.

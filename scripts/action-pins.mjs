@@ -12,6 +12,25 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** What is wrong with the text of one workflow, and the actions it uses. */
+/**
+ * Values GitHub cannot read: a colon and a space inside a value without quotes. The whole workflow is then refused and
+ * none of its checks run, which looks like nothing at all.
+ */
+export function unreadable(text) {
+  const found = [];
+  let block = -1;
+  text.split('\n').forEach((line, i) => {
+    const indent = line.search(/\S/);
+    if (indent < 0 || (block >= 0 && indent > block)) return;
+    block = -1;
+    const [, lead, value] = line.match(/^(\s*(?:-\s+)*)(?:[\w.-]+|"[^"]*"|'[^']*')\s*:\s+(\S.*)$/) ?? [];
+    if (!value || line.trim().startsWith('#')) return;
+    if (/^[|>][-+\d]*(\s+#.*)?$/.test(value)) block = lead.length;
+    else if (!/^["'[{#]/.test(value) && /:(\s|$)/.test(value.replace(/\s#.*$/, ''))) found.push(`line ${i + 1}: ${line.trim()} (put the value in quotes)`);
+  });
+  return found;
+}
+
 export function readPins(text) {
   const problems = [];
   const actions = [];
@@ -35,8 +54,9 @@ export function readWorkflows(dir = '.github/workflows') {
   const problems = [];
   const actions = new Map();
   for (const name of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
-    const found = readPins(fs.readFileSync(path.join(dir, name), 'utf8'));
-    problems.push(...found.problems.map((p) => `${name}, ${p}`));
+    const text = fs.readFileSync(path.join(dir, name), 'utf8');
+    const found = readPins(text);
+    problems.push(...[...unreadable(text), ...found.problems].map((p) => `${name}, ${p}`));
     for (const a of found.actions) actions.set(`${a.repo}@${a.sha} ${a.version}`, a);
   }
   return { problems, actions: [...actions.values()] };

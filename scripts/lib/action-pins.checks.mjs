@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { commitsOfTags, newest, readPins, readWorkflows } from '../action-pins.mjs';
+import { commitsOfTags, newest, readPins, readWorkflows, unreadable } from '../action-pins.mjs';
 
 export function runActionPinsChecks() {
   const { problems, actions } = readWorkflows();
@@ -18,6 +18,12 @@ export function runActionPinsChecks() {
   for (const line of [`- uses: actions/checkout@${sha} # v7.0.1`, '- uses: ./.github/actions/own', `image: postgres:17@sha256:${'b'.repeat(64)}`, '- run: pip install --require-hashes -r r.txt', '- run: npm ci', '# uses: nothing']) assert.equal(bad(line), 0, line);
   assert.deepEqual([...commitsOfTags(`${sha}\trefs/tags/v1.0.0\n${'c'.repeat(40)}\trefs/tags/v1.0.0^{}\n${sha}\trefs/tags/v1`)], [['v1.0.0', 'c'.repeat(40)]]);
   assert.equal(newest(['v1.9.0', 'v1.10.0', 'v1.2.3']), 'v1.10.0');
+
+  // A value GitHub cannot read stops every check without a word.
+  for (const line of ['      - run: pip install --only-binary :all: -r r.txt', 'name: one: two', 'run: ends with a colon:']) assert.equal(unreadable(line).length, 1, line);
+  for (const text of ["- run: 'pip install --only-binary :all: -r r.txt'", 'run: |\n  echo a: b\n  x: y: z\nname: fine', '- uses: a/b@c # v1: new', 'on: [push]', 'url: https://x.org:80/a', '# note: one: two', "if: ${{ a == 'b' }}"]) assert.deepEqual(unreadable(text), [], text);
+  const ci = fs.readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(ci, /push:\n\s+branches: \[main, 'claude\/\*\*'\]/, 'the checks run before something goes live, not only after');
 
   // Only the workflow that pushes keeps the token on the disk of the runner.
   for (const flow of fs.readdirSync('.github/workflows')) {
