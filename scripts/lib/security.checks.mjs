@@ -138,7 +138,7 @@ export async function runSecurityChecks(tempRoot) {
     assert.ok(body.indexOf('await checkMailCode(c, code)') > 0 && body.indexOf('await checkMailCode(c, code)') < body.indexOf(rpc), `${fn} checks the emailed code first`);
   }
   const mailTs = read('supabase/functions/account-verify/mail_code.ts');
-  assert.ok(mailTs.indexOf("'claim_recovery_try'") > 0 && mailTs.indexOf("'claim_recovery_try'") < mailTs.indexOf("auth('/verify'"), 'a try is counted before the code is checked');
+  assert.ok(mailTs.indexOf("'claim_recovery_try'") > 0 && mailTs.indexOf("'claim_recovery_try'") < mailTs.indexOf("await auth(c, '/verify'"), 'a try is counted before the code is checked');
 
   // The site's public name; "Corpus Generator" is only the tool inside Training.
   for (const f of ['index.html', 'public/manifest.webmanifest', 'public/prompt-sw.js', 'src/components/AuthScreen.tsx', 'scripts/lib/auth-email-templates.mjs']) {
