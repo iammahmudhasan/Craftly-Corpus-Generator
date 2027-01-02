@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -36,4 +38,47 @@ export async function runCliBuildChecks(tempRoot) {
   assert.match(constants, /node craftly\.mjs --task-upload/);
   const tasks = fs.readFileSync('scripts/lib/cli-tasks.mjs', 'utf8');
   assert.match(tasks, /__CRAFTLY_TASK_CHECK__/);
+
+  await checkDownloadedNames(tempRoot);
+  await checkTaskCheckFolder();
+}
+
+/** A name from the server is a name: no command, and nothing outside the folder (docs/decisions/0077). */
+async function checkDownloadedNames(tempRoot) {
+  const cli = await import(pathToFileURL(path.resolve('scripts/craftly-corpus.mjs')).href);
+  for (const [name, want] of [['corpus_000012.zip', 'corpus_000012.zip'], ['../../.ssh/a.zip', 'a.zip'], ['..\\..\\a.zip', 'a.zip'], ['a"$(id)`id`;%PATH%.zip', 'a_(id)_id_PATH_.zip'],
+    ['হিসাব বই.zip', 'হিসাব বই.zip'], ['..', 'x.zip'], ['', 'x.zip'], [null, 'x.zip'], ['-rf', 'rf']]) assert.equal(cli.localFileName(name, 'x.zip'), want);
+  const dir = path.join(tempRoot, 'cli-names $(touch ran)');
+  const before = process.cwd();
+  // A ZIP of one stored file, a.txt: "hi".
+  const zip = Buffer.from('UEsDBBQAAAAAAAAAIVisKpPYAgAAAAIAAAAFAAAAYS50eHRoaVBLAQIUAxQAAAAAAAAAIVisKpPYAgAAAAIAAAAFAAAAAAAAAAAAAACAAQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAlAAAAAAA=', 'base64');
+  const server = http.createServer((req, res) =>
+    req.url.startsWith('/file') ? res.end(zip) : res.end(JSON.stringify({ reference: { original_filename: '../x$(touch ran).zip', download_url: `http://127.0.0.1:${server.address().port}/file`, file_size_bytes: zip.length } })));
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  fs.mkdirSync(path.join(dir, 'in'), { recursive: true });
+  process.chdir(dir);
+  try {
+    const got = await cli.fetchAuditReference({ apiUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k', outDir: 'in', extract: true, extractDir: 'data' });
+    assert.ok(got);
+    assert.deepEqual(fs.readdirSync('in'), ['x_(touch ran).zip']);
+    assert.equal(fs.readFileSync('data/a.txt', 'utf8'), 'hi');
+    assert.deepEqual(fs.readdirSync('.').sort(), ['data', 'in'], 'nothing ran, and nothing was written outside the folder');
+  } finally {
+    process.chdir(before);
+    server.close();
+  }
+  assert.doesNotMatch(fs.readFileSync('scripts/craftly-corpus.mjs', 'utf8'), /\bexecSync\b|shell: true/);
+}
+
+/** The Python check is written to a folder nobody could have prepared. */
+async function checkTaskCheckFolder() {
+  const { resolveCheckScript } = await import(pathToFileURL(path.resolve('scripts/lib/cli-tasks.mjs')).href);
+  const embedded = { version: 'v1', files: { 'task_check.py': 'print(1)\n', 'task_grader.py': '' } };
+  const script = [resolveCheckScript(embedded, '/nowhere'), resolveCheckScript(embedded, '/nowhere')];
+  assert.notEqual(script[0], script[1]);
+  for (const file of script) {
+    assert.equal(fs.readFileSync(file, 'utf8'), 'print(1)\n');
+    assert.ok(path.dirname(file).startsWith(path.join(os.tmpdir(), 'craftly-task-check-')));
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.dirname(file)).mode & 0o077, 0, 'for its owner only');
+  }
 }

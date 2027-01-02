@@ -14,18 +14,15 @@ const REPO_CHECK_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.ur
 
 /**
  * Path of task_check.py. In a clone it is static-suite/; the downloadable single-file CLI
- * (scripts/build-cli.mjs) embeds the Python files and writes them to a temp folder once.
+ * (scripts/build-cli.mjs) embeds the Python files and writes them to a temp folder of its own,
+ * new every time: under a name that can be guessed, somebody else on the computer could put
+ * their own code there first.
  */
-export function resolveCheckScript(embedded = typeof __CRAFTLY_TASK_CHECK__ === 'undefined' ? null : __CRAFTLY_TASK_CHECK__) {
-  if (fs.existsSync(REPO_CHECK_SCRIPT) || !embedded) return REPO_CHECK_SCRIPT;
-  const dir = path.join(os.tmpdir(), `craftly-task-check-${embedded.version}`);
-  for (const [name, text] of Object.entries(embedded.files)) {
-    const file = path.join(dir, name);
-    if (!fs.existsSync(file)) {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(file, text);
-    }
-  }
+export function resolveCheckScript(embedded = typeof __CRAFTLY_TASK_CHECK__ === 'undefined' ? null : __CRAFTLY_TASK_CHECK__, repoScript = REPO_CHECK_SCRIPT) {
+  if (fs.existsSync(repoScript) || !embedded) return repoScript;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'craftly-task-check-'));
+  process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(embedded.files)) fs.writeFileSync(path.join(dir, name), text);
   return path.join(dir, 'task_check.py');
 }
 export const MAX_TASK_PACKAGE_BYTES = 5 * 1024 * 1024;

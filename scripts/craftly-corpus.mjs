@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { downloadCaseHashes, downloadIntakeHashes } from './lib/cli-case-hashes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import {
@@ -143,19 +143,25 @@ export function verifyZipBuffer(buffer) {
   return totalEntries;
 }
 
+/** The name of a downloaded file, from a name the server sent: one plain file name, whatever was in it. */
+export function localFileName(name, fallback) {
+  const clean = String(name ?? '').split(/[\\/]/).pop().replace(/[^\p{L}\p{M}\p{N} ._()-]+/gu, '_').replace(/^[. -]+/, '').slice(-180);
+  return clean || fallback;
+}
+
+/** Unpacks without a shell, so nothing inside a path is ever read as a command. */
 export function extractZipArchive(resolvedZip, resolvedExtractDir) {
   fs.mkdirSync(resolvedExtractDir, { recursive: true });
+  const run = (program, args) => execFileSync(program, args, { stdio: 'inherit' });
   if (process.platform === 'win32') {
     try {
-      execSync(`tar.exe -xf "${resolvedZip}" -C "${resolvedExtractDir}"`, { stdio: 'inherit' });
+      run('tar.exe', ['-xf', resolvedZip, '-C', resolvedExtractDir]);
     } catch {
-      execSync(
-        `powershell -NoProfile -Command "Expand-Archive -Path '${resolvedZip.replace(/'/g, "''")}' -DestinationPath '${resolvedExtractDir.replace(/'/g, "''")}' -Force"`,
-        { stdio: 'inherit' }
-      );
+      const quoted = (text) => `'${text.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+      run('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath ${quoted(resolvedZip)} -DestinationPath ${quoted(resolvedExtractDir)} -Force`]);
     }
   } else {
-    execSync(`unzip -o "${resolvedZip}" -d "${resolvedExtractDir}"`, { stdio: 'inherit' });
+    run('unzip', ['-o', resolvedZip, '-d', resolvedExtractDir]);
   }
 }
 
@@ -348,7 +354,7 @@ function resolveLocalArchiveFilename(item, state, ownerByFilename) {
 
   const hasValidSeq =
     typeof item.corpus_seq === 'number' && Number.isInteger(item.corpus_seq) && item.corpus_seq > 0;
-  const baseName = hasValidSeq ? formatSerialFilename(item.corpus_seq) : `corpus_${item.batch_id}.zip`;
+  const baseName = hasValidSeq ? formatSerialFilename(item.corpus_seq) : localFileName(`corpus_${item.batch_id}.zip`);
   const existingOwner = ownerByFilename.get(baseName);
 
   if (!existingOwner || existingOwner === item.batch_id) {
@@ -356,9 +362,9 @@ function resolveLocalArchiveFilename(item, state, ownerByFilename) {
     return baseName;
   }
 
-  const disambiguated = hasValidSeq
-    ? `corpus_${String(item.corpus_seq).padStart(6, '0')}_${item.batch_id}.zip`
-    : `corpus_${item.batch_id}.zip`;
+  const disambiguated = localFileName(
+    hasValidSeq ? `corpus_${String(item.corpus_seq).padStart(6, '0')}_${item.batch_id}.zip` : `corpus_${item.batch_id}.zip`
+  );
   ownerByFilename.set(disambiguated, item.batch_id);
   return disambiguated;
 }
@@ -467,7 +473,7 @@ export async function fetchAuditReference({
   }
   const targetPath = outZip
     ? path.resolve(outZip)
-    : path.resolve(outDir, ref.original_filename || 'reference-corpus.zip');
+    : path.resolve(outDir, localFileName(ref.original_filename, 'reference-corpus.zip'));
   const { bytes, sha256 } = await downloadAndVerifyArchive(ref, targetPath);
   if (extract) {
     extractZipArchive(targetPath, path.resolve(extractDir));
@@ -946,7 +952,7 @@ export async function fetchLatestCorpus({
   const data = await fetchCliJson(baseApiUrl, apiKey, query);
   const filename =
     typeof data.filename === 'string' && data.filename
-      ? data.filename
+      ? localFileName(data.filename, 'corpus.zip')
       : formatSerialFilename(data.corpus_seq);
   const targetPath = outZip
     ? path.resolve(outZip)
