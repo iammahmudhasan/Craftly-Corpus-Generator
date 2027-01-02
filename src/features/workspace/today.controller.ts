@@ -39,7 +39,7 @@ export function useWorkspaceToday(userId: string | null | undefined, marked: boo
     };
   }, [userId]);
 
-  // Marking the own attendance changes the count, so it asks again; learning that it was marked does not.
+  // Marking the own attendance changes the count of everybody, so it asks again; learning that it was marked does not.
   useEffect(() => {
     if (markedRef.current !== null && markedRef.current !== marked) pollRef.current?.soon();
     markedRef.current = marked;

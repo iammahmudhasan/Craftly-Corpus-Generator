@@ -43,7 +43,7 @@ export const HomeSection: React.FC<HomeSectionProps> = (props) => {
         <Coming className="mt-6 h-[84px]" />
       ) : scope !== null ? (
         <div className="mt-6 space-y-7">
-          {props.workKnown && <AttendanceButton ctrl={ctrl} />}
+          {props.workKnown && (scope === 'unit' && ctrl.isMarkedToday ? <div className="lg:max-w-[440px]"><WorkTodayCard ctrl={ctrl} /></div> : <AttendanceButton ctrl={ctrl} />)}
           <TodayNumbers today={today} waiting={waiting?.reduce((n, i) => n + i.count, 0) ?? null} leads={scope === 'unit'} coming={coming} />
           <div className="grid gap-9 lg:grid-cols-2 lg:gap-x-12">
             <div className="min-w-0 space-y-9">

@@ -56,6 +56,9 @@ export async function runHomeChecks(tempRoot) {
   assert.equal(model.todayFrom(null, '2026-12-24'), null);
   const src = (p) => fs.readFileSync(path.resolve('src', p), 'utf8');
   assert.match(src('features/workspace/sections/home/HomeSection.tsx'), /tasks=\{props\.workKnown \? ctrl\.myTasks : null\}/, 'a list that is not here yet is not called empty');
+  // workspace_today counts the people somebody leads, never that person: marking the own day must be seen elsewhere.
+  assert.match(src('features/workspace/sections/home/HomeNumbers.tsx'), /leads \? 'of them here today' : 'here today'/);
+  assert.match(src('features/workspace/sections/home/HomeSection.tsx'), /scope === 'unit' && ctrl\.isMarkedToday \? <div[^>]*><WorkTodayCard ctrl=\{ctrl\} \/>/, 'a chief sees that the own day is marked');
   assert.match(src('lib/userScopedCaches.ts'), /forgetSeen\(\);/, 'signing out removes the kept numbers');
 
   const sql = fs.readFileSync(path.resolve('supabase/migrations/20261223020000_workspace_today.sql'), 'utf8');

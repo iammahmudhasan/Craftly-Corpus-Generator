@@ -19,7 +19,8 @@ export const TodayNumbers: React.FC<{ today: WorkspaceToday | null; waiting: num
     {(
       [
         [leads ? 'people you lead' : 'people', today?.people],
-        ['here today', today?.present],
+        // Who leads people is not one of them: the own day stands in the line above, and in the calendar.
+        [leads ? 'of them here today' : 'here today', today?.present],
         ['waiting for you', waiting],
       ] as const
     ).map(([label, value]) => (
