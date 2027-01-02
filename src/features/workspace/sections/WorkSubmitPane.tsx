@@ -82,7 +82,7 @@ export const WorkSubmitPane: React.FC<{ ctrl: WorkSectionController }> = ({ ctrl
           <Paperclip className="h-5 w-5 shrink-0 text-zinc-600" aria-hidden="true" />
           <span>
             <span className="block text-sm font-medium text-black">{files.length ? 'Add another file' : 'Attach files'}</span>
-            <span className="block text-[12px] text-zinc-600">Up to {MAX_WORK_ATTACHMENT_COUNT} files, 15 MB each</span>
+            <span className="block text-[12px] text-zinc-600">Up to {MAX_WORK_ATTACHMENT_COUNT} files, 15 MB each: documents, pictures, videos, code or a ZIP</span>
           </span>
         </button>
       )}

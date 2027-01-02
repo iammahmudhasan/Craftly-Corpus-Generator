@@ -11,9 +11,42 @@ async function load(tempRoot, file, name) {
   return import(pathToFileURL(outfile).href);
 }
 
+/** Nothing that runs by itself is attached to work (docs/decisions/0083). */
+async function attachmentChecks(tempRoot, lib) {
+  const a = await load(tempRoot, 'src/features/workspace/workAttachment.model.ts', 'workAttachment');
+  const taken = (name) => a.workAttachmentRefusal(name) === null;
+  for (const name of ['report.pdf', 'Photo.JPG', 'কাজ.docx', 'part.step', 'main.py', 'site.zip']) assert.ok(taken(name), name);
+  for (const name of ['setup.exe', 'report.pdf.exe', 'a.js', 'a.html', 'a.svg', 'a.ps1', 'a.bat', 'a.lnk', 'a.docm', 'a.doc', 'a.apk', 'README', 'a.pdf ', 'a.constructor', 'a.', '']) assert.ok(!taken(name), name);
+  assert.match(a.workAttachmentRefusal('setup.exe'), /^"setup\.exe" cannot be attached\. .* ZIP\.$/);
+  assert.equal(lib.validateWorkTaskSubmission({ notes: 'done', files: [{ name: 'a.exe', size: 1 }] }), a.workAttachmentRefusal('a.exe'), 'asked once more before sending');
+  assert.equal(a.workAttachmentMime('a.PNG'), 'image/png');
+  assert.equal(a.workAttachmentMime('main.py'), 'application/octet-stream');
+
+  const long = a.sanitizeWorkAttachmentFilename(`${'x'.repeat(300)}.pdf`);
+  assert.ok(long.length === 120 && long.endsWith('.pdf'), 'a long name keeps its ending, or the server refuses it');
+  assert.equal(a.sanitizeWorkAttachmentFilename('কাজ.pdf'), '.pdf');
+  assert.equal(a.sanitizeWorkAttachmentFilename('../../a b.pdf'), '.._.._a_b.pdf');
+  assert.equal(a.sanitizeWorkAttachmentFilename(''), 'attachment');
+
+  // The name is the member's word, the ending is what was stored.
+  assert.equal(a.workAttachmentDownloadName('u/t/_.pdf', 'মাসের রিপোর্ট.pdf'), 'মাসের রিপোর্ট.pdf');
+  assert.equal(a.workAttachmentDownloadName('u/t/report.pdf', 'report.exe'), 'report.pdf');
+  assert.equal(a.workAttachmentDownloadName('u/t/report.txt', 'run'), 'run.txt');
+  assert.equal(a.workAttachmentDownloadName('u/t/attachment', 'a.exe'), 'a.txt');
+
+  const sql = fs.readFileSync('supabase/migrations/20270103120000_work_attachment_types.sql', 'utf8');
+  assert.ok(fs.readFileSync('supabase/schema.sql', 'utf8').includes(sql.trim()), 'schema.sql holds the migration');
+  assert.deepEqual(sql.match(/\\\.\(([\w|]+)\)\$'/)[1].split('|').sort(), Object.keys(a.WORK_ATTACHMENT_TYPES).sort(), 'the page and the database take the same files');
+  assert.deepEqual([...sql.slice(sql.indexOf('ARRAY['), sql.indexOf('] WHERE')).matchAll(/'([^']+)'/g)].map((m) => m[1]).sort(), [...new Set(Object.values(a.WORK_ATTACHMENT_TYPES))].sort());
+  const service = fs.readFileSync('src/features/workspace/workSection.service.ts', 'utf8');
+  assert.match(service, /file\.slice\(0, file\.size, workAttachmentMime\(file\.name\)\)/, 'the storage client ignores contentType for a file');
+  assert.match(service, /download: workAttachmentDownloadName\(storagePath, name\)/);
+}
+
 export async function runWorkSectionChecks(tempRoot) {
   const lib = await load(tempRoot, 'src/lib/workspaceWork.ts', 'workLib');
   const model = await load(tempRoot, 'src/features/workspace/workSection.model.ts', 'workSectionModel');
+  await attachmentChecks(tempRoot, lib);
   assert.deepEqual(lib.WORK_TABS.map((t) => t.id), ['submit', 'my-work', 'attendance', 'leave', 'review']);
 
   // With the member's own upload days, the rows on the page (everybody's, for a CEO) are not counted.

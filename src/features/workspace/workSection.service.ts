@@ -1,5 +1,6 @@
 import type { DepartmentId } from '../../lib/workspaceDepartments';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { workAttachmentDownloadName, workAttachmentMime } from './workAttachment.model';
 import {
   buildWorkAttachmentStoragePath,
   WORK_ATTACHMENTS_BUCKET,
@@ -82,10 +83,8 @@ export async function uploadWorkTaskAttachments(params: {
       usedPaths.add(targetPath);
       const { error: uploadErr } = await supabase.storage
         .from(WORK_ATTACHMENTS_BUCKET)
-        .upload(targetPath, file, {
-          upsert: true,
-          contentType: file.type || 'application/octet-stream',
-        });
+        // The client sends the type of the file itself and ignores `contentType` for one.
+        .upload(targetPath, file.slice(0, file.size, workAttachmentMime(file.name)), { upsert: true });
       if (uploadErr) {
         throw new Error(`Failed to upload "${file.name}": ${uploadErr.message}`);
       }
@@ -95,7 +94,7 @@ export async function uploadWorkTaskAttachments(params: {
     uploadedAttachments.push({
       name: file.name,
       size_bytes: file.size,
-      mime_type: file.type || 'application/octet-stream',
+      mime_type: workAttachmentMime(file.name),
       storage_path: storagePath,
     });
     onProgress?.(uploadedAttachments.length);
@@ -237,12 +236,12 @@ export async function persistWorkTaskStatusUpdate(params: {
   if (!data?.length) throw new Error('This work is not yours to review.');
 }
 
-/** A link that downloads under the file's own name, so the page stays where it is. */
+/** A link that downloads the file under its own name, so the page stays where it is. */
 export async function createWorkAttachmentSignedUrl(storagePath: string, name: string): Promise<string | null> {
   if (!storagePath || !isSupabaseConfigured) return null;
   const { data, error } = await supabase.storage
     .from(WORK_ATTACHMENTS_BUCKET)
-    .createSignedUrl(storagePath, 120, { download: name });
+    .createSignedUrl(storagePath, 120, { download: workAttachmentDownloadName(storagePath, name) });
   if (error || !data?.signedUrl) return null;
   return data.signedUrl;
 }

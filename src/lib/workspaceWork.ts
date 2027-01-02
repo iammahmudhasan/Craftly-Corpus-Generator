@@ -8,15 +8,14 @@ export {
   WORK_TABS,
   WORK_TASK_STATUS_OPTIONS,
 } from '../features/workspace/workspace.constants';
+export { buildWorkAttachmentStoragePath, sanitizeWorkAttachmentFilename } from '../features/workspace/workAttachment.model';
 export {
-  buildWorkAttachmentStoragePath,
   formatWorkDateKey,
   formatWorkLeaveStatusLabel,
   formatWorkLeaveTypeLabel,
   formatWorkTaskStatusLabel,
   getTodayDateKey,
   readWorkWorkspaceCache,
-  sanitizeWorkAttachmentFilename,
   validateLeaveRequest,
   validateWorkTaskSubmission,
   writeWorkWorkspaceCache,

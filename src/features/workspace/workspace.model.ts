@@ -1,3 +1,4 @@
+import { workAttachmentRefusal } from './workAttachment.model';
 import {
   MAX_WORK_ATTACHMENT_BYTES,
   MAX_WORK_ATTACHMENT_COUNT,
@@ -32,24 +33,6 @@ export function formatWorkDateKey(isoOrDate: string | null | undefined): string 
   return getTodayDateKey(ms);
 }
 
-/** Sanitizes attachment filenames before constructing storage object paths. */
-export function sanitizeWorkAttachmentFilename(name: string): string {
-  const cleaned = String(name || 'attachment')
-    .replace(/[/\\]+/g, '_')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return cleaned.slice(0, 120) || 'attachment';
-}
-
-/** Builds a user/task-scoped storage object path for work attachments. */
-export function buildWorkAttachmentStoragePath(
-  userId: string,
-  taskId: string,
-  filename: string
-): string {
-  return `${userId}/${taskId}/${sanitizeWorkAttachmentFilename(filename)}`;
-}
-
 /** Validates work task notes and uploaded attachment limits. */
 export function validateWorkTaskSubmission(options: {
   notes: string;
@@ -72,6 +55,8 @@ export function validateWorkTaskSubmission(options: {
     if (file.size > MAX_WORK_ATTACHMENT_BYTES) {
       return `Attachment "${file.name}" exceeds the 15 MB limit.`;
     }
+    const refusal = workAttachmentRefusal(file.name);
+    if (refusal) return refusal;
   }
   return null;
 }

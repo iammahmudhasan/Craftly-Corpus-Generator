@@ -34,6 +34,7 @@ import {
   persistWorkTaskStatusUpdate,
   uploadWorkTaskAttachments,
 } from './workSection.service';
+import { workAttachmentRefusal } from './workAttachment.model';
 import type { WorkSectionBanner } from './workSection.types';
 import type { ListChange } from './workspaceFormats';
 
@@ -175,11 +176,14 @@ export function useWorkSectionController({
   };
 
   const addFiles = (incoming: File[]) => {
-    const all = [...selectedFiles, ...incoming];
+    const refused = incoming.map((f) => workAttachmentRefusal(f.name)).find(Boolean);
+    const all = [...selectedFiles, ...incoming.filter((f) => !workAttachmentRefusal(f.name))];
     const dropped = all.length - MAX_WORK_ATTACHMENT_COUNT;
     setSelectedFiles(all.slice(0, MAX_WORK_ATTACHMENT_COUNT));
     setTaskBanner(
-      dropped > 0
+      refused
+        ? { kind: 'err', text: refused }
+        : dropped > 0
         ? { kind: 'err', text: `Only ${MAX_WORK_ATTACHMENT_COUNT} files fit in one submission, so ${dropped} ${dropped === 1 ? 'was' : 'were'} left out.` }
         : null
     );
