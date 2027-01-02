@@ -360,6 +360,7 @@ stay under 4.6x, and padded filler still measures 9 to 22x.
 To run the whole stack (database, auth, storage, edge functions, website) on our own Mac minis
 instead of Supabase Cloud, follow the self-hosting runbook:
 [`docs/runbooks/self-host-mac-mini.md`](docs/runbooks/self-host-mac-mini.md).
+The plan for the new M6 machine is in [`docs/runbooks/move-to-m6.md`](docs/runbooks/move-to-m6.md).
 
 ---
 

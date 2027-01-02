@@ -7,6 +7,9 @@ the company's Mac minis ([runbook](../runbooks/self-host-mac-mini.md)) as one pl
 
 It stays where it is for two to four months: the Mac minis (two, 16 GB memory, 256 GB disk) do other work until then.
 
+Decided on 2 January 2027: those two keep their own work. The workspace gets a new Mac mini (M6, 24 GB memory, 1 TB disk).
+The order of the steps, and what must not go wrong, is in [move-to-m6](../runbooks/move-to-m6.md).
+
 ## The rule for new work
 
 - Prefer what runs anywhere: Postgres, standard web APIs, S3-compatible storage, open protocols.

@@ -494,7 +494,7 @@ npm run test:sync
 - `src/features/boot/` with the markup in `index.html` — the loading screen, a plain ring (`docs/decisions/0066`; the icons of Android's own screen are in `0054`). Checks in `scripts/lib/boot.checks.mjs`.
 - `src/features/install/` — "Install app" in the profile on Android, and the second check that makes Chrome forget a failed one (`docs/decisions/0055`).
 - **Everything will move to our own Mac minis** (`docs/decisions/0046`): new work must be able to move too. Outside services are reached in one place and set by the environment; no outside AI reads meetings or chats.
-- `docs/runbooks/self-host-mac-mini.md` — runbook for self-hosting the full stack on Mac minis
+- `docs/runbooks/move-to-m6.md` — how the whole workspace moves to the new M6 Mac mini (order, dangers, what to change); the commands are in `docs/runbooks/self-host-mac-mini.md`
 - `.github/workflows/ci.yml` — CI (six checks)
 - `scripts/local-staging/` — a throwaway local PostgreSQL with Supabase stand-ins and `supabase/schema.sql` (`up.sh`, not as root) and an upload burst against it (`load-test.py`); CI job `schema` runs both; it never touches production; runbook `docs/runbooks/load-and-security.md` section 8
 - `.github/workflows/prompt-release.yml` — writes release notes after a prompt push

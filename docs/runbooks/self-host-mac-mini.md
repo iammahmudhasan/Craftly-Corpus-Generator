@@ -5,10 +5,9 @@ edge functions, website) Supabase Cloud থেকে সরিয়ে নি�
 ২৪/৭ চালানো যায়। Command-গুলো যেমন আছে তেমন কপি করে চালানো যাবে;
 `<...>` লেখা জায়গায় নিজেদের মান বসাতে হবে।
 
-> ⚠️ **শুরুর আগে:** ১৬ ডিসেম্বর ২০২৬-এ database ছিল ~844 MB, আর storage ছিল
-> ~860 MB (৯,৩৮৫টা ফাইল)। Supabase free plan-এর সীমা আমার জানা মতে 500 MB
-> database এবং 1 GB storage। Mac mini setup শেষ না হওয়া পর্যন্ত Supabase Pro
-> নিয়ে রাখা নিরাপদ, নাহলে project read-only হয়ে upload বন্ধ হয়ে যেতে পারে।
+> ⚠️ **আগে [move-to-m6.md](move-to-m6.md) পড়ুন।** ওয়ার্কস্পেস নতুন একটা M6 Mac mini-তে যাবে, আগের দুটোতে নয়।
+> ধাপের ক্রম, কপির সময়কার বিপদ আর এখনকার তালিকাগুলো সেখানে; দুটোয় অমিল থাকলে সেটাই ঠিক।
+> এই ফাইলে বিস্তারিত কমান্ড। নিচে "Mac mini #1" মানে নতুন M6; "#2" মানে দ্বিতীয় একটা যন্ত্র, যদি থাকে।
 
 ---
 
@@ -73,8 +72,9 @@ Mac mini #3: training-এর কাজ, বা দ্বিতীয় standby
   - `profile-avatars` (public)
   - `department-playbooks`
   - `work-attachments`
-- **Edge functions:** `corpus-upload`, `corpus-api`, `corpus-cli`, `prompt-push`, `account-verify`, `account-signup`। ছয়টাতেই `verify_jwt = false`।
-- **Cron job:** `prompt-push-dispatch` (প্রতি ৫ মিনিটে)।
+  - `member-identity`
+- **Edge functions:** `corpus-upload`, `corpus-api`, `corpus-cli`, `prompt-push`, `account-verify`, `account-signup`, `chat-calls`, `chat-files`, `meetings`, `mcp`। দশটাতেই `verify_jwt = false`।
+- **Cron job:** ২২টা, তার ১৩টা একটা edge function-কে ডাকে। তালিকা: `select jobname, schedule from cron.job;`
 
 ---
 
@@ -192,7 +192,7 @@ ADDITIONAL_REDIRECT_URLS=https://app.<domain>/**
 API_EXTERNAL_URL=https://api.<domain>
 SUPABASE_PUBLIC_URL=https://api.<domain>
 
-# আমাদের চারটা function-ই নিজে auth যাচাই করে (verify_jwt = false)
+# আমাদের সব function-ই নিজে auth যাচাই করে (verify_jwt = false)
 FUNCTIONS_VERIFY_JWT=false
 
 # নতুন কেউ নিজে sign up করতে পারবে কিনা: বর্তমান সিস্টেমের মতোই রাখুন
@@ -256,7 +256,7 @@ Self-hosted Supabase-এ function থাকে `volumes/functions/<নাম>/` 
 cd /opt/craftly
 git clone https://github.com/iammahmudhasan/Craftly-Corpus-Generator app-src
 
-for fn in _shared corpus-upload corpus-api corpus-cli prompt-push account-verify account-signup; do
+for fn in _shared corpus-upload corpus-api corpus-cli prompt-push account-verify account-signup chat-calls chat-files meetings mcp; do
   rm -rf supabase/volumes/functions/$fn
   cp -R app-src/supabase/functions/$fn supabase/volumes/functions/$fn
 done
@@ -462,7 +462,7 @@ import { createClient } from '@supabase/supabase-js';
 const OLD = createClient(process.env.OLD_URL, process.env.OLD_SERVICE_KEY, { auth: { persistSession: false } });
 const NEW = createClient(process.env.NEW_URL, process.env.NEW_SERVICE_KEY, { auth: { persistSession: false } });
 const BUCKETS = ['corpus-archives', 'corpus-staging', 'corpus-audit-references',
-                 'profile-avatars', 'department-playbooks', 'work-attachments'];
+                 'profile-avatars', 'department-playbooks', 'work-attachments', 'member-identity'];
 
 async function listAll(client, bucket, prefix = '') {
   const out = [];
