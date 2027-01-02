@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { decideMfaGate, describeMfaError, isCompleteTotpCode, isGateLoading, normalizeTotpCode } from './mfa.model';
-import { keptMfaStatus, loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
+import { decideMfaGate, describeMfaError, isCompleteTotpCode, isGateLoading, isSetupGone, normalizeTotpCode, SETUP_GONE } from './mfa.model';
+import { askBeforeNewAuthenticator, keptMfaStatus, loadMfaStatus, removeOtherAuthenticators, startTotpEnrollment, verifyTotpCode } from './mfa.service';
 import type { MfaGate, MfaStatus, TotpEnrollment } from './mfa.types';
 
 /**
@@ -46,7 +46,7 @@ export function useMfaGate(userId: string | null, isPasswordRecovery: boolean, p
 }
 
 /** The code field. The sixth digit sends the code at once, typed, pasted or filled in by the phone. */
-function useCodeEntry(factorId: string | null, onVerified: () => void | Promise<void>) {
+function useCodeEntry(factorId: string | null, onVerified: () => void | Promise<void>, setup?: { before: () => Promise<void>; renew: () => Promise<void> }) {
   const [code, setCodeRaw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,10 +63,14 @@ function useCodeEntry(factorId: string | null, onVerified: () => void | Promise<
     setBusy(true);
     setError(null);
     try {
+      await setup?.before();
       await verifyTotpCode(factorId, value);
       await onVerified();
     } catch (err) {
-      setError(describeMfaError(err));
+      if (setup && isSetupGone(err)) {
+        await setup.renew();
+        setError((now) => now ?? SETUP_GONE);
+      } else setError(describeMfaError(err));
       setCodeRaw('');
     } finally {
       inFlight.current = false;
@@ -92,10 +96,11 @@ export function useTotpSetup(onVerified: () => void | Promise<void>) {
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [starting, setStarting] = useState(true);
   const factorId = enrollment?.factorId ?? null;
+  // It asks again at the end, because the QR code may have been open for an hour. Any code entered meanwhile ends this set-up.
   const entry = useCodeEntry(factorId, async () => {
     if (factorId) await removeOtherAuthenticators(factorId);
     await onVerified();
-  });
+  }, { before: askBeforeNewAuthenticator, renew: () => start() });
   const { setError } = entry;
 
   const startInFlight = useRef(false);
@@ -106,6 +111,7 @@ export function useTotpSetup(onVerified: () => void | Promise<void>) {
     setStarting(true);
     setError(null);
     try {
+      await askBeforeNewAuthenticator();
       setEnrollment(await startTotpEnrollment());
     } catch (err) {
       setError(describeMfaError(err));

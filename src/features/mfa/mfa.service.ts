@@ -39,11 +39,23 @@ export async function loadMfaStatus(): Promise<MfaStatus> {
   };
 }
 
-/** The authenticator whose code confirms an action. */
-export const ownFactorId = async (): Promise<string | null> => ((await keptMfaStatus()) ?? (await loadMfaStatus())).factorId;
+/** The authenticator whose code confirms an action. From the server: what this device keeps may name an app that was replaced, here or on another device. */
+export const ownFactorId = async (): Promise<string | null> => (await loadMfaStatus()).factorId;
 
 /** After a code or a passkey the session has a new token. */
 export const currentToken = async (): Promise<string | null> => (await supabase.auth.getSession()).data.session?.access_token ?? null;
+
+/**
+ * Another authenticator needs a second step of the last 15 minutes (docs/decisions/0082). The question for it comes
+ * before the QR code; without an answer this throws. The first one of an account needs nothing.
+ */
+export async function askBeforeNewAuthenticator(): Promise<void> {
+  const aal = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal.error) throw aal.error;
+  if (aal.data?.currentLevel !== 'aal2') return;
+  const { error } = await supabase.rpc('before_new_authenticator');
+  if (error) throw error;
+}
 
 /** Starts a new authenticator setup, removing any earlier setup that was never finished. */
 export async function startTotpEnrollment(): Promise<TotpEnrollment> {

@@ -55,11 +55,16 @@ export function recoveryCodesFile(codes: string[], email: string | null): string
   return ['Craftly recovery codes', ...(email ? [email] : []), 'Each code signs you in once when your authenticator app is not at hand.', '', ...codes, ''].join('\n');
 }
 
+/** Supabase Auth forgets a set-up that is not finished as soon as another code is entered. */
+export const SETUP_GONE = 'That QR code has run out, so here is a new one. If Craftly is in the app already, delete it there and scan again.';
+export const isSetupGone = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'mfa_factor_not_found';
+
 /** Plain-language message for a failed verify call. */
 export function describeMfaError(err: unknown): string {
   const raw = err instanceof Error ? err.message : err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
   const lower = raw.toLowerCase();
   if (lower.includes('failed to fetch') || lower.includes('load failed') || lower.includes('networkerror')) return 'No connection to the server.';
+  if (lower.includes('unexpected failure')) return 'That did not work. Close this page and start again.';
   if (lower.includes('ip address')) return 'Your network address keeps changing. Turn off your VPN or switch to another network, then try again.';
   if (lower.includes('invalid') || lower.includes('expired') || lower.includes('code')) {
     return 'That code did not work. Check the time on your phone and enter the newest code.';

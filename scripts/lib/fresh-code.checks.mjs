@@ -17,7 +17,7 @@ async function websiteChecks(tempRoot) {
   let fresh = false;
   const sent = [];
   const server = async (input, init) => {
-    sent.push([typeof input === 'string' ? input : await input.text(), init?.body ?? null, new Headers(init?.headers).get('authorization')]);
+    sent.push([input instanceof Request ? await input.text() : String(input), init?.body ?? null, new Headers(init?.headers).get('authorization')]);
     return fresh ? new Response('done') : new Response(JSON.stringify({ error: 'Confirm that it is you first.' }), { status: 428 });
   };
   const send = repeatWhenConfirmed(server);
@@ -53,6 +53,12 @@ async function websiteChecks(tempRoot) {
   fresh = true;
   answer('new');
   assert.equal(await (await waiting).text(), 'done', 'a request object can be sent twice');
+
+  // Supabase Auth would wait for itself: a page asks before it calls it (docs/decisions/0082).
+  fresh = false;
+  const before = asked;
+  for (const url of ['https://x/auth/v1/factors/1/verify', new URL('https://x/auth/v1/factors/1'), new Request('https://x/auth/v1/factors/1', { method: 'POST', body: 'b' })]) assert.equal((await send(url, url instanceof Request ? undefined : { method: 'POST', body: 'b' })).status, 428);
+  assert.equal(asked, before, 'no question in the middle of a call to Supabase Auth');
   stop();
 
   // Every way the website talks to a server goes through it.
@@ -108,5 +114,15 @@ export async function runFreshCodeChecks(tempRoot) {
   const minutes = Number(sql.match(/interval '(\d+) minutes'/)[1]);
   assert.ok(read('src/features/mfa/components/ConfirmDialog.tsx').includes(`counts for ${minutes} minutes`), 'the page says what the server does');
   assert.match(read('.github/workflows/ci.yml'), /scripts\/local-staging\/fresh-code\.sql/);
+
+  // The authenticator itself (docs/decisions/0082): the page asks before the QR code and before the first code of it.
+  assert.ok(read('supabase/schema.sql').includes(read('supabase/migrations/20270103110000_guard_authenticators.sql').trim()), 'schema.sql holds the migration');
+  const setup = read('src/features/mfa/mfa.controller.ts');
+  assert.match(setup, /await askBeforeNewAuthenticator\(\);\n\s+setEnrollment\(await startTotpEnrollment\(\)\)/);
+  assert.match(setup, /\}, \{ before: askBeforeNewAuthenticator, renew: \(\) => start\(\) \}\);/);
+  assert.match(read('src/features/mfa/mfa.service.ts'), /ownFactorId = async \(\): Promise<string \| null> => \(await loadMfaStatus\(\)\)\.factorId/, 'the app of today, also after it was replaced on another device');
+  const { isSetupGone } = await bundle('src/features/mfa/mfa.model.ts', path.join(tempRoot, 'mfa_model_fresh.mjs'));
+  assert.ok(isSetupGone({ code: 'mfa_factor_not_found' }) && !isSetupGone(null) && !isSetupGone(new Error('x')));
+  for (const name of ['guard_removal BEFORE DELETE', 'guard_new BEFORE UPDATE OF status']) assert.ok(read('supabase/schema.sql').includes(`CREATE TRIGGER trg_mfa_factors_${name} ON auth.mfa_factors`), name);
   console.log('PASS: A code again before big actions (ADR 0074)');
 }
