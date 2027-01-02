@@ -4925,10 +4925,11 @@ async function runTests() {
 
     assert.deepEqual(
       deptMod.CANONICAL_DEPARTMENTS.map((d) => d.label),
-      ['Operations', 'Marketing', 'Human Resources', 'Finance', 'Public Relations']
+      ['Operations', 'Marketing', 'Human Resources', 'Finance', 'Public Relations', 'Engineering & Research']
     );
     assert.equal(deptMod.normalizeDepartmentId('pr'), 'public_relations');
     assert.equal(deptMod.normalizeDepartmentId('HR'), 'human_resources');
+    assert.equal(deptMod.normalizeDepartmentId('Engineering & Research'), 'engineering_research');
 
     assert.equal(deptMod.isCeoPosition('Interim CEO'), true);
     const { runDepartmentChecks } = await import(pathToFileURL(path.resolve('scripts/lib/department.checks.mjs')).href);

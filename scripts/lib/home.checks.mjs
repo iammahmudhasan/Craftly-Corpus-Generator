@@ -42,7 +42,7 @@ export async function runHomeChecks(tempRoot) {
   assert.equal(streak(['2026-12-23', '2026-12-26', '2026-12-27']), 2, 'a missed Thursday does');
 
   const units = model.allUnits([{ key: 'operations', members: 12, present: 6 }, { key: 'marketing', members: 3, present: 2 }]);
-  assert.deepEqual(units.map((u) => u.key).sort(), ['finance', 'human_resources', 'marketing', 'operations', 'public_relations'], 'a department without people is listed too');
+  assert.deepEqual(units.map((u) => u.key).sort(), ['engineering_research', 'finance', 'human_resources', 'marketing', 'operations', 'public_relations'], 'a department without people is listed too');
   assert.equal(units[0].present, 6);
 
   const task = (id, status, created_at, notes = id) => ({ id, status, created_at, notes, attachments: [{ name: 'report.pdf' }] });

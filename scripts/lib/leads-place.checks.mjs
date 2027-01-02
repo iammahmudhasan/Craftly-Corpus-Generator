@@ -14,7 +14,7 @@ export async function runLeadsPlaceChecks(tempRoot) {
   const model = await import(pathToFileURL(outfile).href);
 
   const options = (o, intern = false) => model.joinOptions({ my_unit: null, my_team: null, led_unit: null, ...o }, intern).map((x) => x.team ?? x.department);
-  assert.deepEqual(options({}), ['operations', 'security', 'marketing', 'human_resources', 'finance', 'public_relations']);
+  assert.deepEqual(options({}), ['operations', 'security', 'marketing', 'human_resources', 'finance', 'public_relations', 'engineering_research']);
   assert.deepEqual(options({ my_unit: 'operations' }).slice(0, 2), ['security', 'marketing'], 'from Operations into its Security Team');
   assert.equal(options({ my_unit: 'operations', my_team: 'security' }).includes('security'), false);
   assert.deepEqual(options({ my_unit: 'operations', led_unit: 'operations' }, true)[0], 'marketing', 'no internship where they lead');

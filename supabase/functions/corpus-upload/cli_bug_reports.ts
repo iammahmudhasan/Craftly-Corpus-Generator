@@ -6,6 +6,7 @@ const VALID_DEPARTMENTS = new Set([
   'human_resources',
   'finance',
   'public_relations',
+  'engineering_research',
 ]);
 
 const VALID_PRIORITIES = new Set(['low', 'medium', 'high', 'critical']);

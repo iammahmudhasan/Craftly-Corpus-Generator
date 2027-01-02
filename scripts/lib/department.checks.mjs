@@ -34,6 +34,16 @@ export async function runDepartmentChecks(tempRoot, access) {
   assert.equal(/department_shift_requests FOR (INSERT|UPDATE|DELETE)/.test(sql), false, 'requests change only through the functions');
   assert.equal(/DELETE FROM|TRUNCATE|DROP TABLE/.test(sql), false, 'no data is removed');
 
+  // Engineering & Research (docs/decisions/0087): every position has a book, and the migration places and removes nobody.
+  const sixth = fs.readFileSync(path.resolve('supabase/migrations/20270103160000_engineering_research.sql'), 'utf8');
+  assert.ok(fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf8').includes(sixth.trim()), 'schema.sql must contain the engineering_research migration verbatim');
+  const keys = [...sixth.matchAll(/\('(engineering_research_[a-z_]+)', '([^']+)'/g)];
+  assert.equal(keys.length, 7);
+  const index = fs.readFileSync(path.resolve('src/features/handbooks/handbooks.index.ts'), 'utf8');
+  for (const [, key, title] of keys) assert.ok(index.includes(`key: '${key}', title: '${title}'`), `${key} needs a handbook`);
+  assert.doesNotMatch(sixth, /org_members|DELETE|DROP TABLE|TRUNCATE/);
+  assert.equal(model.unitLabel('engineering_research'), 'Engineering & Research');
+
   // The old page showed invented people, scores and projects.
   const dir = path.resolve('src/features/departments');
   const src = fs.readdirSync(dir, { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');

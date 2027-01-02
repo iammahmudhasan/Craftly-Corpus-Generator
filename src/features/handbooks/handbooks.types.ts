@@ -8,7 +8,7 @@ export interface HandbookEntry {
   /** The team inside the department, as the SOP names it. */
   team: string;
   /** null: the Chairman, the board, the CEO and a plain Member belong to no department. */
-  department: 'operations' | 'human_resources' | 'marketing' | 'public_relations' | 'finance' | null;
+  department: 'operations' | 'human_resources' | 'marketing' | 'public_relations' | 'finance' | 'engineering_research' | null;
   /** Only the Chairman and the CEOs see a draft. */
   published: boolean;
 }

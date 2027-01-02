@@ -14,7 +14,7 @@ You are part of Craftly but not yet part of a department. That is a beginning, n
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
 2. Look around the workspace: Home, Work, Department, chat, Notifications.
-3. Read about the five departments on the Department page and pick two that interest you.
+3. Read about the six departments on the Department page and pick two that interest you.
 4. Ask one person in each what an ordinary day is like.
 
 ## A working day, step by step

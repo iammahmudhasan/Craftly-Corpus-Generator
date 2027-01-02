@@ -14,6 +14,7 @@ export function normalizeDepartmentId(raw: unknown): DepartmentId {
   if (normalized === 'human_resources' || normalized === 'hr') return 'human_resources';
   if (normalized === 'finance') return 'finance';
   if (normalized === 'public_relations' || normalized === 'pr') return 'public_relations';
+  if (normalized === 'engineering_research' || normalized === 'engineering_&_research') return 'engineering_research';
   return 'operations';
 }
 

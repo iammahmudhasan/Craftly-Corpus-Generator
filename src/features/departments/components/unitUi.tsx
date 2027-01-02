@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, HeartHandshake, Lock, Megaphone, Newspaper, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
+import { Building2, Cpu, HeartHandshake, Lock, Megaphone, Newspaper, ShieldCheck, Wallet, type LucideIcon } from 'lucide-react';
 import { UserAvatar } from '../../../components/UserAvatar';
 import type { DepartmentId } from '../../../types/database';
 import { isDepartment } from '../departments.model';
@@ -11,6 +11,7 @@ const ICONS: Record<DepartmentId, LucideIcon> = {
   human_resources: HeartHandshake,
   finance: Wallet,
   public_relations: Newspaper,
+  engineering_research: Cpu,
 };
 
 export const UnitIcon: React.FC<{ unit: UnitKey; team?: TeamKey | null }> = ({ unit, team }) => {

@@ -5,7 +5,8 @@ export type DepartmentId =
   | 'marketing'
   | 'human_resources'
   | 'finance'
-  | 'public_relations';
+  | 'public_relations'
+  | 'engineering_research';
 
 export type UploadStatus = 'queued' | 'processing' | 'completed' | 'failed';
 export type TrainingStatus = 'none' | 'in_training' | 'completed';

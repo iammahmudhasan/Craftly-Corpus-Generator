@@ -97,7 +97,7 @@ export async function runHandbookChecks(tempRoot) {
   const all = model.visibleHandbooks({ mine: null, seesAll: true, leads: null, department: 'finance' });
   assert.equal(model.firstHandbook(all, { ...mine, key: 'ceo' }).department, 'finance', 'a CEO opens on the department');
   // A chief or head reads every department (docs/decisions/0065), a member only their own positions.
-  for (const department of ['operations', 'marketing', 'human_resources', 'finance', 'public_relations']) {
+  for (const department of ['operations', 'marketing', 'human_resources', 'finance', 'public_relations', 'engineering_research']) {
     const books = HANDBOOKS.filter((h) => h.department === department && h.published).map((h) => h.key);
     assert.deepEqual(seen({ leads: 'marketing', department }), books, `a head of Marketing reads ${department}`);
     assert.deepEqual(seen({ department }), [], 'a member without a position there reads nothing');
