@@ -146,7 +146,7 @@ and faster to try. What matters is that every request is checked on the server.
    (2 GB), Medium $60 (4 GB), Large $111. Changing size restarts the database, so do it at a
    quiet hour, and go one size at a time.
 3. **Firewall for the website: use Vercel's, not Cloudflare's.** Vercel advises against a proxy in
-   front of it, a Cloudflare WAF needs our own domain on Cloudflare (the site is on `vercel.app`),
+   front of it (our domain is on Cloudflare with DNS only, so nothing of the website passes through it),
    and uploads go straight to `supabase.co`, which a WAF on the website never sees. In Vercel:
    project → Firewall → new rule: request path starts with `/`, action Rate Limit, key IP,
    300 requests per 60 seconds, answer 429 (the free plan allows one such rule). Uploads are already limited

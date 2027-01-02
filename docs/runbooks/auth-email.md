@@ -93,8 +93,9 @@ In this order:
 5. **Supabase**: Site URL `https://workspace.craftlyrobot.com`; the function secret
    `PROMPT_SITE_URL` to the same. **Vercel**: `VITE_PUBLIC_SITE_URL`, if set, then redeploy.
 6. **Repository**: replace the old address (`git grep craftly-corpus-generator.vercel.app`).
-7. The old Vercel address redirects (308) to the new one since 2026-12-22, in `vercel.json`. Do not
-   delete it in Vercel: downloaded CLI scripts and old links still use it.
+7. The old Vercel address redirects (308) to the new one since 2026-12-22, in `vercel.json`, and since
+   January 2027 so does every other `vercel.app` name of the project, also the one of each deploy. Do
+   not delete the old one in Vercel: downloaded CLI scripts and old links still use it.
 
 Bound to the address, so each member does it once more: signing in, passkeys, allowing
 notifications, installing the app. Uploads still waiting in a browser stay on the old address:
