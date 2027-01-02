@@ -4,8 +4,7 @@
         [--fixlist DIR] [--prior-hashes FILE] [--write-hashes FILE] [--no-programs]
         [--review-sample DIR] [--review-sheet review-sheet.csv]
 
-Reads every archive (nothing inside is run unless the validator runs a case's tests; pass
---no-programs to skip those), measures the batch against the scorecard targets and exits 1
+Reads every archive, measures the batch against the scorecard targets and exits 1
 when a hard rule fails: a quote absent from its cited exhibit, a repeat (against
 --prior-hashes, the server's case hashes from `craftly.mjs --case-hashes`), a validator
 error, a template or a four-word opening above 2%, long-document evidence out of balance,
@@ -14,6 +13,9 @@ question that is malformed or overlaps training, or no passing human review shee
 --review-sample writes the blind 200-case sample and its sheet; --review-sheet checks the
 filled sheet. The other targets are reported as pass / below target so the batch can be
 steered. --fixlist writes CSVs that name the exact cases.
+
+The validator runs the Python programs of a case on this computer, with your rights. Over
+archives that other people made, pass --no-programs (docs/decisions/0077).
 """
 from __future__ import annotations
 
