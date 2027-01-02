@@ -137,7 +137,7 @@ export async function runHealthChecks(tempRoot) {
       if (status === 'net') throw new Error('connection reset');
       return new Response(null, { status });
     }
-    if (url.startsWith('https://push.example/')) {
+    if (url.startsWith('https://fcm.googleapis.com/fcm/send/')) {
       pushed.push({ url, body: JSON.parse(new TextDecoder().decode(init.body)) });
       return new Response(null, { status: url.endsWith('/gone') ? 410 : 201 });
     }
@@ -150,9 +150,9 @@ export async function runHealthChecks(tempRoot) {
       dbChecks: () => dbChecks,
       adminIds: ['admin-1'],
       subs: [
-        { id: 's1', user_id: 'admin-1', endpoint: 'https://push.example/a', p256dh: 'k', auth: 'a', failure_count: 0 },
-        { id: 's2', user_id: 'admin-1', endpoint: 'https://push.example/gone', p256dh: 'k', auth: 'a', failure_count: 0 },
-        { id: 's3', user_id: 'member-9', endpoint: 'https://push.example/member', p256dh: 'k', auth: 'a', failure_count: 0 },
+        { id: 's1', user_id: 'admin-1', endpoint: 'https://fcm.googleapis.com/fcm/send/a', p256dh: 'k', auth: 'a', failure_count: 0 },
+        { id: 's2', user_id: 'admin-1', endpoint: 'https://fcm.googleapis.com/fcm/send/gone', p256dh: 'k', auth: 'a', failure_count: 0 },
+        { id: 's3', user_id: 'member-9', endpoint: 'https://fcm.googleapis.com/fcm/send/member', p256dh: 'k', auth: 'a', failure_count: 0 },
       ],
     });
     const vapid = { subject: 'mailto:ops@example.invalid', publicKey: 'p', privateKey: 'q' };
@@ -167,7 +167,7 @@ export async function runHealthChecks(tempRoot) {
     dbChecks = [{ id: 'cron_failed', status: 'fail', detail: { 'r2-archive-offload': 2 } }];
     r = await handler.handleHealth(admin, vapid, night + 60_000);
     assert.equal(r.alert.kind, 'problem');
-    assert.deepEqual(pushed.map((x) => x.url).sort(), ['https://push.example/a', 'https://push.example/gone'], 'only admin devices are alerted');
+    assert.deepEqual(pushed.map((x) => x.url).sort(), ['https://fcm.googleapis.com/fcm/send/a', 'https://fcm.googleapis.com/fcm/send/gone'], 'only admin devices are alerted');
     assert.equal(admin.db.deleted.includes('s2'), true, 'gone endpoints are removed');
     assert.equal(admin.db.state.alert_fingerprint, 'cron_failed:fail');
     assert.equal(pushed[0].body.tag, 'craftly-ops');

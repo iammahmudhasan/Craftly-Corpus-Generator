@@ -24,9 +24,14 @@ export interface PushOutcome {
 }
 
 const PUSH_TIMEOUT_MS = 10_000;
+/** The same list as private.is_push_service (docs/decisions/0077): this server calls the address a browser gave it. */
+const PUSH_SERVICE = /^https:\/\/([a-z0-9-]+\.)+(googleapis\.com|google\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)(:443)?\/\S*$/;
+
+export const isPushService = (endpoint: string): boolean => endpoint.length <= 2048 && PUSH_SERVICE.test(endpoint);
 
 /** Encrypts the payload (RFC 8291, aes128gcm), signs VAPID, and posts it to the push service. */
 export async function sendPush(sub: StoredSubscription, payload: unknown, vapid: VapidConfig, ttl = 3 * 24 * 60 * 60): Promise<PushOutcome> {
+  if (!isPushService(sub.endpoint)) return { id: sub.id, ok: false, status: 0, gone: true, error: 'not_a_push_service' };
   let details: { endpoint: string; method: string; headers: Record<string, string | number>; body: Uint8Array };
   try {
     details = webpush.generateRequestDetails(
@@ -45,7 +50,7 @@ export async function sendPush(sub: StoredSubscription, payload: unknown, vapid:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUSH_TIMEOUT_MS);
   try {
-    const res = await fetch(details.endpoint, { method: 'POST', headers, body: new Uint8Array(details.body), signal: controller.signal });
+    const res = await fetch(details.endpoint, { method: 'POST', headers, body: new Uint8Array(details.body), redirect: 'manual', signal: controller.signal });
     await res.body?.cancel();
     return {
       id: sub.id,

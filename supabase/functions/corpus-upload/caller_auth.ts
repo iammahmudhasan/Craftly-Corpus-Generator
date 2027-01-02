@@ -26,7 +26,8 @@ export async function authenticateCaller(
       Boolean(p?.is_ceo) ||
       normalizedTitle === 'ceo' ||
       normalizedTitle === 'chief executive officer' ||
-      normalizedTitle === 'interim ceo'
+      normalizedTitle === 'interim ceo' ||
+      normalizedTitle === 'chairman'
     );
   };
 

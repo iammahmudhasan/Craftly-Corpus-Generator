@@ -18,7 +18,8 @@ How it works:
   `fresh_code_refusal` reads it; nothing new is stored and the browser is not believed.
 - **The tables ask, not the functions**: statement triggers on `org_members`, `cli_api_keys`, `corpus_uploads` and
   `audit_reference_archives` refuse a signed-in person without a fresh code. Every later function that writes there is
-  covered without anybody thinking of it. Scheduled jobs and API keys are not asked; the edge functions write with the
+  covered without anybody thinking of it. Since [0077](0077-only-what-the-page-writes.md) a browser may not write the last
+  three at all, and the key trigger also asks when an old key is changed into a new one. Scheduled jobs and API keys are not asked; the edge functions write with the
   service role, so they ask for themselves (`_shared/fresh_code.ts`).
 - **The answer is 428.** `repeatWhenConfirmed` sits around every request of the website: it shows "Confirm that it is
   you", and sends the same request again. Pages do not know about it.

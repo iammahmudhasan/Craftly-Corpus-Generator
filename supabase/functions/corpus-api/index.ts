@@ -111,6 +111,15 @@ function extractSubPath(pathname: string): string {
   return normalized.slice(idx + marker.length);
 }
 
+/** An address with a broken percent sign names no corpus; it is not a fault of the server. */
+function decodePathPart(part: string): string {
+  try {
+    return decodeURIComponent(part).trim();
+  } catch {
+    return '';
+  }
+}
+
 interface CorpusRow {
   id: string;
   batch_id: string;
@@ -1215,6 +1224,10 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
         .update({ candidate_sha256: newSha256, reconciled_at: nowIso })
         .eq('batch_id', targetRow.batch_id);
 
+      // The server's check was of the old bytes. Without it the new ones stay out of training until they are checked.
+      const { error: screenErr } = await supabaseAdmin.from('corpus_upload_screens').delete().eq('upload_id', targetRow.id);
+      if (screenErr) console.error('[corpus-api] Forgetting the old check failed:', screenErr.message);
+
       await supabaseAdmin.from('corpus_intake_events').insert({
         batch_id: targetRow.batch_id,
         event_type: 'quality_archive_replaced',
@@ -2275,7 +2288,7 @@ Deno.serve(withEdgeErrorLog('corpus-api', async (req: Request): Promise<Response
           (!actionParam && (url.searchParams.has('seq') || url.searchParams.has('batch_id')))))
     ) {
       const pathTarget = subPath.startsWith('/corpora/')
-        ? decodeURIComponent(subPath.slice('/corpora/'.length)).trim()
+        ? decodePathPart(subPath.slice('/corpora/'.length))
         : '';
       const seqParam = url.searchParams.get('seq')?.trim() || '';
       const batchIdParam = url.searchParams.get('batch_id')?.trim() || '';

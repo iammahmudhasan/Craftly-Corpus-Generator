@@ -21,7 +21,7 @@ END $$;
 DO $$
 DECLARE
   v_boss UUID := gen_random_uuid(); v_member UUID := gen_random_uuid(); v_s UUID; v_app UUID := gen_random_uuid(); v_new UUID := gen_random_uuid(); v_server UUID := gen_random_uuid();
-  v_place TEXT; v_n INTEGER;
+  v_place TEXT; v_sql TEXT; v_n INTEGER;
 BEGIN
   INSERT INTO auth.users(id, email, email_confirmed_at) SELECT x, x || '@example.org', now() FROM unnest(ARRAY[v_boss, v_member]) x;
   INSERT INTO public.profiles(id, email) SELECT x, x || '@example.org' FROM unnest(ARRAY[v_boss, v_member]) x ON CONFLICT DO NOTHING;
@@ -41,9 +41,17 @@ BEGIN
   -- 1. An old code: nothing is changed, and the page is told to ask for a new one.
   PERFORM pg_temp.want('PT428 confirm_needed', v_place);
   ASSERT (SELECT m.position_key FROM public.org_members m WHERE m.user_id = v_member) IS DISTINCT FROM 'marketing_member';
-  PERFORM pg_temp.want('PT428 confirm_needed', format('INSERT INTO public.cli_api_keys(name, key_prefix, key_hash, created_by) VALUES (''x'', ''x'', ''x'', %L)', v_boss));
-  PERFORM pg_temp.want('PT428 confirm_needed', 'DELETE FROM public.corpus_uploads');
-  PERFORM pg_temp.want('PT428 confirm_needed', 'DELETE FROM public.audit_reference_archives');
+  -- A browser may not write these itself (docs/decisions/0077); a function that does it for somebody is asked as well.
+  FOREACH v_sql IN ARRAY ARRAY[format('INSERT INTO public.cli_api_keys(name, key_prefix, key_hash, created_by) VALUES (''x'', ''x'', ''x'', %L)', v_boss),
+    'DELETE FROM public.corpus_uploads', 'DELETE FROM public.audit_reference_archives'] LOOP
+    PERFORM pg_temp.want('42501%', v_sql);
+  END LOOP;
+  GRANT INSERT ON public.cli_api_keys TO authenticated;
+  GRANT DELETE ON public.corpus_uploads, public.audit_reference_archives TO authenticated;
+  FOREACH v_sql IN ARRAY ARRAY[format('INSERT INTO public.cli_api_keys(name, key_prefix, key_hash, created_by) VALUES (''x'', ''x'', ''x'', %L)', v_boss),
+    'DELETE FROM public.corpus_uploads', 'DELETE FROM public.audit_reference_archives'] LOOP
+    PERFORM pg_temp.want('PT428 confirm_needed', v_sql);
+  END LOOP;
   -- Looking at things goes on as before.
   PERFORM pg_temp.want('ok', 'SELECT public.org_people()');
 

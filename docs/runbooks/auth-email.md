@@ -22,6 +22,9 @@ SUPABASE_ACCESS_TOKEN=… node scripts/auth-emails.mjs --apply
   code;
 - `mailer_otp_exp` = 30 minutes (links and codes);
 - secure email change on (both the old and the new address confirm);
+- a new password needs the old one (`security_update_password_require_current_password`), except
+  after a reset link, which is the only way the website changes one (`docs/decisions/0077`);
+- the addresses a link in an email may lead to (`uri_allow_list`);
 - security notices on: password changed, email changed, two-step method added
   or removed, sign-in method linked or unlinked.
 
@@ -34,14 +37,14 @@ above are live this way since 2026-12-18. After SMTP is set up, run `--apply` to
 send the templates.
 
 Redirects: the Site URL is `https://workspace.craftlyrobot.com`. Only it and
-`https://workspace.craftlyrobot.com/**` are in the redirect allow-list (2026-12-22). Before that, links fell back to the team-only Vercel
-address.
+`https://workspace.craftlyrobot.com/**` belong in the redirect allow-list. On 2 January 2027 the
+list still held two `vercel.app` entries, one with a `*` inside the name; anybody can register such
+a name and would receive the link's session. `--apply` takes them out.
 
 Left off on purpose:
 
-- **Require reauthentication / current password for password change:** the
-  website changes passwords only from the reset link (recovery session), and
-  both options would block that flow.
+- **Require reauthentication for a password change:** it sends a code by email, and a reset link
+  older than a day would ask for it.
 - **Email rate limit:** with Supabase's built-in mailer it cannot be raised.
   Raise it after custom SMTP is on.
 

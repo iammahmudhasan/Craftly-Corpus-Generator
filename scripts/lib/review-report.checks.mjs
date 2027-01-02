@@ -106,14 +106,14 @@ export async function runReviewReportChecks(tempRoot) {
       report: { reviews_week: 3, contributors: 12, reviews_needed: 117 },
       adminIds: ['admin-1'],
       subs: [
-        { id: 's1', user_id: 'admin-1', endpoint: 'https://push.example/a', p256dh: 'k', auth: 'a', failure_count: 0 },
-        { id: 's2', user_id: 'member-9', endpoint: 'https://push.example/member', p256dh: 'k', auth: 'a', failure_count: 0 },
+        { id: 's1', user_id: 'admin-1', endpoint: 'https://fcm.googleapis.com/fcm/send/a', p256dh: 'k', auth: 'a', failure_count: 0 },
+        { id: 's2', user_id: 'member-9', endpoint: 'https://fcm.googleapis.com/fcm/send/member', p256dh: 'k', auth: 'a', failure_count: 0 },
       ],
     });
     const vapid = { subject: 'mailto:ops@example.invalid', publicKey: 'p', privateKey: 'q' };
     const r = await h.handleReviewReport(admin, vapid);
     assert.equal(r.kind, 'sent');
-    assert.deepEqual(pushed.map((x) => x.url), ['https://push.example/a'], 'only admin devices get the report');
+    assert.deepEqual(pushed.map((x) => x.url), ['https://fcm.googleapis.com/fcm/send/a'], 'only admin devices get the report');
     assert.equal(pushed[0].body.title, 'Craftly: weekly review report');
     assert.equal(admin.db.results.length, 1);
     const again = await h.handleReviewReport(admin, vapid);

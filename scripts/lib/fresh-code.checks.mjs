@@ -103,6 +103,8 @@ export async function runFreshCodeChecks(tempRoot) {
   const sql = read('supabase/migrations/20270101110000_code_before_big_actions.sql');
   assert.ok(read('supabase/schema.sql').includes(sql.trim()), 'schema.sql holds the migration');
   for (const on of ['INSERT OR UPDATE OR DELETE ON public.org_members', 'INSERT ON public.cli_api_keys', 'DELETE ON public.corpus_uploads', 'DELETE ON public.audit_reference_archives']) assert.ok(sql.includes(`BEFORE ${on}`), on);
+  const later = read('supabase/migrations/20270102090000_only_what_the_page_writes.sql');
+  assert.match(later, /CREATE TRIGGER trg_cli_api_keys_fresh_code\s+BEFORE INSERT OR UPDATE OF key_hash, scope, created_by, created_at, expires_at ON public\.cli_api_keys/, 'an old key cannot be made into a new one');
   const minutes = Number(sql.match(/interval '(\d+) minutes'/)[1]);
   assert.ok(read('src/features/mfa/components/ConfirmDialog.tsx').includes(`counts for ${minutes} minutes`), 'the page says what the server does');
   assert.match(read('.github/workflows/ci.yml'), /scripts\/local-staging\/fresh-code\.sql/);
