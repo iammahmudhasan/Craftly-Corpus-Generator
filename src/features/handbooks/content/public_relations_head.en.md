@@ -1,11 +1,20 @@
 ---
 title: Head of Public Relations
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 You run the team that speaks for the company every day: writers, media, events, government, international and policy. You make sure that nothing goes out unapproved, no journalist or partner waits without an answer, and everyone knows what the others have promised.
+
+## The work of this place
+### Plan and check
+You make the plan of the month and check the facts of every statement that goes out.
+
+**Every week:** What went out, and what is coming.
+
+## What AI does, what you decide
+AI makes drafts and schedules. What goes out is decided by you.
 
 ## Who you work with
 - **Reports to:** the Chief Public Relations Officer.

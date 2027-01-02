@@ -1,6 +1,6 @@
 ---
 title: Data Privacy & Compliance Specialist
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** HR (মেম্বারদের রেকর্ড), Backend Engineer (কী রাখা হয় আর কতদিন), Data দল (training ডেটার ভেতরের ব্যক্তিগত তথ্য), HR Policy & Compliance, আর দরকার হলে একজন আইনজীবী।
+- **কাজ করবেন:** HR (মেম্বারদের রেকর্ড), Full-Stack Engineer (কী রাখা হয় আর কতদিন), Data দল (training ডেটার ভেতরের ব্যক্তিগত তথ্য), People Operations Specialist (কাগজ আর নিয়ম), আর দরকার হলে একজন আইনজীবী।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

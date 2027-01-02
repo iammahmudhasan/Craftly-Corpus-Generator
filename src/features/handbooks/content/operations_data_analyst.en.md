@@ -1,15 +1,31 @@
 ---
 title: Data Analyst
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Leaders make decisions every week: which teams need people, whether corpus quality is rising, where uploads fail, whether members stay. Without someone who turns raw records into honest numbers, those decisions run on impressions. You answer questions with data, show how sure the answer is, and say plainly when the data cannot answer.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Data gaps
+You find where data is thin: subjects, languages, difficulty and behaviours. From that you give the Data Specialists their work for next week.
+
+**Every week:** The five biggest gaps.
+
+### Company numbers
+The numbers of uploads, reviews, attendance and stuck work. The score of a person is still seen by the CEOs only.
+
+**Every week:** A one-page picture of the week: what rose and what fell.
+
+## What AI does, what you decide
+AI gives the charts and the numbers. Why it happened is found by a person.
+
 ## Who you work with
-- **Reports to:** your Team Lead in Data Science, and the leaders above them in Operations.
-- **Works with:** department chiefs and heads (who ask the questions), the Data team (corpus and review numbers), Backend Engineers (where the data lives), HR and Finance (people and money numbers, with care for privacy).
+- **Reports to:** the Head of Operations.
+- **Works with:** department chiefs and heads (who ask the questions), the Data team (corpus and review numbers), the Data Engineers (where the data lives), HR and Finance (people and money numbers, with care for privacy).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -76,4 +92,4 @@ Leaders make decisions every week: which teams need people, whether corpus quali
 - Building dashboards that stay correct as data changes.
 - Forecasting with honest ranges: how many members, uploads or reviewers we will need.
 
-**Show at the end:** an analysis that changed a decision, written up with the question, data, method, result, limits and the decision taken. Reviewed by the Team Lead.
+**Show at the end:** an analysis that changed a decision, written up with the question, data, method, result, limits and the decision taken. Reviewed by the Head of Operations.

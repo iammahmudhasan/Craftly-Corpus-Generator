@@ -1,6 +1,6 @@
 ---
 title: Head of Security Team
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -10,7 +10,7 @@ We hold members' identities, their work, encrypted conversations and, soon, our 
 ## Who you work with
 - **Reports to:** the leaders of Operations, and directly to the CEO on any serious incident.
 - **Leads:** every position in the Specialized Security Team.
-- **Works with:** the Security Engineer in Software Engineering, DevOps, the Model team, HR (access when people join and leave), the Data Privacy & Compliance Specialist.
+- **Works with:** the Quality & Release Engineers and the Platform Engineers in Engineering & Research, the Machine Learning Engineers, HR (access when people join and leave), the Data Privacy & Compliance Specialist.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

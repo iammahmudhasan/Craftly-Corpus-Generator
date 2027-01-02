@@ -58,4 +58,10 @@ export interface MyPosition {
   department: string | null;
   intern: boolean;
   side_key: string | null;
+  /** The area of work in each of them, by its English name (docs/decisions/0088). */
+  area?: string | null;
+  side_area?: string | null;
+  /** Whether the position, or the internship, is divided into areas of work. */
+  has_areas?: boolean;
+  side_has_areas?: boolean;
 }

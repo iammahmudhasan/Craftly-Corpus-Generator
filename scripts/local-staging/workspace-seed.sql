@@ -10,7 +10,7 @@ FROM generate_series(1, 5000) n;
 -- 1: CEO, 2: chief, 3-1500: marketing staff (both sides), 1501-4000: plain members, the rest wait.
 INSERT INTO public.org_members (user_id, position_key, branch, single_seat)
 SELECT ('00000000-0000-4000-8000-' || lpad(n::TEXT, 12, '0'))::UUID,
-       CASE WHEN n = 1 THEN 'ceo' WHEN n = 2 THEN 'marketing_chief' WHEN n <= 1500 THEN 'marketing_content_writer_copywriter' ELSE 'member' END,
+       CASE WHEN n = 1 THEN 'ceo' WHEN n = 2 THEN 'marketing_chief' WHEN n <= 1500 THEN 'marketing_content_writer' ELSE 'member' END,
        CASE WHEN n <= 2 OR n % 3 > 0 THEN 'male' ELSE 'female' END, n <= 2
 FROM generate_series(1, 4000) n;
 INSERT INTO public.work_attendance (user_id, user_name, department_id, attendance_date, status)

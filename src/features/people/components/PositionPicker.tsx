@@ -3,6 +3,7 @@ import { CANONICAL_DEPARTMENTS } from '../../../lib/workspaceDepartments';
 import { BRANCHES, PLAIN_MEMBER_KEY } from '../people.constants';
 import { canIntern, groupPositions, needsBranch, specialAreas } from '../people.model';
 import type { OrgChart, PositionArea, PositionChoice } from '../people.types';
+import { WorkAreaSelect } from './WorkAreaSelect';
 
 const selectClass = 'h-11 w-full rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-black focus:border-black focus:outline-none';
 
@@ -26,7 +27,7 @@ interface PositionPickerProps {
   asIntern?: boolean;
 }
 
-/** Department (or plain member), then position, side, and intern or permanent. */
+/** Department (or plain member), then position, area of work, side, and intern or permanent. */
 export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onAreaChange, choice, onChange, sideKnown = false, asIntern = false }) => {
   const position = chart.positions.find((p) => p.key === choice.positionKey) ?? null;
   const offered = onAreaChange ? chart.positions : chart.positions.filter((p) => p.level === 'staff' && (!asIntern || canIntern(p)));
@@ -34,7 +35,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
     const interim = value.endsWith(INTERIM);
     const key = interim ? value.slice(0, -INTERIM.length) : value;
     const next = chart.positions.find((p) => p.key === key) ?? null;
-    onChange({ positionKey: next?.key ?? null, branch: needsBranch(next) ? choice.branch : null, interim, intern: canIntern(next) ? choice.intern : null });
+    onChange({ positionKey: next?.key ?? null, branch: needsBranch(next) ? choice.branch : null, interim, intern: canIntern(next) ? choice.intern : null, workArea: null });
   };
   return (
     <div className="space-y-3">
@@ -44,7 +45,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
         onChange={(e) => {
           const next = e.target.value as PositionArea;
           onAreaChange(next);
-          onChange({ positionKey: next === 'member' ? PLAIN_MEMBER_KEY : null, branch: choice.branch, interim: false, intern: choice.intern });
+          onChange({ positionKey: next === 'member' ? PLAIN_MEMBER_KEY : null, branch: choice.branch, interim: false, intern: choice.intern, workArea: null });
         }}
         className={selectClass}
       >
@@ -70,6 +71,7 @@ export const PositionPicker: React.FC<PositionPickerProps> = ({ chart, area, onA
           )
         )}
       </select>}
+      <WorkAreaSelect chart={chart} positionKey={choice.positionKey} value={choice.workArea} onChange={(workArea) => onChange({ ...choice, workArea })} />
       {needsBranch(position) && !sideKnown && (
         <div role="radiogroup" aria-label="Side" className="grid grid-cols-2 gap-2">
           {BRANCHES.map((b) => (

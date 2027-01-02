@@ -5,16 +5,16 @@ updated: 2 January 2027
 # Handbook
 
 ## Why this position exists
-You belong to the department but have no special field yet. You help with real, small work and find out whether you are a builder of platforms, networks, products or experiments.
+You belong to the department but have no special field yet. You help with real, small work and find out whether you are a builder of models, software, machines or products.
 
 ## Who you work with
 - **Reports to:** the Head of Engineering & Research.
-- **Works with:** whoever has a task for you: the Platform, Peer-to-Peer Network and Full-Stack Engineers and the Applied AI Researcher.
+- **Works with:** whoever has a task for you, in the teams Models, Software and machines, and Product and quality.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
 2. Set up your computer and run the checks of the repository.
-3. Read the handbooks of the four positions of the department.
+3. Read the handbooks of three positions of the department that interest you.
 4. Find one unclear sentence in a runbook and suggest a better one.
 
 ## A working day, step by step

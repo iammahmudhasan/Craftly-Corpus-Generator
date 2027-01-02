@@ -1,6 +1,6 @@
 ---
 title: AI Model Security Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ A model can be attacked long before anyone chats with it. Training data can be p
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** AI Red Team Engineers (attacks on behaviour), the Data team (where data comes from and how it is checked), Pre-training and Inference Engineers, Distributed Computing Researchers (untrusted machines), DevOps (where weights are stored).
+- **Works with:** AI Red Team Engineers (attacks on behaviour), the Data team (where data comes from and how it is checked), the Machine Learning Engineers in Engineering & Research, the Peer-to-Peer Network Engineers (untrusted machines), the Platform Engineers (where weights are stored).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -32,7 +32,7 @@ A model can be attacked long before anyone chats with it. Training data can be p
 ## When this happens, do this
 | Situation | What to do |
 | --- | --- |
-| A data source might be poisoned | Quarantine it, trace which runs used it, tell the Model team. |
+| A data source might be poisoned | Quarantine it, trace which runs used it, tell the Machine Learning Engineers. |
 | The model repeats private text from training | Report at once; find the source data and remove it; test again. |
 | Weights were read by someone unexpected | Treat it as an incident; tell the Head of Security Team. |
 | A machine sends training updates that look wrong | Exclude it, keep the evidence, check the others. |
@@ -75,4 +75,4 @@ A model can be attacked long before anyone chats with it. Training data can be p
 - Hidden behaviours: [Sleeper Agents (2024)](https://arxiv.org/abs/2401.05566)
 - Supply chain: signing models and data, recording where each came from.
 
-**Show at the end:** a written security design for our model pipeline, from data to deployed weights, with tests for the main attacks. Reviewed by the Head of Security Team and the Model team.
+**Show at the end:** a written security design for our model pipeline, from data to deployed weights, with tests for the main attacks. Reviewed by the Head of Security Team and the Machine Learning Engineers.

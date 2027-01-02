@@ -1,6 +1,6 @@
 ---
 title: Security Operations Analyst
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ Alerts are worth nothing if nobody looks at them. You are the person who looks: 
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** the Defensive Security Expert (who designs the alerts), Incident Response (who takes over real incidents), Threat Intelligence, DevOps, HR when an account question is about a person.
+- **Works with:** the Defensive Security Expert (who designs the alerts), Incident Response (who takes over real incidents), Threat Intelligence, the Platform Engineers, HR when an account question is about a person.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

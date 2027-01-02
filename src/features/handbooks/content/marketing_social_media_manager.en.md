@@ -1,11 +1,27 @@
 ---
 title: Social Media Manager
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Our social pages are often the first place someone looks after hearing our name. You decide what appears there, when, and in what voice. A steady stream of true, useful posts builds trust slowly; one careless post can spend it in an hour.
+
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Facebook, Instagram and TikTok
+You run the pages for people in Bangladesh, and answer messages and comments the same day.
+
+**Every week:** New followers, and how long an answer took.
+
+### LinkedIn, X and YouTube
+For job seekers, developers and people abroad.
+
+**Every week:** Which post brought work or a contact.
+
+## What AI does, what you decide
+AI posts at the right time and sorts the comments. The answers are given by a person.
 
 ## Who you work with
 - **Reports to:** the Head of Marketing, and above them the Chief Marketing Officer.

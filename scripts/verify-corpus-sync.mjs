@@ -4981,6 +4981,8 @@ async function runTests() {
     await runSpecialUnitChecks(tempRoot);
     const { runHandbookChecks } = await import(pathToFileURL(path.resolve('scripts/lib/handbooks.checks.mjs')).href);
     await runHandbookChecks(tempRoot);
+    const { runSpecificPlacesChecks } = await import(pathToFileURL(path.resolve('scripts/lib/specific-places.checks.mjs')).href);
+    await runSpecificPlacesChecks(tempRoot);
     const { runSubjectChecks } = await import(pathToFileURL(path.resolve('scripts/lib/subjects.checks.mjs')).href);
     await runSubjectChecks(tempRoot);
     const { runCheckerStampChecks } = await import(pathToFileURL(path.resolve('scripts/lib/checker-stamp.checks.mjs')).href);

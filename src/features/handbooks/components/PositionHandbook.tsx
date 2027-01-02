@@ -3,7 +3,7 @@ import { BookOpen, Download, GraduationCap, Pencil } from 'lucide-react';
 import { Banner, Empty, SMALL_LIGHT } from '../../../components/formControls';
 import { LANGS, WORDS } from '../handbooks.constants';
 import { useHandbook, useHandbookDrafts, useHandbookLang, useMyPosition } from '../handbooks.controller';
-import { draftDoc, firstHandbook, visibleHandbooks } from '../handbooks.model';
+import { draftDoc, firstHandbook, ownArea, visibleHandbooks } from '../handbooks.model';
 import { HandbookEditor } from './HandbookEditor';
 import { HandbookPrint } from './HandbookPrint';
 import { HandbookText } from './HandbookText';
@@ -45,6 +45,7 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
   const stopWriting = () => { setEditing(false); refresh(); };
   const updated = source?.savedAt ? new Date(source.savedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : book?.updated;
   const shown = book?.parts[Math.min(part, book.parts.length - 1)];
+  const work = book && shown === book.parts[0] ? ownArea(book, entry.key, mine) : null;
   return (
     <section aria-label={entry.title} className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,6 +116,13 @@ export const PositionHandbook: React.FC<Props> = ({ department, userId, seesAll,
               onPublished={(next) => { take(next); published(draftDoc(entry.key, lang)); setEditing(false); }}
               onClose={stopWriting}
             />
+          )}
+          {work && !writing && (
+            <section aria-label={words.yourWork} className="mt-4 rounded-xl border border-zinc-300 bg-zinc-50 p-4">
+              <p className="text-[12px] font-medium text-zinc-600">{words.yourWork}</p>
+              {work.title ? <h3 className="mt-0.5 text-[16px] font-bold text-black">{work.title}</h3> : <p className="mt-1 text-[14px] text-black">{words.workNotChosen}</p>}
+              {work.blocks.length > 0 && <div className="mt-2"><HandbookText blocks={work.blocks} /></div>}
+            </section>
           )}
           {shown && !writing && <div role="tabpanel" className="pt-4"><HandbookText blocks={shown.blocks} /></div>}
           <p className="mt-6 text-[12px] text-zinc-500">{words.updated} {updated}</p>

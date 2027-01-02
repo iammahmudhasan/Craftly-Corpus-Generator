@@ -49,12 +49,13 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
     branch: member.branch ?? startBranch,
     interim: !moving && member.interim,
     intern: canIntern(current) ? member.intern : null,
+    workArea: moving ? null : member.area_key ?? null,
   });
   const [history, setHistory] = useState<MemberEvent[]>([]);
   const action = useAction();
   const canMessage = useCanStartChat() && !isSelf && member.status !== 'dismissed';
   const locked = isSelf || current?.level === 'chairman';
-  const unchanged = choice.positionKey === member.position_key && choice.branch === member.branch && choice.interim === member.interim && (choice.intern === null || choice.intern === member.intern);
+  const unchanged = choice.positionKey === member.position_key && choice.branch === member.branch && choice.interim === member.interim && (choice.intern === null || choice.intern === member.intern) && choice.workArea === (member.area_key ?? null);
   const promoting = member.intern && choice.intern === false && choice.positionKey === member.position_key;
 
   useEffect(() => {
@@ -113,7 +114,7 @@ export const MemberDialog: React.FC<MemberDialogProps> = ({ member, chart, isSel
               {promoting ? 'Make permanent' : current ? 'Change position' : 'Give this position'}
             </button>
             {current && (
-              <button type="button" disabled={action.busy} onClick={() => void apply(() => setMemberPosition(member.id, { positionKey: null, branch: null, interim: false, intern: null }))} className="mt-2 h-11 w-full cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black disabled:opacity-50">
+              <button type="button" disabled={action.busy} onClick={() => void apply(() => setMemberPosition(member.id, { positionKey: null, branch: null, interim: false, intern: null, workArea: null }))} className="mt-2 h-11 w-full cursor-pointer rounded-xl border border-zinc-300 text-[14px] font-medium text-black hover:border-black disabled:opacity-50">
                 Take off this position
               </button>
             )}

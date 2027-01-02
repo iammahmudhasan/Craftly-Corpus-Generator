@@ -16,6 +16,8 @@ export const WORDS = {
   edit: 'Edit',
   waiting: 'This book has a draft that is not published. Below is the published text.',
   resume: 'Open the draft',
+  yourWork: 'Your area of work',
+  workNotChosen: 'Not chosen yet. Ask your chief or head which of the areas below is yours.',
 };
 
 export const EDITOR_WORDS = {

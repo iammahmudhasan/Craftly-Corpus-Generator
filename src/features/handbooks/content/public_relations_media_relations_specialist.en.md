@@ -1,15 +1,24 @@
 ---
 title: Media Relations Specialist
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Journalists will write about us with our help or without it. You make "with" easy: you know who covers what, answer before their deadline, never mislead them, and prepare our people to speak. A reporter who trusts you calls to check a story before printing it, and that call is worth more than any press release.
 
+## The work of this place
+### Relations with journalists
+You know the newspapers, the television and the technology journalists of the country. Never the same mail to everybody: each gets what is their subject.
+
+**Every week:** Whom you talked to, and what was printed.
+
+## What AI does, what you decide
+AI drafts the press release. The relation with a journalist belongs to a person.
+
 ## Who you work with
 - **Reports to:** the Head of Public Relations, and above them the Chief Public Relations Officer.
-- **Works with:** the Communications Writer (statements), leaders and engineers who give interviews, the Social Media Manager, Security and Privacy in any incident.
+- **Works with:** the Head of Public Relations (statements), leaders and engineers who give interviews, the Social Media Managers, Security and Privacy in any incident.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

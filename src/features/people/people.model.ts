@@ -1,5 +1,5 @@
 import { BRANCHES } from './people.constants';
-import type { MemberRow, OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice } from './people.types';
+import type { MemberRow, OrgBranch, OrgChart, OrgPerson, OrgPosition, PositionArea, PositionChoice, WorkArea } from './people.types';
 
 export function areaOf(position: OrgPosition): PositionArea {
   if (position.unit && !position.department) return position.unit;
@@ -68,10 +68,35 @@ export function holdersOf(chart: OrgChart, positionKey: string, branch: OrgBranc
   return chart.people.filter((p) => p.position_key === positionKey && (branch === null || p.branch === branch));
 }
 
+/** The different work under one position, in its own order; empty where everybody in it does the same. */
+export const workAreasOf = (chart: OrgChart, positionKey: string | null): WorkArea[] => (chart.areas ?? []).filter((a) => a.position_key === positionKey);
+
+export const workAreaTitle = (chart: OrgChart, key: string | null | undefined): string | null => chart.areas?.find((a) => a.key === key)?.title ?? null;
+
+/** How many places a department has and how many are filled, on both sides together. The waiting places ("… Member") and special units do not count. */
+export function countPlaces(chart: OrgChart, department: string): { places: number; filled: number } {
+  let [places, filled] = [0, 0];
+  for (const p of chart.positions) {
+    if (p.department !== department || p.unit || p.key === `${department}_member`) continue;
+    const areas = workAreasOf(chart, p.key);
+    const held = holdersOf(chart, p.key, null);
+    if (areas.length > 0) {
+      places += areas.length;
+      filled += areas.filter((a) => held.some((h) => h.area_key === a.key)).length;
+    } else {
+      // A chief or head has a seat on each side; the second counts once it is held.
+      places += p.single_seat ? Math.max(1, held.length) : 1;
+      filled += p.single_seat ? held.length : Math.min(1, held.length);
+    }
+  }
+  return { places, filled };
+}
+
 /** Why this choice cannot be saved, or null. The server applies the same rules. */
 export function choiceProblem(chart: OrgChart, choice: PositionChoice, memberId: string): string | null {
   const position = chart.positions.find((p) => p.key === choice.positionKey);
   if (!position) return 'Choose a position.';
+  if (!choice.workArea && workAreasOf(chart, position.key).length > 0) return 'Choose the area of work.';
   if (needsBranch(position) && !choice.branch) return 'Choose male or female.';
   if (canIntern(position) && choice.intern === null) return 'Choose intern or permanent.';
   if (position.single_seat) {

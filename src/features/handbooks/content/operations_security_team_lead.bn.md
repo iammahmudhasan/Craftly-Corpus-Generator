@@ -1,6 +1,6 @@
 ---
 title: Head of Security Team
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -10,7 +10,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Operations-এর নেতৃত্বকে, আর যেকোনো গুরুতর ঘটনায় সরাসরি CEO-কে।
 - **নেতৃত্ব দেবেন:** Specialized Security Team-এর প্রতিটা পজিশনকে।
-- **কাজ করবেন:** Software Engineering-এর Security Engineer, DevOps, Model দল, HR (মানুষ যোগ দিলে আর চলে গেলে access), Data Privacy & Compliance Specialist।
+- **কাজ করবেন:** Engineering & Research-এর Quality & Release Engineer আর Platform Engineer, Machine Learning Engineer, HR (মানুষ যোগ দিলে আর চলে গেলে access), Data Privacy & Compliance Specialist।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

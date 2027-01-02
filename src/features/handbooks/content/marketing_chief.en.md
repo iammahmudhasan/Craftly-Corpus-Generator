@@ -1,11 +1,20 @@
 ---
 title: Chief Marketing Officer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 You are responsible for whether the right people know Craftly, understand it and believe it. You choose whom we speak to and what we stand for, build the team that does it, and answer to the CEO with evidence for what marketing changed.
+
+## The work of this place
+### Message and budget
+You decide what name people know us by, what we say first, and where the money goes.
+
+**Every week:** Which message worked, and what it cost.
+
+## What AI does, what you decide
+AI puts the news of the market in order. What we say is decided by you.
 
 ## Who you work with
 - **Reports to:** the CEO.

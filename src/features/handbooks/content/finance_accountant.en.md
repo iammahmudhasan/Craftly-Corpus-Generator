@@ -1,15 +1,31 @@
 ---
 title: Accountant
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 If the books are wrong, every decision made from them is wrong too. You record each taka that comes in or goes out, with proof, on the right day and in the right place, so that anyone with permission can ask "where did it go?" and get an answer in a minute.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Writing the books
+You put every day's spending, bills and salaries into the books, with their receipts.
+
+**Every week:** Whether all spending is in, and which receipt is missing.
+
+### Checking the books
+You match the books with the bank and prepare VAT and tax. You never write a cost yourself.
+
+**Every week:** Where it did not match, and why.
+
+## What AI does, what you decide
+AI reads receipts and drafts the entries. The one who writes the books and the one who checks them are two different people.
+
 ## Who you work with
-- **Reports to:** the Head of Finance, and above them the Chief Financial Officer.
-- **Works with:** everyone who spends money, the Budget & Planning Analyst, Finance Compliance & Audit (who checks you), an outside tax adviser.
+- **Reports to:** the Chief Financial Officer.
+- **Works with:** everyone who spends money, the other Accountant (one writes the books, the other checks them), the Financial Analyst, an outside tax adviser.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

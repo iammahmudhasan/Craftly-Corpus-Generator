@@ -1,6 +1,6 @@
 ---
 title: Operations Member
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -8,8 +8,8 @@ updated: 24 December 2026
 You are in Operations but do not yet hold one of its working positions. This is a time for finding out: you help where help is needed, see several kinds of work from inside, and choose with your leaders where you will grow.
 
 ## Who you work with
-- **Reports to:** the Head of Operations, or the Team Lead you are helping.
-- **Works with:** the Data, Model, Research Lab, engineering and Security teams, and Learning & Development.
+- **Reports to:** the Head of Operations.
+- **Works with:** the Data team, the Operations Coordinators, the Security Team, and the Learning & Development Specialists.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -70,4 +70,4 @@ You are in Operations but do not yet hold one of its working positions. This is 
 ## Level 4: Choosing (months 7–12 and on)
 - Take the learning book of the position you choose and finish its first level.
 
-**Show at the end:** the first level's work, to the Team Lead of that position. If they agree, you ask for the position together.
+**Show at the end:** the first level's work, to the Head of Operations. If they agree, you ask for the position together.

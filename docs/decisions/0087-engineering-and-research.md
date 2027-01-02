@@ -1,6 +1,7 @@
 # 0087 — A department for Engineering & Research
 
-Status: accepted, January 2027. Builds on [0025](0025-company-structure.md), [0030](0030-department-page.md) and
+Status: accepted, January 2027; the positions changed by [0088](0088-specific-places.md), which moved model
+training, AI products and software here. Builds on [0025](0025-company-structure.md), [0030](0030-department-page.md) and
 [0049](0049-position-handbooks.md).
 
 The company now owns technology of its own beside the corpus: the workspace, the machines it will move to

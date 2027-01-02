@@ -1,15 +1,24 @@
 ---
 title: Financial Analyst
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Leaders face choices with money in them: rent computers or buy them, build or wait, accept this offer or not. You turn each choice into a clear comparison, say how sure you are, and show what would have to be true for the answer to change.
 
+## The work of this place
+### Budgets and the cost of technology
+The budgets of the departments and the cost of servers, AI and machines. You check that the money of a grant went where it should.
+
+**Every week:** Where spending is over the budget.
+
+## What AI does, what you decide
+AI drafts the budget. What the numbers mean is explained by a person.
+
 ## Who you work with
-- **Reports to:** the Head of Finance, and above them the Chief Financial Officer.
-- **Works with:** the Budget & Planning Analyst (the plan), the Accountant (the facts), engineers (what machines and services really cost), the Marketing Strategist.
+- **Reports to:** the Chief Financial Officer.
+- **Works with:** the Accountants (the facts), the chiefs (their budgets), engineers (what machines and services really cost), the Growth & Distribution Specialists (what advertising costs), Government Relations & Partnerships (grants).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

@@ -1,15 +1,31 @@
 ---
 title: Government Relations & Partnerships
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Working on a national language touches universities, ministries, libraries and companies. You find the institutions whose goals overlap with ours, open the door properly, and turn a good meeting into a written agreement that both sides keep. You do this in the open. Our reputation with public bodies depends on every step being one we would be happy to see in a newspaper.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Government and policy
+Government offices, permissions, and the laws on AI and data. You tell us where a new law will touch us.
+
+**Every week:** How far each permission is, and which law is coming.
+
+### Partners, universities and grants
+Agreements with universities and companies, research grants, and help with computing power.
+
+**Every week:** How many applications went out, and how many answers came.
+
+## What AI does, what you decide
+AI drafts applications and letters. Every agreement is read and signed by people.
+
 ## Who you work with
 - **Reports to:** the Head of Public Relations, and above them the Chief Public Relations Officer.
-- **Works with:** Public Affairs & Policy (what the rules say), International Relations, Finance and Grants & Funding, a lawyer for agreements, the CEO, who signs.
+- **Works with:** the other Government Relations & Partnerships place (government on one side, partners and grants on the other), the Financial Analyst (the money of a grant), a lawyer for agreements, the CEO, who signs.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

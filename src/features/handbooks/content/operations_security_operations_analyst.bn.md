@@ -1,6 +1,6 @@
 ---
 title: Security Operations Analyst
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** Defensive Security Expert (যিনি alert নকশা করেন), Incident Response (যাঁরা আসল incident হাতে নেন), Threat Intelligence, DevOps, আর account-এর প্রশ্ন কোনো মানুষকে নিয়ে হলে HR।
+- **কাজ করবেন:** Defensive Security Expert (যিনি alert নকশা করেন), Incident Response (যাঁরা আসল incident হাতে নেন), Threat Intelligence, Platform Engineer, আর account-এর প্রশ্ন কোনো মানুষকে নিয়ে হলে HR।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

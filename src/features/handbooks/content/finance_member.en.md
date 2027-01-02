@@ -1,6 +1,6 @@
 ---
 title: Finance Member
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -8,7 +8,7 @@ updated: 24 December 2026
 You have joined Finance without a fixed position. You help with papers, matching and simple reports, and learn whether you prefer recording, planning, analysing, checking or raising funds. In this department small carelessness costs real money, so being exact is the first skill.
 
 ## Who you work with
-- **Reports to:** the Head of Finance.
+- **Reports to:** the Chief Financial Officer.
 - **Works with:** everyone in Finance, one position at a time.
 
 ## Your first week

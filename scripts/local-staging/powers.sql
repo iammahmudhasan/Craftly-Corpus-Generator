@@ -7,6 +7,7 @@ DO $$
 DECLARE
   v_calls TEXT[] := ARRAY[
     'add_org_position(''marketing'', ''Probe'')',
+    'add_org_area(''marketing_content_writer'', ''Probe'')',
     'adjudicate_case(%1$L, ''c'', ''approved'', 5, ''n'')',
     'archive_review_flags()',
     'claim_review_cases(%1$L, ARRAY[''c''])',

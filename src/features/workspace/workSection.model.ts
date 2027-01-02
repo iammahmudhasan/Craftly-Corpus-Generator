@@ -98,7 +98,7 @@ export function generateWorkRecordId(prefix: string): string {
   return `${prefix}-${Date.now()}`;
 }
 
-const LEADS = /^(chief |head of (operations|marketing|human resources|finance|public relations)( \+|$))/i;
+const LEADS = /^(chief |head of (operations|marketing|human resources|finance|public relations|engineering & research)( \+|$))/i;
 
 /** The CEO reviews everyone; a chief and a head of department review their own unit. The database decides which rows (docs/decisions/0025). */
 export function canReviewWork(access: { isCeo: boolean; positionTitle: string }): boolean {

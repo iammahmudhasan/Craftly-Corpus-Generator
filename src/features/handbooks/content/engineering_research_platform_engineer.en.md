@@ -7,9 +7,35 @@ updated: 2 January 2027
 ## Why this position exists
 The workspace, its database and its files are moving from rented services to our own Mac minis. You prepare that move and then keep the platform running: machines, database, backups, updates, and the way back when something goes wrong.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Database
+You look after the speed, the space and the changes of PostgreSQL. 402 of 500 MB are full now, so this comes first.
+
+**Every week:** How much space is used, and the three slowest queries.
+
+### Machines and network
+Setting up the new M6 Mac mini, power, the UPS, the internet and heat, and the plan for when a machine stops.
+
+**Every week:** How long anything was down, and why.
+
+### Files and backups
+File storage (R2), the locked copy and the nightly backup. Once a month you really restore from a backup and check it.
+
+**Every week:** When the last backup ran, and whether it could be restored.
+
+### Releases and monitoring
+The way code goes live, the automatic checks and the alerts. When something goes wrong you go back to the last version.
+
+**Every week:** How often we went live, and how often we had to go back.
+
+## What AI does, what you decide
+AI watches and writes scripts. In danger, the decision is taken by a person.
+
 ## Who you work with
 - **Reports to:** the Head of Engineering & Research.
-- **Works with:** the Full-Stack Engineer (what is released), the DevOps & Infrastructure Engineer in Operations (agree who runs which machine), the Security team.
+- **Works with:** the Full-Stack Engineers (what is released), the Machine Learning Engineers (machines for training and serving), the Quality & Release Engineers (releases), the Security Team.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

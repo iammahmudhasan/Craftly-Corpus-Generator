@@ -1,6 +1,6 @@
 ---
 title: AI Model Security Engineer
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** AI Red Team Engineer (আচরণের ওপর আক্রমণ), Data দল (ডেটা কোথা থেকে আসে আর কীভাবে যাচাই হয়), Pre-training আর Inference Engineer, Distributed Computing Researcher (অবিশ্বস্ত মেশিন), DevOps (weight কোথায় রাখা)।
+- **কাজ করবেন:** AI Red Team Engineer (আচরণের ওপর আক্রমণ), Data দল (ডেটা কোথা থেকে আসে আর কীভাবে যাচাই হয়), Engineering & Research-এর Machine Learning Engineer, Peer-to-Peer Network Engineer (অবিশ্বস্ত মেশিন), Platform Engineer (weight কোথায় রাখা)।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।
@@ -32,7 +32,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 ## এমন হলে কী করবেন
 | ঘটনা | কী করবেন |
 | --- | --- |
-| কোনো ডেটা-উৎসে বিষ থাকতে পারে | আলাদা করে রাখুন, কোন run এটা ব্যবহার করেছে খুঁজুন, Model দলকে জানান। |
+| কোনো ডেটা-উৎসে বিষ থাকতে পারে | আলাদা করে রাখুন, কোন run এটা ব্যবহার করেছে খুঁজুন, Machine Learning Engineer-দের জানান। |
 | মডেল training-এর ব্যক্তিগত লেখা হুবহু বলে | সঙ্গে সঙ্গে জানান; উৎস ডেটা খুঁজে সরান; আবার পরীক্ষা করুন। |
 | অপ্রত্যাশিত কেউ weight পড়েছে | incident হিসেবে ধরুন; Head of Security Team-কে জানান। |
 | কোনো মেশিন অদ্ভুত training update পাঠায় | বাদ দিন, প্রমাণ রাখুন, অন্যগুলো যাচাই করুন। |
@@ -75,4 +75,4 @@ updated: ২৪ ডিসেম্বর ২০২৬
 - লুকানো আচরণ: [Sleeper Agents (2024)](https://arxiv.org/abs/2401.05566)
 - সরবরাহ-শৃঙ্খল: মডেল আর ডেটায় সই করা, প্রতিটা কোথা থেকে এল রেকর্ড রাখা।
 
-**শেষে দেখাবেন:** আমাদের মডেল pipeline-এর, ডেটা থেকে চালু weight পর্যন্ত, লিখিত নিরাপত্তা নকশা, প্রধান আক্রমণের পরীক্ষাসহ। Head of Security Team আর Model দল পর্যালোচনা করবেন।
+**শেষে দেখাবেন:** আমাদের মডেল pipeline-এর, ডেটা থেকে চালু weight পর্যন্ত, লিখিত নিরাপত্তা নকশা, প্রধান আক্রমণের পরীক্ষাসহ। Head of Security Team আর Machine Learning Engineer-রা পর্যালোচনা করবেন।

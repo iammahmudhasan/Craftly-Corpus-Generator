@@ -7,9 +7,35 @@ updated: 2 January 2027
 ## Why this position exists
 People lend Craftly Cloud the power of their own computers. Those machines come and go, are slow or fast, and some may give wrong answers. You build the network that still gets honest work done, and that never harms the person who shares their machine.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Splitting the work
+You cut big work into small pieces and decide which computer gets which. When somebody leaves halfway, the piece goes to another.
+
+**Every week:** How much work finished, and how much was lost.
+
+### Connections between computers
+Computers behind home routers and slow internet must find each other. You keep the work going with little data sent.
+
+**Every week:** How many could not connect, and how much data it took.
+
+### Catching wrong results
+You give the same piece to more than one computer and compare. Nobody may touch the files of the people who lend their computers.
+
+**Every week:** How many wrong results were caught, and how.
+
+### Test network
+A new version runs on a small network first, then reaches everybody step by step. Nobody's computer may become slow or hot.
+
+**Every week:** What broke in the new version, and how many got it.
+
+## What AI does, what you decide
+AI builds pretend networks of thousands of computers to show what happens. The design and safety of the real network belong to people.
+
 ## Who you work with
 - **Reports to:** the Head of Engineering & Research.
-- **Works with:** the Applied AI Researcher (what is trained), the Distributed Systems Engineer in Operations, the Security team, Community Managers who hear from contributors.
+- **Works with:** the Machine Learning Engineers and the Applied AI Researchers (what is trained), the Desktop & Mobile App Engineers (the computer app), the Security Team, the Community Manager, who hears from contributors.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

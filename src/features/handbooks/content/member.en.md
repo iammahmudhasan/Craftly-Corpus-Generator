@@ -1,6 +1,6 @@
 ---
 title: Member
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ You are part of Craftly but not yet part of a department. That is a beginning, n
 
 ## Who you work with
 - **Reports to:** Human Resources, until a department takes you in.
-- **Works with:** the Onboarding Coordinator, and the people in the department you are curious about.
+- **Works with:** the Learning & Development Specialists, and the people in the department you are curious about.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -33,7 +33,7 @@ You are part of Craftly but not yet part of a department. That is a beginning, n
 | Situation | What to do |
 | --- | --- |
 | You know where you want to go | Ask to join on the Department page. The chief or head of that department answers. |
-| You hear nothing for some days | Write to the Onboarding Coordinator. You are not disturbing anyone. |
+| You hear nothing for some days | Write to a Learning & Development Specialist. You are not disturbing anyone. |
 | Your request is refused | Ask what is missing, learn it, ask again. |
 | Something in the workspace does not work | Use Feedback; describe what you did and what happened. |
 

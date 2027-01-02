@@ -1,11 +1,20 @@
 ---
 title: Head of Marketing
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 The strategy says what we want people to know. You run the team that tells them, day after day: writers, designers, video, social, search, community and developers. You make sure pieces fit together, go out on time, and are true.
+
+## The work of this place
+### The calendar and the last look
+You decide what comes out each week, and check the facts of every post before it goes out.
+
+**Every week:** What came out, and what was stopped.
+
+## What AI does, what you decide
+AI drafts the calendar. What goes out is decided by you.
 
 ## Who you work with
 - **Reports to:** the Chief Marketing Officer.

@@ -1,6 +1,6 @@
 ---
 title: Application Security Engineer
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** Software Engineering-এর Security Engineer, Backend আর Frontend Engineer, Penetration Tester, DevOps।
+- **কাজ করবেন:** Engineering & Research-এর Quality & Release Engineer আর Full-Stack Engineer, Penetration Tester, Platform Engineer।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

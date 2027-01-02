@@ -2,7 +2,7 @@ import { supabase } from '../../lib/supabase';
 import type { DepartmentId } from '../../types/database';
 import { HANDBOOK_BUCKET } from './departments.constants';
 import { handbookPath } from './departments.model';
-import type { PositionChoice } from '../people';
+import { areaArg, type PositionChoice } from '../people';
 import type { DepartmentItem, DepartmentOverview, Handbook, ItemKind, JoinWish, UnitKey, UnitPeoplePage } from './departments.types';
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -27,10 +27,10 @@ export const declineRequest = (id: string) => call<null>('decline_department_req
 
 /** A chief or head answers a request with a position. The CEOs place people through the people database. */
 export const placeApplicant = (requestId: string, choice: PositionChoice) =>
-  call<null>('place_applicant', { p_request: requestId, p_position_key: choice.positionKey, p_branch: choice.branch, p_intern: choice.intern === true });
+  call<null>('place_applicant', { p_request: requestId, p_position_key: choice.positionKey, p_branch: choice.branch, p_intern: choice.intern === true, ...areaArg(choice.workArea) });
 
 export const changeStaffPosition = (userId: string, choice: PositionChoice) =>
-  call<null>('change_staff_position', { p_user_id: userId, p_position_key: choice.positionKey, p_intern: choice.intern === true });
+  call<null>('change_staff_position', { p_user_id: userId, p_position_key: choice.positionKey, p_intern: choice.intern === true, ...areaArg(choice.workArea) });
 
 const ITEM_FIELDS = 'id, resource_type, title, summary, status, owner_name, created_at, updated_at';
 

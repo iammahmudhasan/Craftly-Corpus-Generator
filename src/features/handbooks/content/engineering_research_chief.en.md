@@ -7,9 +7,18 @@ updated: 2 January 2027
 ## Why this position exists
 Craftly needs one person who answers for its technology as a whole: what we build, what we run on our own machines, and what we find out through research. You choose the direction, say no to most of it, and make sure that what we build stays safe, understood and ours.
 
+## The work of this place
+### The direction of technology
+You decide which model, which machines and which product come first. You answer for the plan to move the workspace onto our own Mac minis.
+
+**Every week:** The three priorities of the month, the big risks and the cost.
+
+## What AI does, what you decide
+AI makes the reports and comparisons. Which way we go is decided by you.
+
 ## Who you work with
 - **Reports to:** the CEO.
-- **Works with:** the Head of Engineering & Research, the Chief Operating Officer (Operations trains the models and prepares the data), the Head of Security Team, the CFO for machines and hosting.
+- **Works with:** the Head of Engineering & Research, the Chief Operating Officer (Operations prepares the data the models learn from), the Head of Security Team, the CFO for machines and hosting.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

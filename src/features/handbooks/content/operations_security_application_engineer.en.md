@@ -1,6 +1,6 @@
 ---
 title: Application Security Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ Most attacks on companies like ours come through the application: a missing acce
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** the Security Engineer in Software Engineering, Backend and Frontend Engineers, Penetration Testers, DevOps.
+- **Works with:** the Quality & Release Engineers and the Full-Stack Engineers in Engineering & Research, Penetration Testers, the Platform Engineers.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

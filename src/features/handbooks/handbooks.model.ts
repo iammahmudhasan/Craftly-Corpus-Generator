@@ -74,6 +74,22 @@ export function parseHandbook(source: string): Handbook {
   return { title: meta.title ?? '', updated: meta.updated ?? '', parts };
 }
 
+/**
+ * The reader's own area in the book of a position: the smaller heading with the area's English name, alone or followed by
+ * " · " and the Bangla one. null when the position has no areas (the database says so) or `mine` is another position.
+ */
+export function ownArea(book: Handbook, key: string, mine: MyPosition | null): { title: string | null; blocks: Block[] } | null {
+  if (!mine || ![mine.key, mine.side_key].includes(key)) return null;
+  const own = key === mine.key;
+  if (!(own ? mine.has_areas : mine.side_has_areas)) return null;
+  const title = (own ? mine.area : mine.side_area) ?? null;
+  const blocks = book.parts[0]?.blocks ?? [];
+  const at = title === null ? -1 : blocks.findIndex((b) => b.kind === 'heading' && b.level === 3 && (b.text === title || b.text.startsWith(`${title} · `)));
+  if (at < 0) return { title, blocks: [] };
+  const end = blocks.findIndex((b, i) => i > at && b.kind === 'heading');
+  return { title, blocks: blocks.slice(at + 1, end < 0 ? undefined : end) };
+}
+
 /** What is shown: the newest change made on the website, otherwise the file. */
 export const currentSource = (file: string, change: HandbookChange | null): HandbookSource =>
   change?.body ? { text: change.body, seen: change.id, savedAt: change.saved_at } : { text: file, seen: change?.id ?? 0, savedAt: null };

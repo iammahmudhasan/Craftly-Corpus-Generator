@@ -1,15 +1,24 @@
 ---
 title: Community Manager
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 People join a community for what it does, and stay for how it treats them. You look after the places where people outside the company meet us: groups, comments, messages, small events. You answer, connect people who can help each other, keep the space safe, and bring back what you hear, including what we would rather not hear.
 
+## The work of this place
+### Users and developers
+You help the people who lend their computers to Craftly Cloud and the developers who use the API, and pass what they say to the Product Manager.
+
+**Every week:** The five questions asked most.
+
+## What AI does, what you decide
+AI puts the same kind of questions in one place. The answer is given by a person.
+
 ## Who you work with
 - **Reports to:** the Head of Marketing, and above them the Chief Marketing Officer.
-- **Works with:** the Social Media Manager (what is posted), Developer Relations, HR (people who want to join), Public Relations (anything sensitive), the Department page's Projects list for shared work.
+- **Works with:** the Social Media Managers (what is posted), the Product Manager (what users and developers ask for), HR (people who want to join), Public Relations (anything sensitive), the Department page's Projects list for shared work.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

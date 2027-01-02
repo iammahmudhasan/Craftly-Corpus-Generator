@@ -1,6 +1,6 @@
 ---
 title: Human Resources Member
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -15,7 +15,7 @@ You have joined Human Resources and do not yet hold one of its positions. You he
 1. Sign the Code of Conduct and turn on the authenticator app.
 2. Read the Code of Conduct as if you had to explain each line to a newcomer.
 3. Learn what you may see, what you may not, and what you may never repeat.
-4. Welcome one new person together with the Onboarding Coordinator.
+4. Welcome one new person together with a Learning & Development Specialist.
 
 ## A working day, step by step
 1. Mark attendance on Home. Ask which open request you can take.

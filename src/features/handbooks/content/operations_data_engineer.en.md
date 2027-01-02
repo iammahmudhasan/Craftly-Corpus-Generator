@@ -1,20 +1,41 @@
 ---
 title: Data Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Thousands of archives arrive. Before a model can learn from them they must be read, cleaned, checked for repeats and leaks, packed into training files, and every step must be repeatable. You build and run that path from upload to training set.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Upload to storage
+Whether uploaded files reached the right place, were copied, or got stuck on the way.
+
+**Every week:** How many files came, how many got stuck, and why.
+
+### Training sets
+You choose the good cases and build the training files, without copies and without test questions. Anybody who builds it again must get exactly the same.
+
+**Every week:** Cases in the set, how many left out, and by which rule.
+
+### Sources and licences
+You gather real Bangla and English pages, check their licences, and clean them of personal data.
+
+**Every week:** How many new pages, from which sources, and which could not be taken.
+
+## What AI does, what you decide
+AI writes the code of the pipeline. That no data is lost is the duty of a person.
+
 ## Who you work with
-- **Reports to:** your Team Lead in Data.
-- **Works with:** the Model team (they take your training sets), AI Evaluation Engineers (they need clean test sets that never leak into training), Platform (storage, database, servers), Security (who may read which data).
+- **Reports to:** the Head of Operations.
+- **Works with:** the Machine Learning Engineers in Engineering & Research (they take your training sets), the AI Evaluation Engineers (they need clean test sets that never leak into training), the Platform Engineers (storage, database, servers), Security (who may read which data).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
 2. Read ADRs 0013, 0017, 0018 and 0019 in the repository, and the Training page guide.
-3. Get read access from your Team Lead and build last week's training set yourself from its frozen policy. It must match the published one exactly (same case count and hash).
+3. Get read access from the Head of Operations and build last week's training set yourself from its frozen policy. It must match the published one exactly (same case count and hash).
 4. Read 50 cases so you know what the data looks like.
 
 ## A working day, step by step
@@ -33,8 +54,8 @@ Thousands of archives arrive. Before a model can learn from them they must be re
 | Situation | What to do |
 | --- | --- |
 | A job fails at night | Look at its log, fix the cause, run it again, write one line in the ops log. |
-| Test questions are found in training data | Stop the release. Tell the Team Lead and the AI Evaluation Engineer the same day. |
-| Personal data is found in archives | Tell the Team Lead and Security. Do not copy the data anywhere to "look at it later". |
+| Test questions are found in training data | Stop the release. Tell the Head of Operations and the AI Evaluation Engineers the same day. |
+| Personal data is found in archives | Tell the Head of Operations and Security. Do not copy the data anywhere to "look at it later". |
 | You need to delete data | Only with written approval, only the named items, and only after a backup exists. Never in bulk. |
 
 ## Never

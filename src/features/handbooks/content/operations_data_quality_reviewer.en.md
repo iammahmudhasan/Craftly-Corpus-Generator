@@ -1,15 +1,71 @@
 ---
 title: Data Quality Reviewer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 A case that nobody but its maker has read is a guess. You are the second pair of eyes: you read other people's cases, pass the good ones and send the rest back with a reason the maker can act on.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Quotes: law, tax and government
+You look at the cases whose quote is not in the source (1,684 of them). This place takes the cases from pages of law, tax and government.
+
+**Every week:** How many were seen, fixed and left out.
+
+### Quotes: health, farming, money and daily life
+Of the same 1,684, the cases about health, farming, money and daily life.
+
+**Every week:** How many were seen, fixed and left out.
+
+### Quotes: science, education and history
+Of the same 1,684, the cases about science, technology, education and history.
+
+**Every week:** How many were seen, fixed and left out.
+
+### Changed pages: English
+The 846 cases whose source page was changed. This place takes the English pages, with the real web page open.
+
+**Every week:** How many pages matched, and how many did not.
+
+### Changed pages: Bangla and mixed
+Of the same 846, the pages in Bangla and in mixed languages.
+
+**Every week:** How many pages matched, and how many did not.
+
+### Script marks
+The 728 cases that do not say in which script they are written: Bangla, Bangla in English letters, or mixed.
+
+**Every week:** How many got their mark, and how many are doubtful.
+
+### Repeated cases and small faults
+The 123 cases that are the same or nearly the same, and 105 with other small faults. After that you look for copies in new uploads.
+
+**Every week:** How many copies, and which pattern they follow.
+
+### New uploads: search and reading
+Every week you take a sample of new uploads without choosing. You check whether somebody would really ask the question and whether the answer can be trusted.
+
+**Every week:** Of 100, how many are good and how many are left out.
+
+### New uploads: calculation and tools
+The same work, in cases of calculation, tools and coming back days later. You work every calculation out again yourself.
+
+**Every week:** Of 100, how many are good and how many are left out.
+
+### Coding tasks
+The 228 accepted coding tasks, which no person has looked at yet. You need to know code. You give your verdict along the list of six questions.
+
+**Every week:** How many approved, and how many need a fix.
+
+## What AI does, what you decide
+AI shows the doubtful places. Pass or fail is said by a person. The reviewer never sees who made a case.
+
 ## Who you work with
-- **Reports to:** your Team Lead in Data.
-- **Works with:** Bangla Language Data Specialists (whose cases you read), Subject Matter Experts (when a fact needs an expert), AI Evaluation Engineers (who use your findings to see where the data is weak).
+- **Reports to:** the Head of Operations.
+- **Works with:** Bangla Language Data Specialists (whose cases you read, and who know the facts of their subjects), the other reviewers, AI Evaluation Engineers (who use your findings to see where the data is weak).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -22,20 +78,20 @@ A case that nobody but its maker has read is a guess. You are the second pair of
 2. Take cases from the queue. You never review your own cases.
 3. For each case check, in this order: is the question natural; is the answer correct; is every quote on its source page, word for word; do tool calls and results fit together; is the Bangla clean; does it hold any personal data.
 4. Give a verdict. When you send a case back, write the exact fault and where it is ("quote in message 3 is not on page e2"), never only "bad".
-5. Facts outside your knowledge go to a Subject Matter Expert. Do not guess.
+5. Facts outside your knowledge go to the Bangla Language Data Specialist of that subject. Do not guess.
 6. Note faults that repeat. They go into your weekly report.
 
 ## What you hand in every week
 - Cases reviewed, passed, sent back.
 - The five most common faults, with one example each.
-- Any maker who needs help (to the Team Lead, privately).
+- Any maker who needs help (to the Head of Operations, privately).
 
 ## When this happens, do this
 | Situation | What to do |
 | --- | --- |
 | You know the maker personally | Skip the case; another reviewer takes it. |
-| Two reviewers disagree | The Team Lead decides and writes down why. |
-| A whole batch has the same fault | Stop, tell the maker and the Team Lead once, not on every case. |
+| Two reviewers disagree | The Head of Operations decides and writes down why. |
+| A whole batch has the same fault | Stop, tell the maker and the Head of Operations once, not on every case. |
 | The rule itself looks wrong | Report it in Feedback. Review by the rule as it stands until it changes. |
 
 ## Never

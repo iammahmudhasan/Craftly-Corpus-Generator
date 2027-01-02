@@ -1,15 +1,24 @@
 ---
 title: Head of Operations
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
-The COO decides where Operations is going; you make sure it moves this week. You know which team is waiting for which, who is overloaded, and what will be late before it is late. The Data team leans on you most directly: its Team Lead reports to you.
+The COO decides where Operations is going; you make sure it moves this week. You know who is waiting for whom, who is overloaded, and what will be late before it is late. The whole Data team reports to you, and the Operations Coordinators help you keep the work moving.
+
+## The work of this place
+### Running the day
+You divide the work of 22 people. When two reviewers disagree, you have the last word.
+
+**Every week:** Reviews done, how many are left, and how many disagreements.
+
+## What AI does, what you decide
+AI makes the day's list. Who does what is decided by you.
 
 ## Who you work with
 - **Reports to:** the Chief Operating Officer.
-- **Works with:** the Data Team Lead, the other Team Leads, HR (people and leave), Finance (spending), the Head of Security Team.
+- **Works with:** the Data team, the Operations Coordinators, the Head of Engineering & Research (what the models need), HR (people and leave), Finance (spending), the Head of Security Team.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -20,7 +29,7 @@ The COO decides where Operations is going; you make sure it moves this week. You
 ## A working day, step by step
 1. Mark attendance on Home. Read Home: who is here, what waits, what is blocked.
 2. Approve work and leave, or say what is missing.
-3. Speak with the Team Leads, ten minutes each, about today only.
+3. Speak with the people whose work is late or stuck, ten minutes each, about today only.
 4. Remove one obstacle completely.
 5. Check one finished piece of work for quality yourself.
 
@@ -34,8 +43,8 @@ The COO decides where Operations is going; you make sure it moves this week. You
 | --- | --- |
 | Two teams blame each other | Get the actual piece of work on the table and find the step where it went wrong. |
 | Someone is overloaded | Take something away. Do not just ask them to prioritise. |
-| A person asks to join a team | Meet the Team Lead first, then place them in a working position of our department. |
-| Data quality falls | Stop adding more. Look at samples with the Data Team Lead. |
+| A person asks to join a team | Meet them first, then place them in a working position of our department, in the area of work that needs them. |
+| Data quality falls | Stop adding more. Look at samples with the Data Quality Reviewers. |
 
 ## Never
 - Approve work you have not looked at.
@@ -65,10 +74,10 @@ The COO decides where Operations is going; you make sure it moves this week. You
 
 ## Level 3: Leading leads (weeks 15–26)
 - **Course:** [MIT 15.668 People and Organizations](https://ocw.mit.edu/courses/15-668-people-and-organizations-fall-2010/)
-- Feedback, conflict ([MIT 15.667 Negotiation and Conflict Management](https://ocw.mit.edu/courses/15-667-negotiation-and-conflict-management-spring-2001/)), delegating, growing a member into a Team Lead.
+- Feedback, conflict ([MIT 15.667 Negotiation and Conflict Management](https://ocw.mit.edu/courses/15-667-negotiation-and-conflict-management-spring-2001/)), delegating, growing a member into a leader.
 - What the teams make: [Hugging Face LLM Course](https://huggingface.co/learn/llm-course/chapter1/1), chapters 1 to 3.
 
-**Show at the end:** a growth plan for each Team Lead, written with them.
+**Show at the end:** a growth plan for each person of the Data team, written with them.
 
 ## Level 4: Quality and growth (months 7–12 and on)
 - Sampling checks, root causes, postmortems ([Google SRE book](https://sre.google/sre-book/table-of-contents/)), planning for twice as many people.

@@ -107,4 +107,36 @@ export async function runHandbookChecks(tempRoot) {
   assert.doesNotMatch(readers, /FOR (INSERT|UPDATE|DELETE)|WITH CHECK/, 'reading only');
   assert.match(read('src/features/departments/components/HandbookPane.tsx'), /manages=\{manages && shown === department\}/, 'the PDF of another department is not replaced from here');
   assert.deepEqual(seen({ department: 'finance', seesAll: true }).filter((k) => k.startsWith('operations_')), []);
+
+  // Specific places (docs/decisions/0088): every open working position has a book, and the book of a position
+  // with areas of work describes each area under its own title, in both languages, so the box "Your area of work" finds it.
+  const places = read('supabase/migrations/20270104090000_specific_places.sql');
+  assert.ok(read('supabase/schema.sql').includes(places.trim()), 'schema.sql must contain the specific_places migration verbatim');
+  const listed = new Map(HANDBOOKS.map((h) => [h.key, h]));
+  const opened = places.slice(places.indexOf('INSERT INTO public.org_positions'), places.indexOf('ON CONFLICT (key) DO UPDATE SET title'));
+  const working = [...opened.matchAll(/\('(\w+)', '([^']+)', 'staff', '(\w+)'/g)];
+  assert.equal(working.length, 31, 'the open working positions, chiefs and heads aside');
+  for (const [, key, title, department] of working) {
+    assert.equal(listed.get(key)?.title, title, `${key}: a book under the title of the position`);
+    assert.equal(listed.get(key)?.department, department, `${key}: the book belongs to its department`);
+  }
+  const areaRows = places.slice(places.indexOf('INSERT INTO public.org_areas (key, position_key, title, sort) VALUES'), places.indexOf('ON CONFLICT', places.indexOf('INSERT INTO public.org_areas')));
+  const areas = [...areaRows.matchAll(/\('(\w+)__\w+', '(\w+)', '([^']+)', \d+\)/g)].map(([, owner, key, title]) => ({ owner, key, title }));
+  assert.equal(areas.length, 82, 'the 82 areas of work');
+  for (const area of areas) {
+    assert.equal(area.owner, area.key, `${area.title}: its key starts with its position`);
+    for (const lang of ['bn', 'en']) {
+      const book = model.parseHandbook(read(path.join(dir, `${area.key}.${lang}.md`)));
+      const found = model.ownArea(book, area.key, { ...mine, key: area.key, area: area.title, side_area: null, has_areas: true });
+      assert.ok(found && found.blocks.length >= 2, `${area.key}.${lang}: no text for the area ${area.title}`);
+    }
+  }
+  const reviewerBook = model.parseHandbook(read(path.join(dir, 'operations_data_quality_reviewer.en.md')));
+  const asked = (over) => model.ownArea(reviewerBook, 'operations_data_quality_reviewer', { ...mine, key: 'operations_data_quality_reviewer', area: 'Script marks', side_area: null, has_areas: true, ...over });
+  assert.equal(asked({}).title, 'Script marks');
+  assert.deepEqual(asked({ area: null }), { title: null, blocks: [] }, 'not chosen yet: the box says so');
+  assert.deepEqual(asked({ area: 'No such area' }).blocks, [], 'an area the book does not know shows no text');
+  assert.equal(asked({ key: 'operations_data_engineer' }), null, 'only for the reader’s own position');
+  assert.equal(asked({ has_areas: false }), null, 'a position without areas has no box');
+  assert.equal(asked({ key: 'operations_data_engineer', side_key: 'operations_data_quality_reviewer', area: null, has_areas: false, side_area: 'Script marks', side_has_areas: true }).title, 'Script marks', 'the area of an internship');
 }

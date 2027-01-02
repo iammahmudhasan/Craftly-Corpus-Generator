@@ -1,21 +1,52 @@
 ---
 title: Bangla Language Data Specialist
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Craftly Alphabet learns from the cases we write. You make Bangla cases that are correct, natural and taken from real sources, so the model learns to answer the way a careful Bangladeshi expert would.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Law, tax and government services
+You make cases from the real pages of laws, the gazette, VAT and tax, and government services.
+
+**Every week:** How many batches passed, and the mistakes that came most.
+
+### Health, farming and disasters
+Medicine, crops, fish, weather and disasters. A wrong fact does harm here, so you check every source twice.
+
+**Every week:** Batches passed, and facts left out.
+
+### Money, work and transport
+Questions about banks, jobs, daily life and travel, asked the way people really ask them.
+
+**Every week:** Batches passed, and new kinds of questions.
+
+### Education, science and technology
+Education, science, mathematics, electricity, engineering and software.
+
+**Every week:** Batches passed, and mistakes in calculations.
+
+### Language, history and writing rules
+You make cases of history and culture, and write the rules of writing Bangla for everybody: spelling, Bangla digits, Banglish, regional words.
+
+**Every week:** What was added to the rules, with examples.
+
+## What AI does, what you decide
+AI writes the draft of a case. Whether the Bangla is natural and the facts are right is checked by a person. Fourteen subjects are divided among five places.
+
 ## Who you work with
-- **Reports to:** your Team Lead in Data, and above them the Head of Operations.
-- **Works with:** Data Quality Reviewers (they read your cases), Subject Matter Experts (they check facts in law, health, farming and the like), AI Evaluation Engineers (they tell you where the model is weak).
+- **Reports to:** the Head of Operations.
+- **Works with:** Data Quality Reviewers (they read your cases), the other Bangla Language Data Specialists (each knows the facts of their own subjects), AI Evaluation Engineers in Engineering & Research (they tell you where the model is weak).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
-2. Download the generator prompt and `corpus_check.py` from the Training page and read the prompt from start to end. Note every word you do not understand and ask your Team Lead.
+2. Download the generator prompt and `corpus_check.py` from the Training page and read the prompt from start to end. Note every word you do not understand and ask the Head of Operations.
 3. Sit with an experienced member while they make one batch, from choosing a source page to the upload.
-4. Make one batch yourself and show it to your Team Lead. Regular work starts only after they say it is good.
+4. Make one batch yourself and show it to the Head of Operations. Regular work starts only after they say it is good.
 
 ## A working day, step by step
 1. Mark attendance on Home. Read Notifications and the Data chat.
@@ -36,7 +67,7 @@ Craftly Alphabet learns from the cases we write. You make Bangla cases that are 
 | --- | --- |
 | The page's licence is unclear | Do not use it. Take another page. |
 | A page shows a person's phone number or email | Remove it before you save. |
-| You are not sure a fact is right | Drop the case or ask a Subject Matter Expert. |
+| You are not sure a fact is right | Drop the case, or ask the specialist whose subject it is. |
 | No time to read the cases today | Do not upload. Finish tomorrow. |
 | The check fails on something you think is right | Report it in Feedback with the case id. Do not work around the check. |
 
@@ -53,7 +84,7 @@ Craftly Alphabet learns from the cases we write. You make Bangla cases that are 
 
 # Learning book
 
-You do not need a degree for this position. You need very good Bangla, careful reading, and enough English and computer skill to work with an AI and a command line. Work through the levels in order. Each level ends with something you show your Team Lead.
+You do not need a degree for this position. You need very good Bangla, careful reading, and enough English and computer skill to work with an AI and a command line. Work through the levels in order. Each level ends with something you show the Head of Operations.
 
 ## Level 1: the ground (weeks 1–3)
 
@@ -75,7 +106,7 @@ You do not need a degree for this position. You need very good Bangla, careful r
 - **Resource:** [Creative Commons licence list](https://creativecommons.org/licenses/)
 - **Resource:** [SIFT: four moves for checking a source (Mike Caulfield)](https://hapgood.us/2019/06/19/sift-the-four-moves/)
 
-**Show at the end:** one page of formal Bangla you wrote about a source, with no spelling fault your Team Lead can find, and the licence of the source written under it.
+**Show at the end:** one page of formal Bangla you wrote about a source, with no spelling fault a reviewer can find, and the licence of the source written under it.
 
 ## Level 2: working with AI (weeks 4–6)
 
@@ -115,4 +146,4 @@ You do not need a degree for this position. You need very good Bangla, careful r
 **Show at the end:** a batch of hard cases (conflicting sources, refusals) that a Data Quality Reviewer passes without changes, and a one-page summary of the LIMA paper in Bangla.
 
 ## After level 3
-Strong specialists can grow into a Data Quality Reviewer, a Team Lead in Data, or, with Python and statistics, an AI Evaluation Engineer.
+Strong specialists can grow into a Data Quality Reviewer, the Head of Operations, or, with Python and statistics, an AI Evaluation Engineer.

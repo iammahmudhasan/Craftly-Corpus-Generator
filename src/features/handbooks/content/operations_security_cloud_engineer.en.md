@@ -1,6 +1,6 @@
 ---
 title: Cloud & Infrastructure Security Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ Our data lives with hosting providers today and will live on our own machines la
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** DevOps & Infrastructure Engineers (who build and run it), Backend Engineers, Incident Response, the leaders who hold the main accounts.
+- **Works with:** the Platform Engineers (who build and run it), the Full-Stack Engineers, Incident Response, the leaders who hold the main accounts.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -75,4 +75,4 @@ Our data lives with hosting providers today and will live on our own machines la
 - Running our own machines securely: physical security, network separation, disk encryption, secure boot, backups off-site.
 - Our self-hosting runbook in `docs/runbooks/`.
 
-**Show at the end:** a security design for our own machines, from the door to the disk, reviewed by the Head of Security Team and DevOps.
+**Show at the end:** a security design for our own machines, from the door to the disk, reviewed by the Head of Security Team and the Platform Engineers.

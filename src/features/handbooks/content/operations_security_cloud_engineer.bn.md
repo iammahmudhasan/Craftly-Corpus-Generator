@@ -1,6 +1,6 @@
 ---
 title: Cloud & Infrastructure Security Engineer
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** DevOps & Infrastructure Engineer (যাঁরা বানান আর চালান), Backend Engineer, Incident Response, মূল account যাঁদের হাতে সেই নেতৃত্ব।
+- **কাজ করবেন:** Platform Engineer (যাঁরা বানান আর চালান), Full-Stack Engineer, Incident Response, মূল account যাঁদের হাতে সেই নেতৃত্ব।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।
@@ -75,4 +75,4 @@ updated: ২৪ ডিসেম্বর ২০২৬
 - নিজেদের মেশিন নিরাপদে চালানো: ভৌত নিরাপত্তা, network আলাদা করা, disk encryption, secure boot, অন্য জায়গায় backup।
 - `docs/runbooks/`-এ আমাদের self-hosting runbook।
 
-**শেষে দেখাবেন:** দরজা থেকে disk পর্যন্ত আমাদের নিজেদের মেশিনের নিরাপত্তা নকশা। Head of Security Team আর DevOps পর্যালোচনা করবেন।
+**শেষে দেখাবেন:** দরজা থেকে disk পর্যন্ত আমাদের নিজেদের মেশিনের নিরাপত্তা নকশা। Head of Security Team আর Platform Engineer-রা পর্যালোচনা করবেন।

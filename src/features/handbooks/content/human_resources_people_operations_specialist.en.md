@@ -1,11 +1,27 @@
 ---
 title: People Operations Specialist
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Behind every fair decision about people is a correct record. You keep who works where, attendance, leave, changes of position and departures accurate and private, and you make the routine things happen without anyone having to chase them.
+
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Attendance, leave and papers
+Attendance, leave, contracts, identity papers and member records kept right.
+
+**Every week:** Whose papers are missing, and for how long.
+
+### Work talks and position changes
+An intern becoming permanent, a move to another department, the monthly talk and saying goodbye.
+
+**Every week:** How many talks took place, and what was decided.
+
+## What AI does, what you decide
+AI matches the numbers of attendance and leave. A talk with a member belongs to a person.
 
 ## Who you work with
 - **Reports to:** the Head of Human Resources, and above them the Chief Human Resources Officer.
@@ -21,7 +37,7 @@ Behind every fair decision about people is a correct record. You keep who works 
 1. Mark attendance on Home. Go through open requests, oldest first.
 2. Check attendance and leave for entries that cannot be right.
 3. Make approved changes, with the reason and approval recorded.
-4. Prepare tomorrow's joiners and leavers with Onboarding and Security.
+4. Prepare tomorrow's joiners and leavers with the Learning & Development Specialists and Security.
 5. Answer people's questions about their own records.
 
 ## What you hand in every week

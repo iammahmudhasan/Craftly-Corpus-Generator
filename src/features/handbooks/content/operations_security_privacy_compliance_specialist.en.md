@@ -1,6 +1,6 @@
 ---
 title: Data Privacy & Compliance Specialist
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ People give us their names, photos, phone numbers and work. They trust us to col
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** HR (member records), Backend Engineers (what is stored and for how long), the Data team (personal data inside training data), HR Policy & Compliance, a lawyer when a question needs one.
+- **Works with:** HR (member records), the Full-Stack Engineers (what is stored and for how long), the Data team (personal data inside training data), the People Operations Specialists (papers and rules), a lawyer when a question needs one.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

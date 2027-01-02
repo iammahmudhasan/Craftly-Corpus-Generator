@@ -1,6 +1,6 @@
 ---
 title: Defensive Security Expert
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** Security Operations Analyst (আপনার নকশা করা alert দেখেন), Offensive Security Expert আর Penetration Tester (আপনার প্রতিরক্ষা পরীক্ষা করেন), Incident Response, Cloud Security, DevOps।
+- **কাজ করবেন:** Security Operations Analyst (আপনার নকশা করা alert দেখেন), Offensive Security Expert আর Penetration Tester (আপনার প্রতিরক্ষা পরীক্ষা করেন), Incident Response, Cloud Security, Platform Engineer।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

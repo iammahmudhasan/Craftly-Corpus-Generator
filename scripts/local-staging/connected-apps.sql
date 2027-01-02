@@ -110,7 +110,7 @@ END $$;
 -- 2. Every tool, and what it may not do.
 DO $$
 DECLARE
-  v_me UUID := pg_temp.person('marketing_member'); v_head UUID := pg_temp.person('marketing_head'); v_far UUID := pg_temp.person('finance_head'); v_today DATE := (now() AT TIME ZONE 'Asia/Dhaka')::DATE;
+  v_me UUID := pg_temp.person('marketing_member'); v_head UUID := pg_temp.person('marketing_head'); v_far UUID := pg_temp.person('finance_chief'); v_today DATE := (now() AT TIME ZONE 'Asia/Dhaka')::DATE;
   v_got JSONB; v_work TEXT; v_leave TEXT; v_id UUID;
 BEGIN
   PERFORM pg_temp.connect(v_me, 'me', 'workspace:read workspace:write');

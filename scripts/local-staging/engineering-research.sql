@@ -23,7 +23,7 @@ DECLARE
   v_boss UUID := gen_random_uuid(); v_cto UUID := gen_random_uuid(); v_head UUID := gen_random_uuid(); v_new UUID := gen_random_uuid(); v_second UUID := gen_random_uuid();
   v_got TEXT; v_ask UUID; c RECORD;
 BEGIN
-  ASSERT (SELECT count(*) FROM public.org_positions WHERE department = 'engineering_research') = 7;
+  ASSERT (SELECT count(*) FROM public.org_positions WHERE department = 'engineering_research' AND closed_at IS NULL) = 14;
   ASSERT (SELECT bool_and(single_seat) FROM public.org_positions WHERE department = 'engineering_research' AND level IN ('chief', 'head'));
   ASSERT (SELECT name FROM public.departments WHERE id = 'engineering_research') = 'Engineering & Research';
   -- No list of departments was forgotten, and every rule was checked against the rows that exist.

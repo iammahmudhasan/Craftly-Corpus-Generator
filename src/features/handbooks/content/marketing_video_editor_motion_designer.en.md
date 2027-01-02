@@ -1,11 +1,32 @@
 ---
 title: Video Editor & Motion Designer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Some ideas take a page to explain and ten seconds to show. You make those ten seconds. You cut interviews, record screens, animate diagrams and add Bangla captions, so that people understand what we do even with the sound off.
+
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Product videos
+How to use it and what is new, explained by showing the screen.
+
+**Every week:** Two videos, and how long they were watched.
+
+### Short videos
+Videos of 15 to 60 seconds for Facebook, YouTube Shorts and TikTok.
+
+**Every week:** Five videos, and why one did well.
+
+### Stories and animation
+The people of the team, events, and hard subjects (such as Craftly Cloud) explained with pictures.
+
+**Every week:** One big piece, or how far it got.
+
+## What AI does, what you decide
+AI cuts and adds subtitles. The camera and the story belong to a person.
 
 ## Who you work with
 - **Reports to:** the Head of Marketing, and above them the Chief Marketing Officer.

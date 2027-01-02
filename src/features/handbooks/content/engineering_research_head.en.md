@@ -7,6 +7,15 @@ updated: 2 January 2027
 ## Why this position exists
 The CTO decides where we go; you make sure the department gets there. You divide the work, look at it before it reaches members, and keep engineering and research talking to each other, so that findings turn into things people use.
 
+## The work of this place
+### Running the day
+You divide the work of 40 people and clear what is stuck. No code review waits longer than two days.
+
+**Every week:** What finished, what was late, and why.
+
+## What AI does, what you decide
+AI puts the progress of the work in order. Who does what is decided by you.
+
 ## Who you work with
 - **Reports to:** the Chief Technology Officer.
 - **Works with:** everybody in the department, the Head of Operations, the Security team, Human Resources for hiring.

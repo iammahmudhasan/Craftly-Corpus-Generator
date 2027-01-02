@@ -5,15 +5,46 @@ updated: 2 January 2027
 # Handbook
 
 ## Why this position exists
-The Research Lab in Operations asks how models learn. You ask the next question: does it work for our people, in Bangla, on the machines we have? You try ideas quickly, measure them honestly, and hand over what works in a form others can run.
+The Machine Learning Engineers train our models. You ask the question before that: what works for our people, in Bangla, on the machines we have? You try ideas quickly, measure them honestly, and hand over what works in a form others can run.
+
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Bangla language
+You measure how the model splits and understands Bangla: conjunct letters, sadhu and cholito, Banglish, regional words. You bring down how many more tokens Bangla needs than English for the same sentence.
+
+**Every week:** One measured comparison: before and now.
+
+### Reasoning and calculation
+You find ways to teach the model to think step by step and to check its sums with calc and Python.
+
+**Every week:** How many questions each method got right, and where it went wrong.
+
+### Truthfulness
+The model should answer from its sources and say "I do not know" when it does not. You find out why made-up answers appear.
+
+**Every week:** The rate of made-up answers and 20 examples.
+
+### Long text and memory
+Joining two far-apart parts of a long document, and coming back days later and working on from what was said before.
+
+**Every week:** Up to what length of text the model stays right.
+
+### Training on small machines
+You find ways to run training on many small computers, such as Mac minis and Craftly Cloud.
+
+**Every week:** How much training one hour gave, and how much quality was lost.
+
+## What AI does, what you decide
+AI reads papers, writes code and runs experiments. Which question gets the time is decided by a person.
 
 ## Who you work with
 - **Reports to:** the Head of Engineering & Research.
-- **Works with:** the Research Lab and the Model team in Operations, the Peer-to-Peer Network Engineer, the Full-Stack Engineer, the AI Evaluation Engineers.
+- **Works with:** the Machine Learning Engineers (who use what works at full size), the AI Evaluation Engineers, the Peer-to-Peer Network Engineers, the Data team in Operations (the data an idea needs).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
-2. Read the last three results of the Research Lab and repeat one number yourself.
+2. Read the last three results of the Applied AI Researchers and repeat one number yourself.
 3. Write down the three questions whose answers would change what we do.
 4. Choose one measurement and find out how much it changes from run to run.
 

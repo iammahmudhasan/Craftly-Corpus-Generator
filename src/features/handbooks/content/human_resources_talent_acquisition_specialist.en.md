@@ -1,15 +1,31 @@
 ---
 title: Talent Acquisition Specialist
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Everything Craftly does later depends on who joins now. You find people who can do the work or learn it quickly, judge them by the same standard, and treat those we turn down so well that they would apply again. The usual path in is an internship first, so you also judge how someone works, not only how they talk.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Engineers and researchers
+You look for the CTO, researchers and engineers, and test each with a small real task that engineers look at.
+
+**Every week:** How many you talked to, and how many passed.
+
+### All other positions
+You talk with the 92 people without a position and find the right place for each. You also handle hiring for the other departments.
+
+**Every week:** How many got a place, and how many are no longer active.
+
+## What AI does, what you decide
+AI puts the applications in order. Talking with people and choosing belong to a person.
+
 ## Who you work with
 - **Reports to:** the Head of Human Resources, and above them the Chief Human Resources Officer.
-- **Works with:** chiefs and Team Leads (who describe the work and decide), Onboarding, HR Policy, universities and communities.
+- **Works with:** the chiefs and heads (who describe the work and decide), the Learning & Development Specialists (the first month), the People Operations Specialists (papers and rules), universities and communities.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -33,7 +49,7 @@ Everything Craftly does later depends on who joins now. You find people who can 
 | Situation | What to do |
 | --- | --- |
 | A leader recommends a relative or friend | Same steps, same test, and the leader stays out of the decision. |
-| Two good candidates, one place | Go back to the criteria. If they are equal, say so and let the Team Lead choose with reasons. |
+| Two good candidates, one place | Go back to the criteria. If they are equal, say so and let the chief or head choose with reasons. |
 | A candidate asks about pay or conditions | Tell them exactly what is true today. No hints about later. |
 | You feel sure within five minutes | That is a first impression. Finish the questions. |
 

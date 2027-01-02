@@ -18,12 +18,21 @@ export interface OrgPosition {
   single_seat: boolean;
 }
 
+/** The work of one place under a position, e.g. "Craftly Alphabet assistant" under AI Engineer (docs/decisions/0088). */
+export interface WorkArea {
+  key: string;
+  position_key: string;
+  title: string;
+}
+
 /** Someone who holds a position, as every member sees them. */
 export interface OrgPerson {
   id: string;
   name: string;
   avatar_url: string | null;
   position_key: string;
+  /** Null until somebody says which work of the position is theirs. */
+  area_key?: string | null;
   branch: OrgBranch | null;
   interim: boolean;
   intern?: boolean;
@@ -32,6 +41,7 @@ export interface OrgPerson {
 export interface OrgChart {
   can_manage: boolean;
   positions: OrgPosition[];
+  areas?: WorkArea[];
   people: OrgPerson[];
   /** How many hold a position and side beyond the 30 listed. */
   more?: { position_key: string; branch: OrgBranch | null; count: number }[];
@@ -52,6 +62,8 @@ export interface MemberRow {
   intern: boolean;
   /** An internship next to a permanent position. */
   side_position_key: string | null;
+  area_key?: string | null;
+  side_area_key?: string | null;
   status: Exclude<PeopleFilter, 'all' | 'intern'>;
   signed_version: number | null;
   signed_at: string | null;
@@ -105,4 +117,6 @@ export interface PositionChoice {
   interim: boolean;
   /** Null until somebody says it: a new person is never permanent by accident. */
   intern: boolean | null;
+  /** Which work of the position; null where a position has only one. */
+  workArea: string | null;
 }

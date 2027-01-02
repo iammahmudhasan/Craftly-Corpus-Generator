@@ -89,7 +89,7 @@ export interface UnitMember extends UnitLead {
   branch: 'male' | 'female' | null;
   activity: MemberActivity | null;
   /** The own working position, for a chief or head who may change it. */
-  place: { key: string; intern: boolean } | null;
+  place: { key: string; area_key?: string | null; intern: boolean } | null;
 }
 
 export interface UnitPeoplePage {

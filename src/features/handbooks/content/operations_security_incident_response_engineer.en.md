@@ -1,6 +1,6 @@
 ---
 title: Incident Response & Forensics Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ Sooner or later something will go wrong: a stolen password, a leaked token, a co
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** the Security Operations Analyst (who raises the alarm), Defensive and Cloud Security, DevOps (restoring systems), the Data Privacy & Compliance Specialist (if personal data is involved), leaders and the CEO (decisions and communication).
+- **Works with:** the Security Operations Analyst (who raises the alarm), Defensive and Cloud Security, the Platform Engineers (restoring systems), the Data Privacy & Compliance Specialist (if personal data is involved), leaders and the CEO (decisions and communication).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

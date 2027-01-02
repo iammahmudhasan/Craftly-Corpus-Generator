@@ -24,7 +24,7 @@ interface LeadPositionProps {
 const LeadPosition: React.FC<LeadPositionProps> = ({ chart, unit, memberId, start, asIntern = false, label, save, onSaved }) => {
   const [choice, setChoice] = useState(start);
   const action = useAction();
-  const same = choice.positionKey === start.positionKey && (choice.intern === null || choice.intern === start.intern);
+  const same = choice.positionKey === start.positionKey && (choice.intern === null || choice.intern === start.intern) && choice.workArea === start.workArea;
   const submit = async () => {
     const problem = choiceProblem(chart, choice, memberId);
     if (problem) action.setError(problem);
@@ -73,7 +73,7 @@ export const PlaceDialog: React.FC<{ request: JoinRequest; chart: OrgChart; onCl
             chart={chart}
             unit={r.to_department}
             memberId={r.requester_id}
-            start={{ positionKey: null, branch: r.branch, interim: false, intern: r.as_intern ? true : null }}
+            start={{ positionKey: null, branch: r.branch, interim: false, intern: r.as_intern ? true : null, workArea: null }}
             asIntern={r.as_intern}
             label={r.as_intern ? 'Start this internship' : 'Give this position'}
             save={(choice) => placeApplicant(r.id, choice)}
@@ -96,7 +96,7 @@ export const StaffPosition: React.FC<{ member: UnitMember; place: NonNullable<Un
       chart={chart}
       unit={unit}
       memberId={member.id}
-      start={{ positionKey: place.key, branch: member.branch, interim: false, intern: place.intern }}
+      start={{ positionKey: place.key, branch: member.branch, interim: false, intern: place.intern, workArea: place.area_key ?? null }}
       label="Change position"
       save={(choice) => changeStaffPosition(member.id, choice)}
       onSaved={onChanged}

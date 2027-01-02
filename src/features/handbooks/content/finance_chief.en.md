@@ -1,15 +1,24 @@
 ---
 title: Chief Financial Officer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Ideas end when money does. You make sure Craftly always knows how long it can go on, spends on what matters most, raises money on terms we can live with, and could open its books to anyone entitled to see them without a sleepless night first.
 
+## The work of this place
+### Decisions about money
+Banks, tax and permission for big spending. You always know how many months the money in hand will last.
+
+**Every week:** Money in hand, and how many months it lasts.
+
+## What AI does, what you decide
+AI makes the forecast. The signature belongs to a person.
+
 ## Who you work with
 - **Reports to:** the CEO.
-- **Works with:** the Head of Finance, every chief (budgets), the COO above all (computers are our largest choice), lawyers, banks, auditors, the board.
+- **Works with:** the Accountants and the Financial Analyst, every chief (budgets), the CTO above all (computers are our largest choice), lawyers, banks, auditors, the board.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

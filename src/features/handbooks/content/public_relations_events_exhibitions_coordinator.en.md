@@ -1,11 +1,20 @@
 ---
 title: Events & Exhibitions Coordinator
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 An event is the only time many people will meet us in person. You make sure it is worth their evening: the right people, a room where they can hear, a programme that starts on time, and someone who thanks them afterwards. Most of the work is a list, checked early.
+
+## The work of this place
+### Events and fairs
+Technology fairs, university events and our own. You handle the place, the cost and the guests.
+
+**Every week:** Coming events, their cost, and what is left to do.
+
+## What AI does, what you decide
+AI makes the lists and the schedules. The guests are looked after by a person.
 
 ## Who you work with
 - **Reports to:** the Head of Public Relations, and above them the Chief Public Relations Officer.

@@ -7,9 +7,45 @@ updated: 2 January 2027
 ## Why this position exists
 The workspace is where everybody at Craftly works every day. You take a need from the first question to the finished feature: page, server, database, tests and the words on the button. One person who understands the whole way makes fewer gaps.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Sign-in and accounts
+Sign-in, new accounts, the six-digit code, passkeys, the list of devices and getting an account back.
+
+**Every week:** How many could not get in, and why.
+
+### Chat, calls and meetings
+Locked messages, files, groups, calls, meetings and recordings. The server must never be able to read a message.
+
+**Every week:** How often a message or a call failed, and what was fixed.
+
+### Uploads, CLI and API
+Data uploads, `craftly.mjs`, API keys and the messages of failed uploads. A person who reads the message must be able to fix it alone.
+
+**Every week:** How many uploads were stopped, and for which reason.
+
+### Review and training pages
+The review page, Training, coding tasks and example cases. A reviewer must get through the work quickly.
+
+**Every week:** How many minutes one case takes to review.
+
+### People and work pages
+Positions, departments, attendance, leave, the work lists, handbooks and Home.
+
+**Every week:** What members asked for, and what was added.
+
+### Phone, speed and notifications
+Every page must open quickly on a small phone and slow internet. You also look after notifications, the dark theme and the faults reported through Feedback.
+
+**Every week:** The three slowest pages, and the faults fixed.
+
+## What AI does, what you decide
+AI writes most of the code. Each of you owns the whole of your part: the page, the server, the database and the tests.
+
 ## Who you work with
 - **Reports to:** the Head of Engineering & Research.
-- **Works with:** the Platform Engineer (releases and the database), the Frontend and Backend Engineers in Operations, the Security team, the members who use what you build.
+- **Works with:** the Platform Engineers (releases and the database), the Product Designers and the Product Manager (what is built), the Quality & Release Engineers (who try it), the Security Team, the members who use what you build.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

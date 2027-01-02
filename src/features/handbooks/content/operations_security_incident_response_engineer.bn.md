@@ -1,6 +1,6 @@
 ---
 title: Incident Response & Forensics Engineer
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** Security Operations Analyst (যিনি সতর্ক করেন), Defensive আর Cloud Security, DevOps (ব্যবস্থা ফেরানো), Data Privacy & Compliance Specialist (ব্যক্তিগত ডেটা জড়িত থাকলে), নেতৃত্ব আর CEO (সিদ্ধান্ত আর যোগাযোগ)।
+- **কাজ করবেন:** Security Operations Analyst (যিনি সতর্ক করেন), Defensive আর Cloud Security, Platform Engineer (ব্যবস্থা ফেরানো), Data Privacy & Compliance Specialist (ব্যক্তিগত ডেটা জড়িত থাকলে), নেতৃত্ব আর CEO (সিদ্ধান্ত আর যোগাযোগ)।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

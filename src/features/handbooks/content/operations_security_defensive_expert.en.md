@@ -1,6 +1,6 @@
 ---
 title: Defensive Security Expert
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ Attackers need to find one way in; defenders have to cover all of them. You desi
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** the Security Operations Analyst (who watches the alerts you design), Offensive Security Experts and Penetration Testers (who test your defences), Incident Response, Cloud Security, DevOps.
+- **Works with:** the Security Operations Analyst (who watches the alerts you design), Offensive Security Experts and Penetration Testers (who test your defences), Incident Response, Cloud Security, the Platform Engineers.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

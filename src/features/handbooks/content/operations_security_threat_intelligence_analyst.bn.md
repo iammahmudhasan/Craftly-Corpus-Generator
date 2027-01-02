@@ -1,6 +1,6 @@
 ---
 title: Threat Intelligence Analyst
-updated: ২৪ ডিসেম্বর ২০২৬
+updated: ২ জানুয়ারি ২০২৭
 ---
 # হ্যান্ডবুক
 
@@ -9,7 +9,7 @@ updated: ২৪ ডিসেম্বর ২০২৬
 
 ## কার সঙ্গে কাজ
 - **রিপোর্ট করবেন:** Head of Security Team-কে।
-- **কাজ করবেন:** Defensive Security (নতুন ধরার নিয়ম), DevOps আর Software Engineer (update), Malware Expert, Offensive Security Expert (বাস্তব দৃশ্যপট), AI Model Security।
+- **কাজ করবেন:** Defensive Security (নতুন ধরার নিয়ম), Platform আর Full-Stack Engineer (update), Malware Expert, Offensive Security Expert (বাস্তব দৃশ্যপট), AI Model Security।
 
 ## প্রথম সপ্তাহ
 1. Code of Conduct সই করুন, authenticator অ্যাপ চালু করুন।

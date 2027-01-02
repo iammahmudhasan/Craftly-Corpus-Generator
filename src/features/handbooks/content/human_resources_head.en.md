@@ -1,15 +1,24 @@
 ---
 title: Head of Human Resources
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 You run the daily work of looking after people: joining, records, leave, learning, questions and complaints. When you do it well nobody notices, because things simply happen, correctly and kindly.
 
+## The work of this place
+### Human Resources day to day
+You divide the work of seven people, and decide with the chiefs which places are empty and which are needed first.
+
+**Every week:** The list of empty places and how far each is.
+
+## What AI does, what you decide
+AI puts the papers in order. Taking on or removing a person is never decided by AI.
+
 ## Who you work with
 - **Reports to:** the Chief Human Resources Officer.
-- **Works with:** the whole HR team, heads and Team Leads of every department, Security (access), Finance.
+- **Works with:** the whole HR team, the chiefs and heads of every department, Security (access), Finance.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -21,7 +30,7 @@ You run the daily work of looking after people: joining, records, leave, learnin
 1. Mark attendance on Home. Look at who joins, leaves or waits today.
 2. Decide questions that the team could not.
 3. Check one record or decision at random.
-4. Talk to a Team Lead about their people.
+4. Talk to a chief or head about their people.
 5. Help one member of your team get better at something.
 
 ## What you hand in every week
@@ -32,7 +41,7 @@ You run the daily work of looking after people: joining, records, leave, learnin
 ## When this happens, do this
 | Situation | What to do |
 | --- | --- |
-| A Team Lead avoids a hard conversation | Prepare it with them. Do not have it for them. |
+| A chief or head avoids a hard conversation | Prepare it with them. Do not have it for them. |
 | Leave requests clash | Apply the written rule, talk to the people, decide the same day. |
 | Personal data was sent to the wrong person | Tell the privacy specialist and the Security team at once. |
 | Your team disagrees about a case | Look for how the same case was decided before. |

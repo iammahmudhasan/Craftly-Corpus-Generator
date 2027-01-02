@@ -1,21 +1,30 @@
 ---
 title: Chief Operating Officer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
-Operations is where Craftly is actually made: data, models, research, software and security. You turn the CEO's direction into work that finishes. You decide what comes first when everything is important, keep the teams from waiting on each other, and tell the truth upwards about dates and quality.
+Operations is where Craftly's data is made, checked and kept, and where the Security Team works. You turn the CEO's direction into work that finishes. You decide what comes first when everything is important, keep people from waiting on each other, and tell the truth upwards about dates and quality.
+
+## The work of this place
+### Planning the data
+You decide how much data of which subject we need each month, and match it with what Engineering & Research asks for.
+
+**Every week:** The target, what was reached, and what is stuck.
+
+## What AI does, what you decide
+AI gives the numbers of progress. What comes first is decided by you.
 
 ## Who you work with
 - **Reports to:** the CEO.
-- **Works with:** the Head of Operations, the Head of Security Team, the Team Leads of Data, Model, Research Lab and engineering, the other chiefs.
+- **Works with:** the Head of Operations, the Head of Security Team, the people of the Data team, the CTO (what the models need next), the other chiefs.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
 2. Read the handbooks of the positions you lead. They are the promises your teams make to each other.
-3. Ask each Team Lead three things: what will you finish next, what is stopping you, what would you drop?
-4. Draw one page showing how work passes from Data to Model to the products, and circle where it waits.
+3. Ask the Head of Operations and three people of the Data team three things: what will you finish next, what is stopping you, what would you drop?
+4. Draw one page showing how work passes from the makers to the reviewers, into the training sets and on to Engineering & Research, and circle where it waits.
 
 ## A working day, step by step
 1. Mark attendance on Home. Look at Work and Blockers for the whole of Operations. Clear one blocker before anything else.
@@ -38,7 +47,7 @@ Operations is where Craftly is actually made: data, models, research, software a
 | A security incident | The Head of Security Team leads the response. Your task is to clear the way for them. |
 
 ## Never
-- Give orders past a Team Lead to their people.
+- Give orders past the Head of Operations to their people.
 - Report good news only.
 - Approve data, a release or a model that failed its checks because of a date.
 
@@ -66,7 +75,7 @@ Operations is where Craftly is actually made: data, models, research, software a
 
 ## Level 3: People and decisions (weeks 15–26)
 - **Organisations:** [MIT 15.668 People and Organizations](https://ocw.mit.edu/courses/15-668-people-and-organizations-fall-2010/)
-- One-to-ones, delegating by experience, hard feedback, choosing Team Leads.
+- One-to-ones, delegating by experience, hard feedback, growing people into leaders.
 - **Strategy in operations:** [MIT 15.769 Operations Strategy](https://ocw.mit.edu/courses/15-769-operations-strategy-fall-2010/)
 - **Learning from failure:** [Google SRE book](https://sre.google/sre-book/table-of-contents/), the postmortem chapters.
 

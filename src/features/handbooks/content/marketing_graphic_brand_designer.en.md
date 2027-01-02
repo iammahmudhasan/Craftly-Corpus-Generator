@@ -1,15 +1,31 @@
 ---
 title: Graphic & Brand Designer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 People judge whether we are careful by how we look before they read a word. You own the visual side of Craftly: the wordmark, colours, type, pictures and layouts. The job is less about making new things and more about making the same good thing every time, in Bangla and in English.
 
+## The areas of this position
+Everybody in this position holds one of these areas. Your chief or head says which one is yours, and the box at the top of this handbook shows it.
+
+### Brand and campaigns
+The logo, colours, letters and the pictures of big campaigns. You write the brand rules for everybody.
+
+**Every week:** Campaign pictures, and changes to the rules.
+
+### Daily design
+Posts, video covers, presentations and the papers of other departments.
+
+**Every week:** How many requests came, and how many were finished.
+
+## What AI does, what you decide
+AI gives many samples. Keeping the brand one belongs to a person.
+
 ## Who you work with
 - **Reports to:** the Head of Marketing, and above them the Chief Marketing Officer.
-- **Works with:** Frontend Engineers (the workspace has its own colour names and both light and dark themes), the Video Editor, the Content Writer, Events & Exhibitions.
+- **Works with:** the Product Designers and Full-Stack Engineers in Engineering & Research (the workspace has its own colour names and both light and dark themes), the Video Editors, the Content Writers, Events & Exhibitions.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

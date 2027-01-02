@@ -5,12 +5,12 @@ export const HANDBOOK_BUCKET = 'department-playbooks';
 export const HANDBOOK_MAX_BYTES = 20 * 1024 * 1024;
 
 export const UNIT_ABOUT: Record<DepartmentId, string> = {
-  operations: 'Builds and runs the models, data and products. The Security Team is here.',
+  operations: 'Makes, checks and keeps the data the models learn from. The Security Team is here.',
   marketing: 'Brings Craftly to people: content, design, community.',
   human_resources: 'Hires people, helps them start and looks after them.',
-  finance: 'Budgets, payments and grants.',
-  public_relations: 'Press, partners, government and events.',
-  engineering_research: 'Builds the workspace, runs our own machines and the peer-to-peer network, and turns research into things we use.',
+  finance: 'Books, budgets and payments.',
+  public_relations: 'Press, partners, grants, government and events.',
+  engineering_research: 'Trains, tests and runs the models, and builds the workspace, our own machines and the peer-to-peer network.',
 };
 export const SPECIAL_UNIT_ABOUT = 'Reports to the CEO. Only the Chairman, the CEOs and this team see it.';
 

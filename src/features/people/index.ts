@@ -5,5 +5,5 @@ export { PositionPicker } from './components/PositionPicker';
 export { BRANCHES } from './people.constants';
 export { useAction, useOrgChart, usePeople } from './people.controller';
 export { canIntern, choiceProblem } from './people.model';
-export { fetchOrgPerson } from './people.service';
+export { areaArg, fetchOrgPerson } from './people.service';
 export type { MemberRow, OrgBranch, OrgChart, PositionArea, PositionChoice } from './people.types';

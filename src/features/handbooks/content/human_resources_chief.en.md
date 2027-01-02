@@ -1,11 +1,25 @@
 ---
 title: Chief Human Resources Officer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Craftly will be exactly as good as the people it chooses, how they are treated, and what they learn here. You own all three. You make sure that growth to 300 people does not cost us fairness, and you are the person a member can trust when their own leader is the problem.
+
+## The two places
+### The men's side and the company rules
+You handle the complaints and hard talks of your side, and write the rules for pay, leave and contracts.
+
+**Every week:** Open complaints, and which rule changed.
+
+### The women's side and the complaints committee
+You look after the people of your side and lead the committee for complaints of harassment. The legal form of the committee must be checked with a lawyer.
+
+**Every week:** Open complaints, and how many days each took. Never a name.
+
+## What AI does, what you decide
+AI drafts the rules. Taking on or removing a person is never decided by AI.
 
 ## Who you work with
 - **Reports to:** the CEO.

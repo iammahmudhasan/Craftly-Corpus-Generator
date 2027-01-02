@@ -1,6 +1,6 @@
 ---
 title: Threat Intelligence Analyst
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
@@ -9,7 +9,7 @@ New weaknesses and attack methods are published every day. Most do not concern u
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** Defensive Security (new detections), DevOps and Software Engineers (updates), the Malware Expert, the Offensive Security Expert (realistic scenarios), AI Model Security.
+- **Works with:** Defensive Security (new detections), the Platform and Full-Stack Engineers (updates), the Malware Expert, the Offensive Security Expert (realistic scenarios), AI Model Security.
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.

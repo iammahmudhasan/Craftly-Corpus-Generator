@@ -1,11 +1,20 @@
 ---
 title: Chief Public Relations Officer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
 Reputation is what people say when we are not in the room. You guard it by making sure we act in ways we can explain, and then explaining them well: to journalists, officials, partners, and the public. On a bad day you are the person beside the CEO deciding what is said, by whom and when.
+
+## The work of this place
+### The face of the company
+You speak for the company to journalists and guests. When bad news comes, you decide the first answer.
+
+**Every week:** Where our name appeared, good or bad.
+
+## What AI does, what you decide
+AI watches the news. What the company says is decided by you.
 
 ## Who you work with
 - **Reports to:** the CEO.

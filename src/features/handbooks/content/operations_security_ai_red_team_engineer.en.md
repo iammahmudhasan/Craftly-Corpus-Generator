@@ -1,15 +1,15 @@
 ---
 title: AI Red Team Engineer
-updated: 24 December 2026
+updated: 2 January 2027
 ---
 # Handbook
 
 ## Why this position exists
-Before our models and AI features reach people, someone has to try hard to make them fail. That means getting them to say harmful things, leak private data, follow instructions hidden in documents, or behave badly in Bangla where safety training is weakest. You are that someone. You find the failures, measure how common they are, and help the Model team fix them.
+Before our models and AI features reach people, someone has to try hard to make them fail. That means getting them to say harmful things, leak private data, follow instructions hidden in documents, or behave badly in Bangla where safety training is weakest. You are that someone. You find the failures, measure how common they are, and help the Machine Learning Engineers fix them.
 
 ## Who you work with
 - **Reports to:** the Head of Security Team.
-- **Works with:** AI Model Security Engineers, the Model team (fine-tuning and RL engineers fix what you find), AI Agent and LLM Application Engineers, Benchmark & Evaluation Researchers, the Data team (safety data).
+- **Works with:** AI Model Security Engineers, the Machine Learning Engineers (fine-tuning and learning from rewards fix what you find), the AI Engineers (assistant and agents), the AI Evaluation Engineers, the Data team (safety data).
 
 ## Your first week
 1. Sign the Code of Conduct and turn on the authenticator app.
@@ -22,7 +22,7 @@ Before our models and AI features reach people, someone has to try hard to make 
 2. Test only systems in the approved scope, on staging or test copies.
 3. For each attack type, measure a success rate over many tries, not one example.
 4. Write each finding with the exact input, the output, the severity and how to reproduce it.
-5. Turn good attacks into a test set the Model team can rerun after every change.
+5. Turn good attacks into a test set the AI Evaluation Engineers can rerun after every change.
 
 ## What you hand in every week
 - Findings with severity and reproduction steps.
@@ -79,4 +79,4 @@ Before our models and AI features reach people, someone has to try hard to make 
 4. [Sleeper Agents (2024)](https://arxiv.org/abs/2401.05566): hidden behaviours that survive safety training.
 5. [Constitutional AI (2022)](https://arxiv.org/abs/2212.08073): one way models are trained to resist.
 
-**Show at the end:** an automated red-teaming pipeline for our models that runs after every training change, with Bangla coverage, reviewed by the Head of Security Team and the Model team.
+**Show at the end:** an automated red-teaming pipeline for our models that runs after every training change, with Bangla coverage, reviewed by the Head of Security Team and the Machine Learning Engineers.

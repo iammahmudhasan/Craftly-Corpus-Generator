@@ -23,6 +23,9 @@ export const fetchSignatures = (search: string, filter: SigningFilter, offset: n
 
 export const fetchMemberHistory = (userId: string) => call<MemberEvent[]>('org_member_history', { p_user_id: userId });
 
+/** Left out when there is none to name, as before areas existed. */
+export const areaArg = (key: string | null): { p_area_key?: string } => (key ? { p_area_key: key } : {});
+
 export const setMemberPosition = (userId: string, choice: PositionChoice) =>
   call<{ title: string }>('set_member_position', {
     p_user_id: userId,
@@ -30,11 +33,12 @@ export const setMemberPosition = (userId: string, choice: PositionChoice) =>
     p_branch: choice.branch,
     p_interim: choice.interim,
     p_intern: choice.intern === true,
+    ...areaArg(choice.workArea),
   });
 
 /** An internship next to a permanent position; null ends it. */
-export const setMemberInternship = (userId: string, positionKey: string | null) =>
-  call<null>('set_member_internship', { p_user_id: userId, p_position_key: positionKey });
+export const setMemberInternship = (userId: string, positionKey: string | null, workArea: string | null = null) =>
+  call<null>('set_member_internship', { p_user_id: userId, p_position_key: positionKey, ...areaArg(workArea) });
 
 export const dismissMember = (userId: string, reason: string, mayReapply: boolean) =>
   call<null>('dismiss_member', { p_user_id: userId, p_reason: reason, p_may_reapply: mayReapply });
@@ -46,3 +50,5 @@ export const reinstateMember = (userId: string) => call<null>('reinstate_member'
 
 export const addOrgPosition = (department: string, title: string, team: string | null) =>
   call<string>('add_org_position', { p_department: department, p_title: title, p_team: team });
+
+export const addWorkArea = (positionKey: string, title: string) => call<string>('add_org_area', { p_position_key: positionKey, p_title: title });
