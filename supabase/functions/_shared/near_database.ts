@@ -14,6 +14,7 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const FORWARDED = [
   'authorization', 'apikey', 'content-type', 'accept', 'user-agent', 'origin', 'x-client-info', 'x-original-filename',
   'x-dataset-name', 'x-model-version', 'x-allow-match-ids', 'x-quality-notes', 'x-recovery-secret', 'x-dispatch-secret',
+  'mcp-protocol-version', 'mcp-method', 'mcp-name', 'mcp-session-id', 'last-event-id',
 ];
 
 type Handler = (req: Request) => Response | Promise<Response>;
@@ -29,6 +30,10 @@ export function nearDatabase(name: string, handler: Handler, call: typeof fetch 
   return async (req) => {
     const base = Deno.env.get('SUPABASE_URL');
     if (!base || !shouldPassOn(req, Deno.env.get('SB_REGION'))) return await handler(req);
+    const { pathname, search } = new URL(req.url);
+    // What comes after the name of the function: most have nothing there.
+    const at = pathname.indexOf(`/${name}/`);
+    const below = at < 0 ? '' : pathname.slice(at + name.length + 1);
     const headers = new Headers({ 'x-region': DATABASE_REGION, [PASSED_ON]: '1' });
     for (const h of FORWARDED) {
       const value = req.headers.get(h);
@@ -36,7 +41,7 @@ export function nearDatabase(name: string, handler: Handler, call: typeof fetch 
     }
     await passAddressOn(req.headers, headers);
     try {
-      const res = await call(`${base}/functions/v1/${name}${new URL(req.url).search}`, {
+      const res = await call(`${base}/functions/v1/${name}${below}${search}`, {
         method: req.method,
         headers,
         body: req.body ? await req.arrayBuffer() : undefined,

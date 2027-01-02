@@ -40,7 +40,7 @@ export function edgeErrorEvent(fn: string, req: Request, status: number, bodyTex
   return { fn, action, method: req.method, status, ...errorFields(bodyText) };
 }
 
-async function insertEvent(event: EdgeErrorEvent): Promise<void> {
+export async function recordEdgeError(event: EdgeErrorEvent): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL');
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) return;
@@ -56,7 +56,7 @@ async function insertEvent(event: EdgeErrorEvent): Promise<void> {
   }
 }
 
-export function withEdgeErrorLog(fn: string, handler: Handler, record: (e: EdgeErrorEvent) => Promise<void> = insertEvent): Handler {
+export function withEdgeErrorLog(fn: string, handler: Handler, record: (e: EdgeErrorEvent) => Promise<void> = recordEdgeError): Handler {
   return async (req: Request): Promise<Response> => {
     let res: Response;
     try {

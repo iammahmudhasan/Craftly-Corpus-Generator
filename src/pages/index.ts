@@ -4,7 +4,7 @@
  */
 import { lazyPage, preloadLater } from '../lib/lazyPage';
 import { hasSession } from '../lib/sharedComputer';
-import { resolveWorkspaceSectionFromHash, type WorkspaceSection } from '../lib/workspaceNav';
+import { isConnectAddress, resolveWorkspaceSectionFromHash, type WorkspaceSection } from '../lib/workspaceNav';
 
 const sections = () => import('./sections');
 
@@ -13,6 +13,8 @@ export const MfaGateScreen = lazyPage(() => import('./secondStep').then((m) => m
 /** "Confirm that it is you", over an open page. */
 export const ConfirmDialog = lazyPage(() => import('./secondStep').then((m) => m.ConfirmDialog), true);
 export const ConductScreen = lazyPage(() => import('./conduct').then((m) => m.ConductScreen));
+/** An app asks a member for access, at an address of its own. */
+export const ConnectPage = lazyPage(() => import('./connect').then((m) => m.ConnectPage));
 export const ProfileModal = lazyPage(() => import('./profile').then((m) => m.ProfileModal), true);
 /** Chat keys, calls and meetings on every page. */
 export const LiveCenter = lazyPage(() => import('./live').then((m) => m.LiveCenter), true);
@@ -53,8 +55,9 @@ const PAGE: Partial<Record<WorkspaceSection, { preload: () => Promise<unknown> }
 /** The order in which the others are fetched once the first page is open: most used first. */
 export const LATER = [LiveCenter, HomePage, ChatPage, DepartmentPage, MeetingsPage, TrainingPage, PeoplePage, AccountPage, ProfileModal, ConfirmDialog, FeedbackPage];
 
+const openedPage = () => (isConnectAddress() ? ConnectPage : (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? PAGE.home!));
 /** Started with the first file, while the account is still being checked, so both are there together. */
-export const firstPart: Promise<unknown> = (hasSession() ? (PAGE[resolveWorkspaceSectionFromHash(window.location.hash)] ?? PAGE.home!) : SignedOut).preload().then(
+export const firstPart: Promise<unknown> = (hasSession() ? openedPage() : SignedOut).preload().then(
   () => void (hasSession() || preloadLater([HomePage, MfaGateScreen, LiveCenter])),
   () => undefined // the part tries again where it is shown
 );

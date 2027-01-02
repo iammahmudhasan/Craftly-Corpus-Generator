@@ -34,11 +34,12 @@ export async function runSessionsChecks(tempRoot) {
   for (const [name, agent] of Object.entries(AGENTS)) assert.deepEqual([site.deviceName(agent), server.deviceName(agent)], [name, name]);
 
   const model = await bundle('src/features/devices/devices.model.ts', 'devices_model');
+  const { dayOf } = await bundle('src/lib/days.ts', 'days');
   const now = new Date(2027, 0, 3, 0, 30);
   const at = (...a) => new Date(2027, ...a).toISOString();
-  assert.equal(model.dayOf(at(0, 3, 0, 5), now), 'today');
-  assert.equal(model.dayOf(at(0, 2, 23, 59), now), 'yesterday', 'by the calendar, not by 24 hours');
-  assert.equal(model.dayOf(at(0, 1, 12), now), '1 Jan 2027');
+  assert.equal(dayOf(at(0, 3, 0, 5), now), 'today');
+  assert.equal(dayOf(at(0, 2, 23, 59), now), 'yesterday', 'by the calendar, not by 24 hours');
+  assert.equal(dayOf(at(0, 1, 12), now), '1 Jan 2027');
   const row = { id: 'a', user_agent: AGENTS['Chrome on Android'], signed_in_at: at(0, 1, 12), last_seen_at: at(0, 2, 12), this_one: false, code_entered: true };
   assert.deepEqual([model.toDevice(row).name, model.toDevice(row).phone], ['Chrome on Android', true]);
   assert.equal(model.toDevice({ ...row, user_agent: null }).name, 'Browser on an unknown device');

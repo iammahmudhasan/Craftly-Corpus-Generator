@@ -12,7 +12,7 @@ import { preloadLater } from './lib/lazyPage';
 import { useOwnLine } from './lib/live';
 import { useSharedComputer } from './lib/useSharedComputer';
 import { useNoZoom } from './lib/noZoom';
-import { hasNoPosition, type WorkspaceSection } from './lib/workspaceNav';
+import { hasNoPosition, isConnectAddress, type WorkspaceSection } from './lib/workspaceNav';
 import {
   MobileTabBar,
   MobileTopBar,
@@ -88,6 +88,15 @@ export const App: React.FC = () => {
   }
   if (user && conduct.mustSign && conduct.status) {
     return <Page.ConductScreen userId={user.id} status={conduct.status} onSigned={conduct.refresh} onLeave={signOut} />;
+  }
+
+  if (inside && isConnectAddress()) {
+    return (
+      <>
+        <Page.ConnectPage search={window.location.search} name={displayName} email={user?.email ?? null} onSignOut={signOut} />
+        <ConfirmHost />
+      </>
+    );
   }
 
   return (

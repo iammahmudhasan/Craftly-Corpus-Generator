@@ -7780,6 +7780,7 @@ async function runTests() {
     await (await import(pathToFileURL(path.resolve('scripts/lib/fresh-code.checks.mjs')).href)).runFreshCodeChecks(tempRoot);
     await (await import(pathToFileURL(path.resolve('scripts/lib/passkey-sign-in.checks.mjs')).href)).runPasskeySignInChecks(tempRoot);
     await (await import(pathToFileURL(path.resolve('scripts/lib/page-writes.checks.mjs')).href)).runPageWritesChecks();
+    await (await import(pathToFileURL(path.resolve('scripts/lib/connected-apps.checks.mjs')).href)).runConnectedAppsChecks(tempRoot);
     (await import(pathToFileURL(path.resolve('scripts/lib/action-pins.checks.mjs')).href)).runActionPinsChecks();
     (await import(pathToFileURL(path.resolve('scripts/lib/turns.checks.mjs')).href)).runTurnsChecks();
     const { runAppUpdateChecks } = await import(pathToFileURL(path.resolve('scripts/lib/app-update.checks.mjs')).href);

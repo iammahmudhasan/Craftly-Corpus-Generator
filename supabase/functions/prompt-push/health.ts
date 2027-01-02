@@ -46,7 +46,7 @@ export function backupCheck(
 }
 
 /** Edge functions the watchdog probes each run; prompt-push answers the run itself. */
-export const PROBED_FUNCTIONS = ['corpus-upload', 'corpus-api', 'corpus-cli'];
+export const PROBED_FUNCTIONS = ['corpus-upload', 'corpus-api', 'corpus-cli', 'mcp'];
 
 export interface BootProbe {
   fn: string;

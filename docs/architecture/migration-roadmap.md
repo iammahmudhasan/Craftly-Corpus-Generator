@@ -44,7 +44,7 @@ check baseline becomes the authoritative ratchet once added.
     several upload components call Supabase directly outside services
 - Backend today is Supabase Edge Functions under `supabase/functions/`:
   - `corpus-upload`, `corpus-api`, `corpus-cli`, `account-signup`,
-    `account-verify`, `chat-files`, `chat-calls`, `meetings`, `prompt-push`
+    `account-verify`, `chat-files`, `chat-calls`, `meetings`, `mcp`, `prompt-push`
   - they use server-side `SUPABASE_SERVICE_ROLE_KEY` and some authenticate
     browser JWTs / CLI keys themselves
 - Database: `supabase/migrations/` (155), `supabase/schema.sql` (31k lines),

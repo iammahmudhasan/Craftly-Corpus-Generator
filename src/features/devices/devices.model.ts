@@ -1,3 +1,4 @@
+import { dayOf } from '../../lib/days';
 import { deviceName } from '../../lib/device';
 import type { SignedInDevice } from './devices.types';
 
@@ -12,15 +13,6 @@ export function toDevice(row: Record<string, unknown>): SignedInDevice {
     thisOne: row.this_one === true,
     codeEntered: row.code_entered === true,
   };
-}
-
-const date = (at: Date) => at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-
-/** "today", "yesterday" or the date. A session says at most once an hour that it is in use, so no time of day. */
-export function dayOf(iso: string, now = new Date()): string {
-  const at = new Date(iso);
-  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86_400_000);
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : date(at);
 }
 
 export function deviceLine(d: SignedInDevice, now = new Date()): string {

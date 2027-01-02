@@ -10,7 +10,7 @@ import { build } from 'esbuild';
 
 const read = (p) => fs.readFileSync(path.resolve(p), 'utf8');
 /** Functions that ask the database several times for one answer (ADR 0068, 0069). */
-const NEAR = ['corpus-upload', 'account-signup', 'account-verify', 'chat-calls', 'chat-files', 'meetings'];
+const NEAR = ['corpus-upload', 'account-signup', 'account-verify', 'chat-calls', 'chat-files', 'meetings', 'mcp'];
 const EDGE = 'supabase/functions/corpus-upload';
 
 export async function runNearDatabaseChecks(tempRoot) {
@@ -45,6 +45,17 @@ export async function runNearDatabaseChecks(tempRoot) {
     assert.equal(sent.get('x-original-filename'), 'a.zip');
     assert.equal(sent.get('cf-connecting-ip'), null, 'headers of the gateway stay behind');
     assert.equal(new TextDecoder().decode(calls[0].init.body), 'zip bytes', 'the whole body travels');
+
+    // A function with addresses of its own below its name, such as mcp: the address, the answer and its headers arrive as they are.
+    const below = [];
+    const mcp = nearDatabase('mcp', async () => new Response('here'), async (url, init) => {
+      below.push([url, init.redirect]);
+      return new Response(null, { status: 302, headers: { Location: 'https://site.test/connect', 'WWW-Authenticate': 'Bearer x' } });
+    });
+    const hop = await mcp(new Request('http://inside/mcp/oauth/authorize?a=1'));
+    assert.deepEqual([hop.status, hop.headers.get('location'), hop.headers.get('www-authenticate')], [302, 'https://site.test/connect', 'Bearer x']);
+    await mcp(new Request('http://inside/mcp'));
+    assert.deepEqual(below, [['https://x.test/functions/v1/mcp/oauth/authorize?a=1', 'manual'], ['https://x.test/functions/v1/mcp', 'manual']]);
 
     // The address of the caller travels under our own seal (docs/decisions/0081).
     const addressFile = path.join(tempRoot, 'client_address.mjs');

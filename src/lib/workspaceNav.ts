@@ -61,6 +61,9 @@ export function visibleNavItems(isAdmin: boolean): readonly WorkspaceNavItem[] {
   return WORKSPACE_NAV_ITEMS.filter((item) => isAdmin || !item.adminOnly);
 }
 
+/** Where an app sends a member who wants to connect it (docs/decisions/0086). */
+export const isConnectAddress = (): boolean => window.location.pathname === '/connect';
+
 const SECTION_SET = new Set<string>(WORKSPACE_NAV_ITEMS.map((item) => item.id));
 
 export function resolveWorkspaceSectionFromHash(hash: string | null | undefined): WorkspaceSection {

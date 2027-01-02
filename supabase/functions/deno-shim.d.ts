@@ -34,3 +34,11 @@ declare module 'npm:web-push@3.6.7' {
 declare module 'npm:@simplewebauthn/server@14.2.1' {
   export * from '@simplewebauthn/server';
 }
+
+declare module 'npm:@modelcontextprotocol/server@2.6.0' {
+  export * from '@modelcontextprotocol/server';
+}
+
+declare module 'npm:zod@4.6.7' {
+  export * from 'zod';
+}

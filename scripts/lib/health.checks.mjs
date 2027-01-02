@@ -120,7 +120,7 @@ export async function runHealthChecks(tempRoot) {
   let backupExists = true;
   const pushed = [];
   globalThis.Deno = { env: { get: (n) => ({ R2_ACCOUNT_ID: 'c'.repeat(32), R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'SECRET', R2_BUCKET: 'craftly-corpus-archives', SUPABASE_URL: 'https://proj.example' })[n] } };
-  const bootStatus = { 'corpus-upload': [204], 'corpus-api': [204], 'corpus-cli': [204] };
+  const bootStatus = { 'corpus-upload': [204], 'corpus-api': [204], 'corpus-cli': [204], mcp: [204] };
   const probed = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof URL ? input : input.url ?? input);
@@ -191,7 +191,7 @@ export async function runHealthChecks(tempRoot) {
     assert.equal(admin.db.state.alert_fingerprint, '');
 
     // Boot probe: all three functions probed; a blip is retried; a down function alerts.
-    assert.deepEqual([...new Set(probed)].sort(), ['corpus-api', 'corpus-cli', 'corpus-upload']);
+    assert.deepEqual([...new Set(probed)].sort(), ['corpus-api', 'corpus-cli', 'corpus-upload', 'mcp']);
     assert.equal(r.checks.find((c) => c.id === 'edge_boot').status, 'ok');
     bootStatus['corpus-cli'] = ['net', 204];
     r = await handler.handleHealth(admin, vapid, night + 11_000_000);

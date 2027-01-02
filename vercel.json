@@ -14,6 +14,18 @@
       "permanent": true
     }
   ],
+  "rewrites": [
+    { "source": "/connect", "destination": "/index.html" },
+    { "source": "/mcp", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp" },
+    { "source": "/mcp/", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp" },
+    { "source": "/oauth/authorize", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/oauth/authorize" },
+    { "source": "/oauth/token", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/oauth/token" },
+    { "source": "/oauth/register", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/oauth/register" },
+    { "source": "/oauth/revoke", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/oauth/revoke" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/.well-known/oauth-authorization-server" },
+    { "source": "/.well-known/oauth-protected-resource", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/.well-known/oauth-protected-resource" },
+    { "source": "/.well-known/oauth-protected-resource/mcp", "destination": "https://vtvxsofkpbtreuzprfxg.supabase.co/functions/v1/mcp/.well-known/oauth-protected-resource/mcp" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -26,6 +38,10 @@
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" }
       ]
+    },
+    {
+      "source": "/(connect|oauth/authorize)",
+      "headers": [{ "key": "Cross-Origin-Opener-Policy", "value": "unsafe-none" }]
     },
     {
       "source": "/assets/(.*)",
