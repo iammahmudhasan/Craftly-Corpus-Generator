@@ -1,9 +1,11 @@
-name: Nightly database backup
+name: Database backup
 
-# 02:41 in Dhaka (20:41 UTC) every night, or by hand from the Actions tab.
+# 02:41 in Dhaka (20:41 UTC) every third night, or by hand from the Actions tab. Every run sends the whole
+# database out of Supabase, and that counts toward the plan's egress (docs/runbooks/db-backup.md).
+# The days are 1, 4, 7 ... 31 of the month (UTC), so the gap is never more than three nights.
 on:
   schedule:
-    - cron: '41 20 * * *'
+    - cron: '41 20 */3 * *'
   workflow_dispatch:
     inputs:
       archive_label:
@@ -23,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
-      # Empty PostgreSQL 17 that every night's dump is restored into before upload.
+      # Empty PostgreSQL 17 that every dump is restored into before upload.
       restore-test:
         image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:

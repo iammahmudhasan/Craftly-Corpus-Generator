@@ -17,16 +17,16 @@ export interface AlertState {
 
 export type AlertKind = 'problem' | 'reminder' | 'recovered' | 'none';
 
-/** The nightly backup runs at 20:41 UTC. From 23:00 UTC today's file must exist;
- * before that, today's (an early or manual run) or yesterday's will do. */
-export const BACKUP_DUE_HOUR_UTC = 23;
+/** The backup is due at 20:41 UTC every third night (.github/workflows/db-backup.yml), and GitHub often starts it
+ * some hours late, on the next UTC day. So a file may be four days old until noon UTC, and three after that. */
+export const BACKUP_EVERY_DAYS = 3;
+export const BACKUP_DUE_HOUR_UTC = 12;
 export const MIN_BACKUP_BYTES = 1_000_000;
 export const REMINDER_MS = 12 * 60 * 60 * 1000;
 
 export function backupDatesToTry(nowMs: number): string[] {
-  const today = new Date(nowMs).toISOString().slice(0, 10);
-  if (new Date(nowMs).getUTCHours() >= BACKUP_DUE_HOUR_UTC) return [today];
-  return [today, new Date(nowMs - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)];
+  const oldest = new Date(nowMs).getUTCHours() >= BACKUP_DUE_HOUR_UTC ? BACKUP_EVERY_DAYS : BACKUP_EVERY_DAYS + 1;
+  return Array.from({ length: oldest + 1 }, (_, days) => new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
 }
 
 export function backupKey(date: string): string {
@@ -100,7 +100,7 @@ const LABELS: Record<string, string> = {
   second_step: 'The database answers without the second sign-in step',
   upload_system_errors: 'System errors in uploads',
   staged_needs_attention: 'Upload recovery is stuck',
-  backup_fresh: 'The nightly backup is missing',
+  backup_fresh: 'The database backup is missing',
   vault_lag: 'The copy to the second (locked) bucket is behind',
   bulk_downloads: 'Many archive downloads within an hour',
 };

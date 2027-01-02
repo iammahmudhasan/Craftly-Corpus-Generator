@@ -1,7 +1,15 @@
-# Runbook — nightly database backup
+# Runbook — database backup
 
-`.github/workflows/db-backup.yml` runs `scripts/db-backup.sh` every night at 02:41 Dhaka time
-(20:41 UTC). You can also start it from the **Actions** tab ("Run workflow"). Each run:
+`.github/workflows/db-backup.yml` runs `scripts/db-backup.sh` every third night at 02:41
+Dhaka time (20:41 UTC on days 1, 4, 7 ... 31 of the month); GitHub often starts it some hours late. You can also
+start it from the **Actions** tab ("Run workflow").
+
+Why not every night: `pg_dump` sends the whole database out of Supabase, uncompressed, and that counts toward the
+plan's egress (5 GB a month on the free plan, passed in December 2026). The price is that up to three days of
+database changes can be lost. The archives themselves are in R2 within a minute of their upload. Before a risky
+change, run the workflow by hand.
+
+Each run:
 
 1. counts the rows of key tables (`public.corpus_uploads`, `public.profiles`,
    `public.corpus_r2_objects`, `public.case_reviews`, `auth.users`);
@@ -14,12 +22,13 @@
 4. encrypts the dump with GPG (AES-256), using `BACKUP_PASSPHRASE`. Only the encrypted file
    leaves the runner;
 5. uploads it, with a `.sha256` file, to `db-backups/daily/craftly-YYYY-MM-DD.dump.gpg` in the R2
-   bucket, then checks the stored size. On Sundays it also uploads a copy to
-   `db-backups/weekly/`;
+   bucket, then checks the stored size. When the newest copy in `db-backups/weekly/` is six days
+   old or more, it also uploads one there;
 6. deletes daily backups older than 14 days and weekly backups older than 8 weeks. Only keys of
    the form `db-backups/(daily|weekly)/craftly-<date>.dump.gpg[.sha256]` are ever deleted.
 
-GitHub emails the repository owner when a scheduled run fails.
+GitHub emails the repository owner when a scheduled run fails. The ops health watchdog also alerts when the newest
+backup is more than three days old at noon UTC (`BACKUP_EVERY_DAYS` in `supabase/functions/prompt-push/health.ts`).
 
 ## One-time setup
 
@@ -48,7 +57,7 @@ table and can write nothing. Its random password is kept in vault.
 3. **Store `BACKUP_PASSPHRASE` in a password manager as well.** GitHub never shows a secret again.
    Without the passphrase, no backup can be opened.
 
-4. Start the workflow once by hand (**Actions → Nightly database backup → Run workflow**). Then
+4. Start the workflow once by hand (**Actions → Database backup → Run workflow**). Then
    check the run summary and that the file appears in R2.
 
 ## Permanent copies
@@ -76,7 +85,7 @@ gpg --output craftly.dump --decrypt craftly-YYYY-MM-DD.dump.gpg
 # 3. See what is inside:
 pg_restore --list craftly.dump | less
 
-# 4. Restore into a scratch PostgreSQL 17 (local or a new project), as the nightly test does:
+# 4. Restore into a scratch PostgreSQL 17 (local or a new project), as the restore test does:
 createdb craftly_restore
 pg_restore --dbname=craftly_restore --no-owner --no-privileges craftly.dump
 ```
@@ -104,5 +113,6 @@ The archives are already in R2 and their keys do not change.
   1. `ALTER ROLE craftly_backup PASSWORD '<new>'`;
   2. update the vault secret;
   3. update `BACKUP_DB_URL`.
+- Schedule: change the `cron` line in the workflow and `BACKUP_EVERY_DAYS` together; a check compares them.
 - Retention: set `KEEP_DAILY` or `KEEP_WEEKLY` in the workflow's `env`.
 - Stop: disable the workflow in the Actions tab. Existing backups stay in R2.

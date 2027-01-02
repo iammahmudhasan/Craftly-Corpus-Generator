@@ -82,10 +82,22 @@ export async function runHealthChecks(tempRoot) {
   const h = await bundle(tempRoot, 'supabase/functions/prompt-push/health.ts', 'opsHealth.mjs');
   const at = (iso) => Date.parse(iso);
 
-  // Backup due time: 20:41 UTC run; from 23:00 UTC only today's file counts.
-  assert.deepEqual(h.backupDatesToTry(at('2026-12-18T22:59:00Z')), ['2026-12-18', '2026-12-17']);
-  assert.deepEqual(h.backupDatesToTry(at('2026-12-18T23:00:00Z')), ['2026-12-18']);
-  assert.deepEqual(h.backupDatesToTry(at('2026-12-19T03:00:00Z')), ['2026-12-19', '2026-12-18']);
+  // A backup every third night, often started some hours late: four days old is fine until noon UTC, three after it.
+  assert.deepEqual(h.backupDatesToTry(at('2027-01-05T11:59:00Z')), ['2027-01-05', '2027-01-04', '2027-01-03', '2027-01-02', '2027-01-01']);
+  assert.deepEqual(h.backupDatesToTry(at('2027-01-05T12:00:00Z')), ['2027-01-05', '2027-01-04', '2027-01-03', '2027-01-02']);
+  const cron = read('.github/workflows/db-backup.yml').match(/cron: '41 20 \*\/(\d+) \* \* *'/);
+  assert.equal(Number(cron?.[1]), h.BACKUP_EVERY_DAYS, 'the watchdog waits as long as the workflow does');
+  // Every hour of two years: no alarm while every run succeeds (on time, or up to six hours late), and one after a lost run.
+  const hour = 3_600_000;
+  const due = [];
+  for (let t = at('2027-01-01T20:41:00Z'); t < at('2029-01-01T00:00:00Z'); t += 24 * hour) if ((new Date(t).getUTCDate() - 1) % h.BACKUP_EVERY_DAYS === 0) due.push(t);
+  const fileDate = (t) => new Date(t).toISOString().slice(0, 10);
+  const alarm = (done, now) => !h.backupDatesToTry(now).some((d) => done.some((t) => t <= now && fileDate(t) === d));
+  const done = due.map((t, i) => t + (i * 7 % 13) * 0.5 * hour);
+  for (let now = done[0] + hour; now < due[due.length - 1]; now += hour) {
+    assert.equal(alarm(done.filter((t) => t > now - 8 * 24 * hour), now), false, `no false alarm at ${new Date(now).toISOString()}`);
+  }
+  assert.equal(alarm([due[0]], due[1] + 16 * hour), true, 'a lost run is reported by the next noon UTC');
   assert.equal(h.backupKey('2026-12-18'), 'db-backups/daily/craftly-2026-12-18.dump.gpg');
   assert.equal(read('scripts/db-backup.sh').includes('DAILY_KEY="$PREFIX/daily/craftly-$STAMP.dump.gpg"'), true, 'watchdog key matches the backup script');
   assert.equal(h.backupCheck('2026-12-18', { exists: true, size: 5e6 }).status, 'ok');

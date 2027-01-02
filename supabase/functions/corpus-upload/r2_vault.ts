@@ -1,4 +1,4 @@
-// Second copy of every archive, and of each nightly database backup, in the locked bucket
+// Second copy of every archive, and of each database backup, in the locked bucket
 // R2_VAULT_BUCKET. The lock rule on that bucket refuses deletes and overwrites, so a leaked
 // key or a wrong delete cannot remove these copies. Bytes are copied inside R2; before the
 // copy the source, and after it the copy, must match the recorded size and SHA-256.
@@ -40,7 +40,7 @@ async function copyOne(item: VaultItem): Promise<string | null> {
   return copied.ok ? 'the vault copy differs' : `copy failed: ${copied.error}`;
 }
 
-/** Last night's encrypted backup and its checksum file, once each. */
+/** A new encrypted backup and its checksum file, once each. */
 async function copyBackups(nowMs: number): Promise<{ copied: number; errors: string[] }> {
   const out = { copied: 0, errors: [] as string[] };
   for (const day of [0, 1]) {
