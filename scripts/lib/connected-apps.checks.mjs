@@ -33,7 +33,12 @@ function standIn() {
   };
   const rpc = {
     app_client_age: (a) => db.clients.get(a.p_client)?.age ?? null,
-    app_client_save: (a) => void db.clients.set(a.p_client, { age: 0, name: a.p_name, redirects: a.p_redirects, byDocument: a.p_by_document }),
+    // Which addresses may be used is checked in scripts/local-staging/connected-apps.sql; here it is enough that some may not.
+    app_client_save: (a) => {
+      const kept = a.p_redirects.filter((u) => !/^(javascript|http:\/\/(?!localhost|127\.))/.test(u));
+      if (kept.length) db.clients.set(a.p_client, { age: 0, name: a.p_name, redirects: kept, byDocument: a.p_by_document });
+      return kept;
+    },
     app_take_code: (a) => {
       const code = db.codes.get(a.p_code);
       db.codes.delete(a.p_code);
@@ -106,12 +111,13 @@ async function checkFunction(tempRoot) {
 
     // 2. The official client, from nothing to a tool and a new token.
     const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
-    const p = { redirectUrl: 'http://localhost:4321/callback', clientMetadata: { client_name: 'Test <b>App</b>', redirect_uris: ['http://localhost:4321/callback', 'https://evil.test/cb'] }, state: () => 's', clientInformation: () => p.info, saveClientInformation: (i) => (p.info = i), tokens: () => p.t, saveTokens: (t) => (p.t = t), redirectToAuthorization: (u) => (p.url = u), saveCodeVerifier: (v) => (p.v = v), codeVerifier: () => p.v, saveDiscoveryState: (d) => (p.d = d), discoveryState: () => p.d };
+    const p = { redirectUrl: 'http://localhost:4321/callback', clientMetadata: { client_name: 'Test <b>App</b>', redirect_uris: ['http://localhost:4321/callback', 'https://tool.test/cb', 'javascript:alert(1)'] }, state: () => 's', clientInformation: () => p.info, saveClientInformation: (i) => (p.info = i), tokens: () => p.t, saveTokens: (t) => (p.t = t), redirectToAuthorization: (u) => (p.url = u), saveCodeVerifier: (v) => (p.v = v), codeVerifier: () => p.v, saveDiscoveryState: (d) => (p.d = d), discoveryState: () => p.d };
     const transport = () => new StreamableHTTPClientTransport(new URL(`${SITE}/mcp`), { authProvider: p, fetch: site });
     const waiting = transport();
     await assert.rejects(new Client({ name: 't', version: '1' }).connect(waiting));
     assert.match(p.info.client_id, /^cwr_[0-9a-f]{40}$/);
-    assert.deepEqual(db.clients.get(p.info.client_id), { age: 0, name: 'Test bAppb', redirects: ['http://localhost/callback'], byDocument: false }, 'no tags in the name, no strange address, no port');
+    assert.deepEqual(db.clients.get(p.info.client_id), { age: 0, name: 'Test bAppb', redirects: ['http://localhost/callback', 'https://tool.test/cb'], byDocument: false }, 'no tags in the name, no address the database refuses, no port');
+    assert.deepEqual(p.info.redirect_uris, ['http://localhost:4321/callback', 'https://tool.test/cb'], 'the app hears what is left, as it wrote it');
     const page = (await site(p.url, { redirect: 'manual' })).headers.get('location');
     assert.ok(page.startsWith(`${SITE}/connect?`), 'the member decides on a page of the website');
     const q = new URL(page).searchParams;
@@ -184,16 +190,27 @@ async function checkFunction(tempRoot) {
     assert.deepEqual(await ask({ ...good, resource: 'https://other.test/mcp' }), [400, 'invalid_target']);
     assert.deepEqual(await ask({ ...good, grant_type: 'password' }), [400, 'unsupported_grant_type']);
     assert.deepEqual(await ask(good, 'application/json'), [400, 'invalid_request']);
+    assert.deepEqual(await ask({ ...good, resource: `${SITE}/` }), [400, 'invalid_grant'], 'the website and /mcp are the same place');
+    // Some apps put their id in a header, with a password nobody gave them.
+    const { client_id, ...rest } = good;
+    const byHeader = async (said) => (await (await post('/oauth/token', form(rest), { authorization: `Basic ${said}` })).json()).error;
+    db.codes.set(hash('x'), { client: 'https://a.test/doc', redirect: good.redirect_uri, challenge: createHash('sha256').update(good.code_verifier).digest('base64url'), scopes: ['workspace:read'] });
+    assert.equal(await byHeader(btoa(`${encodeURIComponent('https://a.test/doc')}:whatever`)), undefined, 'the id counts');
+    assert.equal(await byHeader(btoa(`${client_id}:`)), 'invalid_grant');
+    for (const bad of ['', '%%%', btoa(':x'), btoa('%zz:x'), btoa('%00:x')]) assert.equal(await byHeader(bad), 'invalid_request', bad);
     assert.equal((await post('/oauth/token', new URLSearchParams([...Object.entries(good), ['code', 'y']]))).status, 400, 'twice the same field');
     assert.equal((await post('/oauth/token', form({ ...good, state: 'x'.repeat(30_000) }))).status, 400, 'too long');
     assert.deepEqual(await ask({ ...good, redirect_uri: 'http://localhost/\0' }), [400, 'invalid_request'], 'nobody outside can make the watchdog ring');
     await post('/oauth/revoke', form({ token: p.t.refresh_token }));
     assert.ok(!db.tokens.has(hash(p.t.refresh_token)), 'an app can let go');
-    assert.equal((await post('/oauth/register', JSON.stringify({ client_name: 'E', redirect_uris: ['https://evil.test/cb', 'http://claude.ai/cb'] }))).status, 400);
+    assert.equal((await post('/oauth/register', JSON.stringify({ client_name: 'E', redirect_uris: ['javascript:alert(1)', 'http://claude.ai/cb'] }))).status, 400);
+    for (const bad of [[], 'https://a.test/', [7, null, '', 'https://a.test/\0'], undefined]) assert.equal((await post('/oauth/register', JSON.stringify({ client_name: 'E', redirect_uris: bad }))).status, 400, String(bad));
+    const secret = await (await post('/oauth/register', JSON.stringify({ redirect_uris: ['cursor://x/cb', 'http://localhost/1'], token_endpoint_auth_method: 'client_secret_post' }))).json();
+    assert.deepEqual([secret.token_endpoint_auth_method, secret.client_secret, secret.client_name], ['none', undefined, 'An app'], 'no passwords for programs; PKCE does it');
     assert.equal((await post('/oauth/register', 'no json')).status, 400);
 
     // 5. Pages of other websites, and a database that is away.
-    for (const [origin, status] of [['https://claude.ai', 401], ['http://localhost:6274', 401], ['http://evil.test', 403], ['null', 403]]) assert.equal((await post('/mcp', '{}', { origin })).status, status, origin);
+    for (const [origin, status] of [['https://claude.ai', 401], ['http://localhost:6274', 401], ['http://evil.test', 403], ['http://localhost.evil.test', 403], ['http:', 403], ['null', 401], ['vscode-file://vscode-app', 401], ['https://tool.test', 401]]) assert.equal((await post('/mcp', '{}', { origin })).status, status, origin);
     assert.equal((await site(`${SITE}/mcp`, { method: 'OPTIONS' })).status, 204);
     db.down = true;
     const away = await post('/mcp', '{}', { authorization: `Bearer ${p.t.access_token}` });
@@ -226,9 +243,9 @@ function checkTools(tools) {
   for (const name of ['withdraw_work', 'cancel_leave', 'review_work', 'decide_leave']) assert.equal(tools.find((t) => t.name === name).annotations.destructiveHint, true, name);
 }
 
-/** The documents by which programs name themselves are read from a few hosts only, and a bad one changes nothing. */
+/** The documents by which programs name themselves: from any public website, never often, and a bad one changes nothing. */
 async function checkDocuments(tempRoot, db) {
-  const { isAllowedAddress, learn } = await load(tempRoot, 'supabase/functions/mcp/clients.ts', 'mcp_clients');
+  const { learn } = await load(tempRoot, 'supabase/functions/mcp/clients.ts', 'mcp_clients');
   const id = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
   const good = { client_id: id, client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback', 'claude://x'] };
   let asked = 0;
@@ -237,12 +254,13 @@ async function checkDocuments(tempRoot, db) {
     assert.equal(init.redirect, 'error');
     return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
   };
-  for (const bad of ['https://evil.test/doc', 'http://claude.ai/doc', 'https://claude.ai:8443/doc', 'https://u:p@claude.ai/doc', 'https://claude.ai.evil.test/doc', 'https://evilclaude.ai/doc', 'https://claude.ai/', 'https://169.254.169.254/latest', 'https://claude.ai/\0', 'cwr_1', '']) await learn(bad, gives(good));
+  for (const bad of ['http://claude.ai/doc', 'https://claude.ai:8443/doc', 'https://u:p@claude.ai/doc', 'https://claude.ai/', 'https://claude.ai/doc?x', 'https://claude.ai/doc#x', 'https://169.254.169.254/latest', 'https://[::1]/doc', 'https://0x7f.1/doc', 'https://localhost/doc', 'https://kong/doc',
+    'file:///etc/passwd', 'data:,x', 'https://claude.ai/\0', `https://a.test/${'x'.repeat(300)}`, 'cwr_1', '']) await learn(bad, gives(good));
   assert.equal(asked, 0, 'no other address is ever asked');
-  for (const bad of [gives({ ...good, client_id: 'https://claude.ai/other' }), gives({ ...good, redirect_uris: ['https://evil.test/'] }), gives('x'.repeat(30_000)), gives('{', 200), gives(good, 500), async () => { throw new Error('away'); }]) await learn(id, bad);
+  for (const bad of [gives({ ...good, client_id: 'https://claude.ai/other' }), gives({ ...good, redirect_uris: ['javascript:alert(1)'] }), gives('x'.repeat(30_000)), gives('{', 200), gives(good, 500), async () => { throw new Error('away'); }]) await learn(id, bad);
   assert.equal(db.clients.has(id), false, 'nothing is learned from a bad one');
   await learn(id, gives(good));
-  assert.deepEqual(db.clients.get(id), { age: 0, name: 'Claude', redirects: ['https://claude.ai/api/mcp/auth_callback'], byDocument: true });
+  assert.deepEqual(db.clients.get(id), { age: 0, name: 'Claude', redirects: ['https://claude.ai/api/mcp/auth_callback', 'claude://x'], byDocument: true });
   asked = 0;
   await learn(id, gives(good));
   assert.equal(asked, 0, 'once a day');
@@ -250,12 +268,12 @@ async function checkDocuments(tempRoot, db) {
   await learn(id, gives({ ...good, client_name: 'Claude 2' }));
   assert.equal(db.clients.get(id).name, 'Claude 2');
 
-  // The database has the last word and knows the same hosts.
-  const sql = read(MIGRATION);
-  const hosts = [...sql.slice(sql.indexOf('FUNCTION private.app_of_address'), sql.indexOf('FUNCTION private.app_address_key')).matchAll(/https:\/\/\(?([a-z\\.|]+)\)?\//g)].flatMap((m) => m[1].replaceAll('\\', '').split('|')).sort();
-  assert.deepEqual(hosts, ['chatgpt.com', 'claude.ai', 'claude.com']);
-  for (const host of hosts) assert.ok(isAllowedAddress(`https://${host}/x`) && !isAllowedAddress(`https://${host}/`), host);
-  for (const bad of ['https://claude.ai@evil.test/x', 'https://claude.ai\\@evil.test/x', 'https://claude.ai.evil.test/x', 'http://127.0.0.1.evil.test/x', 'http://localhost:1@evil.test/x', 'https://claude.ai/x#y', 'https://claude.ai/\0', 'javascript:alert(1)', 7, null]) assert.equal(isAllowedAddress(bad), false, String(bad));
+  // Anybody can make us read a document, so nobody can use us to flood somebody else.
+  asked = 0;
+  for (let i = 0; i < 40; i += 1) await learn(`https://victim.test/${i}`, gives('{}'));
+  assert.ok(asked >= 10 && asked <= 20, `ten times a minute, not ${asked}`);
+  await learn('https://else.test/doc', gives({ ...good, client_id: 'https://else.test/doc', client_name: 'Else' }));
+  assert.equal(db.clients.get('https://else.test/doc').name, 'Else', 'and the others do not wait for it');
 }
 
 async function checkWebsite(tempRoot) {
@@ -265,13 +283,29 @@ async function checkWebsite(tempRoot) {
   for (const bad of ['', '?client_id=a&redirect_uri=b', '?response_type=token&client_id=a&redirect_uri=b', '?response_type=code&client_id=a']) assert.equal(m.readQuery(bad), null, bad);
   const sent = new URL(m.answerAddress(q, { code: 'k' }, SITE));
   assert.deepEqual([...sent.searchParams], [['x', '1'], ['code', 'k'], ['state', 's &'], ['iss', SITE]], 'what the app had in its address stays');
+  for (const bad of ['javascript:alert(1)', ' JavaScript://x/%0aalert(1)', 'data:text/html,x', 'java\nscript:x', 'blob:x']) assert.throws(() => m.answerAddress({ ...q, redirect: bad }, { code: 'k' }, SITE), /cannot be used/, bad);
   assert.equal(new URL(m.answerAddress({ ...q, state: null }, { error: 'access_denied' }, SITE)).searchParams.has('state'), false);
-  const offer = m.toOffer({ app: 'Claude', on_computer: false, scopes: ['team:manage', 'workspace:read', 'something', 'workspace:write'], days: 30 });
+  assert.equal(m.answerAddress({ ...q, redirect: 'cursor://a.b/cb', state: null }, { code: 'k' }, SITE), `cursor://a.b/cb?code=k&iss=${encodeURIComponent(SITE)}`, 'a program with a scheme of its own');
+  const offer = m.toOffer({ app: 'Claude', says: 'Claude', place: 'known', scopes: ['team:manage', 'workspace:read', 'something', 'workspace:write'], days: 30 });
   assert.deepEqual(offer.scopes, ['workspace:read', 'workspace:write', 'team:manage']);
   assert.deepEqual(m.firstChoice(offer), ['workspace:read', 'workspace:write'], 'deciding over others is never ticked beforehand');
+  const stranger = m.toOffer({ app: 'tool.test', says: 'Claude', place: 'website', scopes: ['workspace:read', 'workspace:write'], days: 30 });
+  assert.deepEqual([m.firstChoice(stranger), stranger.app, stranger.says], [['workspace:read'], 'tool.test', 'Claude']);
+  assert.equal(m.toOffer({ app: 'x', place: 'something new' }).place, 'website', 'what we do not know gets the warning');
   assert.equal(m.scopeLine(offer.scopes), 'Can see, do things for you and decide for your team');
   assert.equal(m.scopeLine(['workspace:read']), 'Can see only');
   assert.deepEqual(m.toConnectedApp({ id: 1, app: 'Claude', done: [{ tool: 'submit_work', at: 'x' }] }).done, [{ what: 'Submitted work', at: 'x' }]);
+
+  // Every step has the address of this workspace, and the texts to copy can be used as they are.
+  const { guidesFor } = await load(tempRoot, 'src/features/connect/connect.guides.ts', 'connect_guides');
+  const guides = guidesFor(`${SITE}/mcp`);
+  assert.deepEqual(guides.map((g) => g.id), ['claude', 'chatgpt', 'claude-code', 'codex', 'cursor', 'vscode', 'antigravity', 'gemini-cli', 'windsurf', 'other']);
+  for (const g of guides) {
+    assert.ok(g.steps.some((s) => s.copy?.includes(`${SITE}/mcp`) || s.open), g.id);
+    for (const { copy } of g.steps) if (copy?.startsWith('{')) assert.deepEqual(Object.values(JSON.parse(copy).mcpServers.craftly), [`${SITE}/mcp`], g.id);
+  }
+  const install = new URL(guides.find((g) => g.id === 'cursor').steps[0].open.href);
+  assert.deepEqual([install.protocol, install.searchParams.get('name'), JSON.parse(atob(install.searchParams.get('config')))], ['cursor:', 'craftly', { url: `${SITE}/mcp` }]);
 
   // The website passes on exactly the addresses the function answers, and lets an app open the page in a window of its own.
   const vercel = JSON.parse(read('vercel.json'));

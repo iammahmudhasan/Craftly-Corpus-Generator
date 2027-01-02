@@ -10,6 +10,8 @@ export function useConnectPage(search: string) {
   const [query] = useState(() => readQuery(search));
   const [offer, setOffer] = useState<ConnectOffer | null>(null);
   const [chosen, setChosen] = useState<AppScope[]>([]);
+  /** For a website we do not know: the member says that they came from there. */
+  const [sure, setSure] = useState(false);
   const [error, setError] = useState<string | null>(query ? null : 'This page is opened by an app that wants to be connected. Start there.');
   const [busy, setBusy] = useState(false);
   /** Set once the answer is on its way: the address, for a browser that stays here. */
@@ -34,8 +36,9 @@ export function useConnectPage(search: string) {
     setGoingTo(address);
     window.location.assign(address);
   };
+  const mayAllow = offer !== null && (offer.place !== 'website' || sure);
   const allow = async () => {
-    if (!query || busy) return;
+    if (!query || busy || !mayAllow) return;
     setBusy(true);
     setError(null);
     try {
@@ -47,7 +50,7 @@ export function useConnectPage(search: string) {
     }
   };
   const toggle = (scope: AppScope) => setChosen((now) => (now.includes(scope) ? now.filter((s) => s !== scope) : [...now, scope]));
-  return { query, offer, chosen, toggle, error, busy, goingTo, load, allow, refuse: () => leaveWith({ error: 'access_denied' }) };
+  return { query, offer, chosen, toggle, sure, setSure, mayAllow, error, busy, goingTo, load, allow, refuse: () => leaveWith({ error: 'access_denied' }) };
 }
 
 /** The apps on the account page. */

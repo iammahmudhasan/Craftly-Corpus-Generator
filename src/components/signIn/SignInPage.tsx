@@ -2,7 +2,7 @@ import React from 'react';
 import { CircleAlert, CircleCheck, Loader2, Lock, type LucideIcon } from 'lucide-react';
 
 /** The look of every screen before the workspace opens: signing in, a new account, the code (docs/decisions/0075). */
-export const SignInPage: React.FC<{ title: string; intro?: React.ReactNode; children: React.ReactNode }> = ({ title, intro, children }) => (
+export const SignInPage: React.FC<{ title: React.ReactNode; intro?: React.ReactNode; children: React.ReactNode }> = ({ title, intro, children }) => (
   <div className="flex min-h-dvh w-full flex-col items-center justify-between gap-10 bg-white px-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-[calc(env(safe-area-inset-top)+1.75rem)] text-black sm:pt-10">
     <main className="w-full max-w-[400px] sm:my-auto">
       <p className="select-none font-pacifico text-[40px] leading-[1.35] sm:text-[44px]">Craftly</p>

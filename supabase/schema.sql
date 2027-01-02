@@ -33187,7 +33187,7 @@ REVOKE ALL ON FUNCTION private.training_archive_plan(JSONB) FROM PUBLIC, anon, a
 RESET lock_timeout;
 
 -- From migration 20270103150000_connected_apps.sql
--- Claude, ChatGPT and other assistants work in the workspace for a member who connected them (docs/decisions/0086).
+-- Claude, ChatGPT and any other assistant work in the workspace for a member who connected them (docs/decisions/0086).
 -- The edge function `mcp` speaks their protocol; who may do what is decided here. Safe to run twice.
 SET lock_timeout = '3s';
 
@@ -33198,18 +33198,20 @@ CREATE TABLE IF NOT EXISTS private.app_clients (
   redirect_uris TEXT[] NOT NULL CHECK (cardinality(redirect_uris) BETWEEN 1 AND 10),
   -- The address of a document that says who the program is, against a program that registered itself.
   by_document BOOLEAN NOT NULL DEFAULT false,
+  -- Written down below, so never thrown away.
+  built_in BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   used_at TIMESTAMPTZ
 );
-CREATE INDEX IF NOT EXISTS idx_app_clients_unused ON private.app_clients (created_at) WHERE used_at IS NULL AND NOT by_document;
+CREATE INDEX IF NOT EXISTS idx_app_clients_unused ON private.app_clients (created_at) WHERE used_at IS NULL AND NOT built_in;
 
 CREATE TABLE IF NOT EXISTS private.app_connections (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   client_id TEXT NOT NULL,
   app TEXT NOT NULL,
-  on_computer BOOLEAN NOT NULL,
+  place TEXT NOT NULL CHECK (place IN ('known', 'computer', 'website')),
   scopes TEXT[] NOT NULL,
   time_zone TEXT NOT NULL DEFAULT 'UTC',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -33256,35 +33258,77 @@ CREATE TABLE IF NOT EXISTS private.app_calls (
 CREATE INDEX IF NOT EXISTS idx_app_calls_user ON private.app_calls (user_id, at DESC);
 CREATE INDEX IF NOT EXISTS idx_app_calls_connection ON private.app_calls (connection_id, at DESC);
 
--- The switch for everybody: UPDATE private.app_switch SET is_open = false;
+-- The switches for everybody: UPDATE private.app_switch SET is_open = false; the second one is for websites we do not know.
 CREATE TABLE IF NOT EXISTS private.app_switch (
   only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row),
-  is_open BOOLEAN NOT NULL DEFAULT true
+  is_open BOOLEAN NOT NULL DEFAULT true,
+  other_websites BOOLEAN NOT NULL DEFAULT true
 );
 INSERT INTO private.app_switch DEFAULT VALUES ON CONFLICT DO NOTHING;
 
 REVOKE ALL ON private.app_clients, private.app_connections, private.app_codes, private.app_tokens, private.app_calls, private.app_switch FROM PUBLIC, anon, authenticated, service_role;
 
--- The two programs of Claude, as their documents say. Written down here so that they work also while the document cannot be fetched.
-INSERT INTO private.app_clients (client_id, name, redirect_uris, by_document, checked_at) VALUES
-  ('https://claude.ai/oauth/mcp-oauth-client-metadata', 'Claude', ARRAY['https://claude.ai/api/mcp/auth_callback'], true, 'epoch'),
-  ('https://claude.ai/oauth/claude-code-client-metadata', 'Claude Code', ARRAY['http://localhost/callback', 'http://127.0.0.1/callback'], true, 'epoch')
+-- Programs that are always the same, as they ask today. Written down here so that they work also while their document cannot be fetched.
+INSERT INTO private.app_clients (client_id, name, redirect_uris, by_document, built_in, checked_at) VALUES
+  ('https://claude.ai/oauth/mcp-oauth-client-metadata', 'Claude', ARRAY['https://claude.ai/api/mcp/auth_callback'], true, true, 'epoch'),
+  ('https://claude.ai/oauth/claude-code-client-metadata', 'Claude Code', ARRAY['http://localhost/callback', 'http://127.0.0.1/callback'], true, true, 'epoch'),
+  ('https://chatgpt.com/oauth/codex/client.json', 'Codex', ARRAY['http://127.0.0.1/callback', 'http://localhost/callback'], true, true, 'epoch')
 ON CONFLICT DO NOTHING;
 
--- 2. Who may be connected, and where a code may be sent. The list of websites is short on purpose: a code that goes to
--- any other website is a stolen account.
-CREATE OR REPLACE FUNCTION private.app_of_address(p_uri TEXT)
+-- 2. Where a code may be sent. Any assistant can be connected, so this does not say who is good, it says what the member is told.
+-- The assistants of companies we know, at the addresses of these companies. An address that many customers of a company share
+-- (Copilot Studio, Zapier) does not belong here: it says nothing about who is behind it.
+CREATE OR REPLACE FUNCTION private.app_name_of(p_uri TEXT)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $$
   SELECT CASE
-    WHEN p_uri IS NULL OR char_length(p_uri) > 500 OR p_uri ~ '[\s\\#<>"]' THEN NULL
-    WHEN p_uri ~ '^https://(claude\.ai|claude\.com)/.' THEN 'Claude'
+    WHEN p_uri ~ '^https://claude\.(ai|com)/.' THEN 'Claude'
     WHEN p_uri ~ '^https://chatgpt\.com/.' THEN 'ChatGPT'
-    WHEN p_uri ~ '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?(/|$)' THEN 'computer'
+    WHEN p_uri ~ '^https://(www\.)?cursor\.com/.' THEN 'Cursor'
+    WHEN p_uri ~ '^https://(insiders\.)?vscode\.dev/redirect$' THEN 'VS Code'
+    WHEN p_uri ~ '^https://antigravity\.google/.' THEN 'Antigravity'
+    WHEN p_uri ~ '^https://grok\.com/.' THEN 'Grok'
+    WHEN p_uri ~ '^https://(www\.)?perplexity\.(ai|com)/.' THEN 'Perplexity'
+    WHEN p_uri ~ '^https://(chat|callback)\.mistral\.ai/.' THEN 'Mistral'
+    WHEN p_uri ~ '^https://app\.kiro\.dev/.' THEN 'Kiro'
   END;
+$$;
+
+-- known: one of the above. computer: a program on the own device. website: any other. NULL: never.
+-- A program on a device is reached through the device itself or through a scheme of its own (cursor://, com.example.app:/).
+-- What runs inside the browser (javascript:, data:) or belongs to the system is never one, and a question mark would let the
+-- address carry an order for the program.
+CREATE OR REPLACE FUNCTION private.app_place_of(p_uri TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_uri IS NULL OR char_length(p_uri) > 500 OR p_uri ~ '[^!-~]|[\\#<>"]' THEN NULL
+    WHEN private.app_name_of(p_uri) IS NOT NULL THEN 'known'
+    WHEN p_uri ~ '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?(/|$)' THEN 'computer'
+    WHEN p_uri ~ '^https://([a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9](:[0-9]{1,5})?(/|$)' THEN 'website'
+    WHEN p_uri ~ '^(https?|wss?|s?ftps?|ssh|telnet|smb|nfs|ldaps?|file|filesystem|blob|data|javascript|vbscript|about|jar|res|mk|hcp|shell|intent|android-app|market|magnet|mailto|tel|sms|search|facetime.*|itms.*|ms-.*|search-ms|view-source|chrome.*|edge|x-.*):' THEN NULL
+    WHEN p_uri ~ '^[a-z][a-z0-9+-]{1,40}://[^?]*$' OR p_uri ~ '^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:/[^?]*$' THEN 'computer'
+  END;
+$$;
+
+-- What the member reads as the name: ours for a company we know, the address of any other website, and for a program on the
+-- device the name it gives itself.
+CREATE OR REPLACE FUNCTION private.app_title(p_uri TEXT, p_says TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE private.app_place_of(p_uri)
+    WHEN 'known' THEN private.app_name_of(p_uri)
+    WHEN 'website' THEN substring(p_uri FROM '^https://([^/]+)')
+    ELSE COALESCE(p_says, 'An app') END;
 $$;
 
 -- A program on a computer listens where there is room, so its port says nothing (RFC 8252, 7.3).
@@ -33293,9 +33337,7 @@ RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
-AS $$
-  SELECT CASE WHEN private.app_of_address(p_uri) = 'computer' THEN regexp_replace(p_uri, '^(http://(localhost|127\.0\.0\.1|\[::1\])):[0-9]{1,5}', '\1') ELSE p_uri END;
-$$;
+AS $$ SELECT regexp_replace(p_uri, '^(http://(localhost|127\.0\.0\.1|\[::1\])):[0-9]{1,5}(?=/|$)', '\1') $$;
 
 CREATE OR REPLACE FUNCTION private.app_scope_of(p_tool TEXT)
 RETURNS TEXT
@@ -33370,7 +33412,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_client private.app_clients;
-  v_app TEXT := private.app_of_address(p_redirect);
+  v_place TEXT := private.app_place_of(p_redirect);
   v_asked TEXT[] := string_to_array(COALESCE(p_scope, ''), ' ');
   v_scopes TEXT[];
   v_why TEXT := private.app_member_refusal(auth.uid());
@@ -33382,9 +33424,11 @@ BEGIN
     RAISE EXCEPTION 'This account cannot connect an app.' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO v_client FROM private.app_clients c WHERE c.client_id = p_client;
-  IF v_client.client_id IS NULL OR v_app IS NULL
+  IF v_client.client_id IS NULL OR v_place IS NULL
      OR NOT EXISTS (SELECT 1 FROM unnest(v_client.redirect_uris) r WHERE private.app_address_key(r) = private.app_address_key(p_redirect)) THEN
     RAISE EXCEPTION 'The workspace does not know this app. Remove the connection there and add it again.' USING ERRCODE = '22023', HINT = 'bad_client';
+  ELSIF v_place = 'website' AND NOT (SELECT w.other_websites FROM private.app_switch w) THEN
+    RAISE EXCEPTION 'Only well-known assistants can be connected at the moment.' USING ERRCODE = '22023', HINT = 'closed';
   END IF;
   IF p_method IS DISTINCT FROM 'S256' OR COALESCE(p_challenge, '') !~ '^[A-Za-z0-9_-]{43}$' THEN
     RAISE EXCEPTION 'The app did not ask in a safe way, so nothing was connected.' USING ERRCODE = '22023', HINT = 'bad_request';
@@ -33392,13 +33436,14 @@ BEGIN
   SELECT array_agg(s.scope ORDER BY s.n) INTO v_scopes
   FROM unnest(ARRAY['workspace:read', 'workspace:write', 'team:manage']) WITH ORDINALITY s(scope, n)
   WHERE (s.scope = ANY (v_asked) OR NOT v_asked && ARRAY['workspace:read', 'workspace:write', 'team:manage'])
-    AND (s.scope <> 'team:manage' OR private.app_leads());
+    AND (s.scope <> 'team:manage' OR v_place <> 'website' AND private.app_leads());
   RETURN jsonb_build_object(
-    'app', CASE WHEN v_app = 'computer' THEN v_client.name ELSE v_app END,
-    'on_computer', v_app = 'computer',
+    'app', private.app_title(p_redirect, v_client.name),
+    'says', v_client.name,
+    'place', v_place,
     'scopes', COALESCE(to_jsonb(v_scopes), '["workspace:read"]'::JSONB),
-    -- Somebody who decides over others, or runs the workspace, says yes again every month.
-    'days', CASE WHEN private.app_leads() OR private.is_admin_account(auth.uid()) THEN 30 ELSE 90 END);
+    -- Somebody who decides over others, or runs the workspace, says yes again every month, and everybody for a website we do not know.
+    'days', CASE WHEN v_place = 'website' OR private.app_leads() OR private.is_admin_account(auth.uid()) THEN 30 ELSE 90 END);
 END;
 $$;
 
@@ -33447,7 +33492,7 @@ AS $$
 BEGIN
   PERFORM private.my_session();
   RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-      'id', c.id, 'app', c.app, 'on_computer', c.on_computer, 'scopes', c.scopes, 'connected_at', c.created_at, 'used_at', c.used_at, 'ends_at', c.ends_at,
+      'id', c.id, 'app', c.app, 'place', c.place, 'scopes', c.scopes, 'connected_at', c.created_at, 'used_at', c.used_at, 'ends_at', c.ends_at,
       'done', (SELECT COALESCE(jsonb_agg(jsonb_build_object('tool', d.tool, 'at', d.at) ORDER BY d.at DESC), '[]'::JSONB)
                FROM (SELECT l.tool, l.at FROM private.app_calls l WHERE l.connection_id = c.id AND l.wrote AND l.refused IS NULL ORDER BY l.at DESC LIMIT 5) d)
     ) ORDER BY c.used_at DESC), '[]'::JSONB)
@@ -33476,23 +33521,26 @@ STABLE SECURITY DEFINER
 SET search_path = ''
 AS $$ SELECT LEAST(EXTRACT(EPOCH FROM now() - c.checked_at), 2000000000)::INTEGER FROM private.app_clients c WHERE c.client_id = p_client $$;
 
--- Anybody may register a program, so the list keeps 5,000 that nobody has used yet: a flood pushes out the oldest of them and
--- never refuses a new one.
+-- Returns the addresses that may be used; none of them: nothing is saved. Anybody may register a program, so the list keeps
+-- 5,000 that nobody has used yet: a flood pushes out the oldest of them and never refuses a new one.
 CREATE OR REPLACE FUNCTION public.app_client_save(p_client TEXT, p_name TEXT, p_redirects TEXT[], p_by_document BOOLEAN)
-RETURNS VOID
+RETURNS TEXT[]
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_good TEXT[] := (SELECT COALESCE(array_agg(r ORDER BY n), '{}') FROM (SELECT r, n FROM unnest(p_redirects) WITH ORDINALITY u(r, n) WHERE private.app_place_of(r) IS NOT NULL ORDER BY n LIMIT 10) g);
 BEGIN
-  IF EXISTS (SELECT 1 FROM unnest(p_redirects) r WHERE private.app_of_address(r) IS NULL) THEN
-    RAISE EXCEPTION 'An address that is not allowed.' USING ERRCODE = '22023';
+  IF cardinality(v_good) = 0 THEN
+    RETURN v_good;
   END IF;
-  INSERT INTO private.app_clients AS c (client_id, name, redirect_uris, by_document) VALUES (p_client, p_name, p_redirects, p_by_document)
+  INSERT INTO private.app_clients AS c (client_id, name, redirect_uris, by_document) VALUES (p_client, p_name, v_good, p_by_document)
   ON CONFLICT (client_id) DO UPDATE SET checked_at = now(), name = EXCLUDED.name, redirect_uris = EXCLUDED.redirect_uris
     WHERE c.by_document AND EXCLUDED.by_document;
   DELETE FROM private.app_clients c WHERE c.client_id IN (
-    SELECT x.client_id FROM private.app_clients x WHERE x.used_at IS NULL AND NOT x.by_document ORDER BY x.created_at DESC OFFSET 5000);
+    SELECT x.client_id FROM private.app_clients x WHERE x.used_at IS NULL AND NOT x.built_in ORDER BY x.created_at DESC OFFSET 5000);
+  RETURN v_good;
 END;
 $$;
 
@@ -33520,7 +33568,6 @@ AS $$
 DECLARE
   v_code private.app_codes;
   v_id UUID;
-  v_place TEXT;
   v_name TEXT;
 BEGIN
   SELECT * INTO v_code FROM private.app_codes d WHERE d.code_hash = p_code FOR UPDATE;
@@ -33537,11 +33584,9 @@ BEGIN
      OR v_code.challenge IS DISTINCT FROM p_challenge OR private.app_member_refusal(v_code.user_id) IS NOT NULL THEN
     RETURN NULL;
   END IF;
-  v_place := private.app_of_address(v_code.redirect_uri);
-  SELECT c.name INTO v_name FROM private.app_clients c WHERE c.client_id = v_code.client_id;
-  v_name := CASE WHEN v_place = 'computer' THEN COALESCE(v_name, 'An app') ELSE v_place END;
-  INSERT INTO private.app_connections (user_id, client_id, app, on_computer, scopes, time_zone, ends_at)
-  VALUES (v_code.user_id, v_code.client_id, v_name, v_place = 'computer', v_code.scopes, v_code.time_zone, now() + make_interval(days => v_code.days))
+  v_name := private.app_title(v_code.redirect_uri, (SELECT c.name FROM private.app_clients c WHERE c.client_id = v_code.client_id));
+  INSERT INTO private.app_connections (user_id, client_id, app, place, scopes, time_zone, ends_at)
+  VALUES (v_code.user_id, v_code.client_id, v_name, private.app_place_of(v_code.redirect_uri), v_code.scopes, v_code.time_zone, now() + make_interval(days => v_code.days))
   RETURNING id INTO v_id;
   UPDATE private.app_codes d SET connection_id = v_id WHERE d.code_hash = p_code;
   UPDATE private.app_clients c SET used_at = now() WHERE c.client_id = v_code.client_id;
@@ -34052,7 +34097,7 @@ AS $$
   DELETE FROM private.app_codes d WHERE d.created_at < now() - interval '1 day';
   DELETE FROM private.app_calls l WHERE l.at < now() - interval '90 days';
   DELETE FROM private.app_connections c WHERE LEAST(c.ended_at, c.ends_at, c.used_at + interval '30 days') < now() - interval '90 days';
-  DELETE FROM private.app_clients c WHERE COALESCE(c.used_at + interval '400 days', c.created_at + interval '30 days') < now() AND NOT c.by_document
+  DELETE FROM private.app_clients c WHERE COALESCE(c.used_at + interval '400 days', c.created_at + interval '30 days') < now() AND NOT c.built_in
     AND NOT EXISTS (SELECT 1 FROM private.app_connections x WHERE x.client_id = c.client_id);
 $$;
 SELECT cron.unschedule('connected-apps-cleanup') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'connected-apps-cleanup');

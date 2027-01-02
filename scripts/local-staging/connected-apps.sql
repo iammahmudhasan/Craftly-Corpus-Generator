@@ -65,12 +65,12 @@ DECLARE
   v_me UUID := pg_temp.person('marketing_member'); v_head UUID := pg_temp.person('marketing_head'); v_code TEXT; v_got JSONB; v_bad TEXT;
 BEGIN
   v_got := pg_temp.ask(v_me, '')::JSONB;
-  ASSERT v_got = '{"app":"Claude","days":90,"scopes":["workspace:read","workspace:write"],"on_computer":false}', 'a member: ' || v_got::TEXT;
+  ASSERT v_got = '{"app":"Claude","says":"Claude","place":"known","days":90,"scopes":["workspace:read","workspace:write"]}', 'a member: ' || v_got::TEXT;
   ASSERT pg_temp.ask(v_me, 'workspace:read team:manage something')::JSONB -> 'scopes' = '["workspace:read"]', 'the team is not offered to a member';
   v_got := pg_temp.ask(v_head, '')::JSONB;
   ASSERT v_got ->> 'days' = '30' AND v_got -> 'scopes' ? 'team:manage', 'a head: ' || v_got::TEXT;
   v_got := pg_temp.ask(v_me, '', 'https://claude.ai/oauth/claude-code-client-metadata', 'http://127.0.0.1:51812/callback')::JSONB;
-  ASSERT v_got ->> 'app' = 'Claude Code' AND (v_got ->> 'on_computer')::BOOLEAN, 'on a computer, whatever the port: ' || v_got::TEXT;
+  ASSERT v_got ->> 'app' = 'Claude Code' AND v_got ->> 'place' = 'computer', 'on a computer, whatever the port: ' || v_got::TEXT;
   -- Addresses that are not the ones the app named, or look like one of them.
   FOREACH v_bad IN ARRAY ARRAY['https://claude.ai/other', 'https://claude.ai.evil.test/api/mcp/auth_callback', 'https://claude.ai@evil.test/api/mcp/auth_callback', 'http://claude.ai/api/mcp/auth_callback', 'https://evil.test/',
       'https://claude.ai/api/mcp/auth_callback#x', 'https://claude.ai/api/mcp/auth_callback?next=evil', 'https://claude.ai\@evil.test/', 'http://localhost/callback', 'http://127.0.0.1.evil.test/callback', 'javascript:alert(1)', ''] LOOP
@@ -237,38 +237,68 @@ BEGIN
   ASSERT pg_temp.tool('day access', 'get_my_day') = '{"refused":"busy"}';
   -- Twenty apps are enough.
   v_me := pg_temp.person('marketing_member');
-  INSERT INTO private.app_connections(user_id, client_id, app, on_computer, scopes, ends_at) SELECT v_me, 'x', 'x', false, '{}', now() + interval '1 day' FROM generate_series(1, 20);
+  INSERT INTO private.app_connections(user_id, client_id, app, place, scopes, ends_at) SELECT v_me, 'x', 'x', 'known', '{}', now() + interval '1 day' FROM generate_series(1, 20);
   ASSERT pg_temp.say_yes(v_me, 'workspace:read') = '22023 too_many';
 END $$;
 
--- 4. Programs that register themselves.
+-- 4. Any assistant can be connected; what the member is told depends on where the code goes.
 DO $$
 DECLARE
-  v_save TEXT := 'SELECT to_jsonb(public.app_client_save(%L, %L, %L, %L)::TEXT)'; v_taken BOOLEAN;
+  v_place TEXT; v_uri TEXT; v_me UUID := pg_temp.person('marketing_member'); v_head UUID := pg_temp.person('marketing_head'); v_got JSONB; v_code TEXT;
+BEGIN
+  FOR v_place, v_uri IN SELECT p, u FROM (VALUES
+    ('known', ARRAY['https://claude.ai/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/abc', 'https://www.cursor.com/agents/mcp/oauth/callback',
+      'https://vscode.dev/redirect', 'https://insiders.vscode.dev/redirect', 'https://antigravity.google/oauth-callback', 'https://grok.com/connectors-oauth-exchange-code/', 'https://www.perplexity.ai/x']),
+    ('computer', ARRAY['http://localhost:8787/callback', 'http://127.0.0.1:33418', 'http://127.0.0.1:33418/', 'http://[::1]:9/cb', 'cursor://anysphere.cursor-mcp/oauth/callback', 'vscode-insiders://x.y/cb', 'brand-new-assistant://oauth', 'com.example.assistant:/oauth', 'com.example.assistant://oauth/cb']),
+    ('website', ARRAY['https://tool.example.org/cb', 'https://tool.example.org:8443/cb?team=7', 'https://global.consent.azure-apim.net/redirect/x', 'https://claude.ai.evil.test/cb', 'https://evilclaude.ai/cb', 'https://claude.ai', 'https://vscode.dev/other', 'https://tool.example.org']),
+    (NULL, ARRAY['javascript:alert(1)', 'javascript://x.y/%0aalert(1)', 'data:text/html,x', 'file:///etc/passwd', 'blob:https://claude.ai/x', 'vbscript:x', 'ms-msdt:/id', 'ms-msdt://x', 'search-ms://x', 'intent://x', 'chrome-extension://x/y', 'x-apple.systempreferences://x', 'itms-services://x', 'ftp://a.b/c', 'wss://a.b/c', 'data://text/html,x', 'JavaScript://x', 'cursor:x', '://x', 'a b://x', 'mailto:a@b.c', 'tel:1',
+      'cursor://anysphere.cursor-deeplink/mcp/install?name=x&config=y', 'com.example.app:/x?y', 'com.example.app:x', 'http://tool.example.org/cb', 'http://192.168.1.4/cb', 'https://localhost/cb', 'https://127.0.0.1/cb', 'https://10.0.0.1/cb', 'https://[::1]/cb',
+      'https://a@claude.ai/x', 'https://claude.ai@evil.test/x', 'https://claude.ai\@evil.test/x', 'https://claude.ai/x#y', 'https://claude.ai/' || chr(1), 'https://claude.ai/ x', 'https://tool.example.org/"x', 'https://' || repeat('a', 500) || '.org/', 'HTTPS://CLAUDE.AI/x', '', 'x']))
+    t(p, l), unnest(l) u LOOP
+    ASSERT private.app_place_of(v_uri) IS NOT DISTINCT FROM v_place, format('%s: %s, not %s', v_uri, private.app_place_of(v_uri), v_place);
+  END LOOP;
+  ASSERT private.app_place_of(NULL) IS NULL;
+  ASSERT private.app_address_key('http://localhost:81/a') = 'http://localhost/a' AND private.app_address_key('https://a.b:81/a') = 'https://a.b:81/a';
+
+  PERFORM pg_temp.server(format('SELECT to_jsonb(public.app_client_save(%L, %L, %L, false))', 'cwr_site', 'Claude', '{https://tool.example.org/cb}'));
+  v_got := pg_temp.ask(v_head, '', 'cwr_site', 'https://tool.example.org/cb')::JSONB;
+  ASSERT v_got = '{"app":"tool.example.org","says":"Claude","place":"website","days":30,"scopes":["workspace:read","workspace:write"]}', 'its address, a month, and never the team: ' || v_got::TEXT;
+  ASSERT pg_temp.say_yes(v_head, 'team:manage', 'cwr_site', 'https://tool.example.org/cb') = '22023 ';
+  v_code := pg_temp.say_yes(v_me, 'workspace:read', 'cwr_site', 'https://tool.example.org/cb');
+  ASSERT pg_temp.take(v_code, 'site', p_client => 'cwr_site', p_redirect => 'https://tool.example.org/cb') ->> 'scope' = 'workspace:read';
+  ASSERT (SELECT c.app = 'tool.example.org' AND c.place = 'website' AND c.ends_at < now() + interval '31 days' FROM private.app_connections c WHERE c.user_id = v_me);
+  ASSERT EXISTS (SELECT 1 FROM public.user_notifications n WHERE n.user_id = v_me AND n.title = 'tool.example.org was connected to your account'), 'not with the name it gives itself';
+  UPDATE private.app_switch SET other_websites = false;
+  ASSERT pg_temp.ask(v_me, '', 'cwr_site', 'https://tool.example.org/cb') = '22023 closed' AND pg_temp.ask(v_me, '')::JSONB ->> 'app' = 'Claude', 'the second switch';
+  UPDATE private.app_switch SET other_websites = true;
+  DELETE FROM private.app_clients WHERE client_id = 'cwr_site';
+END $$;
+
+-- 5. Programs that register themselves.
+DO $$
+DECLARE
+  v_save TEXT := 'SELECT to_jsonb(public.app_client_save(%L, %L, %L, %L))';
 BEGIN
   PERFORM pg_temp.server(format(v_save, 'cwr_1', 'Mine', '{http://localhost:3000/cb}', false));
   PERFORM pg_temp.server(format(v_save, 'cwr_1', 'Claude', '{https://claude.ai/x}', false));
   PERFORM pg_temp.server(format(v_save, 'https://claude.ai/oauth/mcp-oauth-client-metadata', 'Other', '{https://claude.ai/x}', false));
-  ASSERT (SELECT string_agg(name, ' ' ORDER BY name) FROM private.app_clients) = 'Claude Claude Code Mine', 'nobody renames a program';
+  ASSERT (SELECT string_agg(name, ' ' ORDER BY name) FROM private.app_clients) = 'Claude Claude Code Codex Mine', 'nobody renames a program';
   PERFORM pg_temp.server(format(v_save, 'https://claude.ai/oauth/mcp-oauth-client-metadata', 'Claude 2', '{https://claude.ai/api/mcp/auth_callback}', true));
   ASSERT (SELECT name = 'Claude 2' AND checked_at = now() FROM private.app_clients WHERE client_id LIKE '%mcp-oauth-client-metadata'), 'but its own document does';
-  BEGIN
-    PERFORM pg_temp.server(format(v_save, 'cwr_2', 'Evil', '{http://localhost/cb,https://evil.test/cb}', false));
-    v_taken := true;
-  EXCEPTION WHEN invalid_parameter_value THEN v_taken := false;
-  END;
-  ASSERT NOT v_taken, 'an address that is not allowed';
+  ASSERT pg_temp.server(format(v_save, 'cwr_2', 'Mixed', '{http://localhost/cb,javascript:x,https://evil.test/cb}', false)) = '["http://localhost/cb", "https://evil.test/cb"]', 'what cannot be used is left out, the rest goes on';
+  ASSERT pg_temp.server(format(v_save, 'cwr_4', 'Evil', '{javascript:x}', false)) = '[]' AND NOT EXISTS (SELECT 1 FROM private.app_clients WHERE client_id = 'cwr_4');
+  DELETE FROM private.app_clients WHERE client_id = 'cwr_2';
   INSERT INTO private.app_clients(client_id, name, redirect_uris, created_at) SELECT 'many' || g, 'x', '{http://localhost/}', now() - g * interval '1 second' FROM generate_series(1, 5000) g;
   PERFORM pg_temp.server(format(v_save, 'cwr_3', 'One more', '{http://localhost/cb}', false));
-  ASSERT (SELECT count(*) = 5002 FROM private.app_clients) AND EXISTS (SELECT 1 FROM private.app_clients WHERE client_id = 'cwr_3') AND NOT EXISTS (SELECT 1 FROM private.app_clients WHERE client_id = 'many5000'), 'a flood pushes out the oldest';
-  -- What is over goes, what is in use and the two written down here stay.
-  UPDATE private.app_clients SET created_at = now() - interval '31 days' WHERE NOT by_document;
+  ASSERT (SELECT count(*) = 5003 FROM private.app_clients) AND EXISTS (SELECT 1 FROM private.app_clients WHERE client_id = 'cwr_3') AND NOT EXISTS (SELECT 1 FROM private.app_clients WHERE client_id = 'many5000'), 'a flood pushes out the oldest';
+  -- What is over goes, what is in use and the three written down in the migration stay.
+  UPDATE private.app_clients SET created_at = now() - interval '31 days' WHERE NOT built_in;
   UPDATE private.app_connections SET ended_at = now() - interval '91 days' WHERE ended_at IS NOT NULL;
   PERFORM private.clean_apps();
-  ASSERT (SELECT count(*) FROM private.app_clients) = 2 AND NOT EXISTS (SELECT 1 FROM private.app_connections WHERE ended_at IS NOT NULL) AND EXISTS (SELECT 1 FROM private.app_connections);
+  ASSERT (SELECT count(*) FROM private.app_clients) = 3 AND NOT EXISTS (SELECT 1 FROM private.app_connections WHERE ended_at IS NOT NULL) AND EXISTS (SELECT 1 FROM private.app_connections);
 END $$;
 
--- 5. Nobody else calls any of it, and nobody reads the tables.
+-- 6. Nobody else calls any of it, and nobody reads the tables.
 DO $$
 DECLARE
   v_open TEXT;

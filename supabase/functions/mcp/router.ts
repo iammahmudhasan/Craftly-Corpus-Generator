@@ -16,12 +16,13 @@ const ROUTES: Record<string, { method: string; answer: (req: Request) => Respons
   '/oauth/revoke': { method: 'POST', answer: revoke },
 };
 
-/** A page that is neither on https nor on the own computer has no business here. */
+/**
+ * A page that came over an open line (http) from somewhere else has no business here. Programs name themselves in their own
+ * ways (`vscode-file://`, `null`) and lose nothing by it: nothing here looks at a cookie.
+ */
 function strangeOrigin(req: Request): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return false;
-  const url = URL.canParse(origin) ? new URL(origin) : null;
-  return !url || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ON_THE_COMPUTER.includes(url.hostname)));
+  const origin = req.headers.get('origin') ?? '';
+  return /^http:/i.test(origin) && !(URL.canParse(origin) && ON_THE_COMPUTER.includes(new URL(origin).hostname));
 }
 
 async function answer(req: Request): Promise<Response> {
