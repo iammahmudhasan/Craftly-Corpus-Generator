@@ -78,7 +78,7 @@ and reset; admin sign-up approval; two-step sign-in required for admin powers; R
 table (23 tables have RLS on and no policy, which means no client access at all); CLI keys
 expire (admin 90 days, upload-only 365) and upload-only keys can only upload; every download
 link is logged and bulk downloads alert; ZIP inflation is bounded (no zip bombs); every
-website upload is re-screened on the server; nightly encrypted, restore-tested database backups
+website upload is re-screened on the server; encrypted, restore-tested database backups every third night
 in R2; the hourly health watchdog pushes alerts to admin phones.
 
 ## 4. What 1,000 people uploading at once looks like now
@@ -205,8 +205,8 @@ one does not answer.
 
 1. Confirm: Supabase → project → Reports → Database shows the disk I/O budget, memory and swap.
 2. Restart: Settings → General → Restart project. Nothing stored is lost.
-3. Then check: ops health is green, the offload has caught up, and **Actions → Nightly database
-   backup → Run workflow** if that night's backup failed.
+3. Then check: ops health is green, the offload has caught up, and **Actions → Database
+   backup → Run workflow** if a backup was due that night and failed.
 4. If it happens again, raise the compute size (section 6, item 2).
 
 What was made lighter afterwards: a clean storage and index audit stands for ten minutes and only
@@ -215,8 +215,8 @@ only every tenth minute.
 
 ## 9. The locked vault (`craftly-corpus-vault`)
 
-Every archive is copied from the main bucket to `archives/<owner>/corpus_N.<sha256>.zip`, and the
-nightly database backup to `db-backups/daily/`. The bucket's lock rules refuse deletes and
+Every archive is copied from the main bucket to `archives/<owner>/corpus_N.<sha256>.zip`, and each
+database backup to `db-backups/daily/`. The bucket's lock rules refuse deletes and
 overwrites, whoever asks: archives for good, daily backups for 35 days
 ([ADR 0018](../decisions/0018-locked-vault-copy.md)).
 

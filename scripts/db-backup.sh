@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly database backup: pg_dump -> test restore -> encrypt -> Cloudflare R2.
+# Database backup, every third night: pg_dump -> test restore -> encrypt -> Cloudflare R2.
 # Run by .github/workflows/db-backup.yml. See docs/runbooks/db-backup.md.
 #
 # Required environment:
@@ -142,7 +142,11 @@ echo "== Upload to R2"
 DAILY_KEY="$PREFIX/daily/craftly-$STAMP.dump.gpg"
 upload "$ENC" "$DAILY_KEY"
 upload "$ENC.sha256" "$DAILY_KEY.sha256"
-if [ "$(date -u +%u)" = "7" ]; then
+# Backups run every third night, so a fixed weekday would be missed most weeks. The weekly folder gets a
+# copy whenever its newest one is six days old or more.
+NEWEST_WEEKLY="$("${R2[@]}" list-objects-v2 --bucket "$R2_BUCKET" --prefix "$PREFIX/weekly/" --query 'Contents[].Key' --output text \
+  | tr '\t' '\n' | sed -nE 's#^db-backups/weekly/craftly-([0-9]{4}-[0-9]{2}-[0-9]{2})\.dump\.gpg$#\1#p' | sort | tail -n 1)"
+if [ -z "$NEWEST_WEEKLY" ] || ! [[ "$NEWEST_WEEKLY" > "$(date -u -d '-6 days' +%Y-%m-%d)" ]]; then
   WEEKLY_KEY="$PREFIX/weekly/craftly-$STAMP.dump.gpg"
   upload "$ENC" "$WEEKLY_KEY"
   upload "$ENC.sha256" "$WEEKLY_KEY.sha256"
