@@ -27,16 +27,19 @@ assert os.path.isdir(a.dir), "--dir must be the local staging directory"
 sha = lambda *p: hashlib.sha256("|".join(map(str, p)).encode()).hexdigest()
 RUN = uuid.uuid4().hex[:8]
 STATS, LAT = collections.Counter(), collections.defaultdict(list)
+SESSIONS = {}  # person -> their signed-in session, past the second step
 
 
 async def request(pool, uid, sql, *args):
-    """One API request: a pooled connection (ten-second wait, as PostgREST), role and JWT claims set per transaction."""
+    """One API request: a pooled connection (ten-second wait, as PostgREST), role and JWT claims set per transaction,
+    and the question PostgREST asks before every request (docs/decisions/0072)."""
     t = time.monotonic()
     async with pool.acquire(timeout=10) as c:
         LAT["pool wait"].append(time.monotonic() - t)
         async with c.transaction():
             await c.execute("SELECT set_config('request.jwt.claims',$1,true), set_config('role','authenticated',true), set_config('statement_timeout','8s',true)",
-                            json.dumps({"sub": str(uid), "role": "authenticated"}))
+                            json.dumps({"sub": str(uid), "role": "authenticated", "aal": "aal2", "session_id": str(SESSIONS[uid])}))
+            await c.execute("SELECT public.check_session()")
             return await c.fetch(sql, *args)
 
 
@@ -105,6 +108,7 @@ async def main():
         await seed(c)
         uids = [r["id"] for r in await c.fetch("INSERT INTO auth.users(email) SELECT $1||g||'@example.org' FROM generate_series(1,$2::int) g RETURNING id", RUN, a.users)]
         await c.execute("INSERT INTO public.profiles(id,email) SELECT id,email FROM auth.users ON CONFLICT DO NOTHING")
+        SESSIONS.update(await c.fetch("INSERT INTO auth.sessions(user_id, aal) SELECT unnest($1::uuid[]), 'aal2' RETURNING user_id, id", uids))
         before = await c.fetchval("SELECT count(*) FROM public.corpus_uploads")
     print(f"{a.users} people x {a.archives} archives x {a.cases} cases, {a.pool} connections", flush=True)
     stop = asyncio.Event(); poll = asyncio.create_task(tabs(pool, uids, stop)); t0 = time.monotonic()
