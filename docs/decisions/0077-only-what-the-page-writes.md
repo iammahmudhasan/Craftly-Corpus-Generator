@@ -37,7 +37,7 @@ Known and left as it is:
 
 - Python programs inside archives ran on the computer of whoever ran `r12_batch_gate.py` or the validator. Since
   `0078` they run locked in, or not at all. The server never runs them.
-- GitHub Actions are pinned by version, not by commit.
+- GitHub Actions were pinned by version, not by commit. Done in `0079`.
 - Typing signs and passing lines in a meeting have no limit of their own; only people inside can send them.
 
 Checks: `scripts/lib/page-writes.checks.mjs`, `cli-build.checks.mjs`, `auth-email.checks.mjs`, `fresh-code.checks.mjs`,

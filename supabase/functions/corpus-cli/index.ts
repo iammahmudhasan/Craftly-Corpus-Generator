@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 import { handleTrainingAction } from './training.ts';
 import { archiveStorage } from '../_shared/archive_storage.ts';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';

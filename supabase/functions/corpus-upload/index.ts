@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 import { IntakeError, MAX_CRAFTLY_UPLOAD_BYTES } from './static_worker.ts';
 import { captureServerUploadFailure } from './upload_diagnostics.ts';
 import { handleRecoverStagedUploads } from './staged_recovery_handler.ts';

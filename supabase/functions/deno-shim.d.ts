@@ -1,7 +1,7 @@
 // Editor/TypeScript shim for Supabase Edge Functions (Deno runtime)
 // Allows IDE type-checking against local @supabase/supabase-js types without altering Deno imports.
 
-declare module 'https://esm.sh/@supabase/supabase-js@2' {
+declare module 'npm:@supabase/supabase-js@2.121.0' {
   export * from '@supabase/supabase-js';
 }
 

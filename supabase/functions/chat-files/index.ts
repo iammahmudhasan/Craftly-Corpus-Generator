@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 import { withEdgeErrorLog } from '../_shared/edge_errors.ts';
 import { nearDatabase } from '../_shared/near_database.ts';
 import { r2Configured, r2Delete, r2SignedPut, r2SignedUrl } from '../_shared/r2_store.ts';
